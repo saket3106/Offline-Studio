@@ -715,7 +715,7 @@ def detect(text: str) -> dict | None:
         # "Write a polite email to my landlord about …" with no address and nothing to send or schedule
         # is a writing request: the chat writes it (copyable, editable), like an online assistant.
         # Sending stays a task: an address, "send/shoot/mail …", or a send time.
-        if not when and not email_recipients(t) and not re.search(r"\b(?:send|shoot|deliver|schedule)\b", t, re.I) \
+        if not when and not email_recipients(t) and not re.search(r"\b(?:send|shoot|deliver|schedule|compose)\b", t, re.I) \
                 and not re.match(_REQUEST_PREFIX + r"(?:e-?mail|mail)\b", t, re.I):
             return None
         about = re.search(r"\b(?:about|regarding|saying|that says|telling (?:him|her|them))\s+(.+?)(?:\s+(?:at|on|tomorrow|tonight|in\s+\d)\b|[.?!]?$)", t, re.I)
