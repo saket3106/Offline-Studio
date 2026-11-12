@@ -119,6 +119,22 @@ class AgentLoopTests(unittest.TestCase):
         self.assertEqual(make(autonomy='bogus').autonomy, 'always_ask')
 
 
+class CommandRoutingTests(unittest.TestCase):
+    """Real app 2026-11-13: 'run the command pip install requests' went to chat, which said it cannot run commands."""
+
+    def test_requests_to_run_a_command_go_to_the_agent(self):
+        from router import agent_route
+        for text in ('In my project folder, run the command pip install requests and tell me the output.',
+                     'run npm test', 'Execute git status please', 'Please run python -m pytest -q',
+                     'run make build then show errors'):
+            self.assertEqual(agent_route(text), 'agent', text)
+
+    def test_questions_and_everyday_runs_stay_in_chat(self):
+        from router import agent_route
+        for text in ('How do I run npm test?', 'run a marathon tomorrow', 'run gold rush', 'What is the capital of France'):
+            self.assertEqual(agent_route(text), 'chat', text)
+
+
 class RollupTests(unittest.TestCase):
     @staticmethod
     def conversation(steps, start=0):

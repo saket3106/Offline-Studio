@@ -1018,10 +1018,21 @@ _NOT_AGENT = re.compile(r"\b(?:image|picture|photo|wallpaper|drawing|logo|illust
                         r"weather|song|music|web|internet|online)\b", re.I)
 
 
+# A request to actually run a shell/dev command ("run npm test", "execute the command pip install x")
+# is agent work even without a file word next to the verb.
+_RUN_COMMAND = re.compile(r"\b(?:run|execute|launch)\s+(?:the\s+|this\s+|a\s+)?(?:(?:shell|terminal|cmd)\s+)?(?:command\b|`|"
+                          r"(?:python|py|pip|pip3|npm|npx|pnpm|yarn|node|git|pytest|cargo|go|dotnet|make|cmake|gradle|mvn|"
+                          r"dir|ls|tsc|eslint|ruff|mypy|flake8|black)\b)", re.I)
+
+
 def agent_route(text: str, has_files: bool = False) -> str:
     """'agent', 'chat' or 'maybe' for a chat message."""
     low = str(text or "").strip()
-    if len(low) < 8 or _NOT_AGENT.search(low):
+    if len(low) < 8:
+        return "chat"
+    if _RUN_COMMAND.search(low) and not _QUESTION.search(low):
+        return "agent"
+    if _NOT_AGENT.search(low):
         return "chat"
     pair = re.search(rf"\b{_AGENT_VERB}\b.{{0,70}}\b{_AGENT_OBJECT}\b|\b{_AGENT_OBJECT}\b.{{0,40}}\b(?:and|then)\s+{_AGENT_VERB}\b", low, re.I)
     if not pair:
