@@ -17,7 +17,7 @@ class SettingsEnforcement(unittest.TestCase):
     def setUp(self):
         self.tmp=tempfile.TemporaryDirectory();self.addCleanup(self.tmp.cleanup);self.root=Path(self.tmp.name)
         self.registry=MCPRegistry();p=patch.object(MCPRegistry,'_instance',self.registry);p.start();self.addCleanup(p.stop);Dispatch.calls=[]
-    def runtime(self,model):return AgentRuntime(model,self.root,None,'chat',lambda _:None,client_factory=Dispatch)
+    def runtime(self,model):return AgentRuntime(model,self.root,None,'chat',lambda _:None,client_factory=Dispatch,autonomy='always_ask')
     def test_disabled_tool_never_reaches_workspace_transport(self):
         self.registry.toggle_tool('calculate',False)
         client=MCPClientManager(self.root)

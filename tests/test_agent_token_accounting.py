@@ -5,7 +5,7 @@ import threading
 import time
 import unittest
 import json
-from agent_runtime import LocalAgentModel, compact_post_patch_prompt
+from agent_runtime import AGENT_TOKEN_BUDGET, LocalAgentModel, compact_post_patch_prompt
 
 
 class PlannerTokenAccountingTests(unittest.TestCase):
@@ -69,16 +69,16 @@ class PlannerTokenAccountingTests(unittest.TestCase):
             self.assertEqual(model.last_token_accounting['source'],'reserved_ceiling_no_fresh_usage')
     def test_remaining_output_is_clamped_without_raising_total_budget(self):
         engine,calls=self.engine(usage=40,reasoning=30);engine.runtime._prompt_tokens=lambda _:500
-        model=LocalAgentModel(engine);model.total_tokens=11050
+        model=LocalAgentModel(engine);model.total_tokens=AGENT_TOKEN_BUDGET-950
         self.call(model)
         self.assertEqual(calls[0]['max_tokens'],450)
-        self.assertEqual(model.total_tokens,11590)
+        self.assertEqual(model.total_tokens,AGENT_TOKEN_BUDGET-410)
         with self.assertRaisesRegex(ValueError,'token budget exhausted'):self.call(model)
-        self.assertEqual(len(calls),1);self.assertLessEqual(model.total_tokens,12000)
+        self.assertEqual(len(calls),1);self.assertLessEqual(model.total_tokens,AGENT_TOKEN_BUDGET)
     def test_unknown_usage_cannot_turn_reservation_into_fake_free_tokens(self):
-        engine,calls=self.engine(usage=None,reasoning=None);model=LocalAgentModel(engine);model.total_tokens=10800
+        engine,calls=self.engine(usage=None,reasoning=None);model=LocalAgentModel(engine);model.total_tokens=AGENT_TOKEN_BUDGET-1200
         self.call(model)
-        self.assertEqual(calls[0]['max_tokens'],200);self.assertEqual(model.total_tokens,12000)
+        self.assertEqual(calls[0]['max_tokens'],200);self.assertEqual(model.total_tokens,AGENT_TOKEN_BUDGET)
         with self.assertRaisesRegex(ValueError,'token budget exhausted'):self.call(model)
         self.assertEqual(len(calls),1)
     def test_invalid_generated_usage_fails_closed_and_retains_reservation(self):

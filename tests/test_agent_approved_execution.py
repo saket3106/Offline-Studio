@@ -145,7 +145,7 @@ class ApprovedExecutionTests(unittest.TestCase):
                     if value['tool']=='prepare_python_tests':seen['plan']=value['result']['planSha256']
             if 'plan' not in seen:return json.dumps({'tool':'prepare_python_tests','arguments':{'test_path':'test_cancel.py'}})
             return json.dumps({'tool':'run_python_tests','arguments':{'test_path':'test_cancel.py','plan_sha256':seen['plan']}})
-        runtime=AgentRuntime(model,self.root,None,'cancel-fixture',notify,broker=broker,interpreter=sys.executable)
+        runtime=AgentRuntime(model,self.root,None,'cancel-fixture',notify,broker=broker,interpreter=sys.executable,autonomy='always_ask')
         async def go():
             task=asyncio.create_task(runtime.run('Run the selected tests.'))
             deadline=time.monotonic()+4
@@ -186,7 +186,7 @@ class ApprovedExecutionTests(unittest.TestCase):
                     if index==(3 if stale else 2):
                         return json.dumps({'tool':'run_python_tests','arguments':{'test_path':'test_calculator.py','plan_sha256':seen['plan']}})
                     return json.dumps({'final':'The unchanged test passed.'})
-                runtime=AgentRuntime(model,self.root,None,'plan-fixture',notify,broker=broker,interpreter=sys.executable)
+                runtime=AgentRuntime(model,self.root,None,'plan-fixture',notify,broker=broker,interpreter=sys.executable,autonomy='always_ask')
                 answer=asyncio.run(runtime.run('Run the tests.'))
                 self.assertEqual(runtime.state,'COMPLETED',answer)
                 rejected=[t for t in runtime.traces if t['status']=='rejected']
@@ -226,7 +226,7 @@ class ApprovedExecutionTests(unittest.TestCase):
             ]
             calls.append(stage)
             return json.dumps(actions[stage])
-        runtime=AgentRuntime(model,self.root,None,'authored-fixture',notify,broker=broker,interpreter=sys.executable)
+        runtime=AgentRuntime(model,self.root,None,'authored-fixture',notify,broker=broker,interpreter=sys.executable,autonomy='always_ask')
         result=asyncio.run(runtime.run('Debug the Python code in this project and run the tests.'))
         self.assertEqual(runtime.state,'COMPLETED',result)
         self.assertEqual(runtime.step,8);self.assertEqual(len(calls),8)
@@ -266,7 +266,7 @@ class ApprovedExecutionTests(unittest.TestCase):
             if stage==5:return json.dumps({'tool':'run_python_tests','arguments':{'test_path':'test_calculator.py','plan_sha256':seen['plan']}})
             self.assertTrue(seen['result']['passed'])
             return json.dumps({'final':'I fixed calculator.py and the unchanged test passed.'})
-        runtime=AgentRuntime(model,self.root,None,'post-patch-fixture',notify,broker=broker,interpreter=sys.executable)
+        runtime=AgentRuntime(model,self.root,None,'post-patch-fixture',notify,broker=broker,interpreter=sys.executable,autonomy='always_ask')
         answer=asyncio.run(runtime.run('Debug the Python code and run the tests.'))
         self.assertEqual(runtime.state,'COMPLETED',answer)
         self.assertEqual(len(calls),7)
