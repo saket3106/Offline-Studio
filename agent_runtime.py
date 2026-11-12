@@ -18,7 +18,7 @@ import math
 import logging
 from pathlib import Path
 from decimal import Decimal,InvalidOperation
-from agent_mcp import MCPClientManager, TOOL_FIELDS, TOOL_OPTIONAL, WRITE_TOOLS, APPROVAL_TOOLS, EXECUTION_TOOLS, HOST_TOOLS, WorkspaceTools, validate_arguments, ToolContractError, command_risk, run_workspace_command
+from agent_mcp import MCPClientManager, TOOL_FIELDS, TOOL_OPTIONAL, WRITE_TOOLS, APPROVAL_TOOLS, EXECUTION_TOOLS, HOST_TOOLS, WorkspaceTools, validate_arguments, ToolContractError, command_risk, run_workspace_command, strip_root_cd
 # Owner decision 2026-11-13 ("Ask for risky only"): recoverable edits inside the authorized folder and the
 # snapshot test runner proceed without a prompt; deletes, renames and risky commands still ask.
 AUTO_APPROVED_TOOLS={'apply_code_patch','edit_local_file','write_local_file','patch_local_file','create_workspace_directory','run_python_tests'}
@@ -803,7 +803,7 @@ class AgentRuntime:
         if time.monotonic()>=deadline:raise TimeoutError('Agent time budget exhausted.')
 
     async def run(self,prompt):
-        self.started=time.monotonic();deadline=self.started+self.seconds;failed=set();observations=[];previews=None;history_sources={};format_repairs=0;action_counts={};coverage_repairs=0;visual_repairs=0;verification_repairs=0;synthesis_repairs=0;test_plan_repairs=0
+        self.started=time.monotonic();deadline=self.started+self.seconds;failed=set();observations=[];previews=None;history_sources={};format_repairs=0;action_counts={};repeat_nudges=0;coverage_repairs=0;visual_repairs=0;verification_repairs=0;synthesis_repairs=0;test_plan_repairs=0
         self.loop=asyncio.get_running_loop();self.async_task=asyncio.current_task()
         try:
             if not isinstance(prompt,str) or not prompt.strip() or len(prompt.encode())>8000:raise ValueError('Use a nonempty agent task under 8 KiB.')
@@ -996,8 +996,12 @@ class AgentRuntime:
                             final_state='PARTIAL' if errors else 'COMPLETED' if observations else 'ANSWERED'
                             final_summary='Partial answer; review task activity' if errors else 'Task completed' if observations else 'Answer ready; no tool operations performed'
                             break
-                        tool,args=plan['tool'],plan['arguments'];identity=hashlib.sha256(canonical(plan).encode()).hexdigest()
-                        if tool in {'run_command','run_python_tests'}:identity=hashlib.sha256((identity+':'+str(sum(1 for o in observations if o['tool'] in WRITE_TOOLS))).encode()).hexdigest()
+                        tool,args=plan['tool'],plan['arguments']
+                        if tool=='run_command' and isinstance(args,dict) and 'command' in args:
+                            args['command']=strip_root_cd(args['command'],self.root)
+                        identity=hashlib.sha256(canonical(plan).encode()).hexdigest()
+                        # Any write changes the world: re-reading a file or re-running tests after an edit is progress.
+                        identity=hashlib.sha256((identity+':'+str(sum(1 for o in observations if o['tool'] in WRITE_TOOLS))).encode()).hexdigest()
                         if not registry.is_tool_enabled(tool):raise PermissionError('This tool is disabled in MCP settings; no operation was dispatched.')
                         if tool not in catalog:
                             if tool in policy['excluded'] and not visual_repairs:
@@ -1006,15 +1010,21 @@ class AgentRuntime:
                                 messages.append({'role':'user','content':'That tool does not match this request or attachment modality and was NOT executed. Use the actual filtered catalog. Factual lookups require document evidence, PDF attachments require read_attachment, and visual questions require inspect_image. State missing capabilities or evidence truthfully.'})
                                 self.emit('VERIFYING','Correcting an unsuitable tool selection before execution');continue
                             raise PermissionError('This capability is not available in the current application session.')
-                        if identity in failed:raise ValueError('The model repeated an operation that already failed; stopped without repeating it.')
+                        if identity in failed or action_counts.get(identity,0)>=2:
+                            # Steer instead of stopping: the earlier result is already in the conversation.
+                            repeat_nudges+=1
+                            if repeat_nudges>4:
+                                if identity in failed:raise ValueError('The model repeated an operation that already failed; stopped without repeating it.')
+                                raise TimeoutError('Agent repeated-action budget exhausted; inspect existing observations instead of repeating the same operation.')
+                            messages.append({'role':'user','content':'You already ran this exact '+tool+' call'+(' and it failed' if identity in failed else '')+'; its result is above and it was NOT run again. Use that result: change the arguments, use a different tool, make the edit, or give the final answer.'})
+                            self.emit('VERIFYING','Skipping a repeated step',tool);continue
                         action_counts[identity]=action_counts.get(identity,0)+1
-                        if action_counts[identity]>2:raise TimeoutError('Agent repeated-action budget exhausted; inspect existing observations instead of repeating the same operation.')
                         self.emit('REQUESTING_TOOL','Validating '+tool,tool)
                         approved=False;artifact_id=None;declined=False
                         if tool=='run_python_tests':
                             matching_plan=any(o['tool']=='prepare_python_tests' and o.get('result',{}).get('prepared') is True and o['result'].get('testPath')==args.get('test_path') and o['result'].get('planSha256')==args.get('plan_sha256') for o in observations)
                             try:
-                                if not matching_plan:raise PermissionError('No matching test plan was prepared in this task.')
+                                if not matching_plan:raise PermissionError('No matching test plan was prepared in this task.'+(' Simpler: run the tests with run_command, e.g. python -m unittest -v' if 'run_command' in catalog else ' Call prepare_python_tests first and pass its testPath and planSha256.'))
                                 preview=await asyncio.to_thread(previews.preview,tool,args)
                             except PermissionError as exc:
                                 # No approval or execution occurs for an absent or stale plan.

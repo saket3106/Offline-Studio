@@ -71,7 +71,7 @@ class GrantAuthority:
         if not isinstance(key, bytes) or len(key) != 32:
             raise ValueError('A 256-bit private connection key is required.')
         self.key, self.clock = key, clock
-        self.used = set()
+        self.used = {}
         self.lock = threading.Lock()
 
     def issue(self, tool, arguments):
@@ -91,8 +91,11 @@ class GrantAuthority:
             if not now < ticket['expires'] <= now+61:
                 raise ValueError('Expired grant')
             with self.lock:
-                if ticket['id'] in self.used or len(self.used) >= 64:
+                # Expired ids can never validate again, so forgetting them keeps one-use semantics
+                # while a long session is no longer locked out after 64 approvals.
+                self.used = {k: v for k, v in self.used.items() if v > now}
+                if ticket['id'] in self.used or len(self.used) >= 4096:
                     raise ValueError('Replayed or exhausted connection grant')
-                self.used.add(ticket['id'])
+                self.used[ticket['id']] = ticket['expires']
         except (KeyError, TypeError, ValueError, AttributeError) as exc:
             raise PermissionError('A valid, fresh approval for these exact arguments is required.') from exc

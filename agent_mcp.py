@@ -408,6 +408,27 @@ _NETWORK_OR_INSTALL = re.compile(r'\b(?:install|uninstall|add|remove|publish|log
 _ABSOLUTE = re.compile(r'(?:^|[\s"\'=(])(?:[A-Za-z]:[\\/]|\\\\|~[\\/]|%[A-Za-z_]+%|\$env:|/(?:c|d|e)/)')
 
 
+def strip_root_cd(command, root):
+    """Drop a leading `cd <this folder> &&`: commands already run in the authorized folder.
+
+    Real app: the model wrote `cd agentproj2 && python -m unittest ...` while already inside
+    agentproj2, and cmd.exe failed with 'The system cannot find the path specified.'
+    """
+    text = str(command or '')
+    if not root:
+        return text
+    base = Path(root).resolve()
+    names = {'.', base.name.casefold(), str(base).replace(chr(92), '/').casefold()}
+    match = re.match(r'\s*cd\s+(?:/d\s+)?"?([^"&|<>]+?)"?\s*&&\s*(\S.*)$', text, re.I | re.S)
+    if match:
+        target = match.group(1).strip().replace(chr(92), '/').rstrip('/').casefold()
+        if target.startswith('./'):
+            target = target[2:]
+        if target in names or target == '':
+            return match.group(2)
+    return text
+
+
 def command_risk(command, root, protected=()):
     """Classify one shell command as 'safe', 'risky' or 'blocked' for the authorized folder."""
     text = str(command or '').strip()
@@ -697,11 +718,13 @@ class WorkspaceTools:
 
     def call(self, tool, arguments, approval=''):
         args = validate_arguments(tool, arguments)
+        # The grant binds the exact arguments the host approved; check it before any path normalisation
+        # (real app: "agentproj2/shop/cart.py" was cleaned to "shop/cart.py" first, so every patch was refused).
+        if tool in APPROVAL_TOOLS:
+            self.grants.consume(approval, tool, args)
         if hasattr(self.access, 'clean_relative'):
             if 'path' in args:args['path']=self.access.clean_relative(args['path'])
             if 'destination' in args:args['destination']=self.access.clean_relative(args['destination'])
-        if tool in APPROVAL_TOOLS:
-            self.grants.consume(approval, tool, args)
         if tool == 'prepare_python_tests':
             plan,_=prepare_test_plan(self.access,args['test_path'])
             return dict(plan,prepared=True,executed=False,executionWarning=TEST_EXECUTION_WARNING)
