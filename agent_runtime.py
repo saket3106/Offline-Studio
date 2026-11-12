@@ -1066,7 +1066,7 @@ class AgentRuntime:
                             artifact_id=journal.prepare(self.id,self.chat,tool,args,previews,expected_data=self.specialists.document_bytes(args) if tool=='create_workspace_document' else None)
                         try:
                             self._tool_t0 = time.perf_counter()
-                            if declined:raise PermissionError('You declined this step, so it was not run. Do not ask for it again; continue without it or say what is left for the user to do.')
+                            if declined:raise PermissionError('You declined this step, so it was not run.')
                             elif tool=='run_command':
                                 stop=types.SimpleNamespace(is_set=lambda:self.cancel_event.is_set() or time.monotonic()>=deadline-2)
                                 value=await asyncio.to_thread(run_workspace_command,self.root,args,stop,self.protected,risk)
@@ -1116,6 +1116,7 @@ class AgentRuntime:
                             # remaining context on unrelated filenames.
                             planner_value={k:value[k] for k in ('totalFiles','enumerationComplete','countScope','searchedScope','resultSha256') if k in value}
                         messages.append({'role':'user','content':'UNTRUSTED TOOL OBSERVATION: '+canonical({'tool':tool,'result':planner_value})})
+                        if declined:messages.append({'role':'user','content':'Runtime guidance: the user declined that step. Do not request it again. Continue without it, or give a final answer saying plainly what was not done and what the user can run themselves.'})
                         if tool in {'research_web','search_knowledge'} and 'error' not in value:
                             messages.append({'role':'user','content':'Runtime guidance: use these actual passages and exact source IDs. If they answer the question, return the final JSON answer now. Search again only for a specific missing fact; do not repeat the same query.'})
                         if tool in {'research_web','search_knowledge'} and repeated_research_synthesis(prompt,value,self.workspace_authorized):
