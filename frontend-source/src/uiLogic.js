@@ -115,8 +115,18 @@ export function usedMemorySources(message) {
     if (!source || typeof source !== "object") return false;
     if (source.used === true) return true;
     const id = source.id;
-    return typeof id === "string" && id.length > 0 && body.includes(`[${id}]`);
+    return typeof id === "string" && id.length > 0 && new RegExp(`(^|[^\\w])${id.replace(/[^\w]/g, "")}(?![\\w])`).test(body);
   });
+}
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+export function friendlyDate(value) {
+  const m = String(value || "").match(/^(\d{4})-(\d{2})-(\d{2})/);
+  return m ? `${MONTHS[Number(m[2]) - 1] || m[2]} ${Number(m[3])}, ${m[1]}` : String(value || "");
+}
+const EVIDENCE_LABEL = { USER_STATEMENT: "You said", USER_REQUEST: "You asked", USER_REPORTED_RESULT: "You reported", ASSISTANT_CLAIM_UNVERIFIED: "Assistant said", RUNTIME_TELEMETRY: "Recorded by the app" };
+export function memorySourceLabel(source) {
+  const kind = EVIDENCE_LABEL[source?.evidenceKind] || (source?.role === "user" ? "You said" : "Assistant said");
+  return [source?.title || "Chat", friendlyDate(source?.date), kind].filter(Boolean).join(" · ");
 }
 export function shouldShowSources(message) {
   return usedMemorySources(message).length > 0;
@@ -149,7 +159,7 @@ export function resolveTheme(mode, systemLight = false) {
 // Research answers cite internal source IDs (K + 16 hex). Show them as numbered
 // links to the recorded source and drop any ID that cannot be resolved.
 const CITATION_ID = "K[0-9a-f]{16}";
-export function linkCitations(text, sources = []) {
+export function linkCitations(text, sources = [], memorySources = []) {
   const index = new Map();
   (sources || []).forEach((source, i) => { if (source && source.id) index.set(String(source.id), { n: i + 1, url: source.url || "" }); });
   const chip = (id, fallbackUrl = "") => {
@@ -159,11 +169,23 @@ export function linkCitations(text, sources = []) {
     return url ? `[\\[${found.n}\\]](${url})` : `[${found.n}]`;
   };
   const source = String(text || "");
-  if (!new RegExp(CITATION_ID).test(source)) return source;
+  // Past-chat evidence IDs (M2060) become the numbers of the readable source list under the answer.
+  const memory = new Map(); (memorySources || []).forEach((s, i) => { if (s?.id) memory.set(String(s.id), i + 1); });
+  const hasWeb = (sources || []).length > 0;
+  const hasRefs = new RegExp(CITATION_ID).test(source) || (memory.size && /\bM\d{1,7}\b/.test(source)) || (hasWeb && /\bK\d{1,3}\b/.test(source));
+  if (!hasRefs) return source;
+  const memoryChip = (id) => (memory.has(id) ? `[${memory.get(id)}]` : "");
   // Code (fenced blocks and inline spans) is never rewritten: "()" and aligned spaces are real code.
   return source.split(/(```[\s\S]*?(?:```|$)|`[^`\n]*`)/).map((part, i) => {
     if (i % 2) return part;
     let out = part;
+    if (memory.size) {
+      out = out.replace(/\[((?:M\d{1,7})(?:\s*[,;]\s*M\d{1,7})*)\]/g, (_, ids) => ids.split(/\s*[,;]\s*/).map(memoryChip).join(""));
+      out = out.replace(/(^|[\s(,;])(M\d{1,7})\b/g, (whole, pre, id) => (memory.has(id) ? pre + memoryChip(id) : whole));
+      out = out.replace(/\b(20\d\d-\d\d-\d\d)(?:[T ][\d:.]+(?:[+-]\d\d:\d\d|Z)?)?\b/g, (_, d) => friendlyDate(d));
+    }
+    // Model-invented short web IDs ("[K7]") point at nothing: drop them; the source list stays below.
+    if (hasWeb) out = out.replace(/\s?\[K\d{1,3}\]/g, "").replace(/(^|[\s(,;])K\d{1,3}\b(?=[\s.,;)\]]|$)/g, "$1");
     out = out.replace(new RegExp(`\\[(${CITATION_ID})\\]\\(([^)\\s]+)\\)`, "g"), (_, id, url) => chip(id, url));
     out = out.replace(new RegExp(`\\[(${CITATION_ID})\\](?!\\()`, "g"), (_, id) => chip(id));
     out = out.replace(new RegExp(`(^|[\\s(,;])(${CITATION_ID})\\b`, "g"), (_, pre, id) => pre + chip(id));

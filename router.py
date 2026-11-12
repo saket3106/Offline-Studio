@@ -307,7 +307,7 @@ def route_request(text: str, has_document: bool = False, rag_context: str = "") 
         r"\b(?:what time is it|what is the time(?!\s+(?:difference|differences|zone|zones|complexity|limit|limits|frame|"
         r"span|period|gap|signature|constant|scale|value|needed|required|taken|it takes|cost)\b)|current time|today's date|"
         r"what date is it|what day is it)\b", low))
-    wants_system_info = not classification_only and bool(re.search(r"\b(?:system info|specs?|ram status|how much ram|hardware specs?|pc specs?)\b", low))
+    wants_system_info = not classification_only and bool(re.search(r"\b(?:system info|specs?|ram status|how much (?:free\s+)?(?:ram|vram|memory)|v?ram (?:is )?(?:free|left|available|usage)|vram|gpu (?:memory|usage|status|load)|hardware specs?|pc specs?)\b", low))
     # "What are your capabilities?" is conversation; it injected every tool schema (2,145-token
     # prompt, 2.4 s before the first spoken word in Live Voice).
     wants_agent = not classification_only and bool(re.search(r"\b(?:agent|agentic|autonomous|multi[- ]step|tools?|solve\s+with\s+tools?)\b", low))
@@ -398,7 +398,7 @@ def route_request(text: str, has_document: bool = False, rag_context: str = "") 
             task_logic = None if task_classification_only else analyze_logic(task_text)
             task_low = task_text.casefold()
             task_datetime = bool(re.search(r"\b(?:what time is it|what is the time|current time|today's date|what date is it|what day is it)\b", task_low))
-            task_system_info = bool(re.search(r"\b(?:system info|specs?|ram status|how much ram|hardware specs?|pc specs?)\b", task_low))
+            task_system_info = bool(re.search(r"\b(?:system info|specs?|ram status|how much (?:free\s+)?(?:ram|vram|memory)|v?ram (?:is )?(?:free|left|available|usage)|vram|gpu (?:memory|usage|status|load)|hardware specs?|pc specs?)\b", task_low))
             task_code = bool(re.search(r"\b(?:python|javascript|typescript|c\+\+|java|rust|go|code|function|class|method|script|debug|traceback|exception|bug|syntaxerror|runtimeerror|compile)\b", task_low))
             # An attachment is available to all tasks, but only tasks that
             # actually refer to it should be sent through document retrieval.

@@ -94,3 +94,13 @@ test('code is never rewritten by citation cleanup (real app: "setTimeout(() =>" 
     'See [\\[1\\]](https://example.org/a) and run `main()`:\n\n```python\nmain()\n```');
   assert.equal(linkCitations('Unknown (Kaaaaaaaaaaaaaaaa) then ```\nf()\n```', []), 'Unknown then ```\nf()\n```');
 });
+
+test('past-chat IDs become list numbers, ISO dates read naturally, invented web IDs are dropped', async () => {
+  const { linkCitations, memorySourceLabel, usedMemorySources } = await import('./uiLogic.js');
+  const mem = [{ id: 'M2060', title: 'Capital Of Japan', date: '2026-11-13T03:56:41+05:30', evidenceKind: 'ASSISTANT_CLAIM_UNVERIFIED' }, { id: 'M348', title: 'Geo', date: '2026-10-06', role: 'user' }];
+  assert.equal(linkCitations('Tokyo was named on **2026-10-06** M348 and again [M2060, M348].', [], mem), 'Tokyo was named on **Oct 6, 2026** [2] and again [1][2].');
+  assert.equal(memorySourceLabel(mem[0]), 'Capital Of Japan · Nov 13, 2026 · Assistant said');
+  assert.equal(linkCitations('Apple M2 chips are fast.', [], mem), 'Apple M2 chips are fast.');
+  assert.equal(linkCitations('Python 3.15 is current [K7]. Also K6 says so.', [{ id: 'K52e999c6c9b6128b', url: 'https://a' }]), 'Python 3.15 is current. Also says so.');
+  assert.equal(usedMemorySources({ content: 'see M348 and [M2060, M2004]', metrics: { memory_sources: [...mem, { id: 'M2004' }, { id: 'M9' }] } }).length, 3);
+});

@@ -132,8 +132,34 @@ class SystemInfoTool(BaseTool):
                     lines.append(f"RAM: {avail_gb:.1f} GB available of {total_gb:.1f} GB total ({stat.dwMemoryLoad}% load)")
             except Exception:
                 pass
-
+        lines.extend(gpu_memory_lines())
         return "\n".join(lines)
+
+
+def gpu_memory_lines() -> list[str]:
+    """NVIDIA GPU name and free/total VRAM from nvidia-smi (real app 2026-11-13: VRAM was 'unknown')."""
+    import shutil
+    import subprocess
+    executable = shutil.which("nvidia-smi")
+    if not executable:
+        return []
+    try:
+        result = subprocess.run([executable, "--query-gpu=name,memory.free,memory.total,utilization.gpu", "--format=csv,noheader,nounits"],
+                                capture_output=True, text=True, timeout=3, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    except Exception:
+        return []
+    lines = []
+    for row in (result.stdout or "").splitlines():
+        parts = [p.strip() for p in row.split(",")]
+        if len(parts) < 3:
+            continue
+        try:
+            free, total = float(parts[1]) / 1024, float(parts[2]) / 1024
+        except ValueError:
+            continue
+        load = f", {parts[3]}% GPU load" if len(parts) > 3 and parts[3].isdigit() else ""
+        lines.append(f"GPU: {parts[0]} — VRAM {free:.1f} GB free of {total:.1f} GB{load} (the local AI model uses part of this)")
+    return lines
 
 
 class FileSearchTool(BaseTool):
