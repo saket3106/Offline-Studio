@@ -484,3 +484,12 @@ body { background: var(--bg-canvas); color: var(--text-primary); }
 .task-detail .assistant-card.in-tray { border: 0; background: transparent; padding: 2px 0 0; animation: none; }
 .task-detail .assistant-run { margin: 0; }
 @media (prefers-reduced-motion: reduce) { .task-panel, .task-tray-button.needs-you .task-tray-badge { animation: none; } }
+
+/* Image result toolbar: size on the left, quiet icon actions on the right (tooltips carry the words). */
+.image-result-toolbar { justify-content: space-between; flex-wrap: nowrap; padding: 8px 2px 4px; }
+.image-actions-group { display: flex; gap: 2px; margin-left: auto; }
+.image-action-btn.icon-only { width: 32px; min-height: 32px; height: 32px; padding: 0; border-color: transparent; background: transparent; color: var(--text-secondary); border-radius: 8px; }
+.image-action-btn.icon-only:hover { background: var(--bg-surface-2); color: var(--text-primary); border-color: transparent; }
+.image-action-btn.icon-only:focus-visible { outline: 2px solid var(--border-focus); outline-offset: 1px; }
+.image-file-dimensions { font-size: 12px; color: var(--text-muted); }
+.source-index { display: inline-grid; place-items: center; min-width: 18px; height: 18px; margin-right: 8px; border-radius: 6px; font-size: 11px; font-weight: 600; background: var(--bg-surface-2); color: var(--text-secondary); }

@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { AssistantCards } from "./assistantCards.jsx";
 import "./assistantWorkspace.css";
-import { ShieldAlert, ScrollText, Play, SkipBack, SkipForward, Volume1, Volume2, VolumeX, SunDim, Sun, Camera, FolderDown, Settings, BatteryCharging, Mic, Square } from "lucide-react";
+import { ShieldAlert, Play, SkipBack, SkipForward, Volume1, Volume2, VolumeX, SunDim, Sun, Camera, FolderDown, Settings, BatteryCharging, Mic, Square } from "lucide-react";
 
 // Assistant workspace ("Jarvis"): one command box that controls this PC through allowlisted
 // tools. Everyday actions can run instantly; anything disruptive waits for Allow. Runs arrive
@@ -31,19 +31,6 @@ const SUGGESTIONS = ["I feel like playing GTA 5", "Open Spotify and set the volu
 const STATUS_TEXT = { pending: "Queued", awaiting: "Needs your OK", running: "Working…", done: "Done", error: "Failed", skipped: "Skipped" };
 
 const RISK_TEXT = { confirm: "Changes something on this PC", high: "Hard to undo", low: "Everyday action" };
-function duration(ms) { return typeof ms === "number" ? (ms < 1000 ? `${ms} ms` : `${(ms / 1000).toFixed(1)} s`) : ""; }
-
-/** Plain-text execution log: what was planned, each tool call with its arguments, result and time. */
-export function runLog(run) {
-  const lines = [];
-  if (run.route) lines.push(`plan  ${run.route === "model" ? "local model" : "instant rules"}${typeof run.planMs === "number" ? ` · ${duration(run.planMs)}` : ""}`);
-  (run.steps || []).forEach((s, i) => {
-    const args = Object.entries(s.args || {}).filter(([, v]) => v !== "" && v != null).map(([k, v]) => `${k}=${JSON.stringify(v)}`).join(" ");
-    lines.push(`${String(i + 1).padStart(2, "0")}  ${s.tool}(${args})  ${s.status}${s.decision ? ` [${s.decision}]` : ""}${s.ms != null ? ` · ${duration(s.ms)}` : ""}${s.message ? `  → ${s.message}` : ""}`);
-  });
-  if (typeof run.totalMs === "number") lines.push(`total ${duration(run.totalMs)} · ${run.status}`);
-  return lines.join("\n");
-}
 
 function argsText(args) {
   const values = Object.entries(args || {}).filter(([, v]) => v !== "" && v !== null && v !== undefined).map(([k, v]) => (k === "request" ? `“${v}”` : String(v)));
@@ -54,7 +41,7 @@ export function RunCard({ run, onDecide, onCancel, onOpenFile }) {
   const active = ["planning", "running", "awaiting"].includes(run.status);
   return (
     <article className={`assistant-run is-${run.status}`} aria-label={`Command: ${run.request}`}>
-      <header className="assistant-run-head" title={[run.route === "model" ? "Planned by your local model" : run.route === "rules" ? "Recognized instantly" : "", typeof run.totalMs === "number" ? `${(run.totalMs / 1000).toFixed(1)} s` : ""].filter(Boolean).join(" · ")}>
+      <header className="assistant-run-head">
         <p className="assistant-run-request">{run.request}</p>
         {active && <button className="assistant-secondary assistant-small" onClick={() => onCancel(run.id)}>Stop</button>}
       </header>
@@ -66,7 +53,7 @@ export function RunCard({ run, onDecide, onCancel, onOpenFile }) {
               <span className="assistant-step-dot" aria-hidden="true"/>
               <div className="assistant-step-body">
                 {["done", "error"].includes(step.status) && step.message
-                  ? <span className={`assistant-step-result${step.status === "error" ? " is-error" : ""}`}>{step.message}{step.ms != null && <span className="assistant-step-time"> · {duration(step.ms)}</span>}</span>
+                  ? <span className={`assistant-step-result${step.status === "error" ? " is-error" : ""}`}>{step.message}</span>
                   : <>
                       <strong>{TOOL_LABELS[step.tool] || step.tool}{argsText(step.args) ? <span className="assistant-step-args"> · {argsText(step.args)}</span> : null}</strong>
                       <span className="assistant-step-state">{STATUS_TEXT[step.status] || ""}</span>
@@ -92,12 +79,6 @@ export function RunCard({ run, onDecide, onCancel, onOpenFile }) {
       )}
       {run.reply && !run.steps?.some((s) => s.message && run.reply.includes(s.message)) && <p className="assistant-run-reply">{run.reply}</p>}
       {run.error && <p className="assistant-error" role="alert">{run.error}</p>}
-      {!!run.steps?.length && !active && (
-        <details className="assistant-log">
-          <summary><ScrollText size={13} aria-hidden="true"/> Execution log{typeof run.totalMs === "number" ? ` · ${duration(run.totalMs)}` : ""}</summary>
-          <pre tabIndex={0} aria-label="Execution log">{runLog(run)}</pre>
-        </details>
-      )}
     </article>
   );
 }

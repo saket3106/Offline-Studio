@@ -1,5 +1,5 @@
 import {createDesktopAdapter,desktopCall} from "./dataAccess.js";
-import {collapseDraftChats,formatModelName,linkCitations,shouldShowSources,usedMemorySources} from "./uiLogic.js";
+import {collapseDraftChats,formatModelName,linkCitations,shouldShowSources,usedMemorySources,memorySourceLabel} from "./uiLogic.js";
 import {useUIState,useVirtualGrid,applyLocalDisplay,readUI,writeUI} from "./uiState.js";
 import {ResponseDrawer,DiagnosticValue,SourceChip,LocalDisplayPreferences,ThemeSegment,PanelResizeHandle,AboutDialog,VirtualChatList} from "./upgrade.jsx";
 import React, { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -1569,15 +1569,10 @@ function ImageResultCard({ message, bridge, onOpenLightbox, canRegenerate, onPre
 
                 <button type="button" className="overlay-btn" title="View Fullscreen" onClick={(e) => { e.stopPropagation(); onOpenLightbox?.(path, imageSizes[path]?.label || ""); }}>
 
-                  <Maximize2 size={15} /> <span>Inspect</span>
+                  <Maximize2 size={15} /> <span>View</span>
 
                 </button>
 
-                <button type="button" className="overlay-btn" title="Copy image bitmap" onClick={(e) => handleCopyImage(path, e)}>
-
-                  {copiedPath === path ? <Check size={15} className="text-success" /> : <Copy size={15} />} <span>{copiedPath === path ? "Copied" : "Copy"}</span>
-
-                </button>
 
               </div>
 
@@ -1586,55 +1581,14 @@ function ImageResultCard({ message, bridge, onOpenLightbox, canRegenerate, onPre
 
 
             <div className="image-result-toolbar">
-
-              <span className="image-filename" title={path}>{path.split(/[\\/]/).pop()}</span>
-
+              {imageSizes[path] ? <span className="image-file-dimensions" aria-label="Image size">{imageSizes[path].label}</span> : <span/>}
               <div className="image-actions-group">
-
-                <button type="button" className="image-action-btn" title="Copy Image to Clipboard" onClick={(e) => handleCopyImage(path, e)}>
-
-                  {copiedPath === path ? <Check size={13} className="text-success" /> : <Copy size={13} />}
-
-                  <span>{copiedPath === path ? "Copied" : "Copy Image"}</span>
-
-                </button>
-
-                <button type="button" className="image-action-btn" title="Save As…" onClick={(e) => handleSave(path, e)}>
-
-                  <Download size={13} />
-
-                  <span>Save As</span>
-
-                </button>
-
-                <button type="button" className="image-action-btn" title="Show in Folder" onClick={(e) => handleReveal(path, e)}>
-
-                  <FolderOpen size={13} />
-
-                  <span>Open Folder</span>
-
-                </button>
-
-                <button type="button" className="image-action-btn" title="Create variation" onClick={() => onPrefillPrompt?.(`Create a variation of this image with varied composition and lighting: ${message.userPrompt || message.prompt || ""}`, path)}>
-
-                  <SlidersHorizontal size={13} />
-
-                  <span>Create Variation</span>
-
-                </button>
-
-                {canRegenerate && <button type="button" className="image-action-btn" title="Regenerate image" onClick={()=>bridge?.retryLastMessage?.()}><RotateCcw size={13}/><span>Regenerate</span></button>}
-
-                <button type="button" className="image-action-btn" title="Expand Fullscreen" aria-label="View full-resolution image" onClick={(e) => { e.stopPropagation(); onOpenLightbox?.(path, imageSizes[path]?.label || ""); }}>
-
-                  <Maximize2 size={13} />
-
-                </button>
-
+                <button type="button" className="image-action-btn icon-only" title={copiedPath === path ? "Copied" : "Copy image"} aria-label="Copy image" onClick={(e) => handleCopyImage(path, e)}>{copiedPath === path ? <Check size={15} className="text-success" /> : <Copy size={15} />}</button>
+                <button type="button" className="image-action-btn icon-only" title="Save as…" aria-label="Save as" onClick={(e) => handleSave(path, e)}><Download size={15} /></button>
+                <button type="button" className="image-action-btn icon-only" title="Show in folder" aria-label="Show in folder" onClick={(e) => handleReveal(path, e)}><FolderOpen size={15} /></button>
+                <button type="button" className="image-action-btn icon-only" title="Create a variation" aria-label="Create a variation" onClick={() => onPrefillPrompt?.(`Create a variation of this image with varied composition and lighting: ${message.userPrompt || message.prompt || ""}`, path)}><SlidersHorizontal size={15} /></button>
+                {canRegenerate && <button type="button" className="image-action-btn icon-only" title="Regenerate" aria-label="Regenerate image" onClick={()=>bridge?.retryLastMessage?.()}><RotateCcw size={15}/></button>}
               </div>
-
-              {imageSizes[path] && <span className="image-file-dimensions" aria-label="Actual image dimensions">{imageSizes[path].label} · saved image</span>}
-
             </div>
 
           </div>
@@ -1661,7 +1615,7 @@ function ImageResultCard({ message, bridge, onOpenLightbox, canRegenerate, onPre
 
               <Info size={13} />
 
-              <span>Generation details</span>
+              <span>Prompt & details</span>
 
             </div>
 
@@ -1671,20 +1625,7 @@ function ImageResultCard({ message, bridge, onOpenLightbox, canRegenerate, onPre
 
           {promptOpen && (
 
-            <div className="prompt-accordion-body">{dims && <p className="image-original-request-text">{dims} · {imageFormat}{message.metrics?.upscaled ? " · Upscaled" : ""}{message.metrics?.operation_route ? ` · Route: ${message.metrics.operation_route}` : ""}</p>}
-
-              {message.metrics?.operation_route && (
-
-                <p className="image-original-request-text"><span>Operation Route</span>{message.metrics.operation_route} {message.metrics.diffusion_steps != null ? `(${message.metrics.diffusion_steps} diffusion steps)` : ""}</p>
-
-              )}
-
-              {message.metrics?.image_edit_method && (
-
-                <p className="image-original-request-text"><span>Method</span>{message.metrics.image_edit_method}</p>
-
-              )}
-
+            <div className="prompt-accordion-body">{dims && <p className="image-original-request-text">{dims} · {imageFormat}{message.metrics?.upscaled ? " · Upscaled" : ""}</p>}
               {message.userPrompt && <p className="image-original-request-text"><span>Original request</span>{message.userPrompt}</p>}
 
               <p className="prompt-text">{promptText}</p>
@@ -1693,7 +1634,7 @@ function ImageResultCard({ message, bridge, onOpenLightbox, canRegenerate, onPre
 
                 {promptCopied ? <Check size={13} /> : <Copy size={13} />}
 
-                <span>{promptCopied ? "Copied" : "Copy Prompt"}</span>
+                <span>{promptCopied ? "Copied" : "Copy prompt"}</span>
 
               </button>
 
@@ -3596,7 +3537,7 @@ const Message = React.memo(function Message({ message: sourceMessage, bridge, vo
 
         ? <pre className="raw-response-text">{stripUiControlArtifacts(message.raw_content || responseText)}</pre>
 
-        : <div className={`markdown assistant-markdown ${message.streaming ? "streaming-active" : ""}`}><AssistantMarkdown content={linkCitations(responseText,(message.intelligence||message.metrics?.intelligence)?.sources)} bridge={bridge} /></div>)}
+        : <div className={`markdown assistant-markdown ${message.streaming ? "streaming-active" : ""}`}><AssistantMarkdown content={linkCitations(responseText,(message.intelligence||message.metrics?.intelligence)?.sources,usedMemorySources(message))} bridge={bridge} /></div>)}
 
       {assistant && !message.streaming && !message.status && message.metrics?.response_truncated_by_length && <p className="response-footnote" role="status">Stopped at the length limit. <button type="button" className="text-action" onClick={() => onPrefillPrompt?.("Continue from where you stopped.")}>Continue</button></p>}
       {assistant && !message.streaming && !message.status && message.metrics?.stopped_by_user && <div className="stopped-badge" role="status"><span className="stopped-dot" aria-hidden="true"/>Response stopped<button type="button" className="text-action" onClick={() => onPrefillPrompt?.("Continue from where you stopped.")}>Continue generation</button><button type="button" className="text-action" onClick={() => window.dispatchEvent(new CustomEvent("studio:branch-from", { detail: { messageId: message.id } }))}>Branch from here</button></div>}
@@ -3643,7 +3584,7 @@ const Message = React.memo(function Message({ message: sourceMessage, bridge, vo
       {assistant && message.metrics?.agent_traces?.length > 0 && (
         <AgentExecutionTraceView traces={message.metrics.agent_traces} />
       )}
-      {assistant && shouldShowSources(message) && <SourceChip count={usedMemorySources(message).length}><small>{message.metrics.memory_coverage?.coverageComplete?'Retrieved set complete':'Selected evidence; history coverage may be partial'}</small>{usedMemorySources(message).slice(0,30).map(source=><button key={`${source.id}-${source.chatId}`} onClick={()=>bridge?.navigateMemorySource?.(source.chatId,source.messageId)}>{source.id} · {source.title} · {source.date} · {source.evidenceKind}</button>)}</SourceChip>}
+      {assistant && shouldShowSources(message) && <SourceChip count={usedMemorySources(message).length}><small>{message.metrics.memory_coverage?.coverageComplete?'From your past chats':'From your past chats (some may not be shown)'}</small>{usedMemorySources(message).slice(0,30).map((source,index)=><button key={`${source.id}-${source.chatId}`} title="Open this message" onClick={()=>bridge?.navigateMemorySource?.(source.chatId,source.messageId)}><span className="source-index">{index+1}</span>{memorySourceLabel(source)}</button>)}</SourceChip>}
 
       {assistant && speechError && <p className="speech-error" role="alert">{speechError}</p>}
 
@@ -3691,7 +3632,7 @@ const Message = React.memo(function Message({ message: sourceMessage, bridge, vo
 
       {assistant && isImage && (
 
-        <div className="message-actions image-meta-actions"><button type="button" title="Read aloud offline" aria-label="Read aloud offline" onClick={readAloud}><Volume2 size={15}/></button>
+        <div className="message-actions image-meta-actions">
 
           <div className="message-meta-info">
 
@@ -3703,7 +3644,7 @@ const Message = React.memo(function Message({ message: sourceMessage, bridge, vo
 
       )}
 
-      {assistant && isImage && message.metrics?.image_performance && <details className="response-details"><summary>Image performance</summary><dl>{Object.entries(message.metrics.image_performance.stages||{}).filter(([,v])=>v!=null).map(([k,v])=><div key={k}><dt>{k.toLowerCase().replaceAll('_',' ')}</dt><dd>{Number(v).toLocaleString()} {k.endsWith('_MS')?'ms':''}</dd></div>)}</dl><small>Stage times can overlap. Unavailable backend measurements are omitted.</small></details>}
+
 
     </div>
 
@@ -3723,11 +3664,11 @@ function formatDuration(seconds) {
 
   const remainder = safe % 60;
 
-  if (hours) return `${hours}h ${String(minutes).padStart(2, "0")}m ${String(remainder).padStart(2, "0")}sec`;
+  if (hours) return `${hours}h ${String(minutes).padStart(2, "0")}m`;
 
-  if (minutes) return `${minutes}m ${String(remainder).padStart(2, "0")}sec`;
+  if (minutes) return `${minutes}m ${String(remainder).padStart(2, "0")}s`;
 
-  return `${remainder}sec`;
+  return `${remainder}s`;
 
 }
 
