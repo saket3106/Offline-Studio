@@ -1010,7 +1010,7 @@ class AgentRuntime:
                         action_counts[identity]=action_counts.get(identity,0)+1
                         if action_counts[identity]>2:raise TimeoutError('Agent repeated-action budget exhausted; inspect existing observations instead of repeating the same operation.')
                         self.emit('REQUESTING_TOOL','Validating '+tool,tool)
-                        approved=False;artifact_id=None
+                        approved=False;artifact_id=None;declined=False
                         if tool=='run_python_tests':
                             matching_plan=any(o['tool']=='prepare_python_tests' and o.get('result',{}).get('prepared') is True and o['result'].get('testPath')==args.get('test_path') and o['result'].get('planSha256')==args.get('plan_sha256') for o in observations)
                             try:
@@ -1034,8 +1034,13 @@ class AgentRuntime:
                         elif risk and (risk['tier']=='risky' or self.autonomy=='always_ask'):
                             preview={'target':'authorized folder','effects':'Run a command in the authorized folder with your account permissions','command':args.get('command',''),'risk':risk['tier'],'reasons':risk['reasons'],'timeoutSeconds':args.get('timeout_seconds','120')}
                             def approval_event(request):self.emit('AWAITING_APPROVAL','Waiting for your approval to run a command',tool,approval=request)
-                            args=await asyncio.to_thread(self.broker.request,self.id,tool,args,preview,approval_event,self.cancel_event,min(90,max(.01,deadline-time.monotonic())))
-                            approved=True
+                            try:
+                                args=await asyncio.to_thread(self.broker.request,self.id,tool,args,preview,approval_event,self.cancel_event,min(90,max(.01,deadline-time.monotonic())))
+                                approved=True
+                            except PermissionError:
+                                # A 'No' is an answer, not a crash: the step is skipped and the model is told why.
+                                if self.cancel_event.is_set():raise
+                                declined=True
                         elif risk:approved=True
                         elif tool in APPROVAL_TOOLS and self.autonomy=='risky_only' and tool in AUTO_APPROVED_TOOLS and self.workspace_authorized:
                             preview=await asyncio.to_thread(previews.preview,tool,args)
@@ -1045,8 +1050,13 @@ class AgentRuntime:
                             if tool=='save_research':preview=self.intelligence.preview(args)
                             elif tool!='run_python_tests':preview=await asyncio.to_thread(self.specialists.preview_document,args) if tool=='create_workspace_document' else await asyncio.to_thread(previews.preview,tool,args)
                             def approval_event(request):self.emit('AWAITING_APPROVAL','Waiting for your trusted-code execution approval' if tool in EXECUTION_TOOLS else 'Waiting for your file-operation approval',tool,approval=request)
-                            args=await asyncio.to_thread(self.broker.request,self.id,tool,args,preview,approval_event,self.cancel_event,min(90,max(.01,deadline-time.monotonic())))
-                            approved=True
+                            try:
+                                args=await asyncio.to_thread(self.broker.request,self.id,tool,args,preview,approval_event,self.cancel_event,min(90,max(.01,deadline-time.monotonic())))
+                                approved=True
+                            except PermissionError:
+                                # A 'No' is an answer, not a crash: the step is skipped and the model is told why.
+                                if self.cancel_event.is_set():raise
+                                declined=True
                         self.check(deadline)
                         if not registry.is_tool_enabled(tool):raise PermissionError('This tool was disabled before dispatch; no operation was performed.')
                         self.emit('EXECUTING_TOOL','Running '+tool,tool)
@@ -1056,7 +1066,8 @@ class AgentRuntime:
                             artifact_id=journal.prepare(self.id,self.chat,tool,args,previews,expected_data=self.specialists.document_bytes(args) if tool=='create_workspace_document' else None)
                         try:
                             self._tool_t0 = time.perf_counter()
-                            if tool=='run_command':
+                            if declined:raise PermissionError('You declined this step, so it was not run. Do not ask for it again; continue without it or say what is left for the user to do.')
+                            elif tool=='run_command':
                                 stop=types.SimpleNamespace(is_set=lambda:self.cancel_event.is_set() or time.monotonic()>=deadline-2)
                                 value=await asyncio.to_thread(run_workspace_command,self.root,args,stop,self.protected,risk)
                             elif tool=='search_conversation_history':

@@ -86,6 +86,11 @@ class AgentLoopTests(unittest.TestCase):
         self.assertEqual(len(self.asks(events)), 1)
         self.assertEqual(self.asks(events)[0]['approval']['preview']['risk'], 'risky')
         self.assertTrue((self.root / 'calculator.py').exists())
+        # A "No" is an answer: the task finishes with the model's reply instead of "Agent stopped".
+        self.assertNotEqual(runtime.state, 'FAILED', answer)
+        self.assertIn('declined', answer)
+        outputs = [t['output'] for t in runtime.traces if t['tool'] == 'run_command']
+        self.assertIn('You declined this step', outputs[0]['error'])
 
     def test_risky_command_runs_after_a_yes(self):
         actions = [{'tool': 'run_command', 'arguments': {'command': 'del calculator.py'}},
