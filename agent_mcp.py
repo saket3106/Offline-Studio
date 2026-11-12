@@ -98,8 +98,8 @@ def capability_catalog(vision=None):
         visual=name in {'inspect_image','search_images'}
         result[name]={'id':name,'provider':'application' if name in HOST_TOOLS else 'stdio MCP',
             'inputSchema':{'type':'object','properties':{k:{'type':'string','description':v} for k,v in {**fields,**TOOL_OPTIONAL.get(name,{})}.items()},'required':list(fields),'additionalProperties':False},
-            'outputSchema':{'type':'object'},'permission':'approve exact trusted code execution; NOT sandboxed' if name in EXECUTION_TOOLS else 'approve exact file operation' if name in WRITE_TOOLS else 'authorized source read',
-            'sideEffect':'approved code runs with user permissions' if name in EXECUTION_TOOLS else 'approved file operation' if name in WRITE_TOOLS else 'read only',
+            'outputSchema':{'type':'object'},'permission':'reading, testing and building run directly; risky commands ask; system commands are refused' if name=='run_command' else 'approve exact trusted code execution; NOT sandboxed' if name in EXECUTION_TOOLS else 'approve exact file operation' if name in WRITE_TOOLS else 'authorized source read',
+            'sideEffect':'runs a command in the authorized folder with your account permissions' if name=='run_command' else 'approved code runs with user permissions' if name in EXECUTION_TOOLS else 'approved file operation' if name in WRITE_TOOLS else 'read only',
             'availability':('available' if vision and vision.get('visionAvailable') else 'unavailable') if visual else 'available',
             'verification':'not verified in this session','cancellable':True,'bounded':True,
             'resourceClass':'sequential vision then selected text model' if visual else 'bounded local operation',

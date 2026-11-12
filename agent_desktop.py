@@ -97,7 +97,7 @@ class DesktopAgentController(QObject):
         return {'selectedModel':str(selected),'toolCounts':counts,'available':sdk_ready(),'sdkVersion':SDK_VERSION,'workspace':self.root,'active':self.worker is not None,
                 'capabilityCatalog':catalog,'intelligence':intelligence_state,
                 'capabilities':{'transport':'stdio','planner':'bounded local-model JSON actions; acceptance is model-specific',
-                                'fileWrites':'new approved copies only','shell':False,'arbitraryPython':False,'networkTools':web_enabled,
+                                'fileWrites':'recoverable edits inside the authorized folder; deletes and renames ask','shell':'authorized folder; risky commands ask','arbitraryPython':False,'networkTools':web_enabled,
                                 'nativeImageAgentTools':bool(vision.get('visionAvailable')),'nativeVoiceAgentTools':False},
                 'sdkStartupMs':agent_mcp.SDK_STARTUP_MS,
                 'reason':agent_mcp.SDK_STARTUP_ERROR or ('' if sdk_ready() else f'Agent Mode needs the reviewed mcp=={SDK_VERSION} dependency set in this build. Ordinary chat remains available.')}
