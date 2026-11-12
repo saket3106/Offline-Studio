@@ -51,7 +51,7 @@ import {VoiceBar,VoiceInputMeter} from "./VoiceSession.jsx";
 import {ArtifactPane,openArtifact,canPreview} from "./ArtifactPane.jsx";
 import {startBargeInMonitor,smoothLiveState,PcmCarry} from "./bargeIn.js";
 import {createSpeechOutput} from "./speechOutput.js";
-import {AssistantCards,mergeAssistantCard,EmailSetup} from "./assistantCards.jsx";
+import {AssistantCards,mergeAssistantCard,EmailSetup,TaskTray} from "./assistantCards.jsx";
 import {AssistantWorkspace,RunCard,mergeRun} from "./assistantWorkspace.jsx";
 import {ChatBulkBar,ChatRenameInput} from "./sidebarControls.jsx";
 
@@ -6852,7 +6852,7 @@ function App() {
           {activeView!=="chat"?<span className="workspace-title">{({library:"Library",documents:"Documents",projects:"Projects",studio:"Image Studio",models:"Models"})[activeView]}</span>:messages.length>0&&<div className="context-title" title={chats.find(c=>c.id===chatId)?.title||"Chat"}><span>{chats.find(c=>c.id===chatId)?.title||"Chat"}</span></div>}
           {activeView==="chat"&&<ModelSelector modelHealth={modelHealth} currentChat={chatId} bridge={bridge} busy={busy||voiceMode} onRefresh={refreshModelHealth} onOpenChat={loadChat} onOpenSettings={()=>openSettings("Chat")}/>}
         </div>
-        <div className="topbar-right"><HeaderTelemetry modelHealth={modelHealth} busy={busy} status={status} elapsedSeconds={elapsedSeconds} messages={messages} voiceMode={voiceMode} onResources={()=>openSettings("Model Status")} onUnload={async()=>{const r=parse(await call(bridge,"unloadModels"),{});if(!r.ok)throw new Error(r.error||"Unload failed");refreshModelHealth?.();}}/><IconButton title="Search commands" onClick={()=>setCommandOpen(true)}><Search size={18}/></IconButton><IconButton title={theme==="dark"?"Switch to light theme":"Switch to dark theme"} onClick={handleTheme}>{theme==="dark"?<Sun size={18}/>:<Moon size={18}/>}</IconButton><IconButton title="Workspace context" aria-expanded={inspectorOpen} onClick={()=>setInspectorOpen(v=>!v)}><SlidersHorizontal size={18}/></IconButton><WorkspaceMenu label="Workspace actions" items={[
+        <div className="topbar-right"><HeaderTelemetry modelHealth={modelHealth} busy={busy} status={status} elapsedSeconds={elapsedSeconds} messages={messages} voiceMode={voiceMode} onResources={()=>openSettings("Model Status")} onUnload={async()=>{const r=parse(await call(bridge,"unloadModels"),{});if(!r.ok)throw new Error(r.error||"Unload failed");refreshModelHealth?.();}}/><TaskTray cards={assistantCards} runs={assistantRuns.filter(r => r.source === "chat" || r.source === "voice").slice(0, 10)} renderRun={run => <RunCard run={run} onDecide={(runId, index, allow) => call(bridge, "assistantDecide", runId, index, !!allow)} onCancel={runId => call(bridge, "assistantStop", runId)} onOpenFile={async path => { const r = parse(await call(bridge, "assistantOpenFile", path), {}); setStatus(r?.ok ? r.message : (r?.error || "Could not open that file.")); }}/>} onExecute={(id, overrides) => { setAssistantCards(cards => mergeAssistantCard(cards, {id, status: "running", error: ""})); call(bridge, "assistantExecute", id, JSON.stringify(overrides || {})); }} onCancel={async id => { const r = parse(await call(bridge, "assistantCancel", id), {}); setAssistantCards(cards => r?.card ? mergeAssistantCard(cards, r.card) : cards.filter(c => c.id !== id)); }} onDismiss={id => setAssistantCards(cards => cards.filter(c => c.id !== id))} onHideToast={id => setAssistantCards(cards => cards.map(c => c.id === id ? {...c, toastHidden: true} : c))} onSaveEmail={async data => parse(await call(bridge, "saveAssistantSettings", JSON.stringify(data)), {})} onStopRun={runId => call(bridge, "assistantStop", runId)} onDismissRun={runId => setAssistantRuns(runs => runs.filter(r => r.id !== runId))}/><IconButton title="Search commands" onClick={()=>setCommandOpen(true)}><Search size={18}/></IconButton><IconButton title={theme==="dark"?"Switch to light theme":"Switch to dark theme"} onClick={handleTheme}>{theme==="dark"?<Sun size={18}/>:<Moon size={18}/>}</IconButton><IconButton title="Workspace context" aria-expanded={inspectorOpen} onClick={()=>setInspectorOpen(v=>!v)}><SlidersHorizontal size={18}/></IconButton><WorkspaceMenu label="Workspace actions" items={[
           {id:"export-chat",label:"Export conversation",Icon:Download,hint:"Ctrl E",disabled:!chatId||!messages.length,run:exportConversation},
           {id:"appearance",label:"Appearance",Icon:Sun,run:()=>openSettings("Appearance")},
           {id:"about",label:"About Offline Studio",Icon:Info,run:()=>setAboutOpen(true)},
@@ -6947,15 +6947,6 @@ function App() {
             </>
           )}
           {!messages.length&&(modelHealth.modelSelectionState==="missing-model"||modelHealth.loadState==="missing-model")&&<p className="chat-model-hint">Choose a compatible local model to begin. <button onClick={()=>openSettings("Model Manager")}>Choose model</button></p>}
-          {(() => { const recent = assistantRuns.filter(r => (r.source === "chat" || r.source === "voice") && (["planning", "running", "awaiting"].includes(r.status) || Date.now() / 1000 - (r.startedAt || 0) < 90)).slice(0, 2);
-            return recent.length ? <div className="assistant-cards" aria-label="Assistant actions">{recent.map(run => <RunCard key={run.id} run={run}
-              onDecide={(runId, index, allow) => call(bridge, "assistantDecide", runId, index, !!allow)} onCancel={runId => call(bridge, "assistantStop", runId)}
-              onOpenFile={async path => { const r = parse(await call(bridge, "assistantOpenFile", path), {}); setStatus(r?.ok ? r.message : (r?.error || "Could not open that file.")); }}/>)}</div> : null; })()}
-          <AssistantCards cards={assistantCards}
-            onExecute={(id, overrides) => { setAssistantCards(cards => mergeAssistantCard(cards, {id, status: "running", error: ""})); call(bridge, "assistantExecute", id, JSON.stringify(overrides || {})); }}
-            onCancel={async id => { const r = parse(await call(bridge, "assistantCancel", id), {}); setAssistantCards(cards => r?.card ? mergeAssistantCard(cards, r.card) : cards.filter(c => c.id !== id)); }}
-            onDismiss={id => setAssistantCards(cards => cards.filter(c => c.id !== id))}
-            onSaveEmail={async data => parse(await call(bridge, "saveAssistantSettings", JSON.stringify(data)), {})}/>
           <Composer key={chatId||"new"} {...composerProps}/>
         </div>
       </section>}

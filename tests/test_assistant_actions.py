@@ -36,6 +36,15 @@ class Detect(unittest.TestCase):
         self.assertIsNone(aa.detect("send a mail to bob@x.org saying hi")["sendAt"])
         self.assertIsNotNone(aa.detect("email bob@x.org about lunch, send it in 10 minutes")["sendAt"])
 
+    def test_writing_an_email_with_nothing_to_send_is_a_chat_answer(self):
+        # Real app 2026-11-13: "Write a short, polite email to my landlord…" opened a big send card.
+        for text in ("Write a short, polite email to my landlord asking to fix a leaking kitchen tap this week.",
+                     "draft an email to my boss asking for leave", "compose a mail to HR regarding salary"):
+            self.assertIsNone(aa.detect(text), text)
+        for text in ("send an email to my boss asking for leave", "email John about the meeting",
+                     "write an email to my landlord and send it tomorrow at 9 am"):
+            self.assertEqual(aa.detect(text)["kind"], "email", text)
+
     def test_email_to_several_people_keeps_every_address(self):
         got = aa.detect("Send a promotional offer email to amit@example.com, priya@example.com and rahul@example.com about our Diwali discount")
         self.assertEqual(got["to"], "amit@example.com, priya@example.com, rahul@example.com")

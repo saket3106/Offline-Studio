@@ -712,6 +712,12 @@ def detect(text: str) -> dict | None:
             unquoted = re.sub(r"[\"“][^\"”]*[\"”]", " ", t)
             clock = re.search(r"\b(?:at|by)\s+\d{1,2}(?::\d{2})?\s*(?:am|pm)\b(?:\s+(?:today|tomorrow))?", unquoted, re.I)
             when = parse_when(clock.group(0)) if clock else None
+        # "Write a polite email to my landlord about …" with no address and nothing to send or schedule
+        # is a writing request: the chat writes it (copyable, editable), like an online assistant.
+        # Sending stays a task: an address, "send/shoot/mail …", or a send time.
+        if not when and not email_recipients(t) and not re.search(r"\b(?:send|shoot|deliver|schedule)\b", t, re.I) \
+                and not re.match(_REQUEST_PREFIX + r"(?:e-?mail|mail)\b", t, re.I):
+            return None
         about = re.search(r"\b(?:about|regarding|saying|that says|telling (?:him|her|them))\s+(.+?)(?:\s+(?:at|on|tomorrow|tonight|in\s+\d)\b|[.?!]?$)", t, re.I)
         topic = re.sub(r"\s+and\s+(?:send|schedule|mail|email|deliver)\b.*$", "", about.group(1), flags=re.I) if about else ""
         return {"kind": "email", "to": email_recipients(t), "topic": topic, "sendAt": when.timestamp() if when else None, "request": t}

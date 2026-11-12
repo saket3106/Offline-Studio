@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { Rocket, Zap, Mail, MessageCircle, X } from "lucide-react";
+import { Rocket, Zap, Mail, MessageCircle, X, ListChecks, ChevronDown } from "lucide-react";
 
 // Local assistant action cards: preview → Confirm / Cancel. Nothing runs on this PC until the
 // user confirms here or says "yes" in Live Voice. Cards come from bridge.assistantPlan and are
@@ -16,7 +16,7 @@ const toLocalInput = (seconds) => {
 export function mergeAssistantCard(cards, card) {
   if (!card?.id) return cards;
   const index = cards.findIndex((c) => c.id === card.id);
-  if (index < 0) return [...cards, card].slice(-4);
+  if (index < 0) return [...cards, { ...card, createdAt: card.createdAt || Date.now() }].slice(-20);
   const next = cards.slice(); next[index] = { ...cards[index], ...card }; return next;
 }
 
@@ -58,14 +58,14 @@ export function EmailSetup({ onSave, account, compact = false }) {
   );
 }
 
-function AssistantCard({ card, onExecute, onCancel, onDismiss, onSaveEmail }) {
+function AssistantCard({ card, onExecute, onCancel, onDismiss, onSaveEmail, inTray = false }) {
   const [to, setTo] = useState(card.to || ""); const [subject, setSubject] = useState(card.subject || "");
   const [body, setBody] = useState(card.body || ""); const [when, setWhen] = useState(toLocalInput(card.sendAt));
   const [choice, setChoice] = useState(0); const [usePower, setUsePower] = useState(true);
   const [configured, setConfigured] = useState(!!card.configured);
   const [phone, setPhone] = useState(card.phone || ""); const [text, setText] = useState(card.text || "");
   useEffect(() => { if (card.status === "awaiting" && card.kind === "email") { setSubject(card.subject || ""); setBody(card.body || ""); setTo((v) => v || card.to || ""); } }, [card.status, card.subject, card.body]);
-  useEffect(() => { if (["done", "cancelled"].includes(card.status)) { const t = setTimeout(() => onDismiss(card.id), card.status === "done" ? 8000 : 2500); return () => clearTimeout(t); } }, [card.status]);
+  useEffect(() => { if (!inTray && ["done", "cancelled"].includes(card.status)) { const t = setTimeout(() => onDismiss(card.id), card.status === "done" ? 8000 : 2500); return () => clearTimeout(t); } }, [card.status]);
   const awaiting = card.status === "awaiting"; const running = card.status === "running";
   const final = ["done", "scheduled", "cancelled"].includes(card.status);
   const confirm = () => {
@@ -82,16 +82,17 @@ function AssistantCard({ card, onExecute, onCancel, onDismiss, onSaveEmail }) {
   const scheduled = (card.kind === "email" || card.kind === "whatsapp") && when && new Date(when).getTime() > Date.now() + 30000;
   const verb = card.kind === "whatsapp" ? (scheduled ? "Schedule" : "Open in WhatsApp") : card.kind === "email" ? (scheduled ? "Schedule" : "Send") : card.kind === "launch" ? (card.gaming ? "Play" : "Open") : "Switch";
   return (
-    <section className={`assistant-card is-${card.status}`} aria-label={`${TITLES[card.kind] || "Action"}: ${card.summary || ""}`}>
-      <header className="assistant-card-head">
+    <section className={`assistant-card is-${card.status}${inTray ? " in-tray" : ""}`} aria-label={`${TITLES[card.kind] || "Action"}: ${card.summary || ""}`}>
+      {!inTray && <header className="assistant-card-head">
         <span className="assistant-icon" aria-hidden="true">{React.createElement(ICONS[card.kind] || Zap, { size: 16, strokeWidth: 1.75 })}</span>
         <div className="assistant-head-text">
           <strong>{TITLES[card.kind] || "Action"}</strong>
           <span className="assistant-summary" role="status" aria-live="polite">{card.status === "drafting" ? "Writing your email with the local model…" : card.summary}</span>
         </div>
         <button className="assistant-close" aria-label="Dismiss" onClick={() => (awaiting || card.status === "drafting" ? onCancel(card.id) : onDismiss(card.id))}><X size={15} strokeWidth={1.75}/></button>
-      </header>
+      </header>}
       {card.request && <p className="assistant-request">“{card.request}”</p>}
+      {inTray && card.status === "drafting" && <p className="assistant-note" role="status">Writing your email with the local model…</p>}
       {card.kind === "launch" && apps.length > 1 && awaiting && (
         <div className="assistant-choices" role="radiogroup" aria-label="Which app">
           {apps.map((app, i) => (
@@ -115,7 +116,7 @@ function AssistantCard({ card, onExecute, onCancel, onDismiss, onSaveEmail }) {
           )}
           <label>To<input type="email" value={to} onChange={(e) => setTo(e.target.value)} placeholder="name@example.com" disabled={!awaiting}/></label>
           <label>Subject<input value={subject} onChange={(e) => setSubject(e.target.value)} disabled={!awaiting}/></label>
-          <label>Message<textarea rows={8} value={body} onChange={(e) => setBody(e.target.value)} disabled={!awaiting}/></label>
+          <label>Message<textarea rows={inTray ? 7 : 8} value={body} onChange={(e) => setBody(e.target.value)} disabled={!awaiting}/></label>
           <label>Send at (optional)<input type="datetime-local" value={when} onChange={(e) => setWhen(e.target.value)} disabled={!awaiting}/></label>
         </div>
       )}
@@ -163,6 +164,100 @@ function Toast({ card, onCancel, onDismiss }) {
       <div className="assistant-toast-text"><strong>{title}</strong><small title={line}>{line}</small></div>
       {card.status === "scheduled" && <button className="assistant-toast-action" onClick={() => onCancel(card.id)}>Undo</button>}
       <button className="assistant-toast-close" aria-label="Dismiss" onClick={() => onDismiss(card.id)}><X size={13}/></button>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------- task tray
+// Owner request 2026-11-13: action cards no longer sit in the middle of the chat. Every task (email,
+// WhatsApp, app launch, power mode, PC-assistant run) lives in one tray at the top right: a header
+// button with a count, and a panel to view, edit, confirm, stop, cancel and clear tasks. A task that
+// needs the user opens the panel by itself; progress still shows as small toasts when it is closed.
+const NEEDS_USER = ["awaiting", "drafting"];
+const ACTIVE = ["awaiting", "drafting", "running", "planning", "scheduled"];
+const STATUS_LABEL = { awaiting: "Needs you", drafting: "Writing", running: "Working", planning: "Planning", scheduled: "Scheduled",
+  done: "Done", cancelled: "Cancelled", error: "Failed", not_found: "Not found", stopped: "Stopped" };
+export const taskRank = (status) => (NEEDS_USER.includes(status) ? 0 : ACTIVE.includes(status) ? 1 : 2);
+const ago = (ms) => { const s = Math.max(0, Math.round((Date.now() - ms) / 1000)); return s < 60 ? "just now" : s < 3600 ? `${Math.round(s / 60)} min ago` : `${Math.round(s / 3600)} h ago`; };
+
+export function TaskTray({ cards = [], runs = [], renderRun, onExecute, onCancel, onDismiss, onSaveEmail, onStopRun, onDismissRun, onHideToast }) {
+  const [open, setOpen] = useState(false); const [expanded, setExpanded] = useState(null);
+  const known = React.useRef(new Set(cards.map((c) => c.id))); const root = React.useRef(null);
+  const items = [
+    ...cards.map((card) => ({ id: card.id, type: "card", card, status: card.status, at: card.createdAt || 0,
+      title: TITLES[card.kind] || "Action", line: card.status === "drafting" ? "Writing with the local model…" : (card.summary || card.request || ""), Icon: ICONS[card.kind] || Zap })),
+    ...runs.map((run) => ({ id: run.id, type: "run", run, status: run.status, at: (run.startedAt || 0) * 1000,
+      title: "PC assistant", line: run.request || "", Icon: Zap })),
+  ].sort((a, b) => taskRank(a.status) - taskRank(b.status) || b.at - a.at);
+  const attention = items.filter((i) => NEEDS_USER.includes(i.status)).length;
+  const active = items.filter((i) => ACTIVE.includes(i.status)).length;
+  // A new task that needs the user opens the tray on it.
+  useEffect(() => {
+    const fresh = cards.find((c) => !known.current.has(c.id) && NEEDS_USER.includes(c.status));
+    cards.forEach((c) => known.current.add(c.id));
+    if (fresh) { setOpen(true); setExpanded(fresh.id); }
+  }, [cards]);
+  useEffect(() => {
+    if (!open) return undefined;
+    const key = (e) => { if (e.key === "Escape") setOpen(false); };
+    const click = (e) => { if (root.current && !root.current.contains(e.target) && !e.target.closest?.(".assistant-toasts")) setOpen(false); };
+    document.addEventListener("keydown", key); document.addEventListener("mousedown", click);
+    return () => { document.removeEventListener("keydown", key); document.removeEventListener("mousedown", click); };
+  }, [open]);
+  const finished = items.filter((i) => taskRank(i.status) === 2);
+  const clearFinished = () => finished.forEach((i) => (i.type === "card" ? onDismiss(i.id) : onDismissRun?.(i.id)));
+  const remove = (item) => {
+    if (item.type === "run") return ACTIVE.includes(item.status) ? onStopRun?.(item.id) : onDismissRun?.(item.id);
+    return ["awaiting", "drafting", "scheduled"].includes(item.status) ? onCancel(item.id) : onDismiss(item.id);
+  };
+  const toasts = open ? [] : cards.filter((c) => isToast(c) && !c.toastHidden);
+  return (
+    <div className="task-tray" ref={root}>
+      <button type="button" className={`icon-button task-tray-button${attention ? " needs-you" : active ? " is-active" : ""}`} aria-expanded={open} aria-haspopup="dialog" aria-label="Tasks"
+        title={attention ? `${attention} task${attention > 1 ? "s" : ""} need${attention > 1 ? "" : "s"} you` : active ? `${active} task${active > 1 ? "s" : ""} running` : "Tasks"}
+        onClick={() => setOpen((v) => !v)}>
+        <ListChecks size={18} strokeWidth={1.75}/>
+        {(attention || active) > 0 && <span className="task-tray-badge" aria-hidden="true">{attention || active}</span>}
+      </button>
+      {open && (
+        <div className="task-panel" role="dialog" aria-label="Tasks">
+          <header className="task-panel-head">
+            <div><strong>Tasks</strong><small>{items.length ? `${active} active · ${finished.length} finished` : "Nothing yet"}</small></div>
+            {finished.length > 0 && <button type="button" className="task-link" onClick={clearFinished}>Clear finished</button>}
+            <button type="button" className="assistant-close" aria-label="Close tasks" onClick={() => setOpen(false)}><X size={15} strokeWidth={1.75}/></button>
+          </header>
+          {!items.length && <p className="task-empty">Ask for something to do, like “email Sam the report”, “open Spotify” or “turn on gaming mode”. It shows up here for you to check, change or cancel.</p>}
+          <ul className="task-list">
+            {items.map((item) => {
+              const isOpen = expanded === item.id;
+              return (
+                <li key={item.id} className={`task-item is-${item.status}${isOpen ? " is-open" : ""}`}>
+                  <div className="task-row">
+                    <button type="button" className="task-row-main" aria-expanded={isOpen} onClick={() => setExpanded(isOpen ? null : item.id)}>
+                      <span className="task-icon" aria-hidden="true">{["running", "planning", "drafting"].includes(item.status) ? <span className="assistant-toast-spin"/> : React.createElement(item.Icon, { size: 15, strokeWidth: 1.75 })}</span>
+                      <span className="task-text"><strong>{item.title}</strong><small title={item.line}>{item.line}</small></span>
+                      <span className={`task-pill is-${item.status}`}>{STATUS_LABEL[item.status] || item.status}</span>
+                      {item.at > 0 && <span className="task-time">{ago(item.at)}</span>}
+                      <ChevronDown size={15} className="task-chevron" aria-hidden="true"/>
+                    </button>
+                    <button type="button" className="task-remove" onClick={() => remove(item)}
+                      aria-label={item.type === "run" && ACTIVE.includes(item.status) ? "Stop task" : ["awaiting", "drafting", "scheduled"].includes(item.status) ? "Cancel task" : "Remove task"}
+                      title={item.type === "run" && ACTIVE.includes(item.status) ? "Stop" : ["awaiting", "drafting", "scheduled"].includes(item.status) ? "Cancel" : "Remove"}>
+                      <X size={14} strokeWidth={1.75}/>
+                    </button>
+                  </div>
+                  {isOpen && <div className="task-detail">
+                    {item.type === "card"
+                      ? <AssistantCard card={item.card} inTray onExecute={onExecute} onCancel={onCancel} onDismiss={onDismiss} onSaveEmail={onSaveEmail}/>
+                      : renderRun?.(item.run)}
+                  </div>}
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      )}
+      {toasts.length > 0 && <div className="assistant-toasts" aria-live="polite">{toasts.map((card) => <Toast key={card.id} card={card} onCancel={onCancel} onDismiss={(id) => onHideToast?.(id)}/>)}</div>}
     </div>
   );
 }
