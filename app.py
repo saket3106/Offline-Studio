@@ -7298,7 +7298,8 @@ class ChatWorker(CancelableWorker):
 
 
                     if final_stage:token_limit=max(1024,token_limit)
-                    if thinking_retry[0]:token_limit=max(2400,token_limit)
+                    # Hidden thinking (retry, or a reasoning question routed to thinking) needs room for the answer after it.
+                    if thinking_retry[0] or (self.analysis.get('reasoning_effort')=='high' and not final_stage and recovery_prefix[0] is None):token_limit=max(2400,token_limit)
 
 
 

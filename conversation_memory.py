@@ -850,8 +850,27 @@ def native_history_coverage(coverage,diagnostics):
     return result
 
 
+# Real app 2026-11-13 (hard-case battery): without thinking the 9B model answered Tokyo 9 AM → Paris as
+# "midnight Sunday" (offset -7), 14:40 + 3 h 45 min as 17:05, and argued with itself on an ordering puzzle.
+# Clock/time-zone arithmetic, numeric word problems, chained comparisons and "which is further north"
+# questions get hidden thinking first (the same switch as Deep mode); plain facts stay quick.
+_UNIT_PROBLEM=re.compile(r'\b(?:km/?h|kmph|mph|m/s|per\s+(?:hour|day|week|month|year|kg|km|unit|item)|percent|average|speed|profit|loss|discount|interest|ratio|probability|odds|how\s+(?:many|much|long|far|old)|in\s+total|altogether|remaining|left\s+over|costs?|price|arrive|arrival|departs?|leaves?\s+at)\b|%',re.I)
+_TIME_MATH=re.compile(r'\b(?:time\s*zones?|utc|gmt|ist|est|pst|cet)\b|\bwhat\s+(?:time|day|date)\b.{0,80}\b(?:in|at|after|before|when)\b|\b\d{1,2}(?::\d{2})?\s*(?:am|pm)\b.{0,80}\b(?:in|what\s+time)\b|\b\d{1,2}:\d{2}\b.{0,120}\b(?:hours?|minutes?|mins?|hrs?|km|miles?)\b',re.I)
+_COMPARE=r'(?:older|younger|taller|shorter|faster|slower|heavier|lighter|richer|poorer|bigger|smaller|higher|lower)\s+than'
+_CHAINED=re.compile(r'\b'+_COMPARE+r'\b.*\b'+_COMPARE+r'\b',re.I|re.S)
+_WHICH_MORE=re.compile(r'\bwhich\b.{0,40}\b(?:further|farther|closer|nearer|north|south|east|west|older|larger|bigger|heavier|longer|taller|hotter|colder)\b.{0,60}\b(?:or|than)\b',re.I)
+
+
+def needs_reasoning(text):
+    """Questions a small model gets wrong without thinking first; never creative writing or code."""
+    t=str(text or '')
+    if not t.strip() or len(t)>1200 or '```' in t or re.search(r'^\s*(?:write|draft|compose|create|generate|code|implement|translate|summari[sz]e)\b',t,re.I):return False
+    return bool(_TIME_MATH.search(t) or (re.search(r'\d',t) and _UNIT_PROBLEM.search(t)) or _CHAINED.search(t) or _WHICH_MORE.search(t))
+
+
 def reasoning_profile(text,analysis=None,configured='auto'):
     analysis=analysis or {};mode=configured if configured in ('quick','standard','deep') else 'auto'
+    if mode=='auto' and needs_reasoning(text):mode='deep'
     if mode=='auto':
         if len(text)<120 and not analysis.get('multi_task') and analysis.get('category') in ('normal','factual') and not re.search(r'\b(?:debug|design|compare|analy|step.by.step|plan|reason|why)\w*\b',text,re.I):mode='quick'
         elif analysis.get('multi_task') or re.search(r'\b(?:debug|architect|engineering|recovery|failure cases|trade.?offs|step.by.step|complex|deep)\b',text,re.I) or (re.search(r'\b(?:transactions?|database)\b',text,re.I) and re.search(r'\b(?:fails?|failure|rollback|crash|atomicity)\b',text,re.I)):mode='deep'
