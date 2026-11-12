@@ -84,3 +84,13 @@ test('research citation IDs render as numbered source links, unresolved IDs are 
   assert.equal(linkCitations('Unknown Kaaaaaaaaaaaaaaaa here.', sources), 'Unknown here.');
   assert.equal(linkCitations('Plain answer with no ids.', []), 'Plain answer with no ids.');
 });
+
+test('code is never rewritten by citation cleanup (real app: "setTimeout(() =>" lost its parentheses)', async () => {
+  const { linkCitations } = await import('./uiLogic.js');
+  const code = 'Fix:\n\n```javascript\nsetTimeout(() => console.log(i), 0);\nx = 1  # aligned\n```\n\nCall `f()` .';
+  assert.equal(linkCitations(code, []), code);
+  const mixed = 'See K5379ff5a635b7b44 and run `main()`:\n\n```python\nmain()\n```';
+  assert.equal(linkCitations(mixed, [{ id: 'K5379ff5a635b7b44', url: 'https://example.org/a' }]),
+    'See [\\[1\\]](https://example.org/a) and run `main()`:\n\n```python\nmain()\n```');
+  assert.equal(linkCitations('Unknown (Kaaaaaaaaaaaaaaaa) then ```\nf()\n```', []), 'Unknown then ```\nf()\n```');
+});

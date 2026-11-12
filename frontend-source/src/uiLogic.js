@@ -158,9 +158,16 @@ export function linkCitations(text, sources = []) {
     const url = String(found.url || fallbackUrl || "").replace(/\(/g, "%28").replace(/\)/g, "%29").replace(/\s/g, "%20");
     return url ? `[\\[${found.n}\\]](${url})` : `[${found.n}]`;
   };
-  let out = String(text || "");
-  out = out.replace(new RegExp(`\\[(${CITATION_ID})\\]\\(([^)\\s]+)\\)`, "g"), (_, id, url) => chip(id, url));
-  out = out.replace(new RegExp(`\\[(${CITATION_ID})\\](?!\\()`, "g"), (_, id) => chip(id));
-  out = out.replace(new RegExp(`(^|[\\s(,;])(${CITATION_ID})\\b`, "g"), (_, pre, id) => pre + chip(id));
-  return out.replace(/[ \t]+([.,;:!?])/g, "$1").replace(/\(\s*\)/g, "").replace(/([^\s]) {2,}/g, "$1 ");
+  const source = String(text || "");
+  if (!new RegExp(CITATION_ID).test(source)) return source;
+  // Code (fenced blocks and inline spans) is never rewritten: "()" and aligned spaces are real code.
+  return source.split(/(```[\s\S]*?(?:```|$)|`[^`\n]*`)/).map((part, i) => {
+    if (i % 2) return part;
+    let out = part;
+    out = out.replace(new RegExp(`\\[(${CITATION_ID})\\]\\(([^)\\s]+)\\)`, "g"), (_, id, url) => chip(id, url));
+    out = out.replace(new RegExp(`\\[(${CITATION_ID})\\](?!\\()`, "g"), (_, id) => chip(id));
+    out = out.replace(new RegExp(`(^|[\\s(,;])(${CITATION_ID})\\b`, "g"), (_, pre, id) => pre + chip(id));
+    if (out === part) return part;
+    return out.replace(/[ \t]+([.,;:!?])/g, "$1").replace(/\(\s*\)/g, "").replace(/([^\s]) {2,}/g, "$1 ");
+  }).join("");
 }
