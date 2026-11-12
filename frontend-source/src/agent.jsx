@@ -7,7 +7,7 @@ export function agentPhase(state) {
   if (!state || state === "IDLE") return "Ready";
   if (["PREPARING", "RUNNING_MODEL", "REPAIRING_FORMAT"].includes(state)) return "Planning";
   if (state === "AWAITING_APPROVAL") return "Needs permission";
-  if (["REQUESTING_TOOL", "EXECUTING_TOOL", "SPECIALIST"].includes(state)) return "Using tools";
+  if (["REQUESTING_TOOL", "EXECUTING_TOOL", "SPECIALIST", "AUTO_APPROVED"].includes(state)) return "Using tools";
   if (["PROCESSING_RESULT", "VERIFYING", "VALIDATING"].includes(state)) return "Reviewing results";
   return ({COMPLETED:"Completed", ANSWERED:"Answered", PARTIAL:"Partial", FAILED:"Failed", CANCELED:"Canceled", INTERRUPTED:"Interrupted", BUDGET_EXHAUSTED:"Limit reached"})[state] || "Working";
 }
@@ -237,6 +237,7 @@ export function AgentWorkspacePanel({ bridge, chatId, info, onInfo, request, err
   const [trustedExecution, setTrustedExecution] = useState(false);
   const [approvalNow, setApprovalNow] = useState(Date.now());
   const isExecution = approval?.tool === "run_python_tests";
+  const isCommand = approval?.tool === "run_command";
   const expired = !!approval?.expiresAt && approvalNow >= approval.expiresAt;
   useEffect(() => {
     setTrustedExecution(false); setApprovalNow(Date.now());
@@ -351,22 +352,26 @@ export function AgentWorkspacePanel({ bridge, chatId, info, onInfo, request, err
       <Dialog.Root open={!!selectedWorkspace} onOpenChange={open => {if(!open && !authorizing)setSelectedWorkspace("");}}>
         <Dialog.Portal><Dialog.Backdrop className="dialog-overlay"/><Dialog.Popup className="agent-approval-dialog agent-folder-approval">
           <Dialog.Title>Allow access to this folder?</Dialog.Title>
-          <Dialog.Description>The Agent may read supported files inside this folder for this application session. Other folders remain private. File changes still require approval.</Dialog.Description>
+          <Dialog.Description>The Agent may read, edit and run tests and builds inside this folder for this application session; every edit stays recoverable. Deleting, renaming, installing, network commands and anything outside this folder still ask you first. Other folders remain private.</Dialog.Description>
           <p className="agent-workspace-path">{selectedWorkspace}</p>{feedback && <p role="alert" className="agent-error">{feedback}</p>}
           <div className="agent-approval-actions"><button disabled={authorizing} onClick={()=>setSelectedWorkspace("")}>Cancel</button><button className="primary-button" disabled={authorizing || !!info?.active} onClick={async()=>{
             if(authorizing)return;setAuthorizing(true);
-            try {const result=await request("authorizeAgentWorkspace",selectedWorkspace);if(result?.ok){onInfo({...info,workspace:result.workspace});setSelectedWorkspace("");setFeedback("Folder access authorized for this session. File changes still require approval.");}else setFeedback(result?.error || "Folder access was not authorized.");}
+            try {const result=await request("authorizeAgentWorkspace",selectedWorkspace);if(result?.ok){onInfo({...info,workspace:result.workspace});setSelectedWorkspace("");setFeedback("Folder access authorized for this session. Risky steps will still ask you first.");}else setFeedback(result?.error || "Folder access was not authorized.");}
             catch {setFeedback("Folder access could not be authorized. Nothing changed.");}finally{setAuthorizing(false);}
           }}>Allow folder access</button></div>
         </Dialog.Popup></Dialog.Portal>
       </Dialog.Root>
       <Dialog.Root open={!!approval} onOpenChange={open => { if (!open) decide(false); }}>
         <Dialog.Portal><Dialog.Backdrop className="dialog-overlay"/><Dialog.Popup className="agent-approval-dialog">
-          <Dialog.Title>{isExecution ? "Run these reviewed Python tests?" : "Approve this file operation?"}</Dialog.Title>
-          <Dialog.Description>{isExecution ? "Review the exact code identities and execution limits. This runs with your Windows account permissions, not in a security sandbox." : "Review the exact destination and proposed content. Approval applies once to this operation only."}</Dialog.Description>
+          <Dialog.Title>{isCommand ? "Run this command?" : isExecution ? "Run these reviewed Python tests?" : "Approve this file operation?"}</Dialog.Title>
+          <Dialog.Description>{isCommand ? "The Agent wants to run this in your authorized folder with your Windows account permissions. It asked because the command is not just reading, testing or building." : isExecution ? "Review the exact code identities and execution limits. This runs with your Windows account permissions, not in a security sandbox." : "Review the exact destination and proposed content. Approval applies once to this operation only."}</Dialog.Description>
           <strong>{approval?.tool}</strong><p className="agent-workspace-path">{approval?.preview?.target}</p>
           <p>{approval?.preview?.effects}</p>
-          {isExecution ? <>
+          {isCommand ? <>
+            <pre tabIndex={0} className="agent-command-preview">{approval?.preview?.command}</pre>
+            {Array.isArray(approval?.preview?.reasons) && approval.preview.reasons.length > 0 && <ul className="agent-command-reasons">{approval.preview.reasons.map((reason, index) => <li key={index}>{reason}</li>)}</ul>}
+            <p>Time limit: {approval?.preview?.timeoutSeconds} seconds. The whole process tree is stopped at the limit or when you cancel.</p>
+          </> : isExecution ? <>
             <p role="alert">{approval?.preview?.executionWarning || "Execution details are incomplete. Approval is blocked."}</p>
             <dl><dt>Command</dt><dd><code>{approval?.preview?.command?.join(" ")}</code></dd><dt>Working directory</dt><dd>{approval?.preview?.cwd}</dd><dt>Runtime</dt><dd>{approval?.preview?.runtime}</dd><dt>Time limit</dt><dd>{approval?.preview?.timeoutSeconds} seconds</dd><dt>Plan SHA-256</dt><dd><code>{approval?.preview?.planSha256}</code></dd></dl>
             <details><summary>Exact reviewed code ({approval?.preview?.files?.length || 0} files)</summary><pre tabIndex={0}>{JSON.stringify(approval?.preview?.files || [], null, 2)}</pre></details>

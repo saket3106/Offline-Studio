@@ -67,6 +67,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 .agent-approval-dialog { position:fixed; z-index:1100; top:50%; left:50%; transform:translate(-50%,-50%); width:min(720px,calc(100vw - 32px)); max-height:calc(100vh - 32px); overflow:auto; padding:24px; border:1px solid rgb(var(--line-strong)); border-radius:12px; background:rgb(var(--panel)); color:rgb(var(--foreground)); box-shadow:var(--shadow-elevated); }
 .agent-approval-dialog h2 { font-size:20px; margin:0 0 10px; }
 .agent-approval-dialog pre { max-height:42vh; overflow:auto; white-space:pre-wrap; overflow-wrap:anywhere; padding:12px; margin:16px 0; background:rgb(var(--canvas)); border:1px solid rgb(var(--line)); border-radius:6px; }
+.agent-command-reasons { margin:0 0 12px; padding-left:20px; line-height:1.5; }
 .agent-approval-actions { display:flex; justify-content:flex-end; gap:10px; }
 .agent-approval-actions button { min-height:36px; padding:6px 16px; border:1px solid rgb(var(--line)); border-radius:7px; }
 ::-webkit-scrollbar { width: 5px; height: 5px; }

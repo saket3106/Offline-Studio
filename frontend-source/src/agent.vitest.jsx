@@ -48,3 +48,22 @@ test('unknown or interrupted trace statuses do not render a success marker',()=>
  expect(container.querySelectorAll('.trace-error').length).toBe(1);
  expect(container.querySelectorAll('.trace-unknown').length).toBe(1);
 });
+
+test('a risky command shows the exact command and why it needs permission',async()=>{
+ const env=setup();render(<AgentWorkspacePanel {...env.props}/>);
+ await env.send({state:'AWAITING_APPROVAL',approval:{requestId:'cmd',digest:'d'.repeat(64),expiresInSeconds:90,tool:'run_command',
+  preview:{target:'authorized folder',effects:'Run a command in the authorized folder with your account permissions',command:'pip install requests',risk:'risky',reasons:['pip install may download or install packages.'],timeoutSeconds:'120'}}});
+ expect(screen.getByText('Run this command?')).toBeTruthy();
+ expect(screen.getByText('pip install requests')).toBeTruthy();
+ expect(screen.getByText('pip install may download or install packages.')).toBeTruthy();
+ expect(screen.getByRole('button',{name:'Allow once'}).disabled).toBe(false);
+ fireEvent.click(screen.getByRole('button',{name:'Allow once'}));
+ expect(env.props.request).toHaveBeenCalledWith('approveAgent','task','cmd','d'.repeat(64),true);
+});
+
+test('auto-applied steps read as tool use, not as a permission request',async()=>{
+ const env=setup();render(<AgentWorkspacePanel {...env.props}/>);
+ await env.send({state:'AUTO_APPROVED',summary:'Applying a recoverable change inside the authorized folder',tool:'apply_code_patch'});
+ expect(document.querySelector('.agent-phase').textContent).toBe('Using tools');
+ expect(screen.queryByRole('dialog')).toBeNull();
+});
