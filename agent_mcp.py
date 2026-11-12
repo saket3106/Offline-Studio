@@ -67,6 +67,7 @@ TOOL_FIELDS = {
     'apply_code_patch': {'path':'Existing UTF-8 file', 'old':'Exact nonempty unique old text', 'new':'Replacement text', 'expected_sha256':'SHA-256 obtained from the actual source; never guess'},
     'prepare_python_tests': {'test_path':'One stdlib unittest Python file in the authorized workspace; prepares review only, never runs code'},
     'run_python_tests': {'test_path':'The reviewed stdlib unittest Python file', 'plan_sha256':'Exact current prepare_python_tests plan SHA-256; explicit human execution approval is required'},
+    'run_command': {'command':'One command line run in the authorized folder (cmd.exe on Windows), e.g. python -m pytest -q, npm test, git diff. Reading, testing and building run directly; deleting, installing, network use or paths outside the folder wait for approval'},
 }
 TOOL_OPTIONAL={
     'read_attachment': {'page':'Optional 1-based physical PDF page number, as a decimal string'},
@@ -74,6 +75,7 @@ TOOL_OPTIONAL={
     'search_images': {'offset': 'Optional decimal candidate offset, 0–250. Examine the next bounded page without treating earlier results as complete.'},
     'read_local_file': {'start_line': 'Optional 1-based start line for scoped retrieval', 'line_count': 'Optional line count to read (max 500)'},
     'run_python_tests': {'timeout_seconds':'Optional integer seconds (1..8); no shell or custom command arguments'},
+    'run_command': {'timeout_seconds':'Optional whole seconds, 1..600 (default 120); the whole process tree is ended at the limit'},
 }
 
 
@@ -381,6 +383,219 @@ def run_approved_tests(access, args):
 
 
 _NAME_STOPWORDS={'a','an','the','file','files','document','documents','about','having','with','named','called','find','search','for','in','of','on','my','me','please'}
+
+
+COMMAND_OUTPUT_HEAD = 3000
+COMMAND_OUTPUT_TAIL = 9000
+COMMAND_MAX_SECONDS = 600
+# Owner decision 2026-11-13 ("Ask for risky only"): commands that only read, test or build inside
+# the authorized folder run on their own; anything that deletes, installs, publishes, reaches the
+# network or leaves the folder waits for approval; a few are never run at all.
+_COMMAND_BLOCKED = re.compile(
+    r'(?:^|[\s&|;(])(?:format(?:\.com)?\s+[a-z]:|(?:diskpart|bcdedit|shutdown|vssadmin|cipher\s+/w|sdelete|takeown|icacls|'
+    r'reg(?:\.exe)?\s+(?:delete|add|import|restore)|wmic|mshta|regsvr32|rundll32|certutil|bitsadmin|attrib\s+.*\+[sh])\b)'
+    r'|-e(?:nc(?:odedcommand)?)?\s+[A-Za-z0-9+/=]{16,}|\b(?:invoke-expression|iex)\b|frombase64string', re.I)
+_SEGMENT_SPLIT = re.compile(r'\s*(?:&&|\|\||[&|;])\s*')
+_SAFE_PROGRAMS = {
+    'dir', 'type', 'more', 'findstr', 'find', 'where', 'tree', 'echo', 'cd', 'chdir', 'ver', 'rg', 'grep', 'cat', 'ls', 'head', 'tail',
+    'wc', 'sort', 'fc', 'comp', 'pytest', 'tsc', 'eslint', 'ruff', 'mypy', 'flake8', 'pylint', 'jest', 'vitest',
+    'cargo', 'go', 'dotnet', 'make', 'cmake', 'msbuild', 'gradle', 'gradlew', 'mvn', 'javac', 'java', 'gcc', 'g++', 'clang', 'cl',
+    'rustc', 'node', 'deno', 'bun', 'python', 'python3', 'py', 'pyright', 'black', 'isort', 'prettier'}
+_SAFE_GIT = {'status', 'diff', 'log', 'show', 'blame', 'grep', 'rev-parse', 'ls-files', 'describe', 'shortlog', 'branch', 'tag', 'remote', 'add'}
+_RISKY_GIT_ARGS = re.compile(r'\s(?:-d|-D|--delete|-m|-M|--move|--force|-f|--unset|--global|--system|add\s|remove\s|rm\s|set-url|drop|clear|pop)\b')
+_PACKAGE_SAFE = {'test', 'run', 'ls', 'list', 'outdated', 'audit', 'view', 'why', 'build', 'lint', 'check', 'start'}
+_NETWORK_OR_INSTALL = re.compile(r'\b(?:install|uninstall|add|remove|publish|login|logout|upgrade|update|download|fetch|pull|push|clone|deploy|get|restore|tool)\b', re.I)
+_ABSOLUTE = re.compile(r'(?:^|[\s"\'=(])(?:[A-Za-z]:[\\/]|\\\\|~[\\/]|%[A-Za-z_]+%|\$env:|/(?:c|d|e)/)')
+
+
+def command_risk(command, root, protected=()):
+    """Classify one shell command as 'safe', 'risky' or 'blocked' for the authorized folder."""
+    text = str(command or '').strip()
+    reasons = []
+    if not text:
+        return {'tier': 'blocked', 'reasons': ['Empty command.']}
+    if len(text) > 4000 or '\n' in text or '\r' in text or '\x00' in text:
+        return {'tier': 'blocked', 'reasons': ['Use a single command line under 4000 characters.']}
+    lowered = text.casefold()
+    root_text = str(Path(root).resolve()).casefold() if root else ''
+    for folder in protected or ():
+        value = str(folder).casefold().rstrip('\\/')
+        if value and value in lowered.replace('/', '\\'):
+            return {'tier': 'blocked', 'reasons': ['The command names the application’s own protected program or data folder.']}
+    if _COMMAND_BLOCKED.search(text):
+        return {'tier': 'blocked', 'reasons': ['System-level or obfuscated command; never run by the agent.']}
+    stripped = re.sub(r'"[^"]*"|\'[^\']*\'', lambda m: m.group(0).replace('&', ' ').replace('|', ' ').replace(';', ' ').replace('>', ' '), text)
+    if re.search(r'(?<![0-9])>{1,2}(?!\s*nul\b)|(?<![0-9&])[12]>(?!&|\s*nul\b)', stripped, re.I):
+        reasons.append('Writes command output into a file.')
+    if re.search(r'`|\$\(|![^!\s]+!', stripped):
+        reasons.append('Uses shell expansion.')
+    stripped = re.sub(r'\d>&\d|>\s*nul\b', ' ', stripped, flags=re.I)
+    for match in _ABSOLUTE.finditer(text):
+        tail = text[match.start():].lstrip(' "\'=(')
+        path = re.split(r'["\'\s]', tail, 1)[0]
+        try:
+            inside = bool(root_text) and str(Path(path).resolve()).casefold().startswith(root_text)
+        except (OSError, ValueError):
+            inside = False
+        if not inside:
+            reasons.append('Refers to a location outside the authorized folder: ' + path[:120])
+    if re.search(r'(?:^|[\s\\/"\'])\.\.(?:[\\/]|$|\s)', text):
+        reasons.append('Climbs out of the authorized folder with "..".')
+    for segment in _SEGMENT_SPLIT.split(stripped):
+        words = segment.strip().split()
+        if not words:
+            continue
+        program = Path(words[0].strip('"\'')).name.casefold()
+        for suffix in ('.exe', '.cmd', '.bat', '.com'):
+            if program.endswith(suffix):
+                program = program[:-len(suffix)]
+        rest = ' ' + ' '.join(words[1:]).casefold()
+        if program == 'git':
+            sub = words[1].casefold() if len(words) > 1 else ''
+            if sub not in _SAFE_GIT or _RISKY_GIT_ARGS.search(rest + ' '):
+                reasons.append('git ' + (sub or '') + ' changes history, branches or remotes.')
+            continue
+        if program in {'npm', 'pnpm', 'yarn', 'pip', 'pip3', 'uv', 'poetry', 'conda', 'npx', 'pipx', 'gem', 'composer', 'winget', 'choco', 'scoop'}:
+            sub = words[1].casefold() if len(words) > 1 else ''
+            if program in {'npx', 'pipx', 'winget', 'choco', 'scoop'} or sub not in _PACKAGE_SAFE:
+                reasons.append(program + ' ' + sub + ' may download or install packages.')
+            continue
+        if program in {'python', 'python3', 'py', 'node', 'deno', 'bun'} and re.search(r'\s-m\s+(?:pip|ensurepip|venv|http\.server)\b|\s(?:-c|-e|--eval|-p|eval|x|install|add)\s', rest + ' '):
+            reasons.append('Runs inline Python or the package installer.')
+            continue
+        if program in {'cargo', 'go', 'dotnet'} and _NETWORK_OR_INSTALL.search(rest):
+            reasons.append(program + ' command may install or download.')
+            continue
+        if program in {'black', 'isort', 'prettier', 'ruff'} and not re.search(r'--check|--diff|\bcheck\b(?!.*--fix)', rest):
+            reasons.append(program + ' rewrites files in place.')
+            continue
+        if program not in _SAFE_PROGRAMS:
+            reasons.append('"' + program + '" is not on the read/test/build list.')
+    return {'tier': 'risky' if reasons else 'safe', 'reasons': reasons}
+
+
+def _bounded_output(data, total):
+    text = bytes(data[0]).decode('utf-8', errors='replace')
+    tail = bytes(data[1]).decode('utf-8', errors='replace')
+    if total <= COMMAND_OUTPUT_HEAD + COMMAND_OUTPUT_TAIL:
+        return text + tail, False
+    return text + '\n… [' + str(total - len(data[0]) - len(data[1])) + ' bytes of output omitted] …\n' + tail, True
+
+
+def run_workspace_command(root, args, cancel_event=None, protected=(), risk=None):
+    """Run one command line in the authorized folder with a time limit, bounded output and full process-tree cleanup."""
+    import subprocess
+    import threading
+    import time
+    command = str(args.get('command', '')).strip()
+    risk = risk or command_risk(command, root, protected)
+    if risk['tier'] == 'blocked':
+        raise PermissionError('Command not run: ' + ' '.join(risk['reasons']))
+    try:
+        seconds = int(str(args.get('timeout_seconds', '120')).strip() or '120')
+    except ValueError:
+        raise ValueError('timeout_seconds must be a whole number of seconds.')
+    seconds = max(1, min(COMMAND_MAX_SECONDS, seconds))
+    cwd = Path(root).resolve()
+    if not cwd.is_dir():
+        raise PermissionError('The authorized folder is not available.')
+    streams = [[bytearray(), bytearray()], [bytearray(), bytearray()]]
+    totals = [0, 0]
+
+    def drain(pipe, index):
+        head, tail = streams[index]
+        try:
+            while True:
+                chunk = pipe.read(4096)
+                if not chunk:
+                    break
+                totals[index] += len(chunk)
+                room = COMMAND_OUTPUT_HEAD - len(head)
+                if room > 0:
+                    head.extend(chunk[:room]); chunk = chunk[room:]
+                if chunk:
+                    tail.extend(chunk)
+                    if len(tail) > COMMAND_OUTPUT_TAIL:
+                        del tail[:len(tail) - COMMAND_OUTPUT_TAIL]
+        except (ValueError, OSError):
+            pass
+
+    environment = dict(os.environ)
+    environment.update({'PYTHONUTF8': '1', 'PYTHONIOENCODING': 'utf-8', 'CI': '1', 'NO_COLOR': '1', 'GIT_TERMINAL_PROMPT': '0', 'GIT_PAGER': 'cat', 'PAGER': 'cat'})
+    # The Microsoft Store "python" alias only opens the Store; real interpreters later on PATH must win.
+    path_key = next((key for key in environment if key.upper() == 'PATH'), 'PATH')
+    entries = [entry for entry in str(environment.get(path_key, '')).split(os.pathsep) if entry]
+    stubs = [entry for entry in entries if entry.rstrip('\\/').casefold().endswith('microsoft\\windowsapps')]
+    environment[path_key] = os.pathsep.join([entry for entry in entries if entry not in stubs] + stubs)
+    for key in ('OFFLINE_GPT_API_KEY', 'LLAMA_API_KEY', 'QTWEBENGINE_REMOTE_DEBUGGING'):
+        environment.pop(key, None)
+    started = time.monotonic(); timed_out = cancelled = False; job = None; process = None; threads = []
+    if os.name == 'nt':
+        shell = [os.path.join(os.environ.get('SystemRoot', r'C:\Windows'), 'System32', 'cmd.exe'), '/d', '/s', '/c', '"' + command + '"']
+        options = {'creationflags': subprocess.CREATE_NO_WINDOW | 0x00000004 | subprocess.CREATE_NEW_PROCESS_GROUP}
+        shell = subprocess.list2cmdline(shell[:4]) + ' ' + shell[4]
+    else:
+        shell = ['/bin/sh', '-c', command]; options = {'start_new_session': True}
+    try:
+        process = subprocess.Popen(shell, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                   cwd=str(cwd), env=environment, **options)
+        if os.name == 'nt':
+            import ctypes
+            import win32job
+            job = win32job.CreateJobObject(None, '')
+            limits = win32job.QueryInformationJobObject(job, win32job.JobObjectExtendedLimitInformation)
+            limits['BasicLimitInformation']['LimitFlags'] = win32job.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+            win32job.SetInformationJobObject(job, win32job.JobObjectExtendedLimitInformation, limits)
+            win32job.AssignProcessToJobObject(job, int(process._handle))
+            resume = ctypes.WinDLL('ntdll').NtResumeProcess
+            resume.argtypes = [ctypes.c_void_p]; resume.restype = ctypes.c_long
+            if resume(int(process._handle)) < 0:
+                raise RuntimeError('Could not start the command safely.')
+        for index, pipe in enumerate((process.stdout, process.stderr)):
+            thread = threading.Thread(target=drain, args=(pipe, index), daemon=True); thread.start(); threads.append(thread)
+        deadline = started + seconds
+        while process.poll() is None:
+            if cancel_event is not None and cancel_event.is_set():
+                cancelled = True; break
+            if time.monotonic() >= deadline:
+                timed_out = True; break
+            time.sleep(.03)
+    finally:
+        if process is not None:
+            if job is not None:
+                import win32job
+                if process.poll() is None or timed_out or cancelled:
+                    win32job.TerminateJobObject(job, 1)
+                job.Close()
+            elif process.poll() is None:
+                if os.name != 'nt':
+                    import signal
+                    try:
+                        os.killpg(process.pid, signal.SIGKILL)
+                    except ProcessLookupError:
+                        pass
+                else:
+                    process.kill()
+            try:
+                process.wait(timeout=5)
+            except Exception:
+                pass
+            for thread in threads:
+                thread.join(timeout=2)
+            for pipe in (process.stdout, process.stderr):
+                if pipe:
+                    pipe.close()
+    stdout, out_cut = _bounded_output(streams[0], totals[0])
+    stderr, err_cut = _bounded_output(streams[1], totals[1])
+    result = {'command': command, 'cwd': '.', 'exitCode': None if timed_out or cancelled else process.returncode,
+              'stdout': stdout, 'stderr': stderr, 'outputTruncated': out_cut or err_cut,
+              'timedOut': timed_out, 'cancelled': cancelled, 'durationMs': round((time.monotonic() - started) * 1000, 1),
+              'risk': risk['tier'], 'completed': not (timed_out or cancelled)}
+    if timed_out:
+        result['error'] = 'Command stopped after ' + str(seconds) + ' seconds; the whole process tree was ended.'
+    elif cancelled:
+        result['error'] = 'Command cancelled; the whole process tree was ended.'
+    return result
 
 
 def name_terms(value):
@@ -714,7 +929,7 @@ class MCPRegistry:
         for t in doc_tools:
             self.tool_to_server[t] = 'documents_rag_mcp'
 
-        sys_tools = ['calculate', 'get_system_status', 'inspect_image', 'search_images','prepare_python_tests','run_python_tests']
+        sys_tools = ['calculate', 'get_system_status', 'inspect_image', 'search_images','prepare_python_tests','run_python_tests','run_command']
         for t in sys_tools:
             self.tool_to_server[t] = 'system_shell_mcp'
 
