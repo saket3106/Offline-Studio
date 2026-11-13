@@ -1565,11 +1565,11 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
   height: 6px;
   border-radius: 3px;
   appearance: none;
-  background: rgba(var(--line), 0.5);
+  background: rgb(var(--line) / 0.9);
   overflow: hidden;
 }
 .speech-player-controls progress::-webkit-progress-bar {
-  background: rgba(var(--line), 0.5);
+  background: rgb(var(--line) / 0.9);
   border-radius: 3px;
 }
 .speech-player-controls progress::-webkit-progress-value {

@@ -333,6 +333,33 @@ export function createMockAdapter({
       }, 20);
     },
     cancelWorkspace: () => {},
+    // Read aloud: state events only (same shape as the native snapshot); never produces audio.
+    getSpeechStatus: (cb) => reply(cb, speech),
+    speakResponse: (id, text, cb) => {
+      clearInterval(speechTimer);
+      setSpeech({ state: "loading", messageId: String(id), position: 0, length: String(text || "").length, pauseAvailable: false });
+      reply(cb, { ok: true });
+      setTimeout(() => {
+        if (speech.state !== "loading") return;
+        setSpeech({ state: "speaking", pauseAvailable: true });
+        speechTimer = setInterval(() => {
+          if (speech.state !== "speaking") return;
+          const position = Math.min(speech.length, speech.position + Math.max(1, Math.round(speech.length / 40)));
+          setSpeech(position >= speech.length ? { state: "idle", position } : { position });
+          if (position >= speech.length) clearInterval(speechTimer);
+        }, 250);
+      }, 600);
+    },
+    controlSpeech: (action) => {
+      if (action === "pause" && speech.state === "speaking") setSpeech({ state: "paused" });
+      else if (action === "resume" && speech.state === "paused") setSpeech({ state: "speaking" });
+      else if (action === "replay") setSpeech({ state: "speaking", position: 0 });
+      else if (action === "stop") { clearInterval(speechTimer); setSpeech({ state: "idle", position: 0 }); }
+    },
+    speechSettings: (raw, cb) => { const next = JSON.parse(raw || "{}"); setSpeech(next); reply(cb, { ok: true, value: speech }); },
   };
+  let speechTimer = null;
+  let speech = { state: "idle", messageId: "", position: 0, length: 0, progressAvailable: true, pauseAvailable: true, provider: "kokoro", engine: "Kokoro-82M · local CPU", voice: "af_heart", speed: 1, voiceOptions: [{ id: "af_heart", label: "Heart (US English)" }, { id: "bm_george", label: "George (UK English)" }] };
+  function setSpeech(patch) { speech = { ...speech, ...patch }; event.emit(encode({ type: "speechPlayback", playback: speech })); }
   return bridge;
 }

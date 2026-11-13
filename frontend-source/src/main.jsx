@@ -3309,7 +3309,7 @@ const Message = React.memo(function Message({ message: sourceMessage, bridge, vo
 
     if (!bridge?.event) return;
 
-    const receive=raw=>{const event=parse(raw,{});if(event.type!=="speechPlayback")return;
+    const receive=raw=>{if(typeof raw==="string"&&!raw.includes("speechPlayback"))return;const event=parse(raw,{});if(event.type!=="speechPlayback")return;
 
       const own=String(event.playback?.messageId)===String(sourceMessage.id);
 
@@ -3602,7 +3602,7 @@ const Message = React.memo(function Message({ message: sourceMessage, bridge, vo
 
           <Volume2 size={14}/>
 
-          <span>{speechPlayback.state==="loading" ? "Preparing voice…" : speechPlayback.state==="error" ? "Playback error" : "Reading aloud"}</span>
+          <span role="status" aria-live="polite">{speechPlayback.state==="loading" ? "Preparing voice…" : speechPlayback.state==="error" ? "Playback error" : speechPlayback.state==="paused" ? "Paused" : "Reading aloud"}</span>
 
         </div>
 
