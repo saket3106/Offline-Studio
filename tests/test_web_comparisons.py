@@ -1,0 +1,53 @@
+"""Web comparisons: one search per compared item and a side-by-side table instruction (2026-11-14)."""
+import unittest
+
+from intelligence_engine import citation_context, comparison_items, fan_out
+
+CFG = {"research_provider": "web", "research_max_queries": 3}
+
+
+class ComparisonItemTests(unittest.TestCase):
+    def test_common_phrasings(self):
+        cases = {
+            "Search the web and compare the iPhone 16 and Google Pixel 9 specs: display, chip, battery, cameras.": ["iPhone 16", "Google Pixel 9"],
+            "iPhone 16 vs Pixel 9": ["iPhone 16", "Pixel 9"],
+            "Ryzen 7 7800X3D versus Core i7-14700K for gaming?": ["Ryzen 7 7800X3D", "Core i7-14700K"],
+            "what is the difference between TCP and UDP": ["TCP", "UDP"],
+            "compare Python, Go and Rust performance": ["Python", "Go", "Rust"],
+            "should I buy the Galaxy S24 or the Pixel 8?": ["Galaxy S24", "Pixel 8"],
+            "look up on the web: Honda City vs Hyundai Verna mileage": ["Honda City", "Hyundai Verna"],
+        }
+        for text, expected in cases.items():
+            self.assertEqual(comparison_items(text), expected, text)
+
+    def test_non_comparisons(self):
+        for text in ("search the web for the latest iPhone news", "tell me about rainbows", "is it raining in Pune",
+                     "compare them", "tea or coffee", "write a poem about the sea and the sky"):
+            self.assertEqual(comparison_items(text), [], text)
+
+
+class FanOutTests(unittest.TestCase):
+    def test_each_item_gets_its_own_search(self):
+        queries = fan_out("compare the iPhone 16 and Pixel 9 specs", "iPhone 16 Pixel 9 specifications", CFG)
+        self.assertEqual(queries, [("iPhone 16 Pixel 9 specifications", None), ("iPhone 16 specifications", None), ("Pixel 9 specifications", None)])
+        self.assertEqual(len(fan_out("compare A1, B2 and C3 prices", "A1 B2 C3 price", CFG)), 3)  # capped by research_max_queries
+
+    def test_other_questions_unchanged(self):
+        self.assertEqual(fan_out("rainbows", "rainbows", CFG)[1][0], "list of rainbows")
+
+
+class InstructionTests(unittest.TestCase):
+    SOURCES = [{"id": "Kabc", "title": "Spec sheet", "url": "https://example.com/a", "excerpt": "Battery 4700 mAh.", "fetchStatus": "FETCHED"}]
+
+    def test_table_requested_only_for_comparisons(self):
+        context, used = citation_context(self.SOURCES, query="compare the iPhone 16 and Pixel 9 battery")
+        self.assertIn("Markdown table with one column per item (iPhone 16, Pixel 9)", context)
+        self.assertIn("main camera is not ultrawide", context)
+        self.assertEqual(used, ["Kabc"])
+        plain, _ = citation_context(self.SOURCES, query="how big is the Pixel 9 battery")
+        self.assertNotIn("Markdown table", plain)
+        self.assertNotIn("Markdown table", citation_context(self.SOURCES)[0])
+
+
+if __name__ == "__main__":
+    unittest.main()
