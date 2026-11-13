@@ -207,3 +207,23 @@ Owner: "too much options big big things lines … clean premium minimal". Under 
 with size and time as faint text; the prompt opens from an info icon. Code blocks show the language plus icon tools; only
 Copy keeps a word. The Assistant page shows its actions as pills. Every option is kept. A page that fails to render now
 shows a recovery card instead of a black window.
+
+## 2026-11-13 — Agent full-access honesty and tolerance (battery on throwaway projects)
+Real-app runs with every approval auto-allowed exposed answers that described work that never happened. Decisions:
+- Checks read the user's own words (`request_text`), not the earlier-chat background, so an old request is never redone.
+  "go ahead / continue" carries on the latest Agent request from up to 2 earlier exchanges.
+- A requested text file (create/write/save … .md/.py/…) must be written before the answer may say so; after two nudges
+  the answer becomes "X was not created." A claimed edit with no committed write becomes "No file was changed".
+- Code quoted in a change summary must appear in what was read, written or run (misquote nudge, bounded).
+- Patch matching tolerates blank-line counts, trailing spaces and CRLF, only when the match is unique and spans ≥2 lines.
+- A missing source hash (SOURCE_IDENTITY_REQUIRED) is repaired with the real hash, up to 3 times; every other format error
+  keeps exactly one repair (gate test unchanged).
+- Local vision requests may take up to 900 s (other prompt requests stay at 30 s); the first image answer loads the model.
+- Agent activity shows above the answer as plain steps (Viewed folder, Read, Edited, Ran, Analysed image) with terminal
+  output and diffs on click; the failed count counts tool errors, not test runs that exit 1.
+- An earlier turn's passing tests count only from stored runtime traces of that chat, never from reply text.
+- A "not found" read is settled only when the same file name is then read from its real path or run by a command that
+  did not itself fail to find it; permission/outside errors never settle.
+- Chats keep the first-request title rule for Agent turns too; at startup, chats still titled "New chat" that hold
+  messages get their first request as title (renamed chats untouched). Owner data stays; only the placeholder changes.
+- Python dunder names (__init__.py, __main__) render as inline code; `__word__` emphasis is given up for this.

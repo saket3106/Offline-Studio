@@ -3,16 +3,22 @@
 ## MISSION / CURRENT PHASE
 User mission: Offline Studio works smartly and professionally like online AI apps, Codex/Claude Code agents and local
 assistants (Jarvis/Alexa): unlimited local use, Live Voice, PC control, premium minimal UI. In-place install authorized.
-Phase: hard-case capability testing + frontend makeover. Route-20261113h installed (exe e5cd4cd3…, backup tag pre-Route-20261113h, 343 chats). Data in UserData.
+Phase: Agent full-access testing + frontend makeover. Route-20261113zg installed (u = partial prepare folder, y = gate fail; never reuse). Data in UserData.
 Owner autonomy rule: "Ask for risky only" (DECISIONS 2026-11-13). Commits carry no Claude attribution.
 
 ## NEXT STEP (exact, executable)
-1. Real-app re-verify on 13h: tasks tray (email/timer), landlord email → chat, JS code keeps "()", Tokyo/Paris + train
-   answers, VRAM answer, clean references, image card quiet row, agentproj2 multi-file fix (expect 5/5 tests passing).
-2. Continue the frontend pass: Knowledge, Library, Image Studio, Models; light theme; speech player is heavy; agent
-   "Task is partial… Actual tool limitations" footer → plain summary.
+1. Owner decision pending: add a true "Full access" autonomy mode (no approval cards)? Today only risky_only / always_ask.
+2. Frontend pass: Knowledge, Library, Image Studio, Models; light theme; heavy speech player; agent "Task is partial…
+   Actual tool limitations" footer → plain summary; Agent desk "Task activity"/"Recent agent tasks" raw; chat auto-title
+   from a refusal answer ("No Access To Project").
 
 ## DONE (newest first; older history in git log + DECISIONS)
+- Full-access Agent battery (explain project, fix 2 bugs + tests, describe image, write CHANGELOG.md, delete tmp.log)
+  on throwaway copies · 7fd959d 53be933 93c3dbb c270781 · VERIFIED-REAL 5/5 on z (e), za (f), zc (h: 0 false partials).
+- Follow-up fixes from batteries f-h, all VERIFIED-REAL on zc-zg: repeated earlier test result is not a false partial
+  (stored traces), self-corrected wrong-path read not partial, failed-step notes without model hints, Agent chats titled
+  (28 hidden "New chat" chats repaired at startup), "Which files in this folder…" routes to Agent, __init__.py literal.
+  Codex-style activity above the answer (Viewed folder/Read/Edited/Ran/Analysed image, terminal + diff on click).
 - UI quiet pass: image card icon row + info details, icon code toolbar, Assistant pills, page crash recovery card,
   Projects list tolerant · d28c59b · VERIFIED-MOCK (dev preview screenshots; Projects crash reproduced then fixed)
 - Agent stalls: grant checked before path normalising, expired grant ids pruned, `cd <workspace> &&` dropped, repeats
@@ -48,6 +54,11 @@ Owner autonomy rule: "Ask for risky only" (DECISIONS 2026-11-13). Commits carry 
 - Not achievable locally: cloud-model reasoning depth at 4–9B; long-context (100k) reading; real-time web without a network.
 
 ## FINDINGS LEDGER
+- agent_runtime.request_text — checks use the user's own words; earlier-chat background never re-triggers old asks.
+- integrated_runtime._json_request — /v1/chat/completions limit 900 s (vision cold load); everything else 30 s.
+- agent_mcp.whitespace_tolerant_span — patch fallback only for unique ≥2-line matches.
+- release prepare --prior MUST be the installed build or it leaves a partial folder.
+- QA: $S/battery.sh <tag> <proj>; open a chat via `.history-item` buttons (sidebar rows), not text "New chat".
 - agent_mcp.WorkspaceTools.call — grant must be consumed BEFORE clean_relative (digest binds raw args).
 - agent_permissions.GrantAuthority.used is {id: expires}; pruned on consume; cap 4096 live ids.
 - agent_mcp.strip_root_cd — only strips cd to ".", the workspace name or its absolute path.
