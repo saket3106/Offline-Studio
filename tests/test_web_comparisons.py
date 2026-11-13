@@ -70,6 +70,24 @@ class EvidenceTests(unittest.TestCase):
         self.assertFalse(item_on_topic(items, "Pixel 10 - Wikipedia. Launched in 2019 the Pixel line"))
 
 
+class SourceSubjectTests(unittest.TestCase):
+    def test_single_item_pages_are_labelled(self):
+        from intelligence_engine import source_subject
+        items = ["iPhone 16", "Pixel 9"]
+        self.assertIn("about Pixel 9 only", source_subject(items, "Google Pixel 9 - Full phone specifications"))
+        self.assertEqual(source_subject(items, "Compare Google Pixel 9 vs. Apple iPhone 16"), " · compares iPhone 16 and Pixel 9")
+        self.assertEqual(source_subject(items, "Pixel 10 review"), "")
+        self.assertEqual(source_subject(items, "Google Pixel 9 Pro XL specs"), "")
+        self.assertIn("about Galaxy S24 Ultra only", source_subject(["Galaxy S24 Ultra", "iPhone 16 Pro"], "Samsung Galaxy S24 Ultra specs"))
+        self.assertEqual(source_subject([], "Pixel 9"), "")
+
+    def test_label_reaches_the_context(self):
+        source = {"id": "Kp9", "title": "Google Pixel 9 - Full phone specifications", "url": "https://example.com/p9",
+                  "excerpt": "6.3 inches · 4700 mAh", "fetchStatus": "FETCHED"}
+        context, _ = citation_context([source], query="compare the iPhone 16 and Pixel 9 battery")
+        self.assertIn("about Pixel 9 only", context)
+
+
 class InterleaveTests(unittest.TestCase):
     def test_round_robin_across_searches(self):
         rows = [{"url": u, "searchQuery": q} for q, u in

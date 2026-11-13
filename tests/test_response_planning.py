@@ -30,6 +30,10 @@ class PlanKindTests(unittest.TestCase):
 
     def test_conversation_aware_kinds(self):
         self.assertEqual(kind("Hmm, I thought it was 1991?", history=1), "correction")
+        self.assertEqual(kind("No, adults have 212 bones.", history=1), "correction")
+        self.assertNotEqual(kind("no worries, thanks", history=1), "correction")
+        # Measured on 20261114d: a corrected user was told "You are correct" while the answer kept 1989.
+        self.assertIn('never "You are correct"', response_plan("Hmm, I thought it was 1991?", {}, 1)["guidance"])
         self.assertEqual(kind("Explain the second one in more detail.", history=1), "follow_up")
         # The same short reference with history is not "ambiguous": the earlier messages resolve it.
         self.assertNotEqual(kind("Can you fix it?", history=2), "ambiguous")

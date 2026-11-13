@@ -50,7 +50,7 @@ CONVERSATION_STYLE = """How to communicate:
 
 
 _GREETING = re.compile(r"^\s*(?:hi|hey|hello|yo|good (?:morning|afternoon|evening)|thanks?(?: you)?|thank you|ok(?:ay)?|cool|nice|lol|haha)\b", re.I)
-_PUSHBACK = re.compile(r"\b(?:i thought|are you sure|that'?s (?:wrong|not right|incorrect)|you(?:'re| are) wrong|actually,? (?:it|the|i)|no,? it(?:'s| is)|isn'?t it|wasn'?t it)\b", re.I)
+_PUSHBACK = re.compile(r"^\s*(?:no|nope|wrong|not quite|actually|incorrect)\b[,.!]?\s+(?!problem|worries|thanks)|\b(?:i thought|are you sure|that'?s (?:wrong|not right|incorrect)|you(?:'re| are) wrong|actually,? (?:it|the|i)|no,? it(?:'s| is)|isn'?t it|wasn'?t it)\b", re.I)
 _REFERENCE = re.compile(r"\b(?:it|that|this|those|these|them|the (?:first|second|third|last|previous|earlier|above) (?:one|step|tip|point|option|method|answer|part)|the (?:previous|earlier|same|above)|you (?:said|mentioned|suggested)|more detail|elaborate|go on|continue)\b", re.I)
 _TROUBLE = re.compile(r"\b(?:not working|doesn'?t work|won'?t|keeps? (?:crashing|disconnecting|failing|freezing|breaking)|error|fails?|failing|broken|crash\w*|slow|fix|troubleshoot|stopped working|can'?t (?:connect|open|start|install))\b", re.I)
 _COMPARE = re.compile(r"\b(?:compare|comparison|vs\.?|versus|difference between|differences between|better(?: than)?|pros and cons|which (?:is|one|should))\b", re.I)
@@ -87,8 +87,9 @@ def response_plan(text: str, analysis: dict[str, Any] | None = None, history_tur
         return plan("multi_part", "structured", "")  # the multi-task contract already fixes the shape
     if history_turns and _PUSHBACK.search(value) and words <= 30:
         return plan("correction", "short",
-                    "The user is questioning your earlier answer. Re-check it: if you were wrong, say so plainly and give the "
-                    "corrected answer; if you were right, keep it politely and give the key evidence in a sentence or two.")
+                    "The user is questioning your earlier answer. Re-check the fact. Say the user is right only if their claim "
+                    "is actually true. If your earlier answer was correct, say politely that it stands (never \"You are "
+                    "correct\"), and give the key evidence in a sentence or two; if it was wrong, say so plainly and correct it.")
     if _GREETING.match(value) and words <= 8:
         return plan("casual", "short", "Casual message: reply naturally in one or two sentences, no lists or headings.")
     if (_VENT.search(value) and words <= 25 and not _CODE.search(value) and "```" not in value
