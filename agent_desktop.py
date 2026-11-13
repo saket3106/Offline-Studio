@@ -26,16 +26,28 @@ def agent_followup_prompt(prompt,rows):
     if not rows or len(text)>300:return text
     rows=list(rows)
     if rows and rows[-1][0]=='user' and rows[-1][1]==text:rows=rows[:-1]
-    if len(rows)<2 or rows[-1][0]!='assistant' or rows[-2][0]!='user':return text
-    try:metrics=json.loads(rows[-1][3] or '{}') if isinstance(rows[-1][3],str) else (rows[-1][3] or {})
-    except ValueError:metrics={}
-    try:asked=json.loads(rows[-2][3] or '{}') if isinstance(rows[-2][3],str) else (rows[-2][3] or {})
-    except ValueError:asked={}
-    if not (isinstance(metrics,dict) and 'agent_traces' in metrics) and not (isinstance(asked,dict) and 'agent_resources' in asked):return text
-    earlier=str(rows[-2][1] or '').strip()[:1000];reply=str(rows[-1][1] or '').strip()[:1500]
-    if not earlier:return text
-    return (text+chr(10)+chr(10)+'[Earlier in this chat - context for this request]'+chr(10)+'My previous request: '+earlier+chr(10)
-            +'Your previous reply: '+reply+chr(10)+'If this request continues that job, carry it out now with tools instead of describing it again.')
+    def parsed(value):
+        try:data=json.loads(value or '{}') if isinstance(value,str) else (value or {})
+        except ValueError:data={}
+        return data if isinstance(data,dict) else {}
+    # Real app 13s: "Create a CHANGELOG.md that summarizes the fixes you made" came after a chat turn about an
+    # image, so the Agent job two turns back was missed and the answer said no fixes were made. Use the most
+    # recent Agent exchange among the last few turns, not only the one directly before.
+    # Real app 13s (second run): after an image turn, "Create a CHANGELOG.md that summarizes the fixes you made"
+    # saw only the image exchange and answered the image question again. Carry the last two Agent exchanges and
+    # say plainly that the earlier turns are background, so a new task is done as asked.
+    pairs=[]
+    for index in range(len(rows)-1,0,-1):
+        if len(rows)-index>8 or len(pairs)==2:break
+        if rows[index][0]=='assistant' and rows[index-1][0]=='user' and ('agent_traces' in parsed(rows[index][3]) or 'agent_resources' in parsed(rows[index-1][3])):
+            if str(rows[index-1][1] or '').strip():pairs.append((rows[index-1],rows[index]))
+    if not pairs:return text
+    lines=[]
+    for asked,answered in reversed(pairs):
+        lines+=['My previous request: '+' '.join(str(asked[1]).split())[:1000],'Your previous reply: '+' '.join(str(answered[1] or '').split())[:1500]]
+    return (text+chr(10)+chr(10)+'[Earlier in this chat - context for this request]'+chr(10)+chr(10).join(lines)+chr(10)
+            +'This is background only. Do exactly what the new request at the top asks, with tools. If it says to go ahead or continue, '
+            +'carry on the latest job instead of describing it again. Never redo or re-answer an earlier request the new one does not ask for.')
 
 
 class AgentWorker(QThread):

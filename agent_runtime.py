@@ -55,6 +55,31 @@ def plan_only_answer(prompt,final,changed,catalog):
     return bool(_FUTURE_STEPS.search(text)) and len(text)<4000
 
 
+_CONTINUE_WORDS=re.compile(r"^\s*(?:ok(?:ay)?|yes|yeah|sure|please|go\s+ahead|do\s+it|proceed|continue|carry\s+on|keep\s+going|go\s+on)\b",re.I)
+
+
+def request_text(prompt):
+    """The user's own request: the earlier-chat context is dropped, except the earlier request for a bare "go ahead".
+
+    Real app 13s: "Delete tmp.log" carried the previous Agent reply ("...share the relevant files for review"),
+    so completeness checks demanded a code review and a folder analysis. Model words never set requirements.
+    """
+    text=str(prompt or '')
+    own,_,context=text.partition(chr(10)+chr(10)+'[Earlier in this chat')
+    if context and _CONTINUE_WORDS.search(own) and len(own)<80:
+        earlier=re.findall(r'(?m)^My previous request: (.*)$',context)
+        if earlier:return own+chr(10)+earlier[-1]
+    return own
+
+
+def strip_json_tail(final):
+    """Drop a stray '"}' left from the JSON envelope at the end of a final answer (real app 13s)."""
+    text=str(final or '')
+    while re.search(r'"\s*\}\s*$',text) and text.count('}')>text.count('{'):
+        text=re.sub(r'"\s*\}\s*$','',text).rstrip()
+    return text
+
+
 def listed_workspace_paths(observations):
     """Workspace-relative file paths seen in list_workspace_files or inspect_workspace results, in order."""
     paths=[]
@@ -97,6 +122,37 @@ def unmoved_top_level_files(prompt,observations):
     # A move the user declined is settled too: never ask for it again.
     moved=[str(o['args'].get('path','')).replace(chr(92),'/') for o in observations if o.get('tool')=='rename_local_file' and ('error' not in o.get('result',{}) or 'declined' in str(o['result'].get('error','')))]
     return [p for p in dict.fromkeys(listed) if p and not any(m==p or m.endswith('/'+p) for m in moved)][:20]
+
+
+def unverified_code_claims(final,observations):
+    """Code quoted in the answer that appears in no file text the Agent read, wrote or ran (real app 13s).
+
+    The Agent fixed `=` -> accumulate and `min` -> `max`, then said it changed `max(totals, key=str)`.
+    Only checked after a committed edit; only code-like spans (brackets or '=') are compared.
+    """
+    if not any(o.get('tool') in {'edit_local_file','apply_code_patch','patch_local_file','write_local_file'} and (o.get('result') or {}).get('ok') is True for o in observations):return []
+    norm=lambda text:re.sub(r'\s+','',str(text or ''))
+    corpus=[]
+    for o in observations:
+        args=o.get('args') or {};result=o.get('result') or {}
+        corpus+=[norm(v) for v in (args.get('content'),args.get('old'),args.get('new'),result.get('text'),result.get('source'),result.get('excerpt'),result.get('stdout'),result.get('stderr')) if isinstance(v,str)]
+    text=chr(10).join(corpus);found=[]
+    for span in dict.fromkeys(re.findall(r'`([^`\n]{4,160})`',str(final or ''))):
+        if not re.search(r'[()=\[\]]',span):continue
+        key=norm(span)
+        if key in text or (key.endswith('()') and key[:-1] in text):continue
+        found.append(span)
+    return found
+
+
+_CHANGE_CLAIM=re.compile(r"\bI(?:'ve| have)?\s+(?:\w+\s+and\s+)?(?:successfully\s+)?(?:fixed|changed|updated|modified|edited|corrected|patched|rewrote|replaced)\b|\b(?:has|have)\s+been\s+(?:fixed|changed|updated|modified|corrected|patched)\b",re.I)
+
+
+def claims_unmade_change(final,observations,catalog):
+    """The answer says files were changed although no write completed and write tools were offered (real app 13s)."""
+    if not catalog&{'edit_local_file','apply_code_patch','patch_local_file','write_local_file'}:return False
+    if any(o.get('tool') in WRITE_TOOLS and 'error' not in (o.get('result') or {}) for o in observations):return False
+    return bool(_CHANGE_CLAIM.search(str(final or '')))
 
 
 def unverified_move_claims(final,observations):
@@ -698,7 +754,7 @@ def request_tool_policy(prompt,resources):
     if (lookup or re.search(r'\b(?:read|analy[sz]e|review|inspect|summari[sz]e)\b',prompt,re.I)) and not re.search(r'\b(?:write|create|edit|change|patch|rename|delete|remove|save|export|generate|replace|modify|fix)\b',prompt,re.I):excluded.update(WRITE_TOOLS|{'prepare_code_patch'})
     # Real app 13l: asked to organize files into subfolders, the model overwrote budget.csv with a note.
     # Moving files never needs tools that rewrite or delete content, unless the request also asks for that.
-    own_words=re.sub(r'(?m)^Your previous reply:.*$','',prompt)
+    own_words=request_text(prompt)
     if _ORGANIZE_TASK.search(own_words) and not _CONTENT_EDIT.search(own_words):
         excluded.update({'edit_local_file','apply_code_patch','prepare_code_patch','patch_local_file','write_local_file','create_workspace_document','delete_local_file'})
     # An attachment's presence never disables siblings of another modality.
@@ -719,6 +775,18 @@ def is_same_objective_recovered(failed_item, successful_observations, resources,
         identity=failed_result.get('testSourceSha256')
         if not identity:return False
         return any(s.get('tool')=='run_python_tests' and s.get('result',{}).get('passed') is True and s['result'].get('exitCode')==0 and s['result'].get('testsRun',0)>0 and s['result'].get('testSourceSha256')==identity and s['result'].get('path')==failed_result.get('path') for s in successful_observations)
+    edit_tools={'prepare_code_patch','apply_code_patch','edit_local_file','patch_local_file','write_local_file'}
+    if failed_tool in edit_tools:
+        # Real app 13s: apply_code_patch missed ("target must occur exactly once"), then edit_local_file fixed the
+        # same file and the tests passed; the answer still said "Task is partial". A later committed write of the
+        # exact same file settles a failed edit of it. Permission refusals never do.
+        failed_res=failed_item.get('result',{})
+        if any(k in str(failed_res.get('error','')).casefold() for k in ('permission','denied','unauthorized','forbidden','not authorized','outside')):
+            return False
+        norm=lambda value:str(value or '').replace(chr(92),'/').strip().strip('/').casefold()
+        target=norm((failed_item.get('args') or {}).get('path'))
+        return bool(target) and any(s.get('tool') in edit_tools-{'prepare_code_patch'} and s.get('result',{}).get('ok') is True
+                                    and norm(s.get('result',{}).get('path') or (s.get('args') or {}).get('path'))==target for s in successful_observations)
     if failed_tool not in {'extract_pdf_text', 'read_docx', 'read_local_file', 'read_attachment'}:
         return False
 
@@ -895,7 +963,7 @@ class AgentRuntime:
         if time.monotonic()>=deadline:raise TimeoutError('Agent time budget exhausted.')
 
     async def run(self,prompt):
-        self.started=time.monotonic();deadline=self.started+self.seconds;failed=set();observations=[];previews=None;history_sources={};format_repairs=0;action_counts={};repeat_nudges=0;coverage_repairs=0;visual_repairs=0;verification_repairs=0;synthesis_repairs=0;test_plan_repairs=0;plan_repairs=0;claim_repairs=0;organize_repairs=0;forced_plan=None;proposed_moves=set()
+        self.started=time.monotonic();deadline=self.started+self.seconds;failed=set();observations=[];previews=None;history_sources={};format_repairs=0;action_counts={};repeat_nudges=0;coverage_repairs=0;visual_repairs=0;verification_repairs=0;synthesis_repairs=0;test_plan_repairs=0;plan_repairs=0;claim_repairs=0;code_claim_repairs=0;change_claim_repairs=0;organize_repairs=0;forced_plan=None;proposed_moves=set()
         self.loop=asyncio.get_running_loop();self.async_task=asyncio.current_task()
         try:
             if not isinstance(prompt,str) or not prompt.strip() or len(prompt.encode())>8000:raise ValueError('Use a nonempty agent task under 8 KiB.')
@@ -906,7 +974,7 @@ class AgentRuntime:
                 self.emit('ANSWERED','Requested folder is not authorized',result=self.final,toolCalls=0,requestedScope=denied_scope);return self.final
             policy=request_tool_policy(prompt,self.resources)
             from router import route_request
-            expected_ids=route_request(prompt).get('expected_task_ids') or []
+            expected_ids=route_request(request_text(prompt)).get('expected_task_ids') or []
             self.emit('PREPARING','Opening the selected local workspace')
             previews=WorkspaceTools(WorkspaceAccess(self.root,self.protected),GrantAuthority(b'\x00'*32))
             catalog={name:list(fields) for name,fields in TOOL_FIELDS.items()}
@@ -980,7 +1048,7 @@ class AgentRuntime:
                             raw=await asyncio.to_thread(self.model,repair,self.cancel_event,deadline)
                             self.check(deadline);plan=parse_plan(raw)
                         if 'final' in plan:
-                            self.final=plan['final']
+                            self.final=strip_json_tail(plan['final']);asked=request_text(prompt)
                             # Real app 1109f: "organize my files into subfolders" listed the folder, replied
                             # "I will create the necessary directories..." and ended with nothing done.
                             changed=any(o['tool'] in WRITE_TOOLS and 'error' not in o['result'] for o in observations)
@@ -989,7 +1057,7 @@ class AgentRuntime:
                                 messages.append({'role':'assistant','content':canonical(plan)})
                                 messages.append({'role':'user','content':'Runtime guidance: you described steps but performed none of them. Do them now, one tool call at a time (for example create_workspace_directory, then rename_local_file for each file). Risky steps ask the user automatically. Give the final answer only after the work is done, saying what changed.'})
                                 self.emit('VERIFYING','Carrying out the described steps');continue
-                            left=unmoved_top_level_files(prompt,observations) if 'rename_local_file' in catalog else []
+                            left=unmoved_top_level_files(asked,observations) if 'rename_local_file' in catalog else []
                             folders=[str(o['args'].get('path','')) for o in observations if o['tool']=='create_workspace_directory' and 'error' not in o['result']]
                             target=likely_folder(left[0],folders,observations) if left else '<folder>'
                             # Real app 13r: hints named the exact call and were still ignored. After two, the runtime proposes that
@@ -1011,6 +1079,20 @@ class AgentRuntime:
                                 errors=True
                                 done=[o['args'].get('path','')+' -> '+o['args'].get('new_path','') for o in observations if o['tool']=='rename_local_file' and 'error' not in o['result']]
                                 self.final='Not every file was moved. Still in the top folder: '+', '.join(left)+'.'+(' Moved: '+', '.join(done)+'.' if done else '')
+                            misquoted=unverified_code_claims(self.final,observations)
+                            if misquoted and not code_claim_repairs and self.step<self.max_steps:
+                                code_claim_repairs+=1
+                                messages.append({'role':'assistant','content':canonical(plan)})
+                                messages.append({'role':'user','content':'Runtime check: your answer quotes code that is not in any file you read or wrote: '+'; '.join(misquoted[:4])+'. Rewrite the final answer describing what you changed with the actual before and after text from your edit arguments. Do not call tools unless something is still unfixed.'})
+                                self.emit('VERIFYING','Checking the change summary against the actual edits');continue
+                            if claims_unmade_change(self.final,observations,set(catalog)):
+                                # Real app 13s: both patches failed, the answer said "I have identified and fixed two bugs".
+                                if change_claim_repairs<2 and self.step<self.max_steps:
+                                    change_claim_repairs+=1
+                                    messages.append({'role':'assistant','content':canonical(plan)})
+                                    messages.append({'role':'user','content':'Runtime check: your answer says files were changed, but no edit has completed (failed patches change nothing). Make the change now: re-read the file and copy the old text exactly, or use edit_local_file with the full new file content. If you cannot, say plainly that nothing was changed.'})
+                                    self.emit('VERIFYING','No edit has completed yet; making the change');continue
+                                errors=True;self.final='No file was changed: the edits did not complete.\n\n'+self.final
                             claimed=unverified_move_claims(self.final,observations)
                             if claimed and claim_repairs<2 and self.step<self.max_steps:
                                 # Real app 13j: one file moved, the answer said all five were.
@@ -1062,9 +1144,9 @@ class AgentRuntime:
                                     self.emit('VERIFYING','Reading supplied document evidence before answering');continue
                                 errors=True;self.final='Attached document analysis is incomplete: required source text was not read.\n\n'+self.final
                             attached_visual=policy['visual']
-                            workspace_visual=bool(re.search(r'\b(?:find|search|locate)\b',prompt,re.I) and re.search(r'\b(?:image|photo|picture)\b',prompt,re.I) and not re.search(r'\b(?:named|filename|called)\b',prompt,re.I))
+                            workspace_visual=bool(re.search(r'\b(?:find|search|locate)\b',asked,re.I) and re.search(r'\b(?:image|photo|picture)\b',asked,re.I) and not re.search(r'\b(?:named|filename|called)\b',asked,re.I))
                             image_goal=attached_visual or workspace_visual
-                            broad=not image_goal and bool(re.search(r'\b(?:analy[sz]e|review|inspect|summari[sz]e)\b',prompt,re.I) and re.search(r'\b(?:folder|workspace|repository|project|files)\b',prompt,re.I))
+                            broad=not image_goal and bool(re.search(r'\b(?:analy[sz]e|review|inspect|summari[sz]e)\b',asked,re.I) and re.search(r'\b(?:folder|workspace|repository|project|files)\b',asked,re.I))
                             content_seen=any(o['tool'] in content_tools and 'error' not in o['result'] and not o['result'].get('omitted') for o in observations)
                             visual_seen=any(o['result'].get('pixelInferencePerformed') is True or o['tool']=='search_images' and o['result'].get('examined',0)>0 for o in observations)
                             if image_goal and not visual_seen and not errors and not visual_repairs and self.step<self.max_steps:
@@ -1089,9 +1171,9 @@ class AgentRuntime:
                                     self.emit('VERIFYING','Workspace findings are missing; synthesizing existing evidence')
                                     continue
                                 errors=True;self.final='Workspace analysis is incomplete: no substantive findings were returned from the inspected evidence.\n\n'+self.final
-                            numeric_review=bool(re.search(r'\b(?:reconcile|reconciling|calculate|audit)\b',prompt,re.I) and re.search(r'\b(?:pricing|price|invoice|financial|amount|total|cost)\b',prompt,re.I))
+                            numeric_review=bool(re.search(r'\b(?:reconcile|reconciling|calculate|audit)\b',asked,re.I) and re.search(r'\b(?:pricing|price|invoice|financial|amount|total|cost)\b',asked,re.I))
                             numeric_seen=any(o['tool']=='calculate' and 'error' not in o['result'] for o in observations)
-                            code_review=bool(re.search(r'\b(?:review|debug|audit|check)\b',prompt,re.I) and re.search(r'\b(?:python|script|code)\b',prompt,re.I))
+                            code_review=bool(re.search(r'\b(?:review|debug|audit|check)\b',asked,re.I) and re.search(r'\b(?:python|script|code)\b',asked,re.I))
                             code_seen=any(o['tool']=='inspect_source_code' and 'error' not in o['result'] for o in observations)
                             missing_checks=[]
                             if numeric_review and not numeric_seen:missing_checks.append('Verify the requested numeric reconciliation with calculate using observed values; do not infer agreement from matching labels.')
@@ -1109,11 +1191,11 @@ class AgentRuntime:
                                     self.final+='\n\nRuntime inspection coverage: '+str(len(value.get('inspected',[])))+' files inspected; '+str(len(value.get('unreadable',[])))+' unreadable; '+str(value.get('relevantFiles','unknown'))+' relevant files discovered. Content excerpts are bounded.'
                                     if not value.get('coverageComplete'):self.final+=' Coverage is partial; uninspected files remain.'
                                     break
-                            execution_findings=execution_evidence_findings(prompt,self.final,observations)
+                            execution_findings=execution_evidence_findings(asked,self.final,observations)
                             if execution_findings and not verification_repairs and self.step<self.max_steps:
                                 verification_repairs+=1
                                 feedback={'code':'EXECUTION_EVIDENCE_MISSING','findings':execution_findings,'available_test_tools':test_workflow}
-                                instruction=(' For the requested tests, prepare_python_tests first, then use its actual planSha256 with run_python_tests; approval is required. Choose actions yourself; never invent a plan or claim a test ran.' if test_execution_requested(prompt) and len(test_workflow)==2 else ' Use only available approved tools; report any actual blocker.')
+                                instruction=(' For the requested tests, prepare_python_tests first, then use its actual planSha256 with run_python_tests; approval is required. Choose actions yourself; never invent a plan or claim a test ran.' if test_execution_requested(asked) and len(test_workflow)==2 else ' Use only available approved tools; report any actual blocker.')
                                 messages.append({'role':'user','content':'Runtime verification: '+canonical(feedback)+instruction+' Never repeat successful actions.'})
                                 self.emit('VERIFYING','Checking actual file and test execution evidence');continue
                             if execution_findings:

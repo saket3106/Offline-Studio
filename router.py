@@ -1010,7 +1010,8 @@ _AGENT_OBJECT = (r"(?:files?|folders?|director(?:y|ies)|workspace|project(?:\s+f
                  r"source\s+code|[\w-]+\.(?:py|js|ts|jsx|tsx|json|csv|txt|md|docx|pdf|xlsx|html|css|log)|unit\s+tests?|test\s+suite|"
                  r"(?:the\s+)?tests|database|db\s+schema|schema|spreadsheets?)")
 _AGENT_VERB = (r"(?:create|make|save|edit|modify|update|change|rename|move|delete|remove|organi[sz]e|sort|tidy|clean\s+up|refactor|"
-               r"fix|patch|debug|run|list|scan|inspect|analy[sz]e|go\s+through|read|summari[sz]e|search|find|compare|merge|convert|"
+               r"fix|patch|debug|run|list|scan|inspect|analy[sz]e|go\s+through|look\s+(?:through|at|into|over)|explore|review|examine|"
+               r"read|summari[sz]e|search|find|compare|merge|convert|"
                r"write\s+(?:it|this|that|them)?\s*(?:to|into|in)|put)")
 _QUESTION = re.compile(r"^\s*(?:how|what|why|when|who|which|whats|what's|explain|tell\s+me\s+about|define|is|are|does|do|should|"
                        r"is\s+it\s+possible|can\s+i)\b", re.I)
@@ -1025,12 +1026,19 @@ _RUN_COMMAND = re.compile(r"\b(?:run|execute|launch)\s+(?:the\s+|this\s+|a\s+)?(
                           r"dir|ls|tsc|eslint|ruff|mypy|flake8|black)\b)", re.I)
 
 
+_WORKSPACE_IMAGE = re.compile(r"(?:^|[\s'\"(`])[\w.-]+(?:[/\\][\w.-]+)*\.(?:png|jpe?g|gif|webp|bmp|tiff?)\b", re.I)
+
+
 def agent_route(text: str, has_files: bool = False) -> str:
     """'agent', 'chat' or 'maybe' for a chat message."""
     low = str(text or "").strip()
     if len(low) < 8:
         return "chat"
     if _RUN_COMMAND.search(low) and not _QUESTION.search(low):
+        return "agent"
+    # Real app 13s: "Describe what is in the image assets/logo.jpg" went to chat, which cannot open workspace files.
+    # A named image file in the folder (not an attachment, not a request to make a new picture) is Agent work.
+    if not has_files and _WORKSPACE_IMAGE.search(low) and not re.search(r"\b(?:generate|draw|paint|imagine)\b", low, re.I):
         return "agent"
     if _NOT_AGENT.search(low):
         return "chat"

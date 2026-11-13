@@ -3128,11 +3128,11 @@ class _LocalLlamaServer:
 
 
 
-        if not 0 < timeout <= 30:
-
-
-
-            raise ValueError('Prompt request timeout must be within 30 seconds.')
+        # Real app 13s: image analysis (vision chat completion, 900 s budget, still cancellable through its
+        # result queue) always failed this check. Template and tokenize requests keep the 30 s bound.
+        limit = 900 if path == '/v1/chat/completions' else 30
+        if not 0 < timeout <= limit:
+            raise ValueError(f'Prompt request timeout must be within {limit} seconds.')
 
 
 

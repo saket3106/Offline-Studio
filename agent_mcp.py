@@ -79,6 +79,25 @@ TOOL_OPTIONAL={
 }
 
 
+def whitespace_tolerant_span(original, old):
+    """(start, end) of the single place in original that matches old when only blank-line counts, trailing spaces or
+    line endings differ; None when there is no such place or more than one."""
+    parts, blank = [], False
+    for line in str(old or '').replace('\r\n', '\n').strip('\n').split('\n'):
+        line = line.rstrip()
+        if not line.strip():
+            blank = True
+            continue
+        if parts:
+            parts.append(r'[ \t]*(?:\r?\n[ \t]*){2,}' if blank else r'[ \t]*\r?\n')
+        parts.append(re.escape(line))
+        blank = False
+    if len(parts) < 3:  # at least two non-empty lines; a single line must match exactly
+        return None
+    hits = list(re.finditer(''.join(parts), original))
+    return (hits[0].start(), hits[0].end()) if len(hits) == 1 else None
+
+
 class ToolContractError(ValueError):
     def __init__(self,code,tool,detail):
         self.code=code;self.tool=tool;self.detail=detail
@@ -672,9 +691,15 @@ class WorkspaceTools:
     def patch(self, args):
         import difflib
         original = self.text(args['path'])
-        if not args['old'] or original.count(args['old']) != 1:
+        span = whitespace_tolerant_span(original, args['old']) if args['old'] and args['old'] not in original else None
+        if span:
+            # Real app 13s: the model quoted two functions with one blank line where the file had two, so the
+            # exact match failed and the bugs stayed unfixed. One unique match up to blank lines/trailing spaces.
+            result = original[:span[0]] + args['new'] + original[span[1]:]
+        elif not args['old'] or original.count(args['old']) != 1:
             raise ValueError('Patch target must occur exactly once; inspect the original first.')
-        result = original.replace(args['old'], args['new'], 1)
+        else:
+            result = original.replace(args['old'], args['new'], 1)
         diff=''.join(difflib.unified_diff(original.splitlines(True), result.splitlines(True),
                     fromfile=args['path'], tofile=args.get('destination', 'proposed-copy')))
         if len(diff.encode())>16000:raise ValueError('Patch preview is too large for safe review; prepare a smaller change.')
