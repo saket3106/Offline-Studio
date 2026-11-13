@@ -5405,7 +5405,7 @@ function App() {
   const [activeView, setActiveView] = useUIState("route","chat");
 
   const activeViewRef=useRef("chat");activeViewRef.current=activeView;
-  useEffect(()=>{if(activeView==="studio")loadLibrary();},[activeView]);
+  useEffect(()=>{if(activeView==="studio")loadLibrary(false);},[activeView]);
   useEffect(()=>{if(activeView!=="assistant")return;call(bridge,"assistantSettings").then(raw=>{const s=parse(raw,{});if(s&&typeof s==="object")setAssistantSettings({autoLowRisk:s.autoLowRisk!==false});});},[activeView]);
 
   const [composerPrefill, setComposerPrefill] = useState("");
@@ -5414,13 +5414,17 @@ function App() {
 
   const [libraryLoading, setLibraryLoading] = useState(false);
 
-  const loadLibrary = useCallback(async () => {
+  const libraryLoadedRef = useRef(false);
+  // Visits reuse the list; generation, library events and Refresh reload it (each call site passes nothing = force).
+  const loadLibrary = useCallback(async (force = true) => {
+    if (!force && libraryLoadedRef.current) return;
+    libraryLoadedRef.current = true;
 
     setLibraryLoading(true);
 
     try {
 
-      const raw = await call(bridge, "getLibraryImages");
+      let raw; try { raw = await call(bridge, "getLibraryImages"); } catch (error) { libraryLoadedRef.current = false; throw error; }
 
       setLibraryImages(parse(raw, []) || []);
 
@@ -6753,7 +6757,7 @@ function App() {
           <button className={"nav-item "+(activeView==="assistant"?"selected":"")} onClick={()=>setActiveView("assistant")} title="Assistant — control this PC"><Bot size={18}/><span>Assistant</span></button>
           <button className={"nav-item "+(activeView==="projects"?"selected":"")} onClick={()=>setActiveView("projects")} title="Projects"><FolderOpen size={18}/><span>Projects</span></button>
           <button className={"nav-item "+(activeView==="knowledge"?"selected":"")} onClick={()=>setActiveView("knowledge")} title="Knowledge"><BookOpen size={18}/><span>Knowledge</span></button>
-          <button className={"nav-item "+(["library","documents"].includes(activeView)?"selected":"")} onClick={()=>{setActiveView("library");loadLibrary();}} title="Library"><Images size={18}/><span>Library</span></button>
+          <button className={"nav-item "+(["library","documents"].includes(activeView)?"selected":"")} onClick={()=>{setActiveView("library");loadLibrary(false);}} title="Library"><Images size={18}/><span>Library</span></button>
           <button className={"nav-item "+(activeView==="studio"?"selected":"")} onClick={()=>setActiveView("studio")} title="Image Studio"><WandSparkles size={18}/><span>Image Studio</span></button>
         </nav>
         <div className="history-head"><span>{trashMode?"Recently deleted":"Recent chats"}</span><WorkspaceMenu label="Conversation management" items={[
@@ -6896,7 +6900,7 @@ function App() {
       {label:"New conversation",hint:"Ctrl N",run:newChat},
       {label:"Search conversations",run:()=>{setSidebarOpen(true);requestAnimationFrame(()=>document.querySelector(".history-search")?.focus())}},
       {label:"Projects",run:()=>setActiveView("projects")}, {label:"Knowledge & research",run:()=>setActiveView("knowledge")}, {label:"Documents",run:()=>setActiveView("documents")},
-      {label:"Library",run:()=>{setActiveView("library");loadLibrary()}}, {label:"Image Studio",run:()=>setActiveView("studio")},
+      {label:"Library",run:()=>{setActiveView("library");loadLibrary(false)}}, {label:"Image Studio",run:()=>setActiveView("studio")},
       {label:"Models",keywords:"models GGUF import local",run:()=>setActiveView("models")},
       {label:"Appearance",keywords:"density font text size width accent theme",run:()=>openSettings("Appearance")},
       {label:"Settings",hint:"Ctrl ,",run:()=>openSettings("Chat")},
