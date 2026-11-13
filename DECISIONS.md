@@ -168,6 +168,15 @@ exceeds half the context, then drops the oldest messages down to 40% of that bud
 first message, so it is identical every turn until the next trim. 24 real chats: re-reads 52 → 9, re-read tokens -82%.
 Accepted cost: a stopped draft costs one extra, slower (thinking) answer; prompts carry more history (cached, so free).
 
+## 2026-11-13 — Opt-in "Full access" Agent level (owner: "Yes, add it")
+The Agent panel has two permission levels: "Ask for risky steps" (default, unchanged) and "Full access", saved as
+`agent_autonomy` in settings. Full access runs every step without an approval card, like Codex / Claude Code full
+access: edits, deletes, renames, documents and risky commands (installs, git history, redirects, paths outside the
+folder). Kept on purpose: system-level/obfuscated commands and commands naming Offline Studio's own program or data
+folders are still refused; file tools stay bound to the authorized folder; deletes and writes keep their recovery
+backup; with no folder authorized nothing is auto-approved; every auto-run step shows in the activity. The level cannot
+change while a task runs. Unknown saved values fall back to the default.
+
 ## 2026-11-13 — "Ask for risky only" autonomy (owner decision)
 Inside the authorized folder, reading, editing, testing and building run without a click. Deleting, installing, network
 use and anything outside the folder still ask first; system commands are refused. Long tasks report one rollup at the

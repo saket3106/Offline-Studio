@@ -124,6 +124,63 @@ class AgentLoopTests(unittest.TestCase):
         self.assertEqual(make(autonomy='bogus').autonomy, 'always_ask')
 
 
+class FullAccessTests(AgentLoopTests):
+    """Owner 2026-11-13 ("Yes, add it"): an opt-in Full access level runs every step in the folder without a card,
+    like Codex / Claude Code full access; system-level commands are still refused and deletes keep a backup."""
+
+    def test_risky_command_runs_without_a_card(self):
+        actions = [{'tool': 'run_command', 'arguments': {'command': 'del calculator.py'}},
+                   {'final': 'Deleted calculator.py.'}]
+        runtime, answer, events = self.run_agent(actions, 'Run del calculator.py in the project', decide=False, autonomy='full_access')
+        self.assertFalse(self.asks(events))
+        self.assertTrue([e for e in events if e['state'] == 'AUTO_APPROVED' and e.get('tool') == 'run_command'])
+        self.assertFalse((self.root / 'calculator.py').exists())
+
+    def test_delete_and_rename_run_without_a_card_and_keep_a_backup(self):
+        (self.root / 'tmp.log').write_text('old log', encoding='utf-8')
+        actions = [{'tool': 'delete_local_file', 'arguments': {'path': 'tmp.log'}},
+                   {'tool': 'rename_local_file', 'arguments': {'path': 'calculator.py', 'new_path': 'calc.py'}},
+                   {'final': 'Deleted tmp.log and renamed calculator.py to calc.py.'}]
+        runtime, answer, events = self.run_agent(actions, 'Delete tmp.log and rename calculator.py to calc.py', decide=False, autonomy='full_access')
+        self.assertFalse(self.asks(events))
+        outputs = {t['tool']: t['output'] for t in runtime.traces}
+        self.assertNotIn('error', outputs['delete_local_file'], outputs)
+        self.assertTrue(outputs['delete_local_file'].get('rollback_available'), outputs)
+        self.assertFalse((self.root / 'tmp.log').exists())
+        self.assertTrue((self.root / 'calc.py').exists())
+
+    def test_system_commands_are_still_refused(self):
+        actions = [{'tool': 'run_command', 'arguments': {'command': 'shutdown /s /t 600'}},
+                   {'final': 'That command is not allowed.'}]
+        runtime, answer, events = self.run_agent(actions, 'Run shutdown /s /t 600 as a command', decide=True, autonomy='full_access')
+        self.assertFalse(self.asks(events))
+        self.assertFalse([e for e in events if e['state'] == 'AUTO_APPROVED'])
+        outputs = [t['output'] for t in runtime.traces if t['tool'] == 'run_command']
+        self.assertTrue(outputs and 'error' in outputs[0])
+
+    def test_no_folder_means_no_file_changes_without_a_card(self):
+        actions = [{'tool': 'delete_local_file', 'arguments': {'path': 'calculator.py'}}, {'final': 'Not deleted.'}]
+        def run():
+            events, broker = [], ApprovalBroker()
+            def notify(event):
+                events.append(event)
+                if event.get('approval'):broker.decide(event['taskId'], event['approval']['requestId'], event['approval']['digest'], False)
+            model = lambda messages, *_: json.dumps(actions[sum(1 for m in messages if m.get('role') == 'assistant')])
+            runtime = AgentRuntime(model, str(self.root), None, 'x', notify, broker=broker, interpreter=sys.executable, autonomy='full_access')
+            runtime.workspace_authorized = False
+            asyncio.run(runtime.run('Delete calculator.py'))
+            return events
+        self.assertFalse([e for e in run() if e['state'] == 'AUTO_APPROVED'])
+        self.assertTrue((self.root / 'calculator.py').exists())
+
+    def test_the_saved_level_is_validated(self):
+        from agent_desktop import normalize_autonomy
+        self.assertEqual(normalize_autonomy('full_access'), 'full_access')
+        self.assertEqual(normalize_autonomy(' FULL_ACCESS '), 'full_access')
+        for value in (None, '', 'always_ask', 'root', 'everything'):
+            self.assertEqual(normalize_autonomy(value), 'risky_only', value)
+
+
 class CommandRoutingTests(unittest.TestCase):
     """Real app 2026-11-13: 'run the command pip install requests' went to chat, which said it cannot run commands."""
 

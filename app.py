@@ -20194,11 +20194,12 @@ class DesktopBridge(QObject):
 
 
 
-        from agent_desktop import DesktopAgentController
+        from agent_desktop import normalize_autonomy,DesktopAgentController
 
 
 
         self.agent=DesktopAgentController(self,APP_DIR,DATA_DIR)
+        self.agent.autonomy=normalize_autonomy(load_config().get('agent_autonomy'))
 
 
 
@@ -20227,6 +20228,13 @@ class DesktopBridge(QObject):
 
 
     def authorizeAgentWorkspace(self,path):return json.dumps(self.agent.authorize_workspace(path))
+    @Slot(str,result=str)
+    def setAgentAutonomy(self,mode):
+        """Agent permission level, saved at once: 'risky_only' (default) or 'full_access'."""
+        result=self.agent.set_autonomy(mode)
+        if result.get('ok'):
+            cfg=load_config();cfg['agent_autonomy']=result['autonomy'];save_config(cfg)
+        return json.dumps(result)
 
 
 

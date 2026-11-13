@@ -207,6 +207,32 @@ export function AgentExecutionTraceView({ traces = [], live = false }) {
   );
 }
 
+// Owner 2026-11-13: a true "Full access" level like Codex / Claude Code, chosen here and saved.
+export const PERMISSION_LEVELS = [
+  ["risky_only", "Ask for risky steps", "Edits and tests run on their own. Deletes, renames and risky commands ask first."],
+  ["full_access", "Full access", "Everything in the folder runs without asking, commands included. System commands and Offline Studio's own folders stay off-limits; changed files keep a backup."],
+];
+
+export function AgentPermissionChoice({ info, onInfo, request, onError }) {
+  const [saving, setSaving] = useState(false);
+  const value = info?.autonomy === "full_access" ? "full_access" : "risky_only";
+  const choose = async id => {
+    if (id === value || saving) return;
+    setSaving(true);
+    try {
+      const result = await request("setAgentAutonomy", id);
+      if (result?.ok) { onInfo({ ...info, autonomy: result.autonomy }); onError?.(""); }
+      else onError?.(result?.error || "The permission level could not be saved.");
+    } finally { setSaving(false); }
+  };
+  return <div className="agent-permission" role="radiogroup" aria-label="Agent permissions">
+    {PERMISSION_LEVELS.map(([id, name, tip]) => <button key={id} type="button" role="radio" aria-checked={value === id}
+      className={"agent-permission-option" + (value === id ? " selected" : "") + (id === "full_access" ? " full" : "")}
+      disabled={saving || !!info?.active || !info} title={tip} onClick={() => choose(id)}>{name}</button>)}
+    <small>{PERMISSION_LEVELS.find(([id]) => id === value)[2]}</small>
+  </div>;
+}
+
 export function AgentWorkspacePanel({ bridge, chatId, info, onInfo, request, error, onAttach, onOpenMcpManager, onDisable }) {
   const [events, setEvents] = useState([]);
   const [approval, setApproval] = useState(null);
@@ -300,6 +326,7 @@ export function AgentWorkspacePanel({ bridge, chatId, info, onInfo, request, err
         </div>
       </div>
       <div className="agent-scope"><span className="agent-workspace-path" title={info?.workspace || "Only attached files are accessible"}>{info?.workspace || "Attachments only · choose a folder to search files"}</span><span>{info?.toolCounts ? `${info.toolCounts.enabled}/${info.toolCounts.registered} tools enabled` : "Local MCP tools"}</span></div>
+      <AgentPermissionChoice info={info} onInfo={onInfo} request={request} onError={setFeedback}/>
       <details className="agent-access-details"><summary>Access & attachments</summary>
       <form className="setting-input-row" onSubmit={async event => {
         event.preventDefault(); setFeedback(""); setSelectedWorkspace(workspacePath.trim());
@@ -315,7 +342,7 @@ export function AgentWorkspacePanel({ bridge, chatId, info, onInfo, request, err
         else setFeedback(result?.error || "File could not be attached.");
       }}><label htmlFor="agent-attachment-path">Attachment file</label><input id="agent-attachment-path" aria-label="Attachment file" value={attachmentPath} onChange={event=>setAttachmentPath(event.target.value)} disabled={!!info?.active}/><button type="submit" disabled={!!info?.active || !attachmentPath.trim()}>Attach this file</button></form></details>
       {!info?.available && <p role="status">{info?.reason || "Checking local agent dependencies..."}</p>}
-      <small>File changes and running reviewed tests require separate, one-use approval. Test execution is not a security sandbox.</small></details>
+      <small>Commands and tests run with your account's permissions; they are not a security sandbox.</small></details>
       {(error || feedback) && <p className="agent-error" role="alert">{error || feedback}{/authoriz|scope|folder/i.test(error || feedback) && <button type="button" disabled={!!info?.active} onClick={async()=>{const result=await request("pickAgentWorkspace");if(result?.selectedWorkspace)setSelectedWorkspace(result.selectedWorkspace);else if(result?.error)setFeedback(result.error);}}>Choose folder access</button>}</p>}
       {latest && <div className="agent-current" role="status"><span>{latest.summary}</span><small>{latest.step || 0}/{latest.maxSteps || 8} steps • {latest.elapsedSeconds || 0}s</small>
         {!isAgentTerminal(latest.state) && <button onClick={() => bridge?.cancelAgent?.()}><Square size={12}/> Cancel</button>}

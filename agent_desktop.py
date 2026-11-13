@@ -70,6 +70,13 @@ def earlier_tests_verified(rows):
     return False
 
 
+AUTONOMY_MODES=('risky_only','full_access')
+def normalize_autonomy(value):
+    """Saved Agent permission level; anything unknown falls back to the default 'risky_only'."""
+    value=str(value or '').strip().casefold()
+    return value if value in AUTONOMY_MODES else 'risky_only'
+
+
 class AgentWorker(QThread):
     activity=Signal(str)
     def __init__(self,backend,root,protected,prompt,parent=None,resources=None):
@@ -97,7 +104,7 @@ class AgentWorker(QThread):
             planner=LocalAgentModel(self.backend.engines, model_target=chat_model or None)
             runtime=AgentRuntime(planner,root,store,self.chat,
                          lambda e:self.activity.emit(json.dumps(e,ensure_ascii=False)),protected=self.protected,
-                         interpreter=os.environ.get('OFFLINE_GPT_MCP_PYTHON') or None)
+                         interpreter=os.environ.get('OFFLINE_GPT_MCP_PYTHON') or None,autonomy=getattr(self,'autonomy',None))
             self.runtime=runtime
             runtime.earlier_tests_verified=bool(getattr(self,'earlier_tests_verified',False))
             access=WorkspaceAccess(root,self.protected)
@@ -134,6 +141,7 @@ class DesktopAgentController(QObject):
     def __init__(self,bridge,app_dir,data_dir):
         super().__init__(bridge);self.bridge=bridge;self.backend=bridge.backend;self.worker=None;self.root=''
         self.protected=[str(app_dir),str(data_dir)]
+        self.autonomy='risky_only'
         self.final_error=''
         self.attachment_grants={}
         self.attachment_grant_errors={}
@@ -150,10 +158,10 @@ class DesktopAgentController(QObject):
         catalog=capability_catalog(vision)
         catalog['research_web']['availability']='permission required for submitted request' if web_enabled else 'unavailable in Offline mode'
         catalog['save_research']['permission']='approve exact local retention';catalog['save_research']['sideEffect']='save fetched evidence excerpts locally'
-        return {'selectedModel':str(selected),'toolCounts':counts,'available':sdk_ready(),'sdkVersion':SDK_VERSION,'workspace':self.root,'active':self.worker is not None,
+        return {'selectedModel':str(selected),'toolCounts':counts,'available':sdk_ready(),'sdkVersion':SDK_VERSION,'workspace':self.root,'active':self.worker is not None,'autonomy':self.autonomy,
                 'capabilityCatalog':catalog,'intelligence':intelligence_state,
                 'capabilities':{'transport':'stdio','planner':'bounded local-model JSON actions; acceptance is model-specific',
-                                'fileWrites':'recoverable edits inside the authorized folder; deletes and renames ask','shell':'authorized folder; risky commands ask','arbitraryPython':False,'networkTools':web_enabled,
+                                'fileWrites':'recoverable edits inside the authorized folder; deletes and renames '+('run without asking' if self.autonomy=='full_access' else 'ask'),'shell':'authorized folder; risky commands '+('run without asking; system commands refused' if self.autonomy=='full_access' else 'ask'),'arbitraryPython':False,'networkTools':web_enabled,
                                 'nativeImageAgentTools':bool(vision.get('visionAvailable')),'nativeVoiceAgentTools':False},
                 'sdkStartupMs':agent_mcp.SDK_STARTUP_MS,
                 'reason':agent_mcp.SDK_STARTUP_ERROR or ('' if sdk_ready() else f'Agent Mode needs the reviewed mcp=={SDK_VERSION} dependency set in this build. Ordinary chat remains available.')}
@@ -204,6 +212,10 @@ class DesktopAgentController(QObject):
         dialog.setPalette(palette)
         center=parent.frameGeometry().center();dialog.move(max(area.left()+16,min(center.x()-width//2,area.right()-width-16)),max(area.top()+16,min(center.y()-height//2,area.bottom()-height-16)))
         return dialog
+    def set_autonomy(self,mode):
+        if self.worker:return {'ok':False,'error':'Finish or cancel the active task first.'}
+        if str(mode or '').strip().casefold() not in AUTONOMY_MODES:return {'ok':False,'error':'Unknown permission level.'}
+        self.autonomy=normalize_autonomy(mode);return {'ok':True,'autonomy':self.autonomy}
     def authorize_workspace(self,root):
         if self.backend.busy or self.worker:return {'ok':False,'error':'Finish or cancel the active task first.'}
         try:
@@ -256,6 +268,7 @@ class DesktopAgentController(QObject):
             self.backend.cancel_voice_input()
             if self.bridge.speech is not None:self.bridge.speech.shutdown()
             worker=AgentWorker(self.backend,self.root,self.protected,prompt,self,resources)
+            worker.autonomy=self.autonomy
             earlier=self.backend.store.messages(self.backend.current)[-8:]
             worker.task_prompt=agent_followup_prompt(prompt,earlier[-6:]);worker.earlier_tests_verified=earlier_tests_verified(earlier)
             worker.network_grant=network_grant;worker.intelligence_config=intelligence_host.engine().config;worker.project_id=intelligence_host.project();self.worker=worker
