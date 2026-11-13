@@ -1279,7 +1279,7 @@ def assistant_document_attachment_allowed(prompt: str, source_attachment: str = 
     if not source_attachment or not is_document(source_attachment):
         return False
     edit_intent = bool(re.search(
-        r"\b(edit|rewrite|improve|correct|polish|fix|change|replace|remove|delete|update|rename|redact|shorten|expand|rephrase|convert)\b",
+        r"\b(edit|rewrite|improve|correct|polish|fix|change|replace|remove|delete|update|rename|redact|shorten|expand|rephrase|convert|add(?!\s+up)|insert|append|highlight|rotate|extract|split|merge|combine|compress|shrink|watermark|number|reorder|reverse|move|stamp)\b",
         prompt or "", re.I,
     ) or re.search(r"\b(make|turn)\s+(?:the|this|it|my|a)\b", prompt or "", re.I))
     return edit_intent and not any(re.search(pattern, prompt or "", re.I) for pattern in CHAT_OVERRIDE_PATTERNS)
@@ -2553,9 +2553,27 @@ def _docx_mark(source: Path, find: str, mode: str) -> int:
     count = 0
     paragraphs = _docx_all_paragraphs(doc)
     whole = [p for p in paragraphs if _normalized(p.text) == _normalized(find)] if mode == "delete" else []
+    if mode == "delete" and not whole:
+        # Measured 2026-11-14 on 20261114f: "Delete the Risks section" was planned as the heading plus its paragraph
+        # in one string. Consecutive paragraphs whose joined text is exactly the target are deleted together.
+        target = _normalized(find)
+        for start in range(len(paragraphs)):
+            joined = ""
+            for end in range(start, min(start + 40, len(paragraphs))):
+                piece = _normalized(paragraphs[end].text)
+                joined = f"{joined} {piece}".strip() if piece else joined
+                if len(joined) > len(target):
+                    break
+                if joined == target and end > start:
+                    whole = paragraphs[start:end + 1]
+                    break
+            if whole:
+                break
     for paragraph in whole:
         paragraph._p.getparent().remove(paragraph._p)
         count += 1
+    if len(whole) > 1 and _normalized(whole[0].text) != _normalized(find):
+        count = 1  # one block of consecutive paragraphs
     if not whole:
         for paragraph in paragraphs:
             combined = "".join(run.text for run in paragraph.runs)

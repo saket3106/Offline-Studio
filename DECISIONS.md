@@ -274,3 +274,42 @@ snapshot shape and never produces audio.
 - Rendering: while streaming, an open code fence is closed and a table is held back until its separator row arrives,
   so blocks do not jump. Simple LaTeX (\( \), $$ $$, \frac, \times, ^2) is shown as readable text outside code.
   KaTeX was not added: it would be a new download and a larger bundle.
+
+## 2026-11-14 — Professional document tools run without the model
+- Page and file commands are parsed by fixed rules and run on a separate copy, and the saved result is verified. They
+  cover convert (PDF/DOCX/MD/HTML/TXT), merge, split, extract, delete, reorder, rotate, remove blank pages, compress,
+  page numbers, watermark, and redacting emails and phone numbers. Only content edits go to the model planner.
+- New planner operations: insert_after, append, rewrite_section, delete, highlight and redact. Each is checked against
+  the document text before it runs, and the output is verified.
+  - A PDF insert that has no free space below its anchor is refused, honestly, instead of overlapping text.
+  - Redaction removes the text itself, not only the look of it (PyMuPDF redaction annotations, applied).
+- Converted PDFs are written with PyMuPDF Story using Windows fonts, not ligature fonts, so the extracted text matches.
+  Conversion is checked on Latin words and digits: Indic conjuncts extract as glyph codes.
+
+## 2026-11-14 — Daily tasks: writing and planning shapes, computed weekdays
+- "Write/draft … email/letter/post/application" gets the writing plan: the finished text, ready to send, with no
+  added guides. "Plan my day/week/trip …" gets the planning plan: a time-ordered schedule and no code.
+- Naming a language as something to study ("study Python for an hour") no longer routes to coding.
+- Dates named in the message get their weekdays computed by the app and attached to the turn. Measured: the model
+  called 20 November 2026 a Monday; it is a Friday.
+
+## 2026-11-14 — PC commands typed in chat are answered in the conversation
+- The run still appears in the Tasks tray. The chat also shows the outcome as the assistant's reply, the exchange is
+  saved like any other turn, and found files are listed by name. While a step waits for approval, the chat says so.
+
+## 2026-11-14 — Comparison figures are read by the app
+- Battery, display, refresh rate, main camera, weight, charging, RAM, engine, torque and mileage are extracted with
+  fixed patterns. Only pages whose title or address names exactly one compared item count, and never a
+  Pro/Plus/Ultra variant page.
+- The figures go to the model as facts with their source IDs. Disagreeing sources are listed, not resolved.
+- In the finished table, a cell whose figure contradicts an undisputed extracted figure is corrected, and a
+  "not in sources" cell is filled. Each correction is recorded in the packet (specCorrections).
+
+## 2026-11-14 — Long chats keep the gist of dropped turns
+- When the context window drops old turns, the system message gets one line per dropped turn: the opening two, then
+  the newest that fit (at most 800 characters). It costs no model call. The prompt prefix changes only when trimming
+  already changed it.
+
+## 2026-11-14 — Dark theme is pure black
+- The Project Elevation brief asks for #000000. Canvas #000000, sidebar #0A0A0A, cards #111111, raised #171717,
+  borders #1E1E1E. This replaces the 2026-11-08 #050505 spec. The light theme stays off-white.

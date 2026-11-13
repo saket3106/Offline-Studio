@@ -249,5 +249,35 @@ class ConversionTests(unittest.TestCase):
         self.assertIn("Invoice", text)
 
 
+class RealAppRegressionTests(unittest.TestCase):
+    """Failures measured on the installed 20261114f battery."""
+
+    def test_heading_and_paragraph_deleted_together(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = make_docx(Path(tmp))
+            from document_tools import apply_text_operation
+            count, summary = apply_text_operation(path, {"type": "delete", "find": "Risks Supplier delays may affect the launch."})
+            self.assertEqual(count, 1)
+            texts = [p.text for p in Document(path).paragraphs]
+            self.assertNotIn("Risks", texts)
+            self.assertNotIn("Supplier delays may affect the launch.", texts)
+            self.assertIn("Budget", texts)
+
+    def test_page_tool_results_keep_their_file(self):
+        from document_tools import assistant_document_attachment_allowed as allowed
+        for text in ("Add page numbers to this PDF.", "Add a DRAFT watermark to every page.", "Rotate page 1 by 90 degrees.",
+                     "Extract page 2 of this PDF as a separate PDF.", "Highlight the total amount.", "Merge these PDFs."):
+            self.assertTrue(allowed(text, "invoice.pdf"), text)
+        self.assertFalse(allowed("Can you add up the totals?", "invoice.pdf"))
+
+    def test_plan_json_with_line_breaks_in_strings(self):
+        import app
+        # Real line breaks inside the JSON string, a trailing comma and a code fence, as the model wrote them.
+        raw = '```json\n{"operations":[{"type":"append","text":"## Next Steps\n- One\n- Two\n- Three"},],}\n```'
+        plan = app._model_json(raw)
+        self.assertEqual(plan["operations"][0]["type"], "append")
+        self.assertIn("- Three", plan["operations"][0]["text"])
+
+
 if __name__ == "__main__":
     unittest.main()

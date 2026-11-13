@@ -693,34 +693,19 @@ def _vision_image_data_url(data, max_side=1344, quality=88):
 
 
 def _model_json(raw):
-
-
-
+    # Measured 2026-11-14 on 20261114f: "add a Next Steps section with three bullet points" came back with real
+    # line breaks inside the JSON string (one per bullet), which strict JSON rejects. strict=False accepts them;
+    # trailing commas and code fences are removed too.
     text=visible_assistant_text(raw).strip()
-
-
-
-    try:return json.loads(text)
-
-
-
-    except (TypeError,ValueError):
-
-
-
-        match=re.search(r'\{.*\}',text,re.S)
-
-
-
-        if not match:return None
-
-
-
-        try:return json.loads(match.group(0))
-
-
-
-        except (TypeError,ValueError):return None
+    text=re.sub(r'^```(?:json)?\s*|\s*```$','',text)
+    candidates=[text]
+    match=re.search(r'\{.*\}',text,re.S)
+    if match:candidates.append(match.group(0))
+    for candidate in candidates:
+        for value in (candidate,re.sub(r',\s*([}\]])',r'\1',candidate)):
+            try:return json.loads(value,strict=False)
+            except (TypeError,ValueError):continue
+    return None
 
 
 
@@ -11373,13 +11358,17 @@ class DocumentWorker(CancelableWorker):
 
 
                 plan=_model_json(raw)
-
-
-
                 if not isinstance(plan,dict) or not isinstance(plan.get('operations'),list):
-
-
-
+                    # One retry with the output constrained to the plan's JSON shape.
+                    raw=self.engine.chat_completion(
+                        [{'role':'system','content':sysmsg+' Reply with the JSON object only.'},
+                         {'role':'user','content':f'User edit request:\n{self.text}\n\nRead-only extracted document, with page and section order preserved:\n{content}'}],
+                        progress=self.progress.emit,cancel_event=self.cancel_event,max_tokens=1600,temperature=0,
+                        connection_callback=self._set_connection,allowed_tools=[],
+                        response_schema={'type':'object','properties':{'operations':{'type':'array','items':{'type':'object'}},'reason':{'type':'string'}},'required':['operations']},
+                    )
+                    plan=_model_json(raw)
+                if not isinstance(plan,dict) or not isinstance(plan.get('operations'),list):
                     raise RuntimeError('The local model did not return a readable structured document-edit plan. No changes were made; retry once or describe the target section/field.')
 
 
