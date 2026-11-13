@@ -3,20 +3,32 @@
 ## MISSION / CURRENT PHASE
 User mission: Offline Studio works smartly and professionally like online AI apps, Codex/Claude Code agents and local
 assistants (Jarvis/Alexa): unlimited local use, Live Voice, PC control, premium minimal UI. In-place install authorized.
-Phase: Conversation quality (owner brief 2026-11-14: natural, organized, complete answers; honest; stable streaming).
-Route-20261114e installed (prior d; backups pre-Route-20261114d/e verified). c was built, never installed. Data in UserData.
+Phase: Project Elevation (owner brief 2026-11-14): professional documents, daily tasks, chat feedback, grounded facts.
+Route-20261114h installed (prior g; backups pre-Route-20261114f/g/h verified, 471 chats). Data in UserData.
 Owner autonomy rule: "Ask for risky only" (DECISIONS 2026-11-13). Commits carry no Claude attribution.
 
 ## NEXT STEP (exact, executable)
-No queued work. Open observations (not defects in shipped behavior):
-- A PC command typed in chat ("what windows are open") answers only in the top-right Tasks tray; the chat shows
-  nothing. Consider a one-line chat acknowledgement for read-only results.
-- Comparison answers on Qwen3.5-9B can still mix variant figures (Pixel 9 vs 9 Pro) although the right spec page is
-  read; sources are now labelled per item. Cells rarely carry citation IDs.
-- Real-speaker barge-in cannot be tested under the owner's silent-QA rule.
-Conversation eval: scratchpad eval/run.mjs + scenarios.json drives the real app over CDP (port 9333).
+No queued defects. Open items from the elevation brief, not yet done:
+- Screen-by-screen visual polish (sidebar, Models, Library, Settings, Agent desk) beyond the pure-black tokens.
+- Voice and multimodal improvements; measured performance and accessibility audit.
+- A real-app run of a live web comparison to see spec corrections (packet specCorrections) on actual pages.
+- Hindi translation wording is a model limit (Qwen3.5-9B), not an app defect.
+Batteries (scratchpad, drive the real app over CDP 9333): docbat2.sh (19 document requests), daybat.sh (10 daily
+tasks), retest.sh, pcrun.js (PC command chat reply; never print window titles). Eval: tools/conversation_eval.
 
 ## DONE (newest first; older history in git log + DECISIONS)
+- Project Elevation round (67ad4c6..ea51909), releases 20261114f/g/h · VERIFIED-REAL on f/g/h:
+  - Documents: rule-parsed page/file tools (convert, merge, split, extract, delete, reorder, rotate, blank pages,
+    compress, page numbers, watermark, contact redaction) and planner ops insert_after/append/rewrite_section/
+    delete/highlight/redact. Battery of 19: 13 correct on f; the 6 that failed or hid their file pass on g.
+  - Daily tasks: writing, planning, summary and list answer shapes; sentence counts in words; app-computed weekdays,
+    leave working days and return date; app-computed percentages (GST 20 s -> 5 s). Battery of 10: 6 good on f,
+    summary/list/GST fixed on g, leave letter dates fixed on h (Hindi wording remains a model limit).
+  - PC commands typed in chat answer and save in the conversation (0.5 s, list windows).
+  - Comparisons: per-item spec extraction, facts in context, table cells corrected (UNIT-TESTED; not yet seen live).
+  - Long chats: gist of dropped turns in the system message (UNIT-TESTED).
+  - Dark theme pure black #000000 with raised surfaces (computed main-panel rgb(0,0,0) on f).
+  - Conversation eval on g: 17/17 PASS. Tests: 1853 Python OK (9 skipped), 110 frontend OK.
 - Conversation quality (2d4b3d8, a0d15cd): stable style block in every main system prompt; per-message response
   plan (13 kinds) attached to the in-flight user turn only; saved-knowledge notes are optional background (no
   report format, no "[General Knowledge]" tags); a calculation inside a multi-part question no longer replaces the
