@@ -95,6 +95,9 @@ class UnmovedFiles(unittest.TestCase):
         self.assertEqual(unmoved_top_level_files(TASK, obs), ['todo.md'])
         self.assertEqual(unmoved_top_level_files('Move the csv files into a data folder', obs), [])  # a subset was asked for
         self.assertEqual(unmoved_top_level_files('Sort these numbers: 3 1 2', obs), [])
+        # Real app 13n: the folder was listed with inspect_workspace instead.
+        inspected = [{'tool': 'inspect_workspace', 'args': {}, 'result': {'inspected': [{'source': 'budget.csv'}, {'source': 'todo.md'}], 'unreadable': []}}]
+        self.assertEqual(unmoved_top_level_files(TASK, inspected), ['budget.csv', 'todo.md'])
 
 
 if __name__ == '__main__':

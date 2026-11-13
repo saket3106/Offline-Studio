@@ -55,26 +55,33 @@ def plan_only_answer(prompt,final,changed,catalog):
     return bool(_FUTURE_STEPS.search(text)) and len(text)<4000
 
 
+def listed_workspace_paths(observations):
+    """Workspace-relative file paths seen in list_workspace_files or inspect_workspace results, in order."""
+    paths=[]
+    for o in observations:
+        result=o.get('result')
+        if not isinstance(result,dict) or 'error' in result:continue
+        if o.get('tool')=='list_workspace_files':rows=[f.get('path') for f in result.get('files',[]) if isinstance(f,dict)]
+        elif o.get('tool')=='inspect_workspace':rows=[f.get('source') for f in result.get('inspected',[])+result.get('unreadable',[]) if isinstance(f,dict)]
+        else:continue
+        paths+=[str(r).replace(chr(92),'/') for r in rows if r]
+    return list(dict.fromkeys(paths))
+
+
 def unmoved_top_level_files(prompt,observations):
     """For an organize-into-folders task: listed top-level files no completed rename has moved yet."""
     own_words=re.sub(r'(?m)^Your previous reply:.*$','',str(prompt or ''))
     if not _ORGANIZE_TASK.search(own_words) or not re.search(r'(?:sub)?folders?|director',own_words,re.I):return []
     # Only whole-folder requests: "move the csv files into data/" must not move everything else too.
     if not re.search(r'\bby\s+(?:file\s+)?(?:type|extension|kind|format)|\ball\s+(?:of\s+)?(?:the\s+|my\s+)?files\b|\beverything\b|\beach\s+file\b',own_words,re.I):return []
-    listed=[]
-    for o in observations:
-        if o.get('tool')=='list_workspace_files' and isinstance(o.get('result'),dict):
-            listed+=[str(f.get('path','')) for f in o['result'].get('files',[]) if isinstance(f,dict) and '/' not in str(f.get('path','')).replace(chr(92),'/')]
+    listed=[p for p in listed_workspace_paths(observations) if '/' not in p]
     moved=[str(o['args'].get('path','')).replace(chr(92),'/') for o in observations if o.get('tool')=='rename_local_file' and 'error' not in o.get('result',{})]
     return [p for p in dict.fromkeys(listed) if p and not any(m==p or m.endswith('/'+p) for m in moved)][:20]
 
 
 def unverified_move_claims(final,observations):
     """Listed workspace files the answer says were moved or renamed although no completed rename shows it."""
-    listed=set()
-    for o in observations:
-        if o.get('tool')=='list_workspace_files' and isinstance(o.get('result'),dict):
-            listed.update(str(f.get('path','')) for f in o['result'].get('files',[]) if isinstance(f,dict))
+    listed=set(listed_workspace_paths(observations))
     moved={str(o['args'].get('path','')).replace(chr(92),'/') for o in observations if o.get('tool')=='rename_local_file' and 'error' not in o.get('result',{})}
     claims=[]
     for line in str(final or '').splitlines():
