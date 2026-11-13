@@ -200,3 +200,46 @@ const DUNDER_TOKEN = /(^|[^\w`*\/])((?:[\w.-]+\/)*__[A-Za-z0-9]\w*__(?:\.\w+|\(\
 export function protectDunders(markdown = "") {
   return String(markdown).split(/(```[\s\S]*?```|`[^`\n]*`)/).map((part, i) => i % 2 ? part : part.replace(DUNDER_TOKEN, (_, pre, token) => `${pre}\`${token}\``)).join("");
 }
+
+// Streaming stability (2026-11-14): while tokens arrive, an open ``` fence rendered as plain paragraphs and then
+// jumped into a code block, and a table header showed as a "| a | b |" line until its separator row arrived.
+// During streaming only: close an open fence, and hold back a table that has no separator row yet and a
+// half-written last table row. The completed message renders the model's text unchanged.
+export function stabilizeStreamingMarkdown(markdown = "") {
+  let text = String(markdown);
+  const fences = (text.match(/^[ \t]*```/gm) || []).length;
+  if (fences % 2) return text.replace(/\s*$/, "") + "\n```";
+  const lines = text.split("\n");
+  if (lines.length && /^\s*\|/.test(lines[lines.length - 1]) && !/\|\s*$/.test(lines[lines.length - 1])) lines.pop();
+  let start = lines.length;
+  while (start > 0 && /^\s*\|/.test(lines[start - 1])) start--;
+  const block = lines.slice(start);
+  if (block.length && !block.some(line => /^\s*\|?\s*:?-{2,}/.test(line))) lines.splice(start);
+  return lines.join("\n");
+}
+
+// Readable math without a math engine: the bundled models often write LaTeX (\( a \times b \), \frac{1}{2}),
+// which showed as raw commands. Outside code, simple LaTeX becomes plain Unicode; anything unknown is kept.
+const LATEX_SYMBOLS = { times: "×", cdot: "·", div: "÷", pm: "±", leq: "≤", le: "≤", geq: "≥", ge: "≥", neq: "≠", ne: "≠", approx: "≈", infty: "∞", to: "→", rightarrow: "→", leftarrow: "←", Rightarrow: "⇒", pi: "π", theta: "θ", alpha: "α", beta: "β", gamma: "γ", delta: "δ", Delta: "Δ", lambda: "λ", mu: "μ", sigma: "σ", Sigma: "Σ", sum: "Σ", int: "∫", partial: "∂", degree: "°", circ: "°", ldots: "…", dots: "…", cdots: "⋯", in: "∈", sqrt: "√", quad: " ", qquad: "  " };
+const SUPERSCRIPT = { 0: "⁰", 1: "¹", 2: "²", 3: "³", 4: "⁴", 5: "⁵", 6: "⁶", 7: "⁷", 8: "⁸", 9: "⁹", n: "ⁿ", "-": "⁻", "+": "⁺" };
+function latexToText(expr) {
+  let out = expr;
+  for (let i = 0; i < 4; i++) {
+    out = out.replace(/\\[dt]?frac\s*\{([^{}]*)\}\s*\{([^{}]*)\}/g, (_, a, b) => `${/^[\w.]+$/.test(a) ? a : `(${a})`}/${/^[\w.]+$/.test(b) ? b : `(${b})`}`)
+      .replace(/\\sqrt\s*\{([^{}]*)\}/g, (_, a) => /^[\w.]+$/.test(a) ? `√${a}` : `√(${a})`)
+      .replace(/\\(?:text|mathrm|mathbf|operatorname|textbf)\s*\{([^{}]*)\}/g, "$1");
+  }
+  out = out.replace(/\^\{([0-9n+-]+)\}|\^([0-9n])/g, (m, a, b) => [...(a ?? b)].every(c => SUPERSCRIPT[c]) ? [...(a ?? b)].map(c => SUPERSCRIPT[c]).join("") : m)
+    .replace(/\\left|\\right/g, "")
+    .replace(/\\([A-Za-z]+)\b\s?/g, (m, name) => LATEX_SYMBOLS[name] != null ? LATEX_SYMBOLS[name] + (/^(quad|qquad)$/.test(name) ? "" : " ") : m)
+    .replace(/\\([{}%$,;! ])/g, (_, c) => /[,;! ]/.test(c) ? " " : c)
+    .replace(/ {2,}/g, " ").replace(/ ([)\]},.])/g, "$1").trim();
+  return out;
+}
+export function readableMath(markdown = "") {
+  return String(markdown).split(/(```[\s\S]*?(?:```|$)|`[^`\n]*`)/).map((part, i) => i % 2 ? part : part
+    .replace(/\$\$([\s\S]+?)\$\$|\\\[([\s\S]+?)\\\]/g, (_, a, b) => `\n\n**${latexToText(a ?? b)}**\n\n`)
+    .replace(/\\\(([\s\S]+?)\\\)/g, (_, a) => latexToText(a))
+    .replace(/(^|[^\\$\w])\$([^$\n]{1,200}?)\$(?![\w$])/g, (m, pre, a) => /\\[A-Za-z]|[\^_=]/.test(a) && !/^\d+([.,]\d+)?$/.test(a.trim()) ? pre + latexToText(a) : m)
+  ).join("");
+}

@@ -1,5 +1,5 @@
 import {createDesktopAdapter,desktopCall} from "./dataAccess.js";
-import {collapseDraftChats,formatModelName,linkCitations,shouldShowSources,usedMemorySources,memorySourceLabel,protectDunders} from "./uiLogic.js";
+import {collapseDraftChats,formatModelName,linkCitations,shouldShowSources,usedMemorySources,memorySourceLabel,protectDunders,readableMath,stabilizeStreamingMarkdown} from "./uiLogic.js";
 import {useUIState,useVirtualGrid,applyLocalDisplay,readUI,writeUI} from "./uiState.js";
 import {ResponseDrawer,DiagnosticValue,SourceChip,LocalDisplayPreferences,ThemeSegment,PanelResizeHandle,AboutDialog,VirtualChatList} from "./upgrade.jsx";
 import React, { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -3548,7 +3548,7 @@ const Message = React.memo(function Message({ message: sourceMessage, bridge, vo
 
         ? <pre className="raw-response-text">{stripUiControlArtifacts(message.raw_content || responseText)}</pre>
 
-        : <div className={`markdown assistant-markdown ${message.streaming ? "streaming-active" : ""}`}><AssistantMarkdown content={linkCitations(responseText,(message.intelligence||message.metrics?.intelligence)?.sources,usedMemorySources(message))} bridge={bridge} /></div>)}
+        : <div className={`markdown assistant-markdown ${message.streaming ? "streaming-active" : ""}`}><AssistantMarkdown content={linkCitations(readableMath(message.streaming?stabilizeStreamingMarkdown(responseText):responseText),(message.intelligence||message.metrics?.intelligence)?.sources,usedMemorySources(message))} bridge={bridge} /></div>)}
 
       {assistant && !message.streaming && !message.status && message.metrics?.response_truncated_by_length && <p className="response-footnote" role="status">Stopped at the length limit. <button type="button" className="text-action" onClick={() => onPrefillPrompt?.("Continue from where you stopped.")}>Continue</button></p>}
       {assistant && !message.streaming && !message.status && message.metrics?.stopped_by_user && <div className="stopped-badge" role="status"><span className="stopped-dot" aria-hidden="true"/>Response stopped<button type="button" className="text-action" onClick={() => onPrefillPrompt?.("Continue from where you stopped.")}>Continue generation</button><button type="button" className="text-action" onClick={() => window.dispatchEvent(new CustomEvent("studio:branch-from", { detail: { messageId: message.id } }))}>Branch from here</button></div>}

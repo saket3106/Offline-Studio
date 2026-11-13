@@ -318,6 +318,7 @@ from intelligence import (analyze_request, build_correction_messages, build_task
 
 
                           load_system_prompt, log_validation_event, prepare_document_context, validate_response,
+                          response_plan, response_guidance_message,
 
 
 
@@ -16517,7 +16518,18 @@ class App(QMainWindow):
 
 
 
-        msgs=[{'role':'system','content':system}] + kept_history + [{'role':'user','content':current_text}]
+        # Response planning: a compact per-message answer shape, attached to this turn only (the system prompt
+        # stays stable so the server keeps its cached prefix; stored history keeps the user's own words).
+        plan=response_plan(text,analysis,sum(1 for row in kept_history if row.get('role')=='user'))
+        analysis['response_plan']=plan['kind']
+        planned_text=current_text
+        # Exact-format, calculation and tool turns keep their own contracts; a multi-part question with a
+        # calculation inside it still gets the "answer every part" plan.
+        if not (compact or getattr(self,'voice_mode_active',False) or analysis.get('memory_request')
+                or any(value for value in (analysis.get('constraints') or {}).values())
+                or (analysis.get('category') in {'math','probability','logic','exact_format','tool_required','document'} and plan['kind']!='multi_part')):
+            planned_text=current_text+response_guidance_message(plan)
+        msgs=[{'role':'system','content':system}] + kept_history + [{'role':'user','content':planned_text}]
 
 
 
@@ -16562,7 +16574,7 @@ class App(QMainWindow):
 
 
 
-        thr=QThread();w=ChatWorker(active_model,msgs,self.engines,analysis);w.recall=self.store.recall;w.workspace=self.store.workspace;w.chat_id=self.current;w.moveToThread(thr);thr.started.connect(w.run);w.progress.connect(self.on_worker_progress);w.modelReady.connect(self.model_ready);w.token.connect(self.on_chat_token);w.partial.connect(self.on_chat_partial);w.activity.connect(self.on_chat_activity);w.metrics.connect(self.on_chat_metrics)
+        thr=QThread();w=ChatWorker(active_model,msgs,self.engines,analysis);w.text=current_text;w.recall=self.store.recall;w.workspace=self.store.workspace;w.chat_id=self.current;w.moveToThread(thr);thr.started.connect(w.run);w.progress.connect(self.on_worker_progress);w.modelReady.connect(self.model_ready);w.token.connect(self.on_chat_token);w.partial.connect(self.on_chat_partial);w.activity.connect(self.on_chat_activity);w.metrics.connect(self.on_chat_metrics)
 
 
 

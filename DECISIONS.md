@@ -251,3 +251,26 @@ Real-app runs with every approval auto-allowed exposed answers that described wo
 Read-aloud is reviewed through the dev mock only: the page route could be muted in-page, but the backend falls back to
 Qt playback (speakers) when the page does not start a chunk, and that path has no mute hook. The mock emits the native
 snapshot shape and never produces audio.
+
+## 2026-11-14 — Web comparisons read each item's own pages
+- A comparison ("A vs B", "compare A and B", "should I buy A or B") searches once for the pair and once per item.
+- A result counts as on topic if it names one compared item in whole words: "Pixel 9" never matches a Pixel 10 page
+  (measured on 20261114b, where substring matching let a Pixel 10 page be the only cited source).
+- Read pages are taken round-robin across those searches, so each item has its own spec page, not only head-to-head
+  articles.
+- Short spec-table lines ("Battery · 3561 mAh") are joined into rankable blocks instead of dropped.
+- The table instruction goes last, after the sources and beside the citation example; in the lead it was ignored.
+
+## 2026-11-14 — Conversation quality: one stable style block plus a per-message plan
+- The style rules (answer first, length fits the request, formatting only when it helps, finish everything, use the
+  conversation, honest corrections, no stock openers, at most one useful next step) are one constant block in every
+  main system prompt. It never changes between turns, so the server keeps its cached prompt prefix.
+- Each message gets a plan before inference: one of casual, ambiguous, factual, explanation, multi_part, comparison,
+  troubleshooting, code, table, creative, correction, follow_up or general. It costs no model call.
+- The plan's one- or two-sentence note is attached only to the in-flight user turn, marked as not written by the user.
+  - Stored history keeps the user's own words.
+  - Tool routing reads the raw text.
+  - Exact-format, calculation, tool, document, memory and voice turns keep their own contracts and get no note.
+- Rendering: while streaming, an open code fence is closed and a table is held back until its separator row arrives,
+  so blocks do not jump. Simple LaTeX (\( \), $$ $$, \frac, \times, ^2) is shown as readable text outside code.
+  KaTeX was not added: it would be a new download and a larger bundle.

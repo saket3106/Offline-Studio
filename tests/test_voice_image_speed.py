@@ -3,7 +3,7 @@ import unittest
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from voice_runtime import speech_chunks, voice_catalog, SPEEDS
-from intelligence import is_standalone_greeting, analyze_request, build_system_prompt
+from intelligence import is_standalone_greeting, analyze_request, build_system_prompt, CONVERSATION_STYLE
 import app
 
 
@@ -26,7 +26,10 @@ class VoiceImageSpeedTests(unittest.TestCase):
         policy=Path(app.APP_DIR/'assistant_system_prompt.md').read_text(encoding='utf-8')
         analysis=analyze_request('Explain TCP.')
         result=build_system_prompt(policy,analysis)
-        self.assertLess(len(result),1100)
+        # 1100 before 2026-11-14; the stable conversation-style block adds ~1000 chars (~250 tokens), read once and
+        # then reused from the server's prompt cache because it never changes between turns.
+        self.assertLess(len(result),2200)
+        self.assertIn(CONVERSATION_STYLE,result)
         custom=build_system_prompt('CUSTOM POLICY: always use metric units.',analysis)
         self.assertIn('CUSTOM POLICY:',custom)
         self.assertIn('metric units',custom)
