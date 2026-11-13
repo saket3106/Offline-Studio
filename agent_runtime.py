@@ -1137,7 +1137,11 @@ class AgentRuntime:
                         if approved and tool in {'write_local_file', 'patch_local_file', 'create_workspace_directory', 'create_workspace_document'}:
                             if self.store is None:raise PermissionError('Approved writes require the persistent artifact journal; no write was dispatched.')
                             journal=ArtifactJournal(self.store.workspace)
-                            artifact_id=journal.prepare(self.id,self.chat,tool,args,previews,expected_data=self.specialists.document_bytes(args) if tool=='create_workspace_document' else None)
+                            try:artifact_id=journal.prepare(self.id,self.chat,tool,args,previews,expected_data=self.specialists.document_bytes(args) if tool=='create_workspace_document' else None)
+                            except (PermissionError,ValueError) as exc:
+                                # A refused destination is reported to the model (nothing was written), not the end of the task.
+                                if self.cancel_event.is_set():raise
+                                preview_refusal=preview_refusal or str(exc)[:600]
                         try:
                             self._tool_t0 = time.perf_counter()
                             if declined:raise PermissionError('You declined this step, so it was not run.')
