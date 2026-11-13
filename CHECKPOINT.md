@@ -3,13 +3,32 @@
 ## MISSION / CURRENT PHASE
 User mission: Offline Studio works smartly and professionally like online AI apps, Codex/Claude Code agents and local
 assistants (Jarvis/Alexa): unlimited local use, Live Voice, PC control, premium minimal UI. In-place install authorized.
-Phase: Agent full-access testing + frontend makeover. Route-20261113zm installed (u = partial prepare folder, y = gate fail; never reuse). Data in UserData.
+Phase: Conversation quality (owner brief 2026-11-14: natural, organized, complete answers; honest; stable streaming).
+Route-20261114e installed (prior d; backups pre-Route-20261114d/e verified). c was built, never installed. Data in UserData.
 Owner autonomy rule: "Ask for risky only" (DECISIONS 2026-11-13). Commits carry no Claude attribution.
 
 ## NEXT STEP (exact, executable)
-1. QUEUE 2 (Models single primary button).
+No queued work. Open observations (not defects in shipped behavior):
+- A PC command typed in chat ("what windows are open") answers only in the top-right Tasks tray; the chat shows
+  nothing. Consider a one-line chat acknowledgement for read-only results.
+- Comparison answers on Qwen3.5-9B can still mix variant figures (Pixel 9 vs 9 Pro) although the right spec page is
+  read; sources are now labelled per item. Cells rarely carry citation IDs.
+- Real-speaker barge-in cannot be tested under the owner's silent-QA rule.
+Conversation eval: scratchpad eval/run.mjs + scenarios.json drives the real app over CDP (port 9333).
 
 ## DONE (newest first; older history in git log + DECISIONS)
+- Conversation quality (2d4b3d8, a0d15cd): stable style block in every main system prompt; per-message response
+  plan (13 kinds) attached to the in-flight user turn only; saved-knowledge notes are optional background (no
+  report format, no "[General Knowledge]" tags); a calculation inside a multi-part question no longer replaces the
+  answer; capabilities not advertised unprompted; corrections never open with false agreement; streaming closes open
+  code fences and holds back unfinished tables; simple LaTeX shown as readable text · UNIT-TESTED (11 planning,
+  3 markdown) + VERIFIED-REAL (eval before b / after d / final e on Qwen3.5-9B, same prompts; prompt cache reuse
+  763/820 tokens measured in turn_trace).
+- Web comparisons (6328160, 1697b98, a0d15cd): per-item searches, whole-word item matching, round-robin page
+  reading, spec-table blocks, table instruction last, per-item source labels · VERIFIED-REAL on d (table produced,
+  iPhone 16 3561 mAh from its spec page; Pixel 9 column still partly Pro figures).
+- Models single toggle and Library load-once · VERIFIED-REAL on d (one "Unload model" button; 1 getLibraryImages
+  call over 6 visits, 0 JS errors).
 - Speech player: "Paused" label, role=status announcements, progress track visible (invalid rgba(var()) fixed),
   per-message event listeners skip non-speech events before JSON parse; silent mock read-aloud for dev preview ·
   VERIFIED-MOCK (full lifecycle in ?mock, no audio) + VERIFIED-REAL on zm (bundle + computed CSS; playback not
