@@ -286,6 +286,7 @@ from model_runtime import message_visible_text,engine_visible_text
 
 
 from document_tools import (apply_document_operations, create_document_from_markdown, extract_document,
+                            parse_document_command, run_document_command,
 
 
 
@@ -1032,10 +1033,9 @@ def _validate_document_edit_plan(operations, content, meta, replacement_path, pr
 
 
 
+        elif kind in {"insert_after", "append", "rewrite_section", "delete", "redact", "highlight"}:
+            validated.append(_validate_text_operation(kind, operation, content, allow_all))
         else:
-
-
-
             raise ValueError(f"The model proposed an unsupported document operation ({kind}). No changes were made.")
 
 
@@ -1048,6 +1048,27 @@ def _validate_document_edit_plan(operations, content, meta, replacement_path, pr
 
 
 
+def _validate_text_operation(kind, operation, content, allow_all):
+    """Structural edits from the model must point at text that exists exactly once (or "all")."""
+    flat=' '.join(str(content or '').split())
+    if kind in {"insert_after","append","rewrite_section"}:
+        text=str(operation.get("text","")).strip()
+        if not text:raise ValueError("The model did not write the text to add. No changes were made.")
+        if len(text)>6000:raise ValueError("The new text is too long for one edit. Ask for one section at a time.")
+        if kind=="append":return {"type":kind,"text":text}
+        key="anchor" if kind=="insert_after" else "heading"
+        target=' '.join(str(operation.get(key,"")).split())
+        if not target or target not in flat:
+            raise ValueError("The model's placement target does not appear in the extracted document. No changes were made.")
+        return {"type":kind,key:target,"text":text}
+    find=str(operation.get("find",""))
+    occurrences=flat.count(' '.join(find.split())) if find.strip() else 0
+    if not occurrences:
+        raise ValueError("The model's target text does not appear in the extracted document. No changes were made.")
+    if occurrences!=1 and not allow_all and kind!="redact":
+        raise ValueError(f'The target text occurs {occurrences} times, so I cannot safely infer which occurrence you mean. '
+                         'No changes were made. Add a nearby-word clue, or explicitly say “all occurrences.”')
+    return {"type":kind,"find":find}
 def retry_successful_sections(content, metrics):
 
 
@@ -10982,6 +11003,16 @@ class DocumentWorker(CancelableWorker):
 
 
 
+            if not has_chat_override:
+                try:
+                    command=parse_document_command(self.text,self.path,int(meta.get('pages',0) or 0),
+                                                   getattr(self,'extra_paths',None) or ([self.replacement_path] if self.replacement_path else []))
+                except ValueError as error:
+                    self._finish(json.dumps({'kind':'answer','content':str(error),'meta':meta},ensure_ascii=False));return
+                if command:
+                    self.progress.emit('Working on a separate copy and verifying the saved result…')
+                    output,summary=run_document_command(command,self.path,DATA_DIR/'generated'/'documents')
+                    self._finish(json.dumps({'kind':'edited','path':output,'content':summary,'meta':meta},ensure_ascii=False));return
             direct = parse_direct_edit(self.text, self.replacement_path, content) if not has_chat_override else None
 
 
@@ -11146,7 +11177,7 @@ class DocumentWorker(CancelableWorker):
 
 
 
-                r'\b(edit|rewrite|improve|correct|polish|fix|change|replace|remove|delete|update|rename|redact|shorten|expand|rephrase|convert)\b',
+                r'\b(edit|rewrite|improve|correct|polish|fix|change|replace|remove|delete|update|rename|redact|shorten|expand|rephrase|convert|add(?!\s+up)|insert|append|highlight)\b',
 
 
 
@@ -11286,7 +11317,10 @@ class DocumentWorker(CancelableWorker):
 
 
 
-                    '{"operations":[{"type":"replace","find":"exact existing text","replace":"new text"},{"type":"remove_image","index":1},{"type":"replace_image","index":1}],"reason":"brief result or ambiguity"}. '
+                    '{"operations":[{"type":"replace","find":"exact existing text","replace":"new text"},{"type":"insert_after","anchor":"exact existing line or heading","text":"new text"},{"type":"append","text":"new text"},{"type":"rewrite_section","heading":"exact existing heading","text":"new section body"},{"type":"delete","find":"exact existing text"},{"type":"highlight","find":"exact existing text"},{"type":"redact","find":"exact existing text"},{"type":"remove_image","index":1},{"type":"replace_image","index":1}],"reason":"brief result or ambiguity"}. '
+                    'Use insert_after to add lines or a new section after an existing line or heading (a heading anchor places the text at the end of that section), append to add text at the very end, '
+                    'rewrite_section to reword every paragraph under one heading, delete to remove text, highlight to mark text, and redact to remove sensitive text permanently. '
+                    'In new text, begin a line with "## " for a heading or "- " for a bullet, and put each paragraph on its own line. Write complete, polished text in the document’s own language, tone and number format. '
 
 
 
@@ -15153,7 +15187,7 @@ class App(QMainWindow):
 
 
 
-        att=files[0] if files else '';replacement=files[1] if len(files)>1 else ''
+        att=files[0] if files else '';replacement=files[1] if len(files)>1 else '';self.request_files=list(files)
 
 
 
@@ -18516,7 +18550,7 @@ class App(QMainWindow):
 
 
 
-        thr=QThread();w=DocumentWorker(active_model,text,path,replacement,self.engines);w.retry_task_results=getattr(self.store,'retry_task_results',{});w.moveToThread(thr);thr.started.connect(w.run);w.progress.connect(self.on_worker_progress);w.modelReady.connect(self.model_ready);w.token.connect(self.on_chat_token);w.partial.connect(self.on_chat_partial);w.activity.connect(self.on_chat_activity);w.metrics.connect(self.on_chat_metrics)
+        thr=QThread();w=DocumentWorker(active_model,text,path,replacement,self.engines);w.extra_paths=[f for f in getattr(self,'request_files',[]) if f and f!=path];w.retry_task_results=getattr(self.store,'retry_task_results',{});w.moveToThread(thr);thr.started.connect(w.run);w.progress.connect(self.on_worker_progress);w.modelReady.connect(self.model_ready);w.token.connect(self.on_chat_token);w.partial.connect(self.on_chat_partial);w.activity.connect(self.on_chat_activity);w.metrics.connect(self.on_chat_metrics)
 
 
 
