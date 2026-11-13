@@ -314,7 +314,7 @@ from grounding import FactualGroundingState, localize_unsupported_task_responses
 
 
 
-from intelligence import (calendar_facts, analyze_request, build_correction_messages, build_task_correction_messages, build_system_prompt,
+from intelligence import (calendar_facts, earlier_turns_digest, analyze_request, build_correction_messages, build_task_correction_messages, build_system_prompt,
 
 
 
@@ -16563,7 +16563,9 @@ class App(QMainWindow):
                 or any(value for value in (analysis.get('constraints') or {}).values())
                 or (analysis.get('category') in {'math','probability','logic','exact_format','tool_required','document'} and plan['kind']!='multi_part')):
             planned_text=current_text+response_guidance_message(plan,text)
-        msgs=[{'role':'system','content':system}] + kept_history + [{'role':'user','content':planned_text}]
+        dropped=history_msgs[:len(history_msgs)-len(kept_history)] if len(kept_history)<len(history_msgs) else []
+        digest=earlier_turns_digest(dropped) if dropped and not compact else ''
+        msgs=[{'role':'system','content':system+('\n\n'+digest if digest else '')}] + kept_history + [{'role':'user','content':planned_text}]
 
 
 

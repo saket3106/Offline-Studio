@@ -50,5 +50,18 @@ class CalendarFactTests(unittest.TestCase):
         self.assertIn("is a Friday", note)
 
 
+class EarlierTurnsDigestTests(unittest.TestCase):
+    def test_dropped_turns_keep_the_opening_and_latest(self):
+        from intelligence import earlier_turns_digest
+        rows = [{"role": "user", "content": "My name is Asha and I am building a bakery website. Can you help?"},
+                {"role": "assistant", "content": "## Sure!"}] + [{"role": "user", "content": f"Question {i} about pricing tiers?"} for i in range(40)]
+        digest = earlier_turns_digest(rows)
+        self.assertIn("Asha", digest)
+        self.assertIn("Question 39", digest)
+        self.assertNotIn("Question 1 ", digest)
+        self.assertLessEqual(len(digest), 800)
+        self.assertEqual(earlier_turns_digest([]), "")
+
+
 if __name__ == "__main__":
     unittest.main()

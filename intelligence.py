@@ -783,3 +783,44 @@ def log_validation_event(app_dir: Path, payload: dict[str, Any], training_candid
             )
         except OSError:
             pass
+
+
+def _first_sentence(text: str, limit: int) -> str:
+    value = re.sub(r"\(Offline Studio [^)]*\)", " ", str(text or ""))
+    value = re.sub(r"```.*?```", " [code] ", value, flags=re.S)
+    value = re.sub(r"[#*_`>|]+", " ", value)
+    value = re.sub(r"\s+", " ", value).strip()
+    match = re.match(r"(.+?[.!?])(?:\s|$)", value)
+    sentence = match.group(1) if match and len(match.group(1)) >= 12 else value
+    return sentence if len(sentence) <= limit else sentence[: limit - 1].rstrip() + "…"
+
+
+def earlier_turns_digest(dropped: list[dict[str, Any]], budget: int = 800) -> str:
+    """A short, model-free summary of the turns that no longer fit the context window.
+
+    Measured 2026-11-14: long chats silently lost their opening turns (the user's name, the project, the first
+    request), so "as I said at the start" had nothing to refer to. The dropped turns are kept as one line each."""
+    lines = []
+    for row in dropped or []:
+        role = row.get("role")
+        if role not in {"user", "assistant"} or not str(row.get("content") or "").strip():
+            continue
+        lines.append(("- User: " if role == "user" else "- You replied: ") + _first_sentence(row["content"], 150 if role == "user" else 110))
+    if not lines:
+        return ""
+    head = "Earlier turns of this conversation no longer fit in context; their gist, oldest first (use it for continuity, do not repeat it):\n"
+    kept: list[str] = []
+    used = len(head)
+    # Opening turns usually set the topic and names; the rest are taken from the most recent end.
+    opening = lines[:2]
+    for line in opening:
+        if used + len(line) + 1 <= budget:
+            kept.append(line); used += len(line) + 1
+    tail: list[str] = []
+    for line in reversed(lines[len(opening):]):
+        if used + len(line) + 1 > budget:
+            break
+        tail.append(line); used += len(line) + 1
+    gap = len(lines) - len(kept) - len(tail)
+    body = kept + (["- …"] if gap > 0 else []) + list(reversed(tail))
+    return head + "\n".join(body)
