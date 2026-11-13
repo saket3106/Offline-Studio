@@ -68,7 +68,7 @@
 .assistant-log summary::-webkit-details-marker { display: none; }
 .assistant-log summary:hover, .assistant-log[open] summary { color: var(--text-secondary); }
 .assistant-log summary:focus-visible, .assistant-log pre:focus-visible { outline: 2px solid var(--accent-solid); outline-offset: 2px; border-radius: 4px; }
-.assistant-log pre { margin: 6px 0 0; padding: 10px 12px; border-radius: 8px; background: var(--bg-canvas, #050505); border: 1px solid var(--border-subtle, #1F1F1F); font: 11.5px/1.6 var(--font-mono, ui-monospace, Consolas, monospace); color: var(--text-secondary); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 220px; overflow: auto; }
+.assistant-log pre { margin: 6px 0 0; padding: 10px 12px; border-radius: 8px; background: var(--bg-canvas, #000000); border: 1px solid var(--border-subtle, #1F1F1F); font: 11.5px/1.6 var(--font-mono, ui-monospace, Consolas, monospace); color: var(--text-secondary); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 220px; overflow: auto; }
 
 /* Quiet edition: actions as small pills, not a wall of boxes (owner feedback 2026-11-13). */
 .assistant-quick { display:flex; flex-wrap:wrap; gap:6px; }

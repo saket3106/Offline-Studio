@@ -22,17 +22,18 @@ html, body, button, input, textarea, select { font-family: var(--font-sans); }
 body { font-feature-settings: "cv11", "ss03"; -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility; letter-spacing: -0.003em; }
 h1, h2, h3, .chat-greeting { letter-spacing: -0.02em; }
 
-/* ---------- Surfaces: canvas uses the theme token instead of pure black; calm hierarchy */
-/* Dark theme: deep AMOLED black (2026-11-08 spec): canvas #050505, sidebar/panels #0C0C0C, cards #121212,
-   borders #1F1F1F, text #FAFAFA, muted #8E8E93. Never graphite. */
+/* ---------- Surfaces: calm hierarchy of layers above the canvas */
+/* Dark theme: pure black canvas (2026-11-14 elevation brief, replacing the 2026-11-08 #050505 spec). Raised
+   surfaces step up from it so panels, cards and the composer still read as layers: sidebar #0A0A0A, cards #111111,
+   raised #171717, borders #1E1E1E, text #FAFAFA, muted #8E8E93. Never graphite. */
 :root:not([data-theme="light"]):not([data-theme="high-contrast"]) {
-  --bg-canvas: #050505 !important; --bg-sidebar: #0C0C0C !important;
-  --bg-surface-1: #121212 !important; --bg-surface-2: #181818 !important; --bg-surface-3: #1F1F1F !important;
-  --canvas: 5 5 5 !important; --bg-app: 5 5 5 !important; --sidebar: 12 12 12 !important;
-  --panel: 12 12 12 !important; --panel-raised: 18 18 18 !important; --composer: 18 18 18 !important;
+  --bg-canvas: #000000 !important; --bg-sidebar: #0A0A0A !important;
+  --bg-surface-1: #111111 !important; --bg-surface-2: #171717 !important; --bg-surface-3: #1E1E1E !important;
+  --canvas: 0 0 0 !important; --bg-app: 0 0 0 !important; --sidebar: 10 10 10 !important;
+  --panel: 10 10 10 !important; --panel-raised: 17 17 17 !important; --composer: 17 17 17 !important;
   --text-primary: #FAFAFA !important; --foreground: 250 250 250 !important;
   --text-muted: #8E8E93 !important; --muted: 142 142 147 !important;
-  --border-hairline: #1F1F1F !important; --line: 31 31 31 !important;
+  --border-hairline: #1E1E1E !important; --line: 30 30 30 !important;
 }
 .main-panel { background: var(--bg-canvas) !important; }
 .topbar { background: var(--bg-canvas); border-bottom-color: var(--border-hairline); }
