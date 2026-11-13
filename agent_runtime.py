@@ -804,6 +804,26 @@ def is_same_objective_recovered(failed_item, successful_observations, resources,
         target=norm((failed_item.get('args') or {}).get('path'))
         return bool(target) and any(s.get('tool') in edit_tools-{'prepare_code_patch'} and s.get('result',{}).get('ok') is True
                                     and norm(s.get('result',{}).get('path') or (s.get('args') or {}).get('path'))==target for s in successful_observations)
+    if failed_tool=='read_local_file':
+        # Real app 13zb: read_local_file('expenses/test_report.py') was not found, the listing showed test_report.py at
+        # the root, and the Agent ran it from there; the finished task still said "Task is partial". A wrong-path guess
+        # is settled when the same file name is then really used: read from its actual path, or run by a completed command.
+        failed_res=failed_item.get('result',{})
+        failed_err=str(failed_res.get('error','')).casefold()
+        args=failed_item.get('args') or failed_item.get('trace',{}).get('input_args',{}) or {}
+        guessed=str(args.get('path','')).replace(chr(92),'/').strip().strip('/')
+        name=guessed.rsplit('/',1)[-1]
+        if 'not found' in failed_err and name and not any(k in failed_err for k in ('permission','denied','unauthorized','forbidden','not authorized','outside')):
+            used=re.compile(r'(?<![\w.-])'+re.escape(name)+r'(?![\w.-])',re.I)
+            for succ in successful_observations:
+                result=succ.get('result',{})
+                if not isinstance(result,dict) or 'error' in result:continue
+                path=str(result.get('path') or (succ.get('args') or {}).get('path') or '').replace(chr(92),'/').strip().strip('/')
+                if succ.get('tool')=='read_local_file' and path.casefold()!=guessed.casefold() and path.rsplit('/',1)[-1].casefold()==name.casefold() and 'text' in result:
+                    return True
+                missing=re.search(r"not found|no such file|cannot find|can't open|modulenotfounderror|importerror|no tests ran",str(result.get('stdout',''))+str(result.get('stderr','')),re.I)
+                if succ.get('tool')=='run_command' and not missing and result.get('completed') is not False and type(result.get('exitCode')) is int and used.search(str(result.get('command') or (succ.get('args') or {}).get('command') or '')):
+                    return True
     if failed_tool not in {'extract_pdf_text', 'read_docx', 'read_local_file', 'read_attachment'}:
         return False
 

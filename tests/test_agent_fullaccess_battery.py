@@ -245,5 +245,27 @@ class EarlierTestEvidence(unittest.TestCase):
         self.assertTrue(execution_evidence_findings('Run the tests again', answer, [], True))
 
 
+class WrongPathRead(unittest.TestCase):
+    """Real app 13zb: a wrong-path read the Agent corrected itself made a finished task "partial"."""
+    missed = {'tool': 'read_local_file', 'args': {'path': 'expenses/test_report.py'},
+              'result': {'error': "Local MCP tool failed: Error executing tool workspace_operation: Workspace file not found: 'test_report.py'"}}
+
+    def test_using_the_file_from_its_real_path_settles_the_miss(self):
+        ran = {'tool': 'run_command', 'args': {'command': 'python -m unittest test_report.py -v'},
+               'result': {'command': 'python -m unittest test_report.py -v', 'exitCode': 1, 'stderr': 'FAILED (failures=2)'}}
+        read = {'tool': 'read_local_file', 'args': {'path': 'test_report.py'}, 'result': {'path': 'test_report.py', 'text': 'x'}}
+        self.assertTrue(is_same_objective_recovered(self.missed, [ran], []))
+        self.assertTrue(is_same_objective_recovered(self.missed, [read], []))
+
+    def test_unrelated_or_failing_use_and_refusals_do_not_settle_it(self):
+        other = {'tool': 'read_local_file', 'args': {'path': 'README.md'}, 'result': {'path': 'README.md', 'text': 'x'}}
+        gone = {'tool': 'run_command', 'args': {'command': 'python test_report.py'},
+                'result': {'command': 'python test_report.py', 'exitCode': 2, 'stderr': "can't open file 'test_report.py'"}}
+        self.assertFalse(is_same_objective_recovered(self.missed, [other, gone], []))
+        refused = {'tool': 'read_local_file', 'args': {'path': 'secret/test_report.py'}, 'result': {'error': 'Path is outside the authorized workspace: not found'}}
+        read = {'tool': 'read_local_file', 'args': {'path': 'test_report.py'}, 'result': {'path': 'test_report.py', 'text': 'x'}}
+        self.assertFalse(is_same_objective_recovered(refused, [read], []))
+
+
 if __name__ == '__main__':
     unittest.main()
