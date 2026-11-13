@@ -311,7 +311,12 @@ def route_request(text: str, has_document: bool = False, rag_context: str = "") 
     # "What are your capabilities?" is conversation; it injected every tool schema (2,145-token
     # prompt, 2.4 s before the first spoken word in Live Voice).
     wants_agent = not classification_only and bool(re.search(r"\b(?:agent|agentic|autonomous|multi[- ]step|tools?|solve\s+with\s+tools?)\b", low))
-    wants_code = bool(re.search(r"\b(?:python|javascript|typescript|c\+\+|java|rust|go|code|function|class|method|script|debug|traceback|exception|bug|syntaxerror|runtimeerror|compile)\b", low))
+    wants_code = bool(re.search(r"\b(?:python|javascript|typescript|c\+\+|java|rust|golang|code|function|class|method|script|debug|traceback|exception|bug|syntaxerror|runtimeerror|compile)\b|\bin go\b", low))
+    # Measured 2026-11-14: "plan my day: ... study Python for an hour" was answered with a Python script.
+    # A language named as a subject to study, with no code request, is not a coding task.
+    if wants_code and re.search(r"\b(?:study|studying|learn|learning|practi[cs]e|revise|revising)\s+(?:some\s+|more\s+)?(?:python|javascript|typescript|c\+\+|java|rust|golang)\b", low) \
+            and not re.search(r"\b(?:code|function|class|method|script|debug|traceback|exception|bug|syntaxerror|runtimeerror|compile|program|snippet)\b", low):
+        wants_code = False
     wants_python_execution = bool(
         re.search(r"\b(?:run|execute|test|evaluate)\s+(?:(?:this|the|a|an|the\s+following|following)\s+)*python(?:\s+(?:code|script|program))?\b|\bpython\s+(?:execution|run|eval)\b", low)
     )

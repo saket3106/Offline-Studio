@@ -58,6 +58,8 @@ _TABLE = re.compile(r"\b(?:table|tabular|spreadsheet|grid)\b", re.I)
 _CODE = re.compile(r"\b(?:write|create|implement|build|give me|show me|generate)\b.{0,40}\b(?:function|script|code|class|program|snippet|regex|query|component|method)\b|\b(?:python|javascript|typescript|java|c\+\+|c#|rust|go(?:lang)?|sql|bash|powershell|html|css)\b.{0,40}\b(?:function|script|code|snippet|example)\b", re.I | re.S)
 _EXPLAIN = re.compile(r"\b(?:explain|how (?:does|do|is|are|can|to)|why (?:does|do|is|are)|what (?:is|are) the (?:difference|purpose|role)|walk me through|teach me|describe|overview of|architecture|in depth|in detail)\b", re.I)
 _CREATIVE = re.compile(r"\b(?:poem|story|song|lyrics|haiku|limerick|joke|caption|slogan|tagline|toast|speech)\b", re.I)
+_WRITING = re.compile(r"\b(?:draft|write|compose|prepare|rewrite|reword|proofread)\b.{0,50}?\b(?:e-?mail|mail|letter|message|note|reply|response|post|caption|bio|cover letter|application|announcement|invitation|resume|cv|essay|article|blog|proposal|statement|review|description|complaint|request|notice|memo|newsletter|tweet|apology|thank-you note)s?\b", re.I | re.S)
+_PLANNING = re.compile(r"\b(?:plan|schedule|organi[sz]e|timetable|itinerary|agenda)\s+(?:out\s+)?(?:my|a|the|our|for)\b.{0,40}?\b(?:day|days|week|weekend|month|trip|tasks?|study|studies|morning|evening|workouts?|meals?|diet|holiday|vacation|visit|exams?|routine)\b|\b(?:daily|weekly|study|workout|meal)\s+(?:plan|schedule|routine|timetable)\b", re.I | re.S)
 _VENT = re.compile(r"\b(?:ugh|lol|lmao|rough day|tired|stressed|bored|annoyed|frustrated|sad|happy|excited)\b", re.I)
 
 
@@ -99,8 +101,8 @@ def response_plan(text: str, analysis: dict[str, Any] | None = None, history_tur
                     "no headings or lists. Offer help in one short line only if it fits.")
     if not history_turns and words <= 6 and re.search(r"\b(?:it|this|that|them)\b", value, re.I) and not _GREETING.match(value):
         return plan("ambiguous", "short",
-                    "This refers to something not in the conversation. Ask one short, specific question about what the user "
-                    "means instead of guessing; do not list options at length.")
+                    "This refers to something not in the conversation. Do not guess: reply with one short, specific "
+                    "question about what the user means, ending with a question mark; do not list options at length.")
     if parts >= 2 and category not in {"coding"}:
         return plan("multi_part", "medium",
                     f"The message asks {parts} things. Answer each one, in the order asked, briefly and clearly; "
@@ -109,6 +111,16 @@ def response_plan(text: str, analysis: dict[str, Any] | None = None, history_tur
         return plan("table", "medium",
                     "Give a well-formed Markdown table (header row, separator row, one row per item, same number of cells "
                     "in every row), with at most one short sentence before or after it.")
+    if _WRITING.search(value) and not _CODE.search(value):
+        return plan("writing", "medium",
+                    "Writing request: write the finished text itself, ready to send or post (an email gets a subject line, "
+                    "greeting, body and sign-off), in the tone asked for. Use [square-bracket placeholders] only for details "
+                    "you do not know. Do not add advice, guides or alternative versions unless asked.")
+    if _PLANNING.search(value) and not _CODE.search(value):
+        return plan("planning", "medium",
+                    "Planning request: build a practical plan from the user's own items and times, in time order (a short "
+                    "schedule list or table with times), fit the remaining items into sensible free slots, and state any "
+                    "assumption in one short line. No code.")
     if category == "coding" or _CODE.search(value):
         return plan("code", "medium",
                     "Coding request: one sentence on the approach, then one complete, runnable code block with a language tag, "
@@ -139,10 +151,74 @@ def response_plan(text: str, analysis: dict[str, Any] | None = None, history_tur
     return plan("general", "medium", "")
 
 
-def response_guidance_message(plan: dict[str, Any]) -> str:
+_MONTHS = ("january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december")
+_WEEKDAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
+_MONTH_RE = r"(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)"
+
+
+def calendar_facts(text: str, today: "datetime.date | None" = None) -> str:
+    """Weekdays for the dates a message names, computed rather than guessed.
+
+    Measured 2026-11-14: a leave letter for "3 days starting 20 November" called 20 November 2026 a Monday
+    (it is a Friday). Only dates written in the message are resolved; a date without a year means its
+    next occurrence."""
+    import datetime as _dt
+    today = today or _dt.date.today()
+    low = str(text or "").lower()
+    found: list[tuple[int, _dt.date, str]] = []
+
+    def month_number(token: str) -> int:
+        return next(i for i, name in enumerate(_MONTHS, start=1) if name.startswith(token[:3]))
+
+    def add(position: int, day: int, month: int, year: str | None) -> None:
+        try:
+            value = _dt.date(int(year) if year else today.year, month, day)
+        except ValueError:
+            return
+        if not year and value < today - _dt.timedelta(days=1):
+            try:
+                value = value.replace(year=today.year + 1)
+            except ValueError:
+                return
+        found.append((position, value, ""))
+
+    for match in re.finditer(rf"\b(\d{{1,2}})(?:st|nd|rd|th)?\s+(?:of\s+)?{_MONTH_RE}\b\.?(?:,?\s+(\d{{4}}))?", low):
+        add(match.start(), int(match.group(1)), month_number(match.group(2)), match.group(3))
+    for match in re.finditer(rf"\b{_MONTH_RE}\.?\s+(\d{{1,2}})(?:st|nd|rd|th)?\b(?:,?\s+(\d{{4}}))?", low):
+        add(match.start(), int(match.group(2)), month_number(match.group(1)), match.group(3))
+    relative = {"day after tomorrow": 2, "tomorrow": 1, "today": 0, "yesterday": -1}
+    for phrase, offset in relative.items():
+        hit = re.search(rf"\b{phrase}\b", low)
+        if hit and not any(start <= hit.start() < start + 25 for start, _, _ in found):
+            found.append((hit.start(), today + _dt.timedelta(days=offset), phrase))
+            low = low.replace(phrase, " " * len(phrase))
+    for match in re.finditer(r"\b(next|this|coming)\s+(monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b", low):
+        target = _WEEKDAYS.index(match.group(2))
+        ahead = (target - today.weekday()) % 7
+        if match.group(1) == "next" and ahead == 0:
+            ahead = 7
+        found.append((match.start(), today + _dt.timedelta(days=ahead), f"{match.group(1)} {match.group(2)}"))
+    if not found:
+        return ""
+    facts, seen = [], set()
+    for _, value, label in sorted(found, key=lambda item: item[0]):
+        if value in seen:
+            continue
+        seen.add(value)
+        stamp = f"{value.day} {_MONTHS[value.month - 1].title()} {value.year}"
+        facts.append(f"{label} is {_WEEKDAYS[value.weekday()].title()} {stamp}" if label else f"{stamp} is a {_WEEKDAYS[value.weekday()].title()}")
+        if len(facts) == 4:
+            break
+    now = f"{_WEEKDAYS[today.weekday()].title()} {today.day} {_MONTHS[today.month - 1].title()} {today.year}"
+    return f"Calendar facts computed by the app (today is {now}): " + "; ".join(facts) + ". Use these weekdays; do not guess others."
+
+
+def response_guidance_message(plan: dict[str, Any], text: str = "") -> str:
     """The plan as a note appended to the current user turn (never stored in the conversation)."""
     guidance = str((plan or {}).get("guidance") or "").strip()
-    return f"\n\n(Offline Studio response note, not written by the user: {guidance})" if guidance else ""
+    facts = calendar_facts(text) if text else ""
+    note = " ".join(part for part in (guidance, facts) if part)
+    return f"\n\n(Offline Studio response note, not written by the user: {note})" if note else ""
 
 
 def _runtime_identity_section(runtime_identity: dict[str, Any] | None) -> str:

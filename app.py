@@ -314,7 +314,7 @@ from grounding import FactualGroundingState, localize_unsupported_task_responses
 
 
 
-from intelligence import (analyze_request, build_correction_messages, build_task_correction_messages, build_system_prompt,
+from intelligence import (calendar_facts, analyze_request, build_correction_messages, build_task_correction_messages, build_system_prompt,
 
 
 
@@ -11836,7 +11836,7 @@ class CreateDocumentWorker(CancelableWorker):
 
 
 
-                [{'role':'system','content':instruction},{'role':'user','content':self.text}],
+                [{'role':'system','content':instruction},{'role':'user','content':self.text+((lambda facts:f'\n\n(Offline Studio note, not written by the user: {facts})' if facts else '')(calendar_facts(self.text)))}],
 
 
 
@@ -16562,7 +16562,7 @@ class App(QMainWindow):
         if not (compact or getattr(self,'voice_mode_active',False) or analysis.get('memory_request')
                 or any(value for value in (analysis.get('constraints') or {}).values())
                 or (analysis.get('category') in {'math','probability','logic','exact_format','tool_required','document'} and plan['kind']!='multi_part')):
-            planned_text=current_text+response_guidance_message(plan)
+            planned_text=current_text+response_guidance_message(plan,text)
         msgs=[{'role':'system','content':system}] + kept_history + [{'role':'user','content':planned_text}]
 
 
