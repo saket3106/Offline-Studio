@@ -154,14 +154,18 @@ class DesktopAgentController(QObject):
         selected=selected or self.backend.engines.cfg.get('gpt_oss_gguf','') or (getattr(self.backend,'model','') if self.backend.engines.cfg.get('chat_backend')=='lmstudio' else '')
         counts={'registered':len(TOOL_FIELDS),'enabled':sum(MCPRegistry.get_default().is_tool_enabled(name) for name in TOOL_FIELDS)}
         from intelligence_host import host
-        intelligence_state=host(self.backend).state();web_enabled=intelligence_state['settings']['intelligence_mode']!='offline'
+        autonomy=getattr(self,'autonomy','risky_only')
+        # The intelligence host attaches after startup; until then status reports Offline instead of failing.
+        attached=host(self.backend)
+        intelligence_state=attached.state() if attached is not None else {'settings':{'intelligence_mode':'offline'},'attached':False}
+        web_enabled=intelligence_state['settings']['intelligence_mode']!='offline'
         catalog=capability_catalog(vision)
         catalog['research_web']['availability']='permission required for submitted request' if web_enabled else 'unavailable in Offline mode'
         catalog['save_research']['permission']='approve exact local retention';catalog['save_research']['sideEffect']='save fetched evidence excerpts locally'
-        return {'selectedModel':str(selected),'toolCounts':counts,'available':sdk_ready(),'sdkVersion':SDK_VERSION,'workspace':self.root,'active':self.worker is not None,'autonomy':self.autonomy,
+        return {'selectedModel':str(selected),'toolCounts':counts,'available':sdk_ready(),'sdkVersion':SDK_VERSION,'workspace':self.root,'active':self.worker is not None,'autonomy':autonomy,
                 'capabilityCatalog':catalog,'intelligence':intelligence_state,
                 'capabilities':{'transport':'stdio','planner':'bounded local-model JSON actions; acceptance is model-specific',
-                                'fileWrites':'recoverable edits inside the authorized folder; deletes and renames '+('run without asking' if self.autonomy=='full_access' else 'ask'),'shell':'authorized folder; risky commands '+('run without asking; system commands refused' if self.autonomy=='full_access' else 'ask'),'arbitraryPython':False,'networkTools':web_enabled,
+                                'fileWrites':'recoverable edits inside the authorized folder; deletes and renames '+('run without asking' if autonomy=='full_access' else 'ask'),'shell':'authorized folder; risky commands '+('run without asking; system commands refused' if autonomy=='full_access' else 'ask'),'arbitraryPython':False,'networkTools':web_enabled,
                                 'nativeImageAgentTools':bool(vision.get('visionAvailable')),'nativeVoiceAgentTools':False},
                 'sdkStartupMs':agent_mcp.SDK_STARTUP_MS,
                 'reason':agent_mcp.SDK_STARTUP_ERROR or ('' if sdk_ready() else f'Agent Mode needs the reviewed mcp=={SDK_VERSION} dependency set in this build. Ordinary chat remains available.')}
