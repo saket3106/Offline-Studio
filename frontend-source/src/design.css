@@ -218,3 +218,11 @@ h1, h2, h3, .chat-greeting { letter-spacing: -0.02em; }
 .agent-desk-list ul { list-style: none; padding-left: 2px; gap: 8px; }
 .agent-desk-list ul li > span { color: var(--text-primary, inherit); font-weight: 500; }
 .agent-desk-list ul li > p { margin: 2px 0 0; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+
+/* Sidebar rows: the menu button overlays the row so titles use the full width (2026-11-14 polish). */
+.history-row { position: relative; }
+.history-row > .history-menu-trigger { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); margin: 0; width: 26px; height: 26px; }
+.history-row:is(:hover, :focus-within) > .history-item, .history-row:has(> .history-menu-trigger[data-popup-open]) > .history-item { padding-right: 34px; }
+.history-scroll { scrollbar-gutter: auto; }
+.history-viewport { padding-right: 0; scrollbar-color: transparent transparent; }
+.history-viewport:is(:hover, :focus-within) { scrollbar-color: color-mix(in srgb, var(--text-muted) 45%, transparent) transparent; }
