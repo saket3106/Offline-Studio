@@ -42,12 +42,14 @@ def current_source_identity(access,args):
 _ACTION_TASK=re.compile(r'\b(?:organi[sz]e|sort|move|rename|create|make|write|save|delete|remove|fix|repair|edit|update|change|patch|add|convert|copy|clean\s+up|tidy|generate|go\s+ahead|do\s+it|proceed|continue|yes)\b',re.I)
 _FUTURE_STEPS=re.compile(r"\b(?:i\s*(?:will|'ll|am\s+going\s+to|shall)|let\s+me|i\s+can\s+now|next,?\s+i|here(?:'s|\s+is)\s+(?:the|my)\s+plan|the\s+plan\s+is|steps?\s*:|would\s+you\s+like\s+me\s+to|shall\s+i)\b",re.I)
 _PLAN_ONLY_ASKED=re.compile(r"\b(?:don't|do not|without)\s+(?:chang|mov|touch|modif|delet|edit|do)|\b(?:just|only)\s+(?:describe|tell|list|explain|suggest|plan|propose|show)|\b(?:what|how)\s+would\s+you\b|\bsuggest\b|\bplan\s+only\b|\bdry.?run\b",re.I)
+_STILL_TO_DO=re.compile(r"\blet\s+me\s+(?:now\s+)?(?:proceed|continue|move|create|do)\b|\bi\s*(?:will|'ll|need\s+to)\s+(?:now\s+)?(?:use|proceed|continue|move|create)\b",re.I)
 _WRITE_CATALOG={'create_workspace_directory','rename_local_file','write_local_file','edit_local_file','apply_code_patch','delete_local_file','patch_local_file','create_workspace_document'}
 
 
 def plan_only_answer(prompt,final,changed,catalog):
     """True when an action task ends on a described plan with no change made and write tools were available."""
-    if changed or not (catalog&_WRITE_CATALOG) or not _ACTION_TASK.search(str(prompt or '')):return False
+    if changed and not _STILL_TO_DO.search(str(final or '')[-400:]):return False
+    if not (catalog&_WRITE_CATALOG) or not _ACTION_TASK.search(str(prompt or '')):return False
     if _PLAN_ONLY_ASKED.search(str(prompt or '').split(chr(10)+chr(10)+'[Earlier in this chat',1)[0]):return False
     text=str(final or '')
     return bool(_FUTURE_STEPS.search(text)) and len(text)<4000
@@ -629,6 +631,10 @@ def test_execution_requested(prompt):
     return bool(re.search(r'\b(?:run|execute)\b.{0,100}\b(?:tests?|unittest|suite)\b|\b(?:tests?|unittest|suite)\b.{0,40}\b(?:run|execute)\b',prompt,re.I))
 
 
+_ORGANIZE_TASK=re.compile(r"\b(?:organi[sz]e|sort|tidy|arrange|group|categori[sz]e|declutter|clean\s+up)\b|\b(?:move|put)\b.{0,60}\b(?:folders?|subfolders?|directories|directory)\b",re.I|re.S)
+_CONTENT_EDIT=re.compile(r"\b(?:edit|fix|patch|rewrite|write|replace|correct|update|append|delete|remove|merge|summari[sz]e|convert)\b",re.I)
+
+
 def request_tool_policy(prompt,resources):
     """Reduce irrelevant schemas; selection never grants filesystem authority."""
     visual=any(r.get('mediaType','').startswith('image/') for r in resources) and bool(re.search(r'\b(?:analy[sz]e|describe|inspect|visible|objects|see|picture|photo|image|colou?r|features)\b',prompt,re.I))
@@ -649,6 +655,11 @@ def request_tool_policy(prompt,resources):
         excluded.update(set(TOOL_FIELDS)-{'list_workspace_files'})
     if lookup and not arithmetic:excluded.add('calculate')
     if (lookup or re.search(r'\b(?:read|analy[sz]e|review|inspect|summari[sz]e)\b',prompt,re.I)) and not re.search(r'\b(?:write|create|edit|change|patch|rename|delete|remove|save|export|generate|replace|modify|fix)\b',prompt,re.I):excluded.update(WRITE_TOOLS|{'prepare_code_patch'})
+    # Real app 13l: asked to organize files into subfolders, the model overwrote budget.csv with a note.
+    # Moving files never needs tools that rewrite or delete content, unless the request also asks for that.
+    own_words=re.sub(r'(?m)^Your previous reply:.*$','',prompt)
+    if _ORGANIZE_TASK.search(own_words) and not _CONTENT_EDIT.search(own_words):
+        excluded.update({'edit_local_file','apply_code_patch','prepare_code_patch','patch_local_file','write_local_file','create_workspace_document','delete_local_file'})
     # An attachment's presence never disables siblings of another modality.
     if resources and all(not r.get('mediaType','').startswith('image/') for r in resources):excluded.add('inspect_image')
     if visual and not document and not re.search(r'\b(?:workspace|folder|directory|files)\b',prompt,re.I):excluded.update({'search_workspace','inspect_workspace','search_images'})

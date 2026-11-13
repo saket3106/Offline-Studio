@@ -16,7 +16,9 @@ class PlanOnly(unittest.TestCase):
         self.assertTrue(plan_only_answer('go ahead', "Here's the plan: 1. create csv/ 2. move files", False, WRITES))
 
     def test_finished_work_questions_and_read_only_sessions_are_left_alone(self):
-        self.assertFalse(plan_only_answer(TASK, PLAN, True, WRITES))  # something was changed
+        self.assertFalse(plan_only_answer(TASK, 'Created data/ and moved budget.csv into it.', True, WRITES))  # work done, nothing announced
+        # Real app 13l: one change made, then "Let me proceed with moving the files" and the run ended.
+        self.assertTrue(plan_only_answer(TASK, 'budget.csv edited. Let me proceed with moving the files correctly.', True, WRITES))
         self.assertFalse(plan_only_answer('What is in budget.csv?', 'I will list it: rent 500', False, WRITES))
         self.assertFalse(plan_only_answer(TASK, PLAN, False, {'read_local_file'}))  # no write tools offered
         self.assertFalse(plan_only_answer(TASK, 'Moved 5 files into csv/ and text/.', False, WRITES))
@@ -64,6 +66,24 @@ class MoveClaims(unittest.TestCase):
     def test_honest_reports_pass(self):
         check, obs = self.obs()
         self.assertEqual(check('budget.csv -> data/budget.csv' + chr(10) + 'sales.csv was not moved.', obs), [])
+
+
+class OrganizePolicy(unittest.TestCase):
+    # Real app 13l: asked to organize files, the model overwrote budget.csv with a note.
+    def excluded(self, text):
+        from agent_runtime import request_tool_policy
+        return request_tool_policy(text, [])['excluded']
+
+    def test_organizing_cannot_rewrite_or_delete_content(self):
+        for text in (TASK, 'Move the csv files into a data folder',
+                     'Go ahead' + chr(10) * 2 + '[Earlier in this chat - context for this request]' + chr(10) + 'My previous request: ' + TASK + chr(10) + 'Your previous reply: I will edit and move files'):
+            self.assertTrue({'edit_local_file', 'apply_code_patch', 'write_local_file', 'delete_local_file'} <= self.excluded(text), text)
+            self.assertNotIn('rename_local_file', self.excluded(text))
+            self.assertNotIn('create_workspace_directory', self.excluded(text))
+
+    def test_content_requests_keep_their_tools(self):
+        self.assertNotIn('edit_local_file', self.excluded('Organize my notes and fix the typos'))
+        self.assertNotIn('apply_code_patch', self.excluded('Fix the bug in cart.py'))
 
 
 if __name__ == '__main__':
