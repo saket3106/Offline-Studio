@@ -484,6 +484,7 @@ class IntelligenceEngine:
                         ranked=sorted(enumerate(paragraphs),key=lambda item:len(words.intersection(tokens(item[1]))),reverse=True)[:5]
                         excerpt='\n'.join(value for _,value in sorted(ranked))[:2400] or page['text'][:2400]
                         source={k:v for k,v in page.items() if k!='text'};source.update(id='K'+hashlib.sha256((page['url']+page['contentFingerprint']).encode()).hexdigest()[:16],excerpt=excerpt,license='Not established; source attribution is not a redistribution license.')
+                        source.update(specs=page_specs(page['text'])) if comparison_items(query) else None
                         packet['sources'].append(source);packet['counts']['analyzed']+=1;read+=1;event('ANALYZED',page['title'])
                     except Exception as exc:
                         if cancel.is_set():raise InterruptedError('Research cancelled.')
@@ -502,12 +503,15 @@ class IntelligenceEngine:
             unique={source['id']:source for source in packet['sources']};packet['sources']=list(unique.values())[:10]
             packet['potentialConflicts']=source_conflicts(packet['sources'])
             packet['context'],packet['contextSourceIds']=citation_context(packet['sources'],packet.get('memories',[]),budget=5200,query=query)
+            packet['specFacts']=comparison_specs(comparison_items(query),[s for s in packet['sources'] if s['id'] in packet['contextSourceIds']])
+            if packet['specFacts']:packet['context']+=spec_facts_text(packet['specFacts'])
             if packet['potentialConflicts']:packet['context']+='\nPotential conflicting measurements; do not silently choose a value. Check entity/variant/date and attribute each source: '+json.dumps(packet['potentialConflicts'])[:600]
             packet['state']='READY_FOR_SYNTHESIS';event('READY_FOR_SYNTHESIS','Evidence ready for the existing local model')
             self.knowledge.save_run(packet);return packet
         except BaseException as exc:
             packet['state']='CANCELLED' if cancel.is_set() or isinstance(exc,InterruptedError) else 'FAILED';packet['errors'].append(str(exc)[:600]);self.knowledge.save_run(packet);raise
     def complete(self,packet,answer):
+        answer,packet['specCorrections']=correct_comparison_table(answer,packet.get('specFacts') or {})
         answer,validation=finalize_citations(answer,packet);packet.update(citationValidation=validation,state='COMPLETED' if validation['status']=='PASS' and not packet.get('errors') else 'PARTIAL');packet['counts']['cited']=len(validation['citedSourceIds']);self.knowledge.save_run(packet);return answer,packet
     def reference_candidates(self,run_id):
         row=next((row for row in self.knowledge.research() if row['id']==run_id),None)
@@ -546,3 +550,142 @@ class IntelligenceEngine:
         record=next((row for row in self.knowledge.research() if row['id']==run_id),None);project=(record or {}).get('packet',{}).get('projectId','')
         saved=ReferenceStore(self.knowledge.ws).add(prepared,project,run_id,self.config['research_retention_days'])
         return {**selected,**prepared,'referenceId':saved['id'],'status':'SAVED_REFERENCE','contentFingerprint':response['sha256'],'conditioningActive':False,'conditioningClaim':'Selected reference bytes are saved locally; generation conditions only when this image is attached to the native edit path.'}
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# Comparison figures read by the app, not by the model (2026-11-14).
+# Measured on 20261114d/e: a phone comparison read the right spec pages, yet the table gave Pro-model figures for
+# the base model and swapped battery sizes. Figures are now taken from each item's own pages with fixed patterns,
+# offered to the model as facts, and the finished table is checked against them.
+_SPEC_PATTERNS = (
+    # (row label, unit, regex, flags, rule) — rule "max" keeps the largest value on the page, else the most frequent.
+    ("Battery", "mAh", r"(?<![\d.,])(\d{1,2},\d{3}|\d{3,5})\s?mAh\b", re.I, ""),
+    ("Display", "inches", r"(?<![\d.])(\d{1,2}(?:\.\d{1,2})?)\s?(?:-\s?|\s)?(?:inch(?:es)?\b|in\b(?=\s*(?:display|screen|oled|amoled|lcd|panel))|″|”|\"(?=[\s,;)]|$))", re.I, ""),
+    ("Refresh rate", "Hz", r"(?<![\d.])(\d{2,3})\s?Hz\b", re.I, "max"),
+    ("Main camera", "MP", r"(?<![\d.])(\d{1,3}(?:\.\d)?)\s?(?:MP|megapixels?)\b", re.I, "max"),
+    ("Weight", "g", r"(?<![\d.])(\d{2,3}(?:\.\d)?)\s?(?:g|grams)\b", 0, ""),
+    ("Charging", "W", r"(?<![\d.])(\d{1,3})\s?W\b(?=[^.\n]{0,30}\bcharg)|\bcharg[^.\n]{0,30}?(?<![\d.])(\d{1,3})\s?W\b", re.I, "max"),
+    ("RAM", "GB", r"(?<![\d.])(\d{1,2})\s?GB\s?(?:of\s+)?(?:LPDDR\w*\s?)?RAM\b|\bRAM\b[^.\n\d]{0,12}(\d{1,2})\s?GB\b", re.I, ""),
+    ("Engine", "cc", r"(?<![\d.])(\d{2,4}(?:\.\d{1,2})?)\s?cc\b", re.I, ""),
+    ("Torque", "Nm", r"(?<![\d.])(\d{1,4}(?:\.\d{1,2})?)\s?Nm\b", re.I, ""),
+    ("Mileage", "km/l", r"(?<![\d.])(\d{1,2}(?:\.\d{1,2})?)\s?(?:kmpl|km/l|km per litre)\b", re.I, ""),
+)
+_SPEC_ROWS = (  # how a table row label names each spec
+    ("Battery", r"\bbattery\b(?!.*\b(?:life|hours?)\b)"), ("Display", r"\b(?:display|screen)(?:\s+size)?\b"),
+    ("Refresh rate", r"\brefresh"), ("Main camera", r"\b(?:main|rear|primary|wide)\s+camera\b|^\W*cameras?\W*$"),
+    ("Weight", r"\bweight\b"), ("Charging", r"\bcharg"), ("RAM", r"\b(?:ram|memory)\b"), ("Engine", r"\bengine|displacement"),
+    ("Torque", r"\btorque\b"), ("Mileage", r"\bmileage|fuel efficiency"),
+)
+
+
+def page_specs(text):
+    """{row label: (value, unit)} for the figures a page states; most frequent value wins, ties go to the first."""
+    found = {}
+    for label, unit, pattern, flags, rule in _SPEC_PATTERNS:
+        values = []
+        for match in re.finditer(pattern, str(text or ""), flags):
+            raw = next((group for group in match.groups() if group), "")
+            try:
+                number = float(raw.replace(",", ""))
+            except ValueError:
+                continue
+            if label == "Display" and not 3 <= number <= 20 or label == "Battery" and number < 300 or label == "Weight" and number < 50:
+                continue
+            values.append(number)
+        if not values:
+            continue
+        chosen = max(values) if rule == "max" else max(values, key=lambda value: (values.count(value), -values.index(value)))
+        found[label] = (f"{chosen:g}", unit)
+    return found
+
+
+def source_item(items, source):
+    """The one compared item a source is about (from its title and address), else ''."""
+    blob = f"{source.get('title', '')} {source.get('url', '')}".replace("-", " ").replace("_", " ")
+    named = [item for item in items if item_on_topic([item], blob)]
+    if len(named) != 1:
+        return ""
+    variants = {"pro", "plus", "max", "ultra", "xl", "mini", "fold", "lite", "fe"} - {word for item in items for word in tokens(item)}
+    return "" if variants & set(tokens(blob)) else named[0]
+
+
+def comparison_specs(items, sources):
+    """{item: {label: {'value', 'unit', 'sources': [ids], 'others': {value: [ids]}}}} from per-item pages."""
+    table = {}
+    for source in sources:
+        item = source_item(items, source) if len(items) >= 2 else ""
+        if not item:
+            continue
+        for label, (value, unit) in (source.get("specs") or {}).items():
+            votes = table.setdefault(item, {}).setdefault(label, {"unit": unit, "votes": {}})
+            votes["votes"].setdefault(value, []).append(source["id"])
+    result = {}
+    for item, rows in table.items():
+        for label, row in rows.items():
+            ranked = sorted(row["votes"].items(), key=lambda pair: -len(pair[1]))
+            value, ids = ranked[0]
+            result.setdefault(item, {})[label] = {"value": value, "unit": row["unit"], "sources": ids, "others": dict(ranked[1:])}
+    return result
+
+
+def spec_facts_text(specs):
+    if not specs:
+        return ""
+    lines = []
+    for item, rows in specs.items():
+        parts = []
+        for label, row in rows.items():
+            part = f"{label if label.isupper() else label.lower()} {row['value']} {row['unit']} [{row['sources'][0]}]"
+            if row["others"]:
+                part += " (another source says " + ", ".join(f"{value} {row['unit']} [{ids[0]}]" for value, ids in row["others"].items()) + ")"
+            parts.append(part)
+        lines.append(f"{item}: " + "; ".join(parts))
+    return ("\nFigures the app read from each item's own pages (use these exact numbers and IDs in the table; where a source disagrees, "
+            "say so): " + " | ".join(lines) + ".")
+
+
+def correct_comparison_table(answer, specs):
+    """Fix table cells whose figure contradicts an undisputed figure read from that item's own pages.
+
+    Returns (answer, corrections); a cell is changed only when its row and column map to exactly one spec and item."""
+    if not specs or "|" not in str(answer or ""):
+        return answer, []
+    lines = str(answer).split("\n")
+    corrections = []
+    header = None
+    for index, line in enumerate(lines):
+        if not line.strip().startswith("|"):
+            header = None
+            continue
+        cells = [cell.strip() for cell in line.strip().strip("|").split("|")]
+        if all(re.fullmatch(r":?-{2,}:?", cell or "--") for cell in cells):
+            continue
+        if header is None:
+            header = [next((item for item in specs if item_on_topic([item], cell)), "") for cell in cells]
+            continue
+        label = next((name for name, pattern in _SPEC_ROWS if re.search(pattern, cells[0], re.I)), "") if cells else ""
+        if not label or re.search(r"\b(?:ultra\s*wide|front|selfie|tele|macro|depth|wireless)\b", cells[0], re.I):
+            continue
+        changed = False
+        for column, cell in enumerate(cells[1:], start=1):
+            item = header[column] if column < len(header) else ""
+            row = specs.get(item, {}).get(label)
+            if not row or row["others"]:
+                continue
+            unit = row["unit"]
+            unit_re = {"inches": r"(?:-?\s?inch(?:es)?|″|”|\"|in\b)", "km/l": r"(?:kmpl|km/l)", "g": r"(?:g|grams)\b"}.get(unit, re.escape(unit) + r"\b")
+            stated = re.search(r"(?<![\d.])(\d{1,2},\d{3}|\d+(?:\.\d+)?)\s?" + unit_re, cell, 0 if unit == "g" else re.I)
+            if stated and float(stated.group(1).replace(",", "")) != float(row["value"]):
+                fixed = cell[:stated.start(1)] + row["value"] + cell[stated.end(1):]
+                if row["sources"][0] not in fixed:
+                    fixed = re.sub(r"\s*\[[A-Za-z0-9]{6,}\]", "", fixed) + f" [{row['sources'][0]}]"
+                corrections.append({"item": item, "spec": label, "was": stated.group(1), "now": row["value"]})
+                cells[column] = fixed
+                changed = True
+            elif not stated and re.fullmatch(r"(?:not (?:in|stated in|given in|mentioned in) (?:the )?sources?|n/?a|-|—|unknown)\.?", cell, re.I):
+                cells[column] = f"{row['value']} {unit} [{row['sources'][0]}]"
+                corrections.append({"item": item, "spec": label, "was": cell, "now": row["value"]})
+                changed = True
+        if changed:
+            lines[index] = "| " + " | ".join(cells) + " |"
+    return "\n".join(lines), corrections
