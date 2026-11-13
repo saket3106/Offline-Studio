@@ -189,8 +189,19 @@ def page_blocks(text):
 
 def item_on_topic(items,blob):
     """A search result belongs to a comparison when it names at least one compared item."""
-    blob=str(blob).casefold()
-    return any(all(word.casefold() in blob for word in re.findall(r'\w+',item)) for item in items)
+    words=set(tokens(blob))  # whole words: "Pixel 9" must not match a "Pixel 10" page that mentions 2019
+    return any(all(word in words for word in tokens(item)) for item in items)
+
+
+def interleave_by_search(rows):
+    """Result URLs taken round-robin across the searches that found them, without duplicates."""
+    groups={}
+    for row in rows:groups.setdefault(row.get('searchQuery',''),[]).append(row['url'])
+    ordered=[]
+    for rank in range(max((len(group) for group in groups.values()),default=0)):
+        for group in groups.values():
+            if rank<len(group) and group[rank] not in ordered:ordered.append(group[rank])
+    return ordered
 
 
 def comparison_instruction(query):
@@ -395,6 +406,7 @@ class IntelligenceEngine:
                         return (len(terms&text)>=need or len(own&text)>=min(2,len(own))) and all((word in blob.casefold() or word in acronym) and number in row['title']+' '+row.get('snippet','')[:200] for word,number in anchors)
                     relevant=[row for row in discovered if on_topic(row)]
                     urls=list(dict.fromkeys(row['url'] for row in relevant));packet['discovery']=discovered[:30]
+                    if compared:urls=interleave_by_search(relevant)  # each compared item gets read pages, not only head-to-head ones
                     if wants_visual and provider.capabilities(cfg['research_provider']).get('images') and provider.query_count<cfg['research_max_queries']:
                         try:
                             provider.query_budget=cfg['research_max_queries']

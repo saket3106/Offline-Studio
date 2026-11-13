@@ -1,7 +1,7 @@
 """Web comparisons: one search per compared item and a side-by-side table instruction (2026-11-14)."""
 import unittest
 
-from intelligence_engine import citation_context, comparison_items, fan_out, item_on_topic, page_blocks
+from intelligence_engine import citation_context, comparison_items, fan_out, interleave_by_search, item_on_topic, page_blocks
 
 CFG = {"research_provider": "web", "research_max_queries": 3}
 
@@ -66,6 +66,16 @@ class EvidenceTests(unittest.TestCase):
         self.assertTrue(item_on_topic(items, "Google Pixel 9 - Full phone specifications"))
         self.assertTrue(item_on_topic(items, "Apple iPhone 16 specs"))
         self.assertFalse(item_on_topic(items, "Samsung Galaxy S24 review"))
+        # Measured 2026-11-14: substring matching let a Pixel 10 page through as a Pixel 9 source.
+        self.assertFalse(item_on_topic(items, "Pixel 10 - Wikipedia. Launched in 2019 the Pixel line"))
+
+
+class InterleaveTests(unittest.TestCase):
+    def test_round_robin_across_searches(self):
+        rows = [{"url": u, "searchQuery": q} for q, u in
+                [("both", "a"), ("both", "b"), ("both", "c"), ("one", "d"), ("one", "a"), ("two", "e")]]
+        self.assertEqual(interleave_by_search(rows), ["a", "d", "e", "b", "c"])
+        self.assertEqual(interleave_by_search([]), [])
 
 
 if __name__ == "__main__":
