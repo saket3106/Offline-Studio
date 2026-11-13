@@ -40,3 +40,10 @@ test("the header counts real work, not attempts", () => {
 test("unknown tools still get a readable label", () => {
   assert.equal(describeTrace({tool:"frobnicate_thing", status:"completed", input_args:{path:"x"}}).verb, "Frobnicate thing");
 });
+
+test("failure notes keep what went wrong, not hints meant for the model", async () => {
+  const {plainError} = await import("./agentLogic.js");
+  assert.equal(plainError("No matching test plan was prepared in this task. Simpler: run the tests with run_command, e.g. python -m unittest -v"), "No matching test plan was prepared in this task.");
+  assert.equal(plainError("Workspace file not found: 'test_report.py'"), "Workspace file not found: 'test_report.py'");
+  assert.equal(plainError("Call prepare_code_patch first."), "Call prepare_code_patch first.");
+});

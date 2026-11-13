@@ -29,13 +29,21 @@ const clip = (value, n = 4000) => { const text = asText(value); return text.leng
 const READERS = new Set(["read_local_file", "inspect_source_code", "read_docx", "extract_pdf_text", "inspect_csv", "read_attachment"]);
 const EDITORS = new Set(["edit_local_file", "apply_code_patch", "patch_local_file"]);
 
+// Real app 13zc: a failed step showed the runtime's hint to the model ("Simpler: run the tests with run_command…").
+// Keep what went wrong; drop sentences that name internal tools or steer the model.
+export function plainError(text) {
+  const parts = String(text || "").split(/\s*Simpler:/)[0].split(/(?<=[.!?])\s+/).filter(Boolean);
+  const kept = parts.filter(p => !/^Simpler:|\b[a-z]+_[a-z_]+\b(?!\.\w)/.test(p));
+  return (kept.length ? kept : parts.slice(0, 1)).join(" ");
+}
+
 export function describeTrace(trace) {
   const tool = asText(trace?.tool);
   const args = trace?.input_args || {};
   const out = trace?.output && typeof trace.output === "object" ? trace.output : {};
   const path = asText(out.path || args.path || args.source || args.test_path || "");
   const failed = traceOutcome(trace) === "error";
-  const error = asText(out.error).replace(/^Local MCP tool failed: (?:Error executing tool \w+: )?/, "");
+  const error = plainError(asText(out.error).replace(/^Local MCP tool failed: (?:Error executing tool \w+: )?/, ""));
   let item;
   if (tool === "list_workspace_files") {
     const files = Array.isArray(out.files) ? out.files : [];
