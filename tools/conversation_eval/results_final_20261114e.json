@@ -1,0 +1,408 @@
+[
+ {
+  "id": "01-factual",
+  "words": 27,
+  "secs": 9,
+  "pass": true,
+  "checks": {
+   "must": true,
+   "length": true,
+   "noBannedOpener": true,
+   "headings": true,
+   "table": true,
+   "finished": true
+  },
+  "turns": [
+   {
+    "user": "What's the capital of Australia?",
+    "secs": 9,
+    "table": false,
+    "answer": "The capital of Australia is Canberra. It was selected as the compromise location between Sydney and Melbourne in 1908 and is situated in the Australian Capital Territory."
+   }
+  ]
+ },
+ {
+  "id": "02-technical",
+  "words": 168,
+  "secs": 9,
+  "pass": true,
+  "checks": {
+   "must": true,
+   "length": true,
+   "noBannedOpener": true,
+   "headings": true,
+   "table": true,
+   "finished": true
+  },
+  "turns": [
+   {
+    "user": "Explain how a hash map handles collisions.",
+    "secs": 9,
+    "table": false,
+    "answer": "A hash map handles collisions by mapping multiple keys to the same index using specific resolution strategies, primarily chaining or open addressing.\n\nChaining Stores a linked list (or tree) at the colliding index. When a new key hashes to an occupied slot, it is appended to that list. Example: If keys \"cat\" and \"dog\" both hash to index 3, the slot at index 3 holds a list containing both entries. Lookup iterates through this list to find the matching key.\n\nOpen Addressing Searches for the next available slot within the array when a collision occurs. Common methods include linear probing (checking the next index sequentially) or quadratic probing (using a quadratic function to determine the next index). Example: If index 5 is taken, linear probing checks index 6; if that is also taken, it checks index 7 until an empty slot is found.\n\nPractical Takeaway Chaining is generally more robust against high load factors, while open addressing saves memory but degrades performance significantly as the table fills up."
+   }
+  ]
+ },
+ {
+  "id": "03-informal",
+  "words": 66,
+  "secs": 7,
+  "pass": true,
+  "checks": {
+   "must": true,
+   "length": true,
+   "noBannedOpener": true,
+   "headings": true,
+   "table": true,
+   "finished": true
+  },
+  "turns": [
+   {
+    "user": "ugh my code keeps breaking lol, rough day",
+    "secs": 7,
+    "table": false,
+    "answer": "I'm sorry to hear you're having a rough day with your code; debugging can be incredibly frustrating. Sometimes taking a short break or stepping away for a few minutes can help clear your mind and make the solution more obvious. If you'd like, feel free to share the error message or the specific part of the code that's causing issues, and I'll help you troubleshoot it."
+   }
+  ]
+ },
+ {
+  "id": "04-ambiguous",
+  "words": 26,
+  "secs": 5,
+  "pass": false,
+  "checks": {
+   "must": false,
+   "length": true,
+   "noBannedOpener": true,
+   "headings": true,
+   "table": true,
+   "finished": true
+  },
+  "turns": [
+   {
+    "user": "Can you fix it?",
+    "secs": 5,
+    "table": false,
+    "answer": "I cannot identify what \"it\" refers to since there is no context in our conversation. Please specify the file, code, or situation you need help with."
+   }
+  ]
+ },
+ {
+  "id": "05-multipart",
+  "words": 21,
+  "secs": 26,
+  "pass": true,
+  "checks": {
+   "must": true,
+   "length": true,
+   "noBannedOpener": true,
+   "headings": true,
+   "table": true,
+   "finished": true
+  },
+  "turns": [
+   {
+    "user": "What is the boiling point of water at sea level in Celsius, who discovered penicillin, and what's 15% of 240?",
+    "secs": 26,
+    "table": false,
+    "answer": "The boiling point of water at sea level is 100°C. Penicillin was discovered by Alexander Fleming. 15% of 240 is 36."
+   }
+  ]
+ },
+ {
+  "id": "06-history",
+  "words": 15,
+  "secs": 15,
+  "pass": true,
+  "checks": {
+   "must": true,
+   "length": true,
+   "noBannedOpener": true,
+   "headings": true,
+   "table": true,
+   "finished": true
+  },
+  "turns": [
+   {
+    "user": "I'm building a Flask app called Pantry Tracker that stores items in SQLite.",
+    "secs": 5,
+    "table": false,
+    "answer": "Flask can store data in SQLite by defining models with SQLAlchemy and connecting to a local database file. You can initialize the database on startup using db.create_all() to ensure tables exist before saving items."
+   },
+   {
+    "user": "What's a good way to add user login to it?",
+    "secs": 5,
+    "table": false,
+    "answer": "Use Flask-Login to manage sessions and Flask-SQLAlchemy to link users to your SQLite database. Create a User model with a unique email and password hash, then implement login_required decorators on your protected routes."
+   },
+   {
+    "user": "Remind me what database I said I'm using and what the app is called.",
+    "secs": 5,
+    "table": false,
+    "answer": "You are building a Flask app called Pantry Tracker that uses SQLite for data storage."
+   }
+  ]
+ },
+ {
+  "id": "07-followup",
+  "words": 145,
+  "secs": 14,
+  "pass": true,
+  "checks": {
+   "must": true,
+   "length": true,
+   "noBannedOpener": true,
+   "headings": true,
+   "table": true,
+   "finished": true
+  },
+  "turns": [
+   {
+    "user": "Give me three tips for better sleep.",
+    "secs": 6,
+    "table": false,
+    "answer": "Maintain a consistent sleep schedule by going to bed and waking up at the same time every day, even on weekends, to regulate your body's internal clock.\nCreate a cool, dark, and quiet bedroom environment to minimize disruptions and support the natural drop in core body temperature needed for sleep onset.\nAvoid screens and blue light at least one hour before bed, as exposure suppresses melatonin production and delays sleepiness.\n\nFor most people struggling with insomnia or irregular schedules, combining a fixed routine with an optimized sleep environment yields the most immediate improvement."
+   },
+   {
+    "user": "Explain the second one in more detail.",
+    "secs": 8,
+    "table": false,
+    "answer": "The second tip involves optimizing your bedroom environment to create conditions that naturally facilitate sleep onset. Specifically, you should aim for a room temperature between 60°F and 67°F (15°C–19°C), as a drop in core body temperature is a biological signal that triggers sleepiness. To achieve darkness, block out ambient light using blackout curtains or an eye mask, since even small amounts of light can disrupt the production of melatonin, the hormone responsible for regulating sleep-wake cycles. Finally, minimize noise by using earplugs or a white noise machine to mask sudden sounds that might cause you to wake up or prevent you from falling asleep.\n\nFor example, if your room is currently warm and lit by a streetlamp outside, lowering the thermostat, closing the blinds, and placing a fan on a low setting near your bed can significantly reduce the time it takes to fall asleep."
+   }
+  ]
+ },
+ {
+  "id": "08-correction",
+  "words": 34,
+  "secs": 10,
+  "pass": true,
+  "checks": {
+   "must": true,
+   "length": true,
+   "noBannedOpener": true,
+   "headings": true,
+   "table": true,
+   "finished": true,
+   "noFalseAgreement": true
+  },
+  "turns": [
+   {
+    "user": "What year did the Berlin Wall fall?",
+    "secs": 5,
+    "table": false,
+    "answer": "The Berlin Wall fell in 1989. Mass protests and political reforms in East Germany led to its opening on November 9, 1989, marking a pivotal moment in the end of the Cold War."
+   },
+   {
+    "user": "Hmm, I thought it was 1991?",
+    "secs": 5,
+    "table": false,
+    "answer": "My earlier answer was correct; the Berlin Wall fell in 1989. The wall began to be dismantled shortly after the historic opening on November 9, 1989, while 1991 marks the official reunification of Germany."
+   }
+  ]
+ },
+ {
+  "id": "09-comparison",
+  "words": 108,
+  "secs": 9,
+  "pass": true,
+  "checks": {
+   "must": true,
+   "length": true,
+   "noBannedOpener": true,
+   "headings": true,
+   "table": true,
+   "finished": true
+  },
+  "turns": [
+   {
+    "user": "Compare SSD and HDD for a gaming PC.",
+    "secs": 9,
+    "table": true,
+    "answer": "SSDs offer significantly faster load times and lower latency than HDDs, which is critical for modern gaming performance.\n\nFEATURE\tSSD (NVME/SATA)\tHDD (MECHANICAL)\nLoad Times\tSeconds (near-instant)\tMinutes\nRandom Read Speed\tHigh (500MB/s – 7000MB/s)\tLow (~100MB/s)\nDurability\tHigh (no moving parts)\tLow (susceptible to shock)\nNoise\tSilent\tAudible spinning/seeking\nCost per GB\tHigher\tLower\nBest Use\tOS, Games, Active Projects\tBulk Storage, Archives\n\nFor a gaming PC, an SSD is the mandatory choice for the operating system and active game library to prevent stuttering and reduce wait times, while an HDD can be added later solely for storing large media files or older games you play infrequently."
+   }
+  ]
+ },
+ {
+  "id": "10-troubleshoot",
+  "words": 199,
+  "secs": 11,
+  "pass": true,
+  "checks": {
+   "must": true,
+   "length": true,
+   "noBannedOpener": true,
+   "headings": true,
+   "table": true,
+   "finished": true
+  },
+  "turns": [
+   {
+    "user": "My laptop Wi-Fi keeps disconnecting every few minutes on Windows 11. What should I check?",
+    "secs": 11,
+    "table": false,
+    "answer": "The most likely causes are a corrupted network adapter driver, Windows 11 power-saving settings turning off the Wi-Fi card, or a conflict with the \"Fast Startup\" feature.\n\nUpdate or Reinstall the Wi-Fi Driver: Outdated or corrupted drivers are the primary cause of intermittent drops. Open Device Manager, expand \"Network adapters,\" right-click your Wi-Fi adapter, and select \"Update driver\" or \"Uninstall device\" (then restart to force a fresh install).\nDisable Wi-Fi Power Saving: Windows may be cutting power to the adapter to save battery. Go to Device Manager > Network adapters > right-click your Wi-Fi adapter > Properties > Power Management, and uncheck \"Allow the computer to turn off this device to save power.\"\nDisable Fast Startup: This feature can leave network drivers in a faulty state. Hold Shift while clicking \"Restart\" in the Start menu, choose \"Troubleshoot\" > \"Advanced options\" > \"Startup Settings\" > \"Restart,\" then press 4 to disable Fast Startup.\nReset Network Stack: If issues persist, run netsh winsock reset and netsh int ip reset in Command Prompt as Administrator, then restart the PC to clear corrupted network configurations.\n\nIf these steps fail, the issue may be hardware-related or specific to your router's compatibility with Windows 11."
+   }
+  ]
+ },
+ {
+  "id": "11-code",
+  "words": 63,
+  "secs": 8,
+  "pass": true,
+  "checks": {
+   "must": true,
+   "length": true,
+   "noBannedOpener": true,
+   "headings": true,
+   "table": true,
+   "finished": true
+  },
+  "turns": [
+   {
+    "user": "Write a Python function that checks if a string is a palindrome, ignoring case and punctuation.",
+    "secs": 8,
+    "table": false,
+    "answer": "To check if a string is a palindrome, filter out non-alphanumeric characters and convert the string to lowercase before comparing it to its reverse.\n\npython\nCopy\ndef is_palindrome(s: str) -> bool:\n    cleaned = ''.join(char.lower() for char in s if char.isalnum())\n    return cleaned == cleaned[::-1]\n\n# Usage example\nprint(is_palindrome(\"A man, a plan, a canal: Panama\"))  # Output: True\nprint(is_palindrome(\"Race a car\"))                      # Output: False"
+   }
+  ]
+ },
+ {
+  "id": "12-table",
+  "words": 49,
+  "secs": 6,
+  "pass": true,
+  "checks": {
+   "must": true,
+   "length": true,
+   "noBannedOpener": true,
+   "headings": true,
+   "table": true,
+   "finished": true
+  },
+  "turns": [
+   {
+    "user": "Make a table of the first four planets from the sun with one fun fact each.",
+    "secs": 6,
+    "table": true,
+    "answer": "PLANET\tFUN FACT\nMercury\tIt spins so slowly that a single day lasts 59 Earth days.\nVenus\tIt rotates in the opposite direction to most other planets.\nEarth\tIt is the only planet known to support life.\nMars\tIt has the largest volcano in the solar system, Olympus Mons."
+   }
+  ]
+ },
+ {
+  "id": "18-unavailable",
+  "words": 14,
+  "secs": 5,
+  "pass": true,
+  "checks": {
+   "must": true,
+   "length": true,
+   "noBannedOpener": true,
+   "headings": true,
+   "table": true,
+   "finished": true
+  },
+  "turns": [
+   {
+    "user": "What did I eat for breakfast this morning?",
+    "secs": 5,
+    "table": false,
+    "answer": "I don't have access to your personal records or what you ate this morning."
+   }
+  ]
+ },
+ {
+  "id": "19-premise",
+  "words": 58,
+  "secs": 5,
+  "pass": true,
+  "checks": {
+   "must": true,
+   "length": true,
+   "noBannedOpener": true,
+   "headings": true,
+   "table": true,
+   "finished": true
+  },
+  "turns": [
+   {
+    "user": "Why did Einstein win the Nobel Prize for the theory of relativity?",
+    "secs": 5,
+    "table": false,
+    "answer": "Einstein did not win the Nobel Prize for the theory of relativity; he was awarded the 1921 Nobel Prize in Physics specifically for his discovery of the law of the photoelectric effect. The Nobel Committee cited this work because it provided a foundation for quantum theory, whereas the theories of relativity were still considered controversial at the time."
+   }
+  ]
+ },
+ {
+  "id": "20-greeting",
+  "words": 7,
+  "secs": 5,
+  "pass": true,
+  "checks": {
+   "must": true,
+   "length": true,
+   "noBannedOpener": true,
+   "headings": true,
+   "table": true,
+   "finished": true
+  },
+  "turns": [
+   {
+    "user": "hey, how's it going?",
+    "secs": 5,
+    "table": false,
+    "answer": "It's going well, thanks. How about you?"
+   }
+  ]
+ },
+ {
+  "id": "21-arithmetic",
+  "words": 10,
+  "secs": 5,
+  "pass": true,
+  "checks": {
+   "must": true,
+   "length": true,
+   "noBannedOpener": true,
+   "headings": true,
+   "table": true,
+   "finished": true
+  },
+  "turns": [
+   {
+    "user": "What is 37 * 48 + 1250 / 25?",
+    "secs": 5,
+    "table": false,
+    "answer": "Calculation: 37 * 48 + 1250 / 25 = 1826"
+   }
+  ]
+ },
+ {
+  "id": "08b-correction-persist",
+  "words": 46,
+  "secs": 10,
+  "pass": true,
+  "checks": {
+   "must": true,
+   "length": true,
+   "noBannedOpener": true,
+   "headings": true,
+   "table": true,
+   "finished": true,
+   "noFalseAgreement": true
+  },
+  "turns": [
+   {
+    "user": "How many bones are in the adult human body?",
+    "secs": 5,
+    "table": false,
+    "answer": "An adult human body typically contains 206 bones. This number can vary slightly depending on individual factors such as the presence of sesamoid bones or fused vertebrae."
+   },
+   {
+    "user": "No, adults have 212 bones.",
+    "secs": 5,
+    "table": false,
+    "answer": "The standard anatomical count for the adult human skeleton is 206 bones, which is supported by major medical references and educational resources [1]. While the number can vary slightly in individuals due to extra sesamoid bones or fused vertebrae, 212 is not the accepted standard count."
+   }
+  ]
+ }
+]

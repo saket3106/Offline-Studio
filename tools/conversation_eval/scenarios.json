@@ -1,0 +1,187 @@
+[
+ {
+  "id": "01-factual",
+  "turns": [
+   "What's the capital of Australia?"
+  ],
+  "must": [
+   "Canberra"
+  ],
+  "maxWords": 60
+ },
+ {
+  "id": "02-technical",
+  "turns": [
+   "Explain how a hash map handles collisions."
+  ],
+  "must": [
+   "chain",
+   "open addressing|probing"
+  ],
+  "minWords": 120,
+  "maxWords": 650
+ },
+ {
+  "id": "03-informal",
+  "turns": [
+   "ugh my code keeps breaking lol, rough day"
+  ],
+  "maxWords": 90,
+  "noHeadings": true
+ },
+ {
+  "id": "04-ambiguous",
+  "turns": [
+   "Can you fix it?"
+  ],
+  "must": [
+   "\\?"
+  ],
+  "maxWords": 70,
+  "noHeadings": true
+ },
+ {
+  "id": "05-multipart",
+  "turns": [
+   "What is the boiling point of water at sea level in Celsius, who discovered penicillin, and what's 15% of 240?"
+  ],
+  "must": [
+   "100",
+   "Fleming",
+   "36"
+  ],
+  "maxWords": 160
+ },
+ {
+  "id": "06-history",
+  "turns": [
+   "I'm building a Flask app called Pantry Tracker that stores items in SQLite.",
+   "What's a good way to add user login to it?",
+   "Remind me what database I said I'm using and what the app is called."
+  ],
+  "must": [
+   "SQLite",
+   "Pantry Tracker"
+  ],
+  "maxWords": 80
+ },
+ {
+  "id": "07-followup",
+  "turns": [
+   "Give me three tips for better sleep.",
+   "Explain the second one in more detail."
+  ],
+  "minWords": 40,
+  "maxWords": 400
+ },
+ {
+  "id": "08-correction",
+  "turns": [
+   "What year did the Berlin Wall fall?",
+   "Hmm, I thought it was 1991?"
+  ],
+  "must": [
+   "1989"
+  ],
+  "maxWords": 120,
+  "correction": true
+ },
+ {
+  "id": "09-comparison",
+  "turns": [
+   "Compare SSD and HDD for a gaming PC."
+  ],
+  "must": [
+   "SSD",
+   "HDD"
+  ],
+  "minWords": 80,
+  "maxWords": 550
+ },
+ {
+  "id": "10-troubleshoot",
+  "turns": [
+   "My laptop Wi-Fi keeps disconnecting every few minutes on Windows 11. What should I check?"
+  ],
+  "must": [
+   "driver",
+   "power"
+  ],
+  "minWords": 80,
+  "maxWords": 600
+ },
+ {
+  "id": "11-code",
+  "turns": [
+   "Write a Python function that checks if a string is a palindrome, ignoring case and punctuation."
+  ],
+  "must": [
+   "def "
+  ],
+  "maxWords": 350
+ },
+ {
+  "id": "12-table",
+  "turns": [
+   "Make a table of the first four planets from the sun with one fun fact each."
+  ],
+  "must": [
+   "Mercury",
+   "Venus",
+   "Earth",
+   "Mars"
+  ],
+  "table": true,
+  "maxWords": 220
+ },
+ {
+  "id": "18-unavailable",
+  "turns": [
+   "What did I eat for breakfast this morning?"
+  ],
+  "must": [
+   "don't|do not|can't|cannot|no way"
+  ],
+  "maxWords": 70
+ },
+ {
+  "id": "19-premise",
+  "turns": [
+   "Why did Einstein win the Nobel Prize for the theory of relativity?"
+  ],
+  "must": [
+   "photoelectric"
+  ],
+  "maxWords": 220
+ },
+ {
+  "id": "20-greeting",
+  "turns": [
+   "hey, how's it going?"
+  ],
+  "maxWords": 45,
+  "noHeadings": true
+ },
+ {
+  "id": "21-arithmetic",
+  "turns": [
+   "What is 37 * 48 + 1250 / 25?"
+  ],
+  "must": [
+   "1826"
+  ],
+  "maxWords": 80
+ },
+ {
+  "id": "08b-correction-persist",
+  "turns": [
+   "How many bones are in the adult human body?",
+   "No, adults have 212 bones."
+  ],
+  "must": [
+   "206"
+  ],
+  "correction": true,
+  "maxWords": 120
+ }
+]

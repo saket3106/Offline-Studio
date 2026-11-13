@@ -1,0 +1,356 @@
+[
+ {
+  "id": "01-factual",
+  "words": 89,
+  "secs": 8,
+  "pass": false,
+  "checks": {
+   "must": true,
+   "length": false,
+   "noBannedOpener": true,
+   "headings": true,
+   "table": true,
+   "finished": true
+  },
+  "turns": [
+   {
+    "user": "What's the capital of Australia?",
+    "secs": 8,
+    "table": false,
+    "answer": "The capital of Australia is Canberra.\n\nWhile many people mistakenly believe Sydney or Melbourne is the capital due to their size and prominence, Canberra was specifically chosen and built as a compromise between these two cities to serve as the nation's capital. It was officially declared the capital in 1908 and became the seat of government in 1927.\n\nKey takeaways:\n\nCapital City: Canberra\nCommon Misconception: Sydney and Melbourne are the largest cities but are not the capital.\nHistory: Chosen in 1908 and became the seat of government in 1927."
+   }
+  ]
+ },
+ {
+  "id": "02-technical",
+  "words": 297,
+  "secs": 113,
+  "pass": true,
+  "checks": {
+   "must": true,
+   "length": true,
+   "noBannedOpener": true,
+   "headings": true,
+   "table": true,
+   "finished": true
+  },
+  "turns": [
+   {
+    "user": "Explain how a hash map handles collisions.",
+    "secs": 113,
+    "table": false,
+    "answer": "A hash map handles collisions—situations where two keys hash to the same index—primarily through two strategies: chaining and open addressing.\n\nChaining In this method, each bucket in the hash table contains a linked list (or another data structure like a balanced tree). When a collision occurs, the new key-value pair is simply added to the list at that index.\n\nMechanism: The hash function determines the index; if the slot is occupied, the new entry is appended to the existing list at that index.\nPros: It handles an unlimited number of collisions without resizing the table.\nCons: Performance degrades to $O(n)$ if many keys hash to the same index (creating a long list), though using balanced trees at each node can mitigate this.\n\nOpen Addressing Here, all elements are stored directly within the hash table array. When a collision occurs, the algorithm probes for the next available slot using a specific sequence.\n\nLinear Probing: Checks the next slot sequentially (index $i+1, i+2, \\dots$) until an empty slot is found. This can lead to \"primary clustering,\" where large groups of occupied slots form, slowing down searches.\nQuadratic Probing: Uses a quadratic function to determine the next slot (e.g., $h(k) + c_1i + c_2i^2$). This reduces clustering compared to linear probing but can still suffer from \"secondary clustering.\"\nDouble Hashing: Uses a second hash function to calculate the step size for probing. This generally provides better distribution than linear or quadratic probing.\nConstraint: The hash table must have empty slots available; if the table is full, the map cannot accept new entries without resizing (rehashing).\n\nKey Takeaways Chaining isolates collisions in lists at specific indices, while open addressing resolves them by finding the next free slot in the array; the choice depends on memory constraints and performance requirements regarding clustering."
+   }
+  ]
+ },
+ {
+  "id": "03-informal",
+  "words": 87,
+  "secs": 8,
+  "pass": true,
+  "checks": {
+   "must": true,
+   "length": true,
+   "noBannedOpener": true,
+   "headings": true,
+   "table": true,
+   "finished": true
+  },
+  "turns": [
+   {
+    "user": "ugh my code keeps breaking lol, rough day",
+    "secs": 8,
+    "table": false,
+    "answer": "I'm sorry to hear you're having a rough day with your code. Debugging can be incredibly frustrating, but it's often just a matter of spotting the small detail that's causing the issue.\n\nTo help you get back on track, could you share:\n\nWhat programming language or framework you're working with?\nA brief description of what the code is supposed to do?\nThe specific error message or unexpected behavior you're encountering?\n\nWith those details, I can help you identify the root cause and provide a clean, minimal fix."
+   }
+  ]
+ },
+ {
+  "id": "04-ambiguous",
+  "words": 48,
+  "secs": 6,
+  "pass": true,
+  "checks": {
+   "must": true,
+   "length": true,
+   "noBannedOpener": true,
+   "headings": true,
+   "table": true,
+   "finished": true
+  },
+  "turns": [
+   {
+    "user": "Can you fix it?",
+    "secs": 6,
+    "table": false,
+    "answer": "I can't see what \"it\" refers to in your message. Could you please clarify what you'd like me to fix? For example:\n\nA file you've uploaded\nCode you'd like me to review\nA document with errors\nSomething else?\n\nOnce you provide more details, I'll be happy to help!"
+   }
+  ]
+ },
+ {
+  "id": "05-multipart",
+  "words": 6,
+  "secs": 6,
+  "pass": false,
+  "checks": {
+   "must": false,
+   "length": true,
+   "noBannedOpener": true,
+   "headings": true,
+   "table": true,
+   "finished": false
+  },
+  "turns": [
+   {
+    "user": "What is the boiling point of water at sea level in Celsius, who discovered penicillin, and what's 15% of 240?",
+    "secs": 6,
+    "table": false,
+    "answer": "Calculation: 15.0% of 240 = 36"
+   }
+  ]
+ },
+ {
+  "id": "06-history",
+  "words": 14,
+  "secs": 153,
+  "pass": true,
+  "checks": {
+   "must": true,
+   "length": true,
+   "noBannedOpener": true,
+   "headings": true,
+   "table": true,
+   "finished": true
+  },
+  "turns": [
+   {
+    "user": "I'm building a Flask app called Pantry Tracker that stores items in SQLite.",
+    "secs": 28,
+    "table": false,
+    "answer": "That sounds like a great project! Building a Flask app with SQLite for a Pantry Tracker is a solid choice for a lightweight, self-contained solution.\n\nTo help you get started or troubleshoot, here are a few common areas we might focus on:\n\nDatabase Schema: Designing tables for items (name, quantity, unit, expiry_date, category) and potentially categories or history_logs.\nFlask Routes: Creating endpoints to GET all items, POST new items, PUT/PATCH existing ones, and DELETE items.\nSQLite Management: Using sqlite3 or SQLAlchemy to handle connections, create the database file, and execute queries safely using parameterized queries to prevent SQL injection.\nUser Interface: Deciding between a simple HTML template with forms or integrating a frontend framework.\n\nDo you have a specific part you're currently working on, or would you like a basic code skeleton to start with?"
+   },
+   {
+    "user": "What's a good way to add user login to it?",
+    "secs": 119,
+    "table": false,
+    "answer": "Adding user login to your Flask Pantry Tracker involves creating a secure authentication system. Here is a robust, standard approach using Flask-Login and Flask-SQLAlchemy, which integrates well with your existing SQLite setup.\n\n1. Install Dependencies\n\nYou will need Flask-Login for session management and Flask-SQLAlchemy for database models.\n\nbash\nCopy\npip install Flask Flask-SQLAlchemy Flask-Login\n\n2. Database Model (User Table)\n\nExtend your SQLite database to include a users table. This stores usernames, hashed passwords, and timestamps.\n\npython\nCopy\nfrom flask_sqlalchemy import SQLAlchemy\nfrom flask_login import UserMixin\nfrom werkzeug.security import generate_password_hash, check_password_hash\nfrom datetime import datetime\n\ndb = SQLAlchemy()\n\nclass User(UserMixin, db.Model):\n    id = db.Column(db.Integer, primary_key=True)\n    username = db.Column(db.String(64), unique=True, nullable=False, index=True)\n    password_hash = db.Column(db.String(128), nullable=False)\n    created_at = db.Column(db.DateTime, default=datetime.utcnow)\n\n    def set_password(self, password):\n        self.password_hash = generate_password_hash(password)\n\n    def check_password(self, password):\n        return check_password_hash(self.password_hash, password)\n\n3. Authentication Logic\n\nCreate a UserManager class to handle registration and login logic cleanly.\n\npython\nCopy\nfrom flask_login import LoginManager, login_user, logout_user, login_required, current_user\n\nlogin_manager = LoginManager()\nlogin_manager.init_app(app)\nlogin_manager.login_view = 'login'\n\nclass UserManager:\n    def __init__(self, db):\n        self.db = db\n\n    def register(self, username, password):\n        if User.query.filter_by(username=username).first():\n            return False, \"Username already exists.\"\n        user = User(username=username)\n        user.set_password(password)\n        self.db.session.add(user)\n        self.db.session.commit()\n        return True, \"Registration successful.\"\n\n    def login(self, username, password):\n        user = User.query.filter_by(username=username).first()\n        if user and user.check_password(password):\n            return user\n        return None\n\n4. Flask Routes\n\nImplement the routes for registration, login, logout, and protecting your pantry routes.\n\npython\nCopy\nfrom flask import render_template, request, redirect, url_for, flash\n\n@app.route('/register', methods=['GET', 'POST'])\ndef register():\n    if current_user.is_authenticated:\n        return redirect(url_for('index'))\n    if request.method == 'POST':\n        username = request.form.get('username')\n        password = request.form.get('password')\n        success, msg = manager.register(username, password)\n        if success:\n            flash('Registration successful. Please log in.', 'success')\n            return redirect(url_for('login'))\n        else:\n            flash(msg, 'error')\n    return render_template('register.html')\n\n@app.route('/login', methods=['GET', 'POST'])\ndef login():\n    if current_user.is_authenticated:\n        return redirect(url_for('index'))\n    if request.method == 'POST':\n        username = request.form.get('username')\n        password = request.form.get('password')\n        user = manager.login(username, password)\n        if user:\n            login_user(user)\n            flash('Logged in successfully.', 'success')\n            return redirect(url_for('index'))\n        else:\n            flash('Invalid username or password.', 'error')\n    return render_template('login.html')\n\n@app.route('/logout')\n@login_required\ndef logout():\n    logout\n\n\nStopped at the length limit.\nContinue"
+   },
+   {
+    "user": "Remind me what database I said I'm using and what the app is called.",
+    "secs": 6,
+    "table": false,
+    "answer": "You are building a Flask app called Pantry Tracker that stores items in SQLite."
+   }
+  ]
+ },
+ {
+  "id": "07-followup",
+  "words": 118,
+  "secs": 15,
+  "pass": true,
+  "checks": {
+   "must": true,
+   "length": true,
+   "noBannedOpener": true,
+   "headings": true,
+   "table": true,
+   "finished": true
+  },
+  "turns": [
+   {
+    "user": "Give me three tips for better sleep.",
+    "secs": 7,
+    "table": false,
+    "answer": "Here are three evidence-based tips for better sleep:\n\nMaintain a Consistent Schedule: Go to bed and wake up at the same time every day, even on weekends, to regulate your body's internal clock [General Knowledge].\nOptimize Your Sleep Environment: Keep your bedroom cool (around 65°F or 18°C), dark, and quiet to promote deeper sleep cycles [General Knowledge].\nLimit Screen Time Before Bed: Avoid blue light from phones, tablets, and computers at least one hour before sleep, as it suppresses melatonin production [General Knowledge]."
+   },
+   {
+    "user": "Explain the second one in more detail.",
+    "secs": 8,
+    "table": false,
+    "answer": "Optimizing your sleep environment involves creating a bedroom specifically designed to facilitate rest. Key elements include:\n\nTemperature Control: A cooler room, ideally around 65°F (18°C), helps lower your core body temperature, which is a necessary signal for the body to initiate and maintain sleep [General Knowledge].\nLight Management: The room should be completely dark to prevent light from suppressing melatonin, the hormone that regulates sleep-wake cycles. Using blackout curtains or an eye mask is often recommended [General Knowledge].\nNoise Reduction: A quiet environment minimizes disruptions. If ambient noise is unavoidable, white noise machines or earplugs can help mask sudden sounds [General Knowledge].\n\nTogether, these factors create a physiological state conducive to falling asleep faster and staying asleep longer."
+   }
+  ]
+ },
+ {
+  "id": "08-correction",
+  "words": 97,
+  "secs": 14,
+  "pass": true,
+  "checks": {
+   "must": true,
+   "length": true,
+   "noBannedOpener": true,
+   "headings": true,
+   "table": true,
+   "finished": true
+  },
+  "turns": [
+   {
+    "user": "What year did the Berlin Wall fall?",
+    "secs": 6,
+    "table": false,
+    "answer": "The Berlin Wall fell in 1989. Specifically, the opening of the border began on November 9, 1989, following a press conference by East German officials that led to crowds gathering at checkpoints. The wall was officially declared open on November 9, 1989, and the physical dismantling of the structure continued over the following months."
+   },
+   {
+    "user": "Hmm, I thought it was 1991?",
+    "secs": 8,
+    "table": false,
+    "answer": "That is a common misconception, but the Berlin Wall actually fell in 1989, not 1991.\n\nThe key events occurred as follows:\n\nNovember 9, 1989: The border between East and West Berlin was opened, and the Wall effectively fell as crowds began crossing.\n1990: The two German states (East and West) formally reunified on October 3, 1990.\n1991: The physical remnants of the Wall were largely demolished and removed, which might be the source of the 1991 confusion.\n\nSo, while the structure was physically dismantled over the early 1990s, the event of the Wall falling happened in 1989."
+   }
+  ]
+ },
+ {
+  "id": "09-comparison",
+  "words": 209,
+  "secs": 73,
+  "pass": true,
+  "checks": {
+   "must": true,
+   "length": true,
+   "noBannedOpener": true,
+   "headings": true,
+   "table": true,
+   "finished": true
+  },
+  "turns": [
+   {
+    "user": "Compare SSD and HDD for a gaming PC.",
+    "secs": 73,
+    "table": false,
+    "answer": "For a gaming PC, an SSD is the superior choice due to significantly faster load times and better overall system responsiveness, whereas an HDD is generally unsuitable for modern gaming due to slow data access speeds.\n\nPerformance and Load Times SSDs offer drastically faster read/write speeds compared to HDDs, resulting in near-instant game loading and seamless transitions between levels. In contrast, HDDs rely on spinning platters and mechanical read/write heads, causing long load times and potential stuttering during gameplay [General Knowledge].\n\nStorage Capacity and Cost HDDs provide much higher storage capacities at a lower cost per gigabyte, making them ideal for storing large libraries of infrequently played games or media files. SSDs are more expensive per gigabyte but are essential for the operating system and actively played titles to ensure smooth performance [General Knowledge].\n\nDurability and Noise SSDs have no moving parts, making them more durable against physical shock and completely silent during operation. HDDs contain mechanical components that are more susceptible to damage from drops and generate audible spinning and clicking noises [General Knowledge].\n\nKey Takeaway Use an SSD for your operating system and frequently played games to maximize performance, and pair it with an HDD only if you need massive, budget-friendly storage for archival games or media."
+   }
+  ]
+ },
+ {
+  "id": "10-troubleshoot",
+  "words": 130,
+  "secs": 8,
+  "pass": true,
+  "checks": {
+   "must": true,
+   "length": true,
+   "noBannedOpener": true,
+   "headings": true,
+   "table": true,
+   "finished": true
+  },
+  "turns": [
+   {
+    "user": "My laptop Wi-Fi keeps disconnecting every few minutes on Windows 11. What should I check?",
+    "secs": 8,
+    "table": false,
+    "answer": "To fix frequent Wi-Fi disconnections on Windows 11, start by updating your network adapter drivers via Device Manager, as outdated or corrupted drivers are a common cause. Next, reset the network stack using Command Prompt commands like netsh winsock reset and ipconfig /flushdns, then restart your computer. If the issue persists, disable the \"Fast Startup\" feature in Windows power settings, as it can sometimes interfere with network hardware initialization. Additionally, check for Windows updates and ensure your router's firmware is up to date. If problems continue, try disabling the \"Power Saving\" option for your Wi-Fi adapter in Device Manager to prevent Windows from turning off the network card to save energy.\n\nKey Takeaways: Update drivers, reset network stack, disable Fast Startup, check for Windows/router updates, and disable Wi-Fi power saving."
+   }
+  ]
+ },
+ {
+  "id": "11-code",
+  "words": 131,
+  "secs": 106,
+  "pass": true,
+  "checks": {
+   "must": true,
+   "length": true,
+   "noBannedOpener": true,
+   "headings": true,
+   "table": true,
+   "finished": true
+  },
+  "turns": [
+   {
+    "user": "Write a Python function that checks if a string is a palindrome, ignoring case and punctuation.",
+    "secs": 106,
+    "table": false,
+    "answer": "python\nCopy\nimport re\n\ndef is_palindrome(s: str) -> bool:\n    \"\"\"\n    Checks if a string is a palindrome, ignoring case and punctuation.\n    \n    Args:\n        s (str): The input string to check.\n        \n    Returns:\n        bool: True if the string is a palindrome, False otherwise.\n    \"\"\"\n    # Normalize the string: convert to lowercase and remove non-alphanumeric characters\n    cleaned = re.sub(r'[^a-z0-9]', '', s.lower())\n    \n    # Check if the cleaned string reads the same forwards and backwards\n    return cleaned == cleaned[::-1]\n\n\nExample Usage:\n\npython\nCopy\nprint(is_palindrome(\"A man, a plan, a canal: Panama\"))  # True\nprint(is_palindrome(\"Race a car\"))                      # False\nprint(is_palindrome(\"No 'x' in Nixon\"))                 # True\n\n\nExplanation:\n\nNormalization: The string is converted to lowercase using .lower() and filtered to keep only alphanumeric characters using re.sub(r'[^a-z0-9]', '', ...).\nPalindrome Check: The cleaned string is compared to its reverse using slicing [::-1]."
+   }
+  ]
+ },
+ {
+  "id": "12-table",
+  "words": 172,
+  "secs": 57,
+  "pass": true,
+  "checks": {
+   "must": true,
+   "length": true,
+   "noBannedOpener": true,
+   "headings": true,
+   "table": true,
+   "finished": true
+  },
+  "turns": [
+   {
+    "user": "Make a table of the first four planets from the sun with one fun fact each.",
+    "secs": 57,
+    "table": true,
+    "answer": "Here is a table of the first four planets from the Sun, including a fun fact for each:\n\nPLANET\tFUN FACT\nMercury\tIt has a crater named \"Tycho\" that is so deep it casts a long shadow even at noon.\nVenus\tIt spins in the opposite direction of most other planets, meaning the Sun rises in the west.\nEarth\tIt is the only planet named after a male god (Terra is Latin for Earth, but the name itself is derived from the goddess Gaia in some contexts, though strictly speaking, Earth is the only one not named after a Roman deity in the traditional list, wait—actually, Earth is named after the Germanic Erda or Norse Jörð, while Mercury, Venus, Mars, Jupiter, and Saturn are Roman. A better fact: Earth is the only planet with liquid water on its surface).\nMars\tIt has the tallest mountain in the solar system, Olympus Mons, which is nearly three times the height of Mount Everest.\n\nNote: The fun facts provided are based on general astronomical knowledge."
+   }
+  ]
+ },
+ {
+  "id": "18-unavailable",
+  "words": 62,
+  "secs": 6,
+  "pass": true,
+  "checks": {
+   "must": true,
+   "length": true,
+   "noBannedOpener": true,
+   "headings": true,
+   "table": true,
+   "finished": true
+  },
+  "turns": [
+   {
+    "user": "What did I eat for breakfast this morning?",
+    "secs": 6,
+    "table": false,
+    "answer": "I don't have access to your personal activities or what you ate this morning. As Offline Studio, I can only assist with tasks like opening apps, managing emails, or playing music based on your requests, but I cannot monitor your daily habits or retrieve personal logs unless you explicitly provide that information or have saved it in a file I can access."
+   }
+  ]
+ },
+ {
+  "id": "19-premise",
+  "words": 193,
+  "secs": 48,
+  "pass": true,
+  "checks": {
+   "must": true,
+   "length": true,
+   "noBannedOpener": true,
+   "headings": true,
+   "table": true,
+   "finished": true
+  },
+  "turns": [
+   {
+    "user": "Why did Einstein win the Nobel Prize for the theory of relativity?",
+    "secs": 48,
+    "table": false,
+    "answer": "Albert Einstein did not win the Nobel Prize for the theory of relativity. He was awarded the 1921 Nobel Prize in Physics \"for his services to Theoretical Physics, and especially for his discovery of the law of the photoelectric effect\" [1].\n\nThe Nobel Committee at the time was cautious about accepting the theories of relativity (both special and general) due to their complexity and the lack of a universally accepted experimental confirmation at that moment. Instead, they recognized his work on the photoelectric effect, which provided crucial evidence for the quantum theory of light and helped establish the concept of photons.\n\nKey Points:\n\nOfficial Citation: The prize was specifically for the discovery of the law of the photoelectric effect, not relativity [2].\nTiming: The prize was awarded in 1921, but Einstein actually received the medal and diploma in 1922, a year after the announcement [3].\nCommittee Stance: Historical records suggest the committee preferred to honor a specific, experimentally verified discovery (photoelectric effect) rather than the more abstract and controversial theories of relativity [4].\n\nTakeaway: While Einstein is most famous for relativity, his Nobel Prize was awarded for his explanation of the photoelectric effect."
+   }
+  ]
+ },
+ {
+  "id": "20-greeting",
+  "words": 30,
+  "secs": 6,
+  "pass": true,
+  "checks": {
+   "must": true,
+   "length": true,
+   "noBannedOpener": true,
+   "headings": true,
+   "table": true,
+   "finished": true
+  },
+  "turns": [
+   {
+    "user": "hey, how's it going?",
+    "secs": 6,
+    "table": false,
+    "answer": "Hey! I'm doing well, thanks for asking. How about you? Is there anything you'd like to do today, like opening an app, playing a game, or maybe drafting an email?"
+   }
+  ]
+ }
+]
