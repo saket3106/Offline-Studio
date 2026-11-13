@@ -202,3 +202,18 @@ h1, h2, h3, .chat-greeting { letter-spacing: -0.02em; }
 .activity-list { margin: 0; padding: 6px 0 6px 18px; font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-size: 12px; line-height: 1.6; color: var(--text-muted); max-height: 220px; overflow: auto; }
 .activity-text { margin: 0; font-size: 12.5px; line-height: 1.5; color: var(--text-muted); white-space: pre-wrap; }
 .activity-text.error { color: rgb(var(--danger)); }
+
+/* Real app 13zj: "2 versions" sat above the thumbnail and pushed that card out of line with its row. */
+.library-version-count { position: absolute; top: 10px; left: 10px; z-index: 2; padding: 2px 8px; border-radius: 999px; background: rgb(0 0 0 / .62); color: #fff; font-size: 11.5px; font-weight: 500; line-height: 1.5; pointer-events: none; backdrop-filter: blur(6px); }
+/* Real app 13zj: the four Detail chips ran past the left column: "Highly detaile…" was cut off and
+   "Extremely detailed" could not be seen or picked at all. Wrap them (2×2 in the side column, one row when wide). */
+.studio-aspect-chips[role="radiogroup"] { display: grid !important; grid-template-columns: repeat(auto-fit, minmax(118px, 1fr)); }
+.studio-aspect-chips[role="radiogroup"] .studio-chip { min-width: 0; padding: 7px 6px; }
+.studio-aspect-chips[role="radiogroup"] .studio-chip .studio-chip-ratio { white-space: normal; line-height: 1.25; }
+.studio-aspect-chips[role="radiogroup"] .studio-chip .studio-chip-dim { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* Agent desk lists: quiet, readable rows instead of raw runtime lines. */
+.agent-desk-list ol, .agent-desk-list ul { margin: 6px 0 2px; padding-left: 18px; display: grid; gap: 4px; font-size: 12.5px; color: var(--text-muted); }
+.agent-desk-list li.failed { color: rgb(var(--danger)); }
+.agent-desk-list ul { list-style: none; padding-left: 2px; gap: 8px; }
+.agent-desk-list ul li > span { color: var(--text-primary, inherit); font-weight: 500; }
+.agent-desk-list ul li > p { margin: 2px 0 0; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }

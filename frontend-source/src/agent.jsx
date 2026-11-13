@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { Dialog } from "@base-ui/react/dialog";
 import { FolderOpen, ShieldCheck, Square, ChevronDown, ChevronRight, Server, FileText, Database, HardDrive, Terminal, X, FolderSearch, Search, Pencil, FilePlus, ArrowRight, Trash2, Image as ImageIcon, Globe, Calculator, Wrench } from "lucide-react";
 
-import { isAgentTerminal, executionPreviewValid, summarizeTraces } from "./agentLogic.js";
+import { isAgentTerminal, executionPreviewValid, summarizeTraces, plainActivity, taskLine} from "./agentLogic.js";
 export function agentPhase(state) {
   if (!state || state === "IDLE") return "Ready";
   if (["PREPARING", "RUNNING_MODEL", "REPAIRING_FORMAT"].includes(state)) return "Planning";
@@ -325,7 +325,7 @@ export function AgentWorkspacePanel({ bridge, chatId, info, onInfo, request, err
           <button type="button" className="agent-disable" onClick={onDisable} disabled={!!info?.active} title="Disable Agent Mode" aria-label="Disable Agent Mode"><X size={16}/></button>
         </div>
       </div>
-      <div className="agent-scope"><span className="agent-workspace-path" title={info?.workspace || "Only attached files are accessible"}>{info?.workspace || "Attachments only · choose a folder to search files"}</span><span>{info?.toolCounts ? `${info.toolCounts.enabled}/${info.toolCounts.registered} tools enabled` : "Local MCP tools"}</span></div>
+      <div className="agent-scope"><span className="agent-workspace-path" title={info?.workspace || "Only attached files are accessible"}>{info?.workspace || "Attachments only · no folder chosen"}</span><span>{info?.toolCounts ? `${info.toolCounts.enabled}/${info.toolCounts.registered} tools enabled` : "Local MCP tools"}</span></div>
       <AgentPermissionChoice info={info} onInfo={onInfo} request={request} onError={setFeedback}/>
       <details className="agent-access-details"><summary>Access & attachments</summary>
       <form className="setting-input-row" onSubmit={async event => {
@@ -348,12 +348,12 @@ export function AgentWorkspacePanel({ bridge, chatId, info, onInfo, request, err
         {!isAgentTerminal(latest.state) && <button onClick={() => bridge?.cancelAgent?.()}><Square size={12}/> Cancel</button>}
       </div>}
       {liveTraces.length > 0 && <AgentExecutionTraceView traces={liveTraces} live={!isAgentTerminal(latest?.state)} />}
-      {events.length > 0 && <details><summary>Task activity</summary><ol>{events.map((event,index) => <li key={index}>{event.summary}{event.failed ? " • failed" : ""}</li>)}</ol></details>}
+      {events.length > 0 && <details className="agent-desk-list"><summary>Task activity</summary><ol>{events.map((event,index) => <li key={index} className={event.failed ? "failed" : ""}>{plainActivity(event.summary)}{event.failed ? " · failed" : ""}</li>)}</ol></details>}
       {previews.length > 0 && <div aria-label="Visually inspected images">{previews.map(item => <figure key={item.id}>
         <img src={item.thumbnail} alt={`Inspected source: ${item.name}`} width="160" style={{maxHeight:120,objectFit:"contain"}}/>
         <figcaption>{item.name} • Visually inspected</figcaption><button type="button" onClick={() => bridge?.openFile?.(item.path)}>Open original</button>
       </figure>)}</div>}
-      {history.length > 0 && <details><summary>Recent agent tasks</summary><ul>{history.map(task => <li key={task.id}>{task.state} • {task.step} steps{task.outcome && <p>{task.outcome}</p>}</li>)}</ul></details>}
+      {history.length > 0 && <details className="agent-desk-list"><summary>Recent agent tasks</summary><ul>{history.map(task => <li key={task.id}><span>{taskLine(task)}</span>{task.outcome && <p title={task.outcome}>{task.outcome}</p>}</li>)}</ul></details>}
       {artifacts.length > 0 && <details className="agent-artifact-journal"><summary>Created files and recovery records ({artifacts.length})</summary>
         <p>Unconfirmed operations may have left a complete, partial or unavailable file. Inspection never retries, deletes or overwrites it.</p>
         <ul>{artifacts.map(item => <li key={item.id}><strong>{item.target}</strong> • {item.state === "VERIFIED" ? "Write acknowledged and verified" : "Interrupted or unconfirmed — review before retrying"}

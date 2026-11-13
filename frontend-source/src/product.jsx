@@ -462,7 +462,7 @@ export function ImageStudio({ onPrompt, onSettings, onLibrary, images=[], busy=f
               {seedLocked ? <Lock size={14}/> : <LockOpen size={14}/>}<span>{seedLocked ? 'Locked' : 'Random'}</span>
             </button>
             <input className="studio-seed-input" aria-labelledby="studio-seed-label" inputMode="numeric" disabled={!seedLocked}
-              value={seedLocked ? seed : ''} placeholder="Random" onChange={e => setSeed(e.target.value.replace(/\D/g, '').slice(0, 10))}/>
+              value={seedLocked ? seed : ''} placeholder={seedLocked ? "Seed number" : "New each time"} onChange={e => setSeed(e.target.value.replace(/\D/g, '').slice(0, 10))}/>
             <button type="button" className="studio-seed-action" disabled={!seedLocked} onClick={() => setSeed(randomSeed())} title="New random seed" aria-label="New random seed"><Dices size={15}/></button>
             {image?.seed !== undefined && image?.seed !== '' && image?.seed !== null && (
               <button type="button" className="studio-seed-action studio-seed-reuse" onClick={() => { setSeed(String(image.seed)); setSeedLocked(true); }} title="Lock the seed of the image shown on the right">Use this image's seed · {image.seed}</button>

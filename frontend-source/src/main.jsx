@@ -86,6 +86,8 @@ const writeTheme = (value) => { try { localStorage.setItem("offline-gpt-theme", 
 
 // Keep the helper executable in the deterministic Node contract tests too;
 // the real desktop path always supplies the shared data-access implementation.
+// Real app 13zj: Knowledge and Assistant had an empty top bar while every other page named itself.
+const VIEW_TITLES = {assistant:"Assistant",knowledge:"Knowledge",library:"Library",documents:"Documents",projects:"Projects",studio:"Image Studio",models:"Models"};
 const call = typeof desktopCall === "function" ? desktopCall : (bridge, method, ...args) => new Promise((resolve, reject) => {
 
   if (!bridge?.[method]) return resolve(null);
@@ -2142,12 +2144,14 @@ function ImageLibrary({ images = [], loading = false, onRefresh, bridge, onSelec
   useLayoutEffect(()=>{if(gridScroll.current)gridScroll.current.scrollTop=libraryViewState.scrollTop;},[localImages]);
 
   const viewRequest=useRef(0);
+  // Real app 13zj: depending on `images` reloaded the whole 427 KB view again whenever the app-wide list arrived.
+  const imagesRef=useRef(images);imagesRef.current=images;
 
   const loadCurrentView=useCallback(async()=>{
 
     const ticket=++viewRequest.current;
 
-    if(!bridge?.getLibraryView){setLocalImages(images);return;}
+    if(!bridge?.getLibraryView){setLocalImages(imagesRef.current);return;}
 
     setViewLoading(true);
 
@@ -2167,7 +2171,7 @@ function ImageLibrary({ images = [], loading = false, onRefresh, bridge, onSelec
 
     finally{if(ticket===viewRequest.current)setViewLoading(false);}
 
-  },[bridge,visibility,images]);
+  },[bridge,visibility]);
 
 
 
@@ -2400,7 +2404,7 @@ function ImageLibrary({ images = [], loading = false, onRefresh, bridge, onSelec
 
               className="library-search-input"
 
-              placeholder="Search prompts, files or metadata…"
+              placeholder="Search images…" aria-label="Search prompts, file names and details" title="Searches prompts, file names and details"
 
               value={searchQuery}
 
@@ -5185,7 +5189,7 @@ const SettingsDialog = memo(function SettingsDialog({ bridge, open, setOpen, the
 
               <form className="memory-form" onSubmit={addMemoryItem}>
 
-                <input className="memory-input" value={newMemory} onChange={(e) => setNewMemory(e.target.value)} placeholder="E.g., 'Prefer concise responses' or 'Always format code in Python'…" />
+                <input className="memory-input" aria-label="New memory" value={newMemory} onChange={(e) => setNewMemory(e.target.value)} placeholder="E.g., 'Prefer concise responses' or 'Always format code in Python'…" />
 
                 <button type="submit" className="primary-button" disabled={!newMemory.trim()}>Add memory</button>
 
@@ -6028,7 +6032,7 @@ function App() {
 
     refreshModelHealth();
 
-    loadLibrary();
+    // The image list (hundreds of KB) loads when Library or Image Studio opens, not on every start.
 
     call(bridge, "getSettings").then((raw) => { const cfg = parse(raw, {}) || {}; if (cfg.theme === "dark" || cfg.theme === "light") { setTheme(cfg.theme); writeTheme(cfg.theme); } });
 
@@ -6376,7 +6380,7 @@ function App() {
 
     poll();
 
-    const timer = window.setInterval(poll, 2000);
+    const timer = window.setInterval(() => { if (!document.hidden) poll(); }, 2000);
 
     return () => {
 
@@ -6781,7 +6785,7 @@ function App() {
       <header className="topbar">
         <div className="topbar-left">
           {!sidebarOpen&&<IconButton title="Expand sidebar" onClick={()=>setSidebarOpen(true)}><Menu size={18}/></IconButton>}
-          {activeView!=="chat"?<span className="workspace-title">{({library:"Library",documents:"Documents",projects:"Projects",studio:"Image Studio",models:"Models"})[activeView]}</span>:messages.length>0&&<div className="context-title" title={chats.find(c=>c.id===chatId)?.title||"Chat"}><span>{chats.find(c=>c.id===chatId)?.title||"Chat"}</span></div>}
+          {activeView!=="chat"?<span className="workspace-title">{VIEW_TITLES[activeView]}</span>:messages.length>0&&<div className="context-title" title={chats.find(c=>c.id===chatId)?.title||"Chat"}><span>{chats.find(c=>c.id===chatId)?.title||"Chat"}</span></div>}
           {activeView==="chat"&&<ModelSelector modelHealth={modelHealth} currentChat={chatId} bridge={bridge} busy={busy||voiceMode} onRefresh={refreshModelHealth} onOpenChat={loadChat} onOpenSettings={()=>openSettings("Chat")}/>}
         </div>
         <div className="topbar-right"><HeaderTelemetry modelHealth={modelHealth} busy={busy} status={status} elapsedSeconds={elapsedSeconds} messages={messages} voiceMode={voiceMode} onResources={()=>openSettings("Model Status")} onUnload={async()=>{const r=parse(await call(bridge,"unloadModels"),{});if(!r.ok)throw new Error(r.error||"Unload failed");refreshModelHealth?.();}}/><TaskTray cards={assistantCards} runs={assistantRuns.filter(r => r.source === "chat" || r.source === "voice").slice(0, 10)} renderRun={run => <RunCard run={run} onDecide={(runId, index, allow) => call(bridge, "assistantDecide", runId, index, !!allow)} onCancel={runId => call(bridge, "assistantStop", runId)} onOpenFile={async path => { const r = parse(await call(bridge, "assistantOpenFile", path), {}); setStatus(r?.ok ? r.message : (r?.error || "Could not open that file.")); }}/>} onExecute={(id, overrides) => { setAssistantCards(cards => mergeAssistantCard(cards, {id, status: "running", error: ""})); call(bridge, "assistantExecute", id, JSON.stringify(overrides || {})); }} onCancel={async id => { const r = parse(await call(bridge, "assistantCancel", id), {}); setAssistantCards(cards => r?.card ? mergeAssistantCard(cards, r.card) : cards.filter(c => c.id !== id)); }} onDismiss={id => setAssistantCards(cards => cards.filter(c => c.id !== id))} onHideToast={id => setAssistantCards(cards => cards.map(c => c.id === id ? {...c, toastHidden: true} : c))} onSaveEmail={async data => parse(await call(bridge, "saveAssistantSettings", JSON.stringify(data)), {})} onStopRun={runId => call(bridge, "assistantStop", runId)} onDismissRun={runId => setAssistantRuns(runs => runs.filter(r => r.id !== runId))}/><IconButton title="Search commands" onClick={()=>setCommandOpen(true)}><Search size={18}/></IconButton><IconButton title={theme==="dark"?"Switch to light theme":"Switch to dark theme"} onClick={handleTheme}>{theme==="dark"?<Sun size={18}/>:<Moon size={18}/>}</IconButton><IconButton title="Workspace context" aria-expanded={inspectorOpen} onClick={()=>setInspectorOpen(v=>!v)}><SlidersHorizontal size={18}/></IconButton><WorkspaceMenu label="Workspace actions" items={[

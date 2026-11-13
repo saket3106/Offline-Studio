@@ -126,3 +126,32 @@ export function summarizeTraces(traces = []) {
 
 // Real app 13zh: the Agent desk footer said "explicit permissions" while Full access was on.
 export const permissionFooter = autonomy => autonomy === "full_access" ? "Local tools · full access" : "Local tools · asks before risky steps";
+
+// Real app 13zj: the Agent desk's "Task activity" listed runtime lines like "Running delete_local_file" and
+// "Recent agent tasks" showed "COMPLETED • 2 steps". Plain words instead.
+const TOOL_LABELS = {
+  list_workspace_files: "list the folder", inspect_workspace: "look through the folder", search_workspace: "search files",
+  read_local_file: "read a file", inspect_source_code: "read code", read_docx: "read a document", extract_pdf_text: "read a PDF",
+  inspect_csv: "read a spreadsheet", read_attachment: "read an attachment", prepare_code_patch: "prepare an edit",
+  apply_code_patch: "edit a file", edit_local_file: "edit a file", patch_local_file: "edit a file", write_local_file: "create a file",
+  create_workspace_document: "create a document", create_workspace_directory: "create a folder", rename_local_file: "move a file",
+  delete_local_file: "delete a file", run_command: "run a command", prepare_python_tests: "prepare tests", run_python_tests: "run tests",
+  inspect_image: "analyse an image", search_images: "search images", research_web: "search the web", search_knowledge: "search your knowledge",
+  search_conversation_history: "search past chats", calculate: "calculate", get_system_status: "check the system",
+};
+export const toolLabel = tool => TOOL_LABELS[tool] || String(tool || "").replace(/_/g, " ");
+export function plainActivity(summary) {
+  const text = String(summary || "");
+  const m = text.match(/^(Validating|Running|Received)\s+([a-z][a-z0-9_]*)$/);
+  if (m) {
+    const label = toolLabel(m[2]);
+    return m[1] === "Validating" ? `Getting ready to ${label}` : m[1] === "Running" ? `Working: ${label}` : `Finished: ${label}`;
+  }
+  return text.replace(/\b[a-z]+(?:_[a-z0-9]+)+\b/g, word => TOOL_LABELS[word] ? `“${toolLabel(word)}”` : word);
+}
+const STATE_WORDS = {COMPLETED: "Completed", ANSWERED: "Answered", PARTIAL: "Partly done", FAILED: "Failed", CANCELED: "Canceled", CANCELLED: "Canceled", INTERRUPTED: "Interrupted", BUDGET_EXHAUSTED: "Stopped at the step limit"};
+export function taskLine(task) {
+  const steps = Number(task?.step) || 0;
+  const when = Number(task?.updated) > 0 ? new Date(Number(task.updated) * (Number(task.updated) < 1e12 ? 1000 : 1)).toLocaleTimeString([], {hour: "numeric", minute: "2-digit"}) : "";
+  return [STATE_WORDS[task?.state] || "In progress", steps ? `${steps} ${steps === 1 ? "step" : "steps"}` : "", when].filter(Boolean).join(" · ");
+}

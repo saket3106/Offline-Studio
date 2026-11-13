@@ -54,3 +54,14 @@ test("the Agent desk footer names the chosen permission level", async () => {
   assert.equal(permissionFooter("risky_only"), "Local tools · asks before risky steps");
   assert.equal(permissionFooter(undefined), "Local tools · asks before risky steps");
 });
+
+test("Agent desk activity and task history read as plain words", async () => {
+  const {plainActivity, taskLine} = await import("./agentLogic.js");
+  assert.equal(plainActivity("Running delete_local_file"), "Working: delete a file");
+  assert.equal(plainActivity("Validating run_command"), "Getting ready to run a command");
+  assert.equal(plainActivity("Received list_workspace_files"), "Finished: list the folder");
+  assert.equal(plainActivity("Skipping a repeated step"), "Skipping a repeated step");
+  assert.equal(plainActivity("Call prepare_code_patch first"), "Call “prepare an edit” first");
+  assert.match(taskLine({state: "COMPLETED", step: 2, updated: 1794564288}), /^Completed · 2 steps · \d/);
+  assert.equal(taskLine({state: "BUDGET_EXHAUSTED", step: 1}), "Stopped at the step limit · 1 step");
+});

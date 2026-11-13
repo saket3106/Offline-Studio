@@ -3,6 +3,7 @@
 //   node qa/cdp.mjs eval "<js expression>"        -> prints JSON result
 //   node qa/cdp.mjs evalfile <file.js>             -> runs an async script body, prints JSON
 //   node qa/cdp.mjs shot <out.png>                 -> page screenshot (web content)
+//   node qa/cdp.mjs preload <file.js> [waitMs]      -> inject file before app scripts, reload
 // Read-only by default; scripts may click real controls, exactly like a user.
 import { writeFileSync, readFileSync } from "node:fs";
 
@@ -31,8 +32,22 @@ try {
     JSON.parse(args);
     console.log(JSON.stringify(await evaluate(`(async()=>{const ARGS=${args};${readFileSync(arg, "utf8")}})()`), null, 2));
   }
+  else if (cmd === "preload") {
+    // Run <file> before the app's own scripts on the next load, then reload (QA probes that must see startup).
+    await send("Page.enable");
+    await send("Page.addScriptToEvaluateOnNewDocument", { source: readFileSync(arg, "utf8") });
+    await send("Page.reload", { ignoreCache: false });
+    await new Promise((r) => setTimeout(r, Number(process.argv[4]) || 8000));
+    console.log("reloaded with " + arg);
+  }
+  else if (cmd === "viewport") {
+    // viewport <width> <height> emulates a window size; "viewport reset" clears it.
+    if (arg === "reset") await send("Emulation.clearDeviceMetricsOverride");
+    else await send("Emulation.setDeviceMetricsOverride", { width: Number(arg), height: Number(process.argv[4]) || 800, deviceScaleFactor: 0, mobile: false });
+    console.log("viewport " + arg);
+  }
   else if (cmd === "shot") {
     const res = await send("Page.captureScreenshot", { format: "png" });
     writeFileSync(arg, Buffer.from(res.result.data, "base64")); console.log(arg);
-  } else throw new Error("usage: eval <js> | evalfile <file> | shot <out.png>");
+  } else throw new Error("usage: eval <js> | evalfile <file> | preload <file> | viewport <w> <h>|reset | shot <out.png>");
 } finally { ws.close(); }
