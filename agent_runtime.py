@@ -1244,8 +1244,8 @@ class AgentRuntime:
                                 self.emit('VERIFYING','Requested calculation or detailed source review is not yet evidenced');continue
                             if missing_checks:
                                 errors=True;self.final='Requested verification is incomplete: '+' '.join(missing_checks)+'\n\n'+self.final
-                            tool_errors=[o['tool']+(': local vision is unavailable; configure an existing compatible vision model before pixel analysis.' if str(o['result']['error']).startswith('VISION_UNAVAILABLE') else (': '+str(o['result']['error'])[:140] if not re.search(r'AST|node|traceback|CUDA|HTTP|0x|BytesIO',str(o['result']['error']),re.I) else ': operation could not be completed; see the execution trace for details.')) for o in unresolved.values() if 'error' in o['result']]
-                            if tool_errors:self.final+='\n\nActual tool limitations:\n'+'\n'.join(dict.fromkeys(tool_errors))
+                            tool_errors=['- '+o['tool']+(': no image-reading model is set up, so pictures could not be looked at. Add a compatible vision model in Settings > Models.' if str(o['result']['error']).startswith('VISION_UNAVAILABLE') else (': '+str(o['result']['error'])[:140] if not re.search(r'AST|node|traceback|CUDA|HTTP|0x|BytesIO',str(o['result']['error']),re.I) else ': this step could not be finished. The task details show what happened.')) for o in unresolved.values() if 'error' in o['result']]
+                            if tool_errors:self.final+='\n\nWhat could not be done:\n'+'\n'.join(dict.fromkeys(tool_errors))
                             for item in reversed(observations):
                                 value=item['result']
                                 if broad and item['tool']=='inspect_workspace' and 'error' not in value:
