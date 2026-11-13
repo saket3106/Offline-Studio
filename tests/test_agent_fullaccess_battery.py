@@ -217,5 +217,33 @@ class BadHashRepair(unittest.TestCase):
         self.assertTrue(any(real in str(p) and 'expected_sha256' in str(p) for p in prompts), prompts)
 
 
+class EarlierTestEvidence(unittest.TestCase):
+    """Real app 13za: a CHANGELOG answer repeating last turn's passing tests was marked "Task is partial"."""
+    def rows(self, output, tool='run_python_tests', args=None, status='completed'):
+        trace = {'tool': tool, 'status': status, 'input_args': args or {}, 'output': output}
+        return [('user', 'Run the tests and fix the bugs', '', '{}'),
+                ('assistant', 'All tests now pass.', '', json.dumps({'agent_traces': [trace]}))]
+
+    def test_stored_passing_run_counts_as_earlier_evidence(self):
+        from agent_desktop import earlier_tests_verified
+        self.assertTrue(earlier_tests_verified(self.rows({'passed': True, 'testsRun': 2})))
+        self.assertTrue(earlier_tests_verified(self.rows({'exitCode': 0, 'completed': True}, 'run_command', {'command': 'python -m unittest -v'})))
+
+    def test_reply_text_failures_and_non_test_commands_are_not_evidence(self):
+        from agent_desktop import earlier_tests_verified
+        self.assertFalse(earlier_tests_verified([('assistant', 'All tests now pass.', '', '{}')]))
+        self.assertFalse(earlier_tests_verified(self.rows({'passed': False, 'testsRun': 2})))
+        self.assertFalse(earlier_tests_verified(self.rows({'passed': True, 'testsRun': 0})))
+        self.assertFalse(earlier_tests_verified(self.rows({'exitCode': 0}, 'run_command', {'command': 'dir'})))
+        self.assertFalse(earlier_tests_verified(self.rows({'exitCode': 1}, 'run_command', {'command': 'python -m unittest'})))
+
+    def test_repeated_claim_is_history_but_a_new_request_still_needs_a_run(self):
+        from agent_runtime import execution_evidence_findings
+        answer = 'CHANGELOG.md created. All tests pass with these changes.'
+        self.assertTrue(execution_evidence_findings('Create a CHANGELOG.md', answer, []))
+        self.assertEqual(execution_evidence_findings('Create a CHANGELOG.md', answer, [], True), [])
+        self.assertTrue(execution_evidence_findings('Run the tests again', answer, [], True))
+
+
 if __name__ == '__main__':
     unittest.main()

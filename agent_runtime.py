@@ -928,14 +928,15 @@ def unauthorized_search_scope(prompt,root):
 
 
 
-def execution_evidence_findings(prompt, answer, observations):
+def execution_evidence_findings(prompt, answer, observations, earlier_verified=False):
     """Runtime evidence, never a model's PASS string, establishes test execution."""
     claim_pattern=r'\b(?:all\s+)?tests?\s+(?:pass(?:ed)?|succeed(?:ed)?|successful)|\b(?:passed|successful)\s+(?:all\s+)?tests?\b'
     test_claim=any(not re.search(r'\b(?:no|not|never|cannot|without|unable|unverified|misleading|unknown)\b[^.!?\n]{0,35}$',answer[:match.start()],re.I) for match in re.finditer(claim_pattern,answer,re.I))
     test_request=test_execution_requested(prompt)
     verified_test=any(item.get('tool')=='run_command' and item.get('result',{}).get('exitCode')==0 and item['result'].get('completed') is True and bool(_TEST_COMMAND.search(str(item['result'].get('command','')))) for item in observations) or any(item.get('tool')=='run_python_tests' and item.get('result',{}).get('passed') is True and item['result'].get('exitCode')==0 and type(item['result'].get('testsRun')) is int and item['result']['testsRun']>0 and item['result'].get('descendantCleanupVerified') is True for item in observations)
     findings=[]
-    if (test_request or test_claim) and not verified_test:
+    # A test result repeated from an earlier turn that really ran them is history, not a new claim.
+    if (test_request or (test_claim and not earlier_verified)) and not verified_test:
         findings.append('No successful nonempty approved unittest execution was verified. Static inspection and model text are not test results.')
     write_claim=bool(re.search(r'\b(?:I\s+(?:have\s+)?(?:fixed|patched|saved|modified|updated|created)|(?:file|code|patch)\s+(?:was|has been)\s+(?:fixed|patched|saved|modified|updated|created|applied))\b',answer,re.I))
     wrote=any(item.get('tool') in WRITE_TOOLS and 'error' not in item.get('result',{}) and (item['result'].get('ok') is True or item['result'].get('written') or item['result'].get('created') is True or item['result'].get('verified') is True) for item in observations)
@@ -1231,7 +1232,7 @@ class AgentRuntime:
                                     self.final+='\n\nRuntime inspection coverage: '+str(len(value.get('inspected',[])))+' files inspected; '+str(len(value.get('unreadable',[])))+' unreadable; '+str(value.get('relevantFiles','unknown'))+' relevant files discovered. Content excerpts are bounded.'
                                     if not value.get('coverageComplete'):self.final+=' Coverage is partial; uninspected files remain.'
                                     break
-                            execution_findings=execution_evidence_findings(asked,self.final,observations)
+                            execution_findings=execution_evidence_findings(asked,self.final,observations,getattr(self,'earlier_tests_verified',False))
                             if execution_findings and not verification_repairs and self.step<self.max_steps:
                                 verification_repairs+=1
                                 feedback={'code':'EXECUTION_EVIDENCE_MISSING','findings':execution_findings,'available_test_tools':test_workflow}

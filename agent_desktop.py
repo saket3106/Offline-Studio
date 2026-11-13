@@ -11,7 +11,7 @@ from PySide6.QtCore import QObject,QThread,Signal,Slot,Qt
 from PySide6.QtWidgets import QFileDialog,QSplitter
 from PySide6.QtGui import QPalette,QColor
 from agent_mcp import sdk_ready,SDK_VERSION
-from agent_runtime import AgentRuntime,AgentTaskStore,LocalAgentModel
+from agent_runtime import AgentRuntime,AgentTaskStore,LocalAgentModel,_TEST_COMMAND
 from agent_workspace import WorkspaceAccess
 
 
@@ -50,6 +50,25 @@ def agent_followup_prompt(prompt,rows):
             +'carry on the latest job instead of describing it again. Never redo or re-answer an earlier request the new one does not ask for.')
 
 
+def earlier_tests_verified(rows):
+    """True when a recent Agent turn in this chat actually ran tests that passed (stored runtime traces, not reply text).
+
+    Real app 13za: "Create a CHANGELOG.md that summarizes the fixes you made" repeated "All tests now pass" from the
+    previous turn, which had run them, and the answer was marked "Task is partial".
+    """
+    for row in list(rows or [])[-8:]:
+        if not row or row[0]!='assistant':continue
+        try:data=json.loads(row[3] or '{}') if isinstance(row[3],str) else (row[3] or {})
+        except ValueError:continue
+        for trace in (data.get('agent_traces') or []) if isinstance(data,dict) else []:
+            if not isinstance(trace,dict) or trace.get('status')=='error':continue
+            out=trace.get('output') if isinstance(trace.get('output'),dict) else {}
+            args=trace.get('input_args') if isinstance(trace.get('input_args'),dict) else {}
+            if trace.get('tool')=='run_python_tests' and out.get('passed') is True and type(out.get('testsRun')) is int and out['testsRun']>0:return True
+            if trace.get('tool')=='run_command' and out.get('exitCode')==0 and _TEST_COMMAND.search(str(args.get('command') or out.get('command') or '')):return True
+    return False
+
+
 class AgentWorker(QThread):
     activity=Signal(str)
     def __init__(self,backend,root,protected,prompt,parent=None,resources=None):
@@ -79,6 +98,7 @@ class AgentWorker(QThread):
                          lambda e:self.activity.emit(json.dumps(e,ensure_ascii=False)),protected=self.protected,
                          interpreter=os.environ.get('OFFLINE_GPT_MCP_PYTHON') or None)
             self.runtime=runtime
+            runtime.earlier_tests_verified=bool(getattr(self,'earlier_tests_verified',False))
             access=WorkspaceAccess(root,self.protected)
             def progress(event):
                 if not runtime.cancel_event.is_set() and runtime.state not in {'COMPLETED','FAILED','CANCELED','PARTIAL','BUDGET_EXHAUSTED','ANSWERED'}:
@@ -235,7 +255,8 @@ class DesktopAgentController(QObject):
             self.backend.cancel_voice_input()
             if self.bridge.speech is not None:self.bridge.speech.shutdown()
             worker=AgentWorker(self.backend,self.root,self.protected,prompt,self,resources)
-            worker.task_prompt=agent_followup_prompt(prompt,self.backend.store.messages(self.backend.current)[-6:])
+            earlier=self.backend.store.messages(self.backend.current)[-8:]
+            worker.task_prompt=agent_followup_prompt(prompt,earlier[-6:]);worker.earlier_tests_verified=earlier_tests_verified(earlier)
             worker.network_grant=network_grant;worker.intelligence_config=intelligence_host.engine().config;worker.project_id=intelligence_host.project();self.worker=worker
             worker.activity.connect(self.bridge.event.emit);worker.finished.connect(self.finished)
             self.backend.store.add(self.backend.current,'user',prompt,attachment=json.dumps(current_paths) if current_paths else '',metrics={'agent_resources':resources.public()})
