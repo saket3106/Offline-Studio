@@ -353,7 +353,7 @@ from tool_registry import ToolRegistry
 
 
 
-from router import has_document_reference, document_search_mode, route_request, get_relevant_tools
+from router import has_document_reference, document_search_mode, route_request, get_relevant_tools, request_title, title_untitled_chats
 
 
 
@@ -1283,6 +1283,8 @@ class Store:
 
 
 
+        try:title_untitled_chats(self.con)
+        except sqlite3.DatabaseError:logger.debug('Untitled chat repair skipped',exc_info=True)
         self.con.commit(); self.lock=threading.RLock();self.replacement_response=None;self.retry_task_results={}
 
 
@@ -15228,7 +15230,7 @@ class App(QMainWindow):
 
 
 
-            clean_title = re.sub(r'^(please\s+|can you\s+|could you\s+|help me\s+|how to\s+|tell me about\s+)', '', text, flags=re.I).strip()
+            clean_title = request_title(text)
 
 
 

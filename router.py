@@ -1059,3 +1059,25 @@ AGENT_ROUTE_SYSTEM = ("Decide how a desktop AI app should handle the user's mess
                       "multi-step job on their files, folders, project, code or database (read, create, edit, organise, run tests). "
                       "chat: a question, an explanation, advice or writing to show in the reply. Reply with JSON only.")
 AGENT_ROUTE_SCHEMA = {"type": "object", "properties": {"route": {"type": "string", "enum": ["agent", "chat"]}}, "required": ["route"]}
+
+
+def request_title(text):
+    """First title for a chat: the user's own request, trimmed (the rule chat turns use; Agent turns share it)."""
+    clean = re.sub(r'^(please\s+|can you\s+|could you\s+|help me\s+|how to\s+|tell me about\s+)', '', ' '.join(str(text or '').split()), flags=re.I).strip()
+    return clean[:45].rstrip('.?!,;:') or 'Chat'
+
+
+def title_untitled_chats(con):
+    """Give chats that hold messages but still say "New chat" the title of their first request.
+
+    Real app 13zd: Agent turns never set a title, and the sidebar hides "New chat" rows as blank drafts, so 28 chats
+    with real Agent work disappeared after a restart. Only the placeholder title is replaced; renamed chats keep theirs.
+    """
+    rows = con.execute("SELECT c.id,(SELECT m.content FROM messages m WHERE m.chat_id=c.id AND m.role='user' ORDER BY m.id LIMIT 1) "
+                       "FROM chats c WHERE c.title='New chat'").fetchall()
+    changed = 0
+    for cid, first in rows:
+        if str(first or '').strip():
+            changed += con.execute("UPDATE chats SET title=? WHERE id=? AND title='New chat'", (request_title(first), cid)).rowcount
+    if changed: con.commit()
+    return changed

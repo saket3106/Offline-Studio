@@ -267,5 +267,27 @@ class WrongPathRead(unittest.TestCase):
         self.assertFalse(is_same_objective_recovered(refused, [read], []))
 
 
+class AgentChatTitles(unittest.TestCase):
+    """Real app 13zd: Agent-only chats kept "New chat" and vanished from the sidebar after a restart."""
+    def test_request_title_matches_the_chat_rule(self):
+        from router import request_title
+        self.assertEqual(request_title('Please look through my project folder and tell me what this project does.'), 'look through my project folder and tell me wh')
+        self.assertEqual(request_title('Delete tmp.log, it is not needed.'), 'Delete tmp.log, it is not needed')
+        self.assertEqual(request_title('  '), 'Chat')
+
+    def test_untitled_chats_with_messages_get_their_first_request_as_title(self):
+        import sqlite3
+        from router import title_untitled_chats
+        con = sqlite3.connect(':memory:')
+        con.execute('CREATE TABLE chats(id TEXT PRIMARY KEY,title TEXT,updated REAL)')
+        con.execute('CREATE TABLE messages(id INTEGER PRIMARY KEY AUTOINCREMENT,chat_id TEXT,role TEXT,content TEXT)')
+        con.executemany('INSERT INTO chats VALUES(?,?,?)', [('a', 'New chat', 1), ('b', 'New chat', 2), ('c', 'My notes', 3)])
+        con.executemany('INSERT INTO messages(chat_id,role,content) VALUES(?,?,?)', [('a', 'user', 'Run the tests and fix the bugs'), ('a', 'assistant', 'Done'), ('c', 'user', 'hi')])
+        self.assertEqual(title_untitled_chats(con), 1)
+        titles = dict(con.execute('SELECT id,title FROM chats'))
+        self.assertEqual(titles, {'a': 'Run the tests and fix the bugs', 'b': 'New chat', 'c': 'My notes'})
+        self.assertEqual(title_untitled_chats(con), 0)
+
+
 if __name__ == '__main__':
     unittest.main()

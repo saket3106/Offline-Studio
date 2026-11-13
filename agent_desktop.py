@@ -12,6 +12,7 @@ from PySide6.QtWidgets import QFileDialog,QSplitter
 from PySide6.QtGui import QPalette,QColor
 from agent_mcp import sdk_ready,SDK_VERSION
 from agent_runtime import AgentRuntime,AgentTaskStore,LocalAgentModel,_TEST_COMMAND
+from router import request_title
 from agent_workspace import WorkspaceAccess
 
 
@@ -259,6 +260,10 @@ class DesktopAgentController(QObject):
             worker.task_prompt=agent_followup_prompt(prompt,earlier[-6:]);worker.earlier_tests_verified=earlier_tests_verified(earlier)
             worker.network_grant=network_grant;worker.intelligence_config=intelligence_host.engine().config;worker.project_id=intelligence_host.project();self.worker=worker
             worker.activity.connect(self.bridge.event.emit);worker.finished.connect(self.finished)
+            # Real app 13zd: Agent chats kept "New chat" and the sidebar hid them as blank drafts after a restart.
+            # The first request titles the chat now (as chat turns do); the model-written title follows on finish.
+            worker.first_title='' if earlier else request_title(prompt)
+            if worker.first_title:self.backend.store.title(self.backend.current,worker.first_title);getattr(self.backend,'title',None) and self.backend.title.setText(worker.first_title)
             self.backend.store.add(self.backend.current,'user',prompt,attachment=json.dumps(current_paths) if current_paths else '',metrics={'agent_resources':resources.public()})
             self.backend.operation_event_id=''
             self.backend.push_messages();self.backend.set_busy(True,'Preparing local Agent task')
@@ -296,6 +301,10 @@ class DesktopAgentController(QObject):
                                   'agent_specialist_evidence':worker.visual_evidence,
                                   'agent_traces':getattr(worker.runtime,'traces',[]) if worker.runtime else [],
                                   'duration_seconds':round(time.monotonic()-worker.started,3)})
+            auto=getattr(type(self.backend),'_auto_title',None)
+            if auto and getattr(worker,'first_title','') and not worker.error and str(worker.answer or '').strip():
+                try:auto(self.backend,(worker.chat,worker.first_title,worker.prompt),worker.answer)
+                except Exception:pass
             self.backend.refresh_history();self.backend.push_messages()
         except Exception as exc:
             self.final_error='Agent result could not be saved: '+str(exc)[:500]
