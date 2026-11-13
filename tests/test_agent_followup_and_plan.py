@@ -20,6 +20,8 @@ class PlanOnly(unittest.TestCase):
         self.assertFalse(plan_only_answer('What is in budget.csv?', 'I will list it: rent 500', False, WRITES))
         self.assertFalse(plan_only_answer(TASK, PLAN, False, {'read_local_file'}))  # no write tools offered
         self.assertFalse(plan_only_answer(TASK, 'Moved 5 files into csv/ and text/.', False, WRITES))
+        self.assertFalse(plan_only_answer(TASK + ", just describe the plan, don't change anything", PLAN, False, WRITES))
+        self.assertFalse(plan_only_answer('How would you organize my files?', PLAN, False, WRITES))
 
 
 def rows(*items):
@@ -45,6 +47,23 @@ class FollowUp(unittest.TestCase):
         long_task = 'Summarise every document in the folder ' * 10
         agent = rows(('user', TASK, {'agent_resources': []}), ('assistant', PLAN, {'agent_traces': []}))
         self.assertEqual(agent_followup_prompt(long_task, agent), long_task)
+
+
+class MoveClaims(unittest.TestCase):
+    # Real app 13j: one file was moved and the answer said all five were.
+    def obs(self):
+        from agent_runtime import unverified_move_claims
+        listing = {'tool': 'list_workspace_files', 'args': {}, 'result': {'files': [{'path': p} for p in ('budget.csv', 'sales.csv', 'todo.md')]}}
+        moved = {'tool': 'rename_local_file', 'args': {'path': 'ws/budget.csv', 'new_path': 'data/budget.csv'}, 'result': {'ok': True}}
+        return unverified_move_claims, [listing, moved]
+
+    def test_claimed_but_unmoved_files_are_found(self):
+        check, obs = self.obs()
+        self.assertEqual(check('- budget.csv -> data/budget.csv' + chr(10) + '- sales.csv -> data/sales.csv' + chr(10) + '- todo.md moved to docs/', obs), ['sales.csv', 'todo.md'])
+
+    def test_honest_reports_pass(self):
+        check, obs = self.obs()
+        self.assertEqual(check('budget.csv -> data/budget.csv' + chr(10) + 'sales.csv was not moved.', obs), [])
 
 
 if __name__ == '__main__':

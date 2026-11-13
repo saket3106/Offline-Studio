@@ -41,14 +41,32 @@ def current_source_identity(access,args):
 
 _ACTION_TASK=re.compile(r'\b(?:organi[sz]e|sort|move|rename|create|make|write|save|delete|remove|fix|repair|edit|update|change|patch|add|convert|copy|clean\s+up|tidy|generate|go\s+ahead|do\s+it|proceed|continue|yes)\b',re.I)
 _FUTURE_STEPS=re.compile(r"\b(?:i\s*(?:will|'ll|am\s+going\s+to|shall)|let\s+me|i\s+can\s+now|next,?\s+i|here(?:'s|\s+is)\s+(?:the|my)\s+plan|the\s+plan\s+is|steps?\s*:|would\s+you\s+like\s+me\s+to|shall\s+i)\b",re.I)
+_PLAN_ONLY_ASKED=re.compile(r"\b(?:don't|do not|without)\s+(?:chang|mov|touch|modif|delet|edit|do)|\b(?:just|only)\s+(?:describe|tell|list|explain|suggest|plan|propose|show)|\b(?:what|how)\s+would\s+you\b|\bsuggest\b|\bplan\s+only\b|\bdry.?run\b",re.I)
 _WRITE_CATALOG={'create_workspace_directory','rename_local_file','write_local_file','edit_local_file','apply_code_patch','delete_local_file','patch_local_file','create_workspace_document'}
 
 
 def plan_only_answer(prompt,final,changed,catalog):
     """True when an action task ends on a described plan with no change made and write tools were available."""
     if changed or not (catalog&_WRITE_CATALOG) or not _ACTION_TASK.search(str(prompt or '')):return False
+    if _PLAN_ONLY_ASKED.search(str(prompt or '').split(chr(10)+chr(10)+'[Earlier in this chat',1)[0]):return False
     text=str(final or '')
     return bool(_FUTURE_STEPS.search(text)) and len(text)<4000
+
+
+def unverified_move_claims(final,observations):
+    """Listed workspace files the answer says were moved or renamed although no completed rename shows it."""
+    listed=set()
+    for o in observations:
+        if o.get('tool')=='list_workspace_files' and isinstance(o.get('result'),dict):
+            listed.update(str(f.get('path','')) for f in o['result'].get('files',[]) if isinstance(f,dict))
+    moved={str(o['args'].get('path','')).replace(chr(92),'/') for o in observations if o.get('tool')=='rename_local_file' and 'error' not in o.get('result',{})}
+    claims=[]
+    for line in str(final or '').splitlines():
+        if not re.search(r'->|'+chr(8594)+r'|\b(?:moved|renamed|relocated)\b',line,re.I) or re.search(r"\b(?:not|n't|failed|skipped|could ?not|unable)\b",line,re.I):continue
+        for path in [p for p in listed if not any(m==p or m.endswith("/"+p) for m in moved)]:
+            name=path.rsplit('/',1)[-1]
+            if name and re.search(r'(?<![\w.-])'+re.escape(name)+r'(?![\w-])',line) and path not in claims:claims.append(path)
+    return claims
 
 
 def verified_inventory_count(prompt,tool,result):
@@ -825,7 +843,7 @@ class AgentRuntime:
         if time.monotonic()>=deadline:raise TimeoutError('Agent time budget exhausted.')
 
     async def run(self,prompt):
-        self.started=time.monotonic();deadline=self.started+self.seconds;failed=set();observations=[];previews=None;history_sources={};format_repairs=0;action_counts={};repeat_nudges=0;coverage_repairs=0;visual_repairs=0;verification_repairs=0;synthesis_repairs=0;test_plan_repairs=0;plan_repairs=0
+        self.started=time.monotonic();deadline=self.started+self.seconds;failed=set();observations=[];previews=None;history_sources={};format_repairs=0;action_counts={};repeat_nudges=0;coverage_repairs=0;visual_repairs=0;verification_repairs=0;synthesis_repairs=0;test_plan_repairs=0;plan_repairs=0;claim_repairs=0
         self.loop=asyncio.get_running_loop();self.async_task=asyncio.current_task()
         try:
             if not isinstance(prompt,str) or not prompt.strip() or len(prompt.encode())>8000:raise ValueError('Use a nonempty agent task under 8 KiB.')
@@ -918,6 +936,16 @@ class AgentRuntime:
                                 messages.append({'role':'assistant','content':canonical(plan)})
                                 messages.append({'role':'user','content':'Runtime guidance: you described steps but performed none of them. Do them now, one tool call at a time (for example create_workspace_directory, then rename_local_file for each file). Risky steps ask the user automatically. Give the final answer only after the work is done, saying what changed.'})
                                 self.emit('VERIFYING','Carrying out the described steps');continue
+                            claimed=unverified_move_claims(self.final,observations)
+                            if claimed and claim_repairs<2 and self.step<self.max_steps:
+                                # Real app 13j: one file moved, the answer said all five were.
+                                claim_repairs+=1
+                                messages.append({'role':'assistant','content':canonical(plan)})
+                                messages.append({'role':'user','content':'Runtime check: your answer says these were moved, but no completed rename_local_file shows it: '+', '.join(claimed)+'. Move them now with rename_local_file, one call each, then answer with only what actually changed.'})
+                                self.emit('VERIFYING','Finishing the remaining moves');continue
+                            if claimed:
+                                errors=True
+                                self.final='Not every step was done. Not moved: '+', '.join(claimed)+'. Completed moves: '+(', '.join(o['args'].get('path','')+' -> '+o['args'].get('new_path','') for o in observations if o['tool']=='rename_local_file' and 'error' not in o['result']) or 'none')+'.'
                             # A successful read of B cannot repair a failed read of A.
                             # Resolve only a later successful observation of the exact
                             # runtime-derived operation identity or a verified same-objective
