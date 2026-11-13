@@ -116,6 +116,8 @@ export function summarizeTraces(traces = []) {
   const reads = files("read");
   if (reads) parts.push(`read ${plural(reads, "file")}`);
   if (done("image").length) parts.push(`analysed ${plural(done("image").length, "image")}`);
+  // Real app 13zf: a folder listing alone read "Worked through 1 step", which says nothing.
+  if (!parts.length && done("explore").length) parts.push("viewed the folder");
   const failedCount = items.filter(i => i.outcome === "error").length;
   const head = `Worked through ${plural(items.length, "step")}`;
   const text = parts.length ? `${head} · ${parts.join(" · ")}` : head;

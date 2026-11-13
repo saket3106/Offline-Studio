@@ -31,7 +31,7 @@ test("the header counts real work, not attempts", () => {
   const summary = summarizeTraces([listing, failedTests, missedPatch, edit, passed]);
   assert.equal(summary.text, "Worked through 5 steps · edited 1 file · ran 2 commands");
   assert.equal(summary.failed, 1);
-  assert.equal(summarizeTraces([listing]).text, "Worked through 1 step");
+  assert.equal(summarizeTraces([listing]).text, "Worked through 1 step · viewed the folder");
   const made = [{tool:"write_local_file", status:"completed", input_args:{path:"CHANGELOG.md", content:"x"}, output:{ok:true, path:"CHANGELOG.md"}},
     {tool:"create_workspace_directory", status:"completed", input_args:{path:"csv"}, output:{path:"csv", created:true}}];
   assert.equal(summarizeTraces(made).text, "Worked through 2 steps · created 1 file · created 1 folder");

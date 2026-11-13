@@ -1,5 +1,5 @@
 import {createDesktopAdapter,desktopCall} from "./dataAccess.js";
-import {collapseDraftChats,formatModelName,linkCitations,shouldShowSources,usedMemorySources,memorySourceLabel} from "./uiLogic.js";
+import {collapseDraftChats,formatModelName,linkCitations,shouldShowSources,usedMemorySources,memorySourceLabel,protectDunders} from "./uiLogic.js";
 import {useUIState,useVirtualGrid,applyLocalDisplay,readUI,writeUI} from "./uiState.js";
 import {ResponseDrawer,DiagnosticValue,SourceChip,LocalDisplayPreferences,ThemeSegment,PanelResizeHandle,AboutDialog,VirtualChatList} from "./upgrade.jsx";
 import React, { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -3258,7 +3258,7 @@ const AssistantMarkdown = React.memo(function AssistantMarkdown({ content, bridg
 
   }), [bridge]);
 
-  return <ReactMarkdown urlTransform={url=>url.startsWith("offlinegpt://")?url:/^(https?:|mailto:|#)/.test(url)?url:""} remarkPlugins={markdownPlugins} rehypePlugins={highlightPlugins} components={components}>{content}</ReactMarkdown>;
+  return <ReactMarkdown urlTransform={url=>url.startsWith("offlinegpt://")?url:/^(https?:|mailto:|#)/.test(url)?url:""} remarkPlugins={markdownPlugins} rehypePlugins={highlightPlugins} components={components}>{protectDunders(content)}</ReactMarkdown>;
 
 });
 

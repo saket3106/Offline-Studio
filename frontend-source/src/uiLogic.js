@@ -193,3 +193,10 @@ export function linkCitations(text, sources = [], memorySources = []) {
     return out.replace(/[ \t]+([.,;:!?])/g, "$1").replace(/\(\s*\)/g, "").replace(/([^\s]) {2,}/g, "$1 ");
   }).join("");
 }
+
+// Real app 13zf: "expenses/__init__.py" rendered as "expenses/**init**.py" because Markdown reads the double
+// underscores as bold. Python dunder names and paths with them become inline code; code spans and blocks are untouched.
+const DUNDER_TOKEN = /(^|[^\w`*\/])((?:[\w.-]+\/)*__[A-Za-z0-9]\w*__(?:\.\w+|\(\))?)(?![\w`])/g;
+export function protectDunders(markdown = "") {
+  return String(markdown).split(/(```[\s\S]*?```|`[^`\n]*`)/).map((part, i) => i % 2 ? part : part.replace(DUNDER_TOKEN, (_, pre, token) => `${pre}\`${token}\``)).join("");
+}

@@ -104,3 +104,13 @@ test('past-chat IDs become list numbers, ISO dates read naturally, invented web 
   assert.equal(linkCitations('Python 3.15 is current [K7]. Also K6 says so.', [{ id: 'K52e999c6c9b6128b', url: 'https://a' }]), 'Python 3.15 is current. Also says so.');
   assert.equal(usedMemorySources({ content: 'see M348 and [M2060, M2004]', metrics: { memory_sources: [...mem, { id: 'M2004' }, { id: 'M9' }] } }).length, 3);
 });
+
+test('python dunder names stay literal instead of turning bold', async () => {
+  const {protectDunders} = await import('./uiLogic.js');
+  assert.equal(protectDunders('3. expenses/__init__.py'), '3. `expenses/__init__.py`');
+  assert.equal(protectDunders('Run it as __main__ or call __init__().'), 'Run it as `__main__` or call `__init__()`.');
+  assert.equal(protectDunders('Already `__init__.py` here'), 'Already `__init__.py` here');
+  assert.equal(protectDunders('```py\nclass A:\n    def __init__(self): pass\n```'), '```py\nclass A:\n    def __init__(self): pass\n```');
+  assert.equal(protectDunders('This is __really__ important'), '`__really__` important'.replace(/^/, 'This is '));
+  assert.equal(protectDunders('a **bold** word and snake_case_name'), 'a **bold** word and snake_case_name');
+});
