@@ -134,5 +134,88 @@ class SecondRun(unittest.TestCase):
         self.assertIn("limit = 900 if path == '/v1/chat/completions' else 30", source)
 
 
+class RequestedFile(unittest.TestCase):
+    # Real app 13s (third run): the changelog text was shown in chat and CHANGELOG.md was never written.
+    def test_a_requested_file_must_be_written(self):
+        from agent_runtime import unwritten_requested_file
+        ask = 'Create a CHANGELOG.md that summarizes the fixes you made.'
+        self.assertEqual(unwritten_requested_file(ask, []), 'CHANGELOG.md')
+        wrote = [{'tool': 'write_local_file', 'args': {'path': 'CHANGELOG.md'}, 'result': {'ok': True, 'path': 'CHANGELOG.md'}}]
+        self.assertEqual(unwritten_requested_file(ask, wrote), '')
+        failed = [{'tool': 'write_local_file', 'args': {'path': 'CHANGELOG.md'}, 'result': {'error': 'denied'}}]
+        self.assertEqual(unwritten_requested_file(ask, failed), 'CHANGELOG.md')
+        self.assertEqual(unwritten_requested_file('Write notes to docs/notes.txt', []), 'docs/notes.txt')
+
+    def test_other_requests_need_no_file(self):
+        from agent_runtime import unwritten_requested_file
+        for text in ('Fix the bug in report.py', 'What does README.md say?', 'Add a comment to report.py', 'Delete tmp.log'):
+            self.assertEqual(unwritten_requested_file(text, []), '', text)
+
+
+class RequestedFileLoop(unittest.TestCase):
+    def test_runtime_sends_the_model_back_to_write_the_file(self):
+        import asyncio, tempfile
+        from agent_runtime import AgentRuntime
+
+        class Broker:
+            def request(self, task, tool, args, preview, event, cancel, timeout): return args
+            def cancel(self, *_): pass
+
+        calls = []
+
+        class Client:
+            def __init__(self, *_, **__): pass
+            async def __aenter__(self): return self
+            async def __aexit__(self, *_): pass
+            async def call(self, tool, args, approved=False):
+                calls.append((tool, args.get('path')))
+                return {'ok': True, 'path': args.get('path')}
+
+        plans = iter(['{"final":"# Changelog - Fixed totals"}',
+                      '{"tool":"write_local_file","arguments":{"path":"CHANGELOG.md","content":"# Changelog"}}',
+                      '{"final":"Created CHANGELOG.md with the two fixes."}'])
+        prompts = []
+        def model(messages, *_):
+            prompts.append(messages[-1]['content']); return next(plans)
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
+            task = AgentRuntime(model, folder, None, 'chat', lambda _: None, broker=Broker(), client_factory=Client)
+            answer = asyncio.run(task.run('Create a CHANGELOG.md that summarizes the fixes.'))
+        # The write itself needs the persistent artifact journal of the real app (verified there); here the
+        # point is that the chat-only answer was not accepted and the model was sent back to write the file.
+        self.assertTrue(any('has not been written' in str(p) and 'write_local_file' in str(p) for p in prompts))
+        self.assertNotEqual(answer.strip(), '# Changelog - Fixed totals')
+        self.assertEqual(len(prompts), 2)
+
+
+class BadHashRepair(unittest.TestCase):
+    # Real app 13s (fourth run): a made-up expected_sha256 twice ended the task with "Agent stopped".
+    def test_two_bad_hashes_are_corrected_with_the_real_one(self):
+        import asyncio, hashlib, tempfile
+        from agent_runtime import AgentRuntime
+
+        class Broker:
+            def request(self, task, tool, args, preview, event, cancel, timeout): return args
+            def cancel(self, *_): pass
+
+        class Client:
+            def __init__(self, *_, **__): pass
+            async def __aenter__(self): return self
+            async def __aexit__(self, *_): pass
+            async def call(self, tool, args, approved=False): return {'ok': True}
+
+        bad = '{"tool":"apply_code_patch","arguments":{"path":"r.py","old":"a","new":"b","expected_sha256":"abc123"}}'
+        plans = iter([bad, bad, '{"final":"Could not patch r.py; nothing was changed."}'])
+        prompts = []
+        def model(messages, *_):
+            prompts.append(messages[-1]['content']); return next(plans)
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
+            (Path(folder) / 'r.py').write_text('a = 1' + NL, encoding='utf-8')
+            real = hashlib.sha256(('a = 1' + NL).encode()).hexdigest()
+            task = AgentRuntime(model, folder, None, 'chat', lambda _: None, broker=Broker(), client_factory=Client)
+            answer = asyncio.run(task.run('Fix r.py'))
+        self.assertNotIn('Agent stopped', answer)
+        self.assertTrue(any(real in str(p) and 'expected_sha256' in str(p) for p in prompts), prompts)
+
+
 if __name__ == '__main__':
     unittest.main()
