@@ -184,7 +184,7 @@ def validate_arguments(tool, arguments):
         except (SyntaxError,ValueError,RecursionError):raise ToolContractError('ARITHMETIC_REQUIRED',tool,'Use only a numeric arithmetic expression with observed values. For factual questions, read the relevant evidence; never calculate a missing fact.')
     if tool in {'apply_code_patch','run_python_tests'}:
         field='expected_sha256' if tool=='apply_code_patch' else 'plan_sha256'
-        if not __import__('re').fullmatch('[0-9a-f]{64}',arguments[field]):raise ToolContractError('SOURCE_IDENTITY_REQUIRED',tool,'Use the exact current SHA-256 from source inspection or test preparation.')
+        if not __import__('re').fullmatch('[0-9a-f]{64}',arguments[field]):raise ToolContractError('SOURCE_IDENTITY_REQUIRED',tool,'Use the exact current 64-character sha256 of the file: read_local_file returns it as sha256 and prepare_code_patch as sourceSha256. Read the file again after every edit.')
     if tool=='run_python_tests' and (not arguments.get('timeout_seconds','8').isdigit() or not 1<=int(arguments.get('timeout_seconds','8'))<=8):raise ToolContractError('TEST_TIMEOUT',tool,'The approved test time limit must be an integer from 1 to 8 seconds.')
     return json.loads(canonical(arguments))
 
@@ -774,10 +774,12 @@ class WorkspaceTools:
                     'total_lines': total_lines,
                     'text': excerpt,
                     'truncated': len(excerpt)<len(selected),
-                    'scoped_range': True
+                    'scoped_range': True,
+                    'sha256': hashlib.sha256(text.encode()).hexdigest()
                 }
             text = self.text(args['path'])
-            return {'path': args['path'], 'text': text[:16000], 'truncated': len(text)>16000}
+            # sha256 is the current whole-file identity apply_code_patch expects (fresh after every edit).
+            return {'path': args['path'], 'text': text[:16000], 'truncated': len(text)>16000, 'sha256': hashlib.sha256(text.encode()).hexdigest()}
         if tool == 'search_workspace':
             query=args['query']
             if not query or len(query)>200:raise ValueError('Use a nonempty literal query of at most 200 characters.')

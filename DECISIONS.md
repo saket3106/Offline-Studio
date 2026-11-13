@@ -167,3 +167,43 @@ Over 837 stored replies only the real case matches. Separately, the history wind
 exceeds half the context, then drops the oldest messages down to 40% of that budget. The start is replayed from the
 first message, so it is identical every turn until the next trim. 24 real chats: re-reads 52 → 9, re-read tokens -82%.
 Accepted cost: a stopped draft costs one extra, slower (thinking) answer; prompts carry more history (cached, so free).
+
+## 2026-11-13 — "Ask for risky only" autonomy (owner decision)
+Inside the authorized folder, reading, editing, testing and building run without a click. Deleting, installing, network
+use and anything outside the folder still ask first; system commands are refused. Long tasks report one rollup at the
+end. A declined step is recorded as skipped, not as a failure, and the task carries on.
+
+## 2026-11-13 — Tasks live in a top-right tray, not in the chat
+Owner screenshot: the email card sat large in the middle of the chat. Reminders, timers, emails and agent runs now sit in
+a "Tasks" tray in the top bar (badge, pulse when something needs you). Each task can be opened, edited, sent,
+cancelled, stopped or cleared there, and a new task that needs the user opens the tray by itself. The Assistant page still shows cards inline because
+it is the dedicated place for them.
+
+## 2026-11-13 — Writing an email is a chat answer; sending or composing one is a task
+"Write/draft an email to my landlord…" opened a send card. Without a recipient address, a time, or send / schedule /
+compose / "email X", the request is now answered as text in chat. "compose a mail to HR" still opens the editable
+mail card (existing contract).
+
+## 2026-11-13 — Reasoning questions think automatically
+Unit problems, time zone maths, train and rate questions and "which is more" comparisons were wrong without thinking
+(9B: Tokyo/Paris time off by hours). In Auto mode these now use the deep profile (hidden thinking, ≥2400 tokens).
+Code, writing, translation and summaries are excluded. Accepted cost: these answers take longer.
+
+## 2026-11-13 — No execution log or millisecond timings in the product UI (owner override of 975ccf9)
+Owner: "why it shows execution log … make it premium polished". Run cards show the steps and the result only; image
+results drop the per-stage performance table, route and method rows. Answers show one plain duration ("55s",
+"1m 5s") from 2 s up. Full timings stay in metrics and the Response details drawer.
+
+## 2026-11-13 — Agent repair stalls fixed at the source, not by raising limits
+Real-app agentproj2 (5 failing tests) ended "repeated-action budget exhausted" with no change. Causes: the server
+normalised "agentproj2/shop/cart.py" to "shop/cart.py" before checking the approval grant, so every approved patch was
+refused; `cd agentproj2 && …` failed because commands already run in that folder. Now the grant is checked against the exact
+approved arguments first, grant ids are forgotten once expired (one-use and 60 s expiry unchanged), a leading
+`cd <workspace> &&` is dropped, and a repeated step is skipped with guidance (stopping only after 4 nudges). Any write
+resets repeat identity, so re-reading or re-testing after an edit is allowed.
+
+## 2026-11-13 — Quiet visual language (owner video reference)
+Owner: "too much options big big things lines … clean premium minimal". Under images there is one row of small icons,
+with size and time as faint text; the prompt opens from an info icon. Code blocks show the language plus icon tools; only
+Copy keeps a word. The Assistant page shows its actions as pills. Every option is kept. A page that fails to render now
+shows a recovery card instead of a black window.

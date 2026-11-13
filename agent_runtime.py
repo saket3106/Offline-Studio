@@ -872,7 +872,7 @@ class AgentRuntime:
                             # fragments are accepted and no rejected action is
                             # dispatched. Duplicate keys/unsafe tools/schema
                             # failures are not softened by this recovery path.
-                            if format_repairs or isinstance(exc,json.JSONDecodeError) and exc.msg=='Extra data':raise
+                            if format_repairs>=3 or isinstance(exc,json.JSONDecodeError) and exc.msg=='Extra data':raise
                             format_repairs+=1
                             diagnostic=exc.diagnostic() if isinstance(exc,ToolContractError) else {'code':'INVALID_JSON'}
                             self.evidence.append({'kind':'rejected_contract','contract':diagnostic,'responseSha256':hashlib.sha256(raw.encode()).hexdigest(),'dispatched':False})

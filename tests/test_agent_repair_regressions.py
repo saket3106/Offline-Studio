@@ -27,6 +27,16 @@ class Grants(unittest.TestCase):
             now[0] += 1
         with self.assertRaises(PermissionError): g.consume(g.issue('t', {'a': 1}), 't', {'a': 2})
 
+    def test_a_read_after_an_edit_gives_the_hash_the_next_patch_needs(self):
+        # Real app 13h: after one patch the model had no fresh hash and invented one.
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+            root = Path(tmp) / 'p'; root.mkdir(); (root / 'a.py').write_text('x = 1\ny = 1\n', encoding='utf-8')
+            grants = GrantAuthority(b'k' * 32); tools = WorkspaceTools(WorkspaceAccess(root), grants)
+            for old, new in (('x = 1', 'x = 2'), ('y = 1', 'y = 2')):
+                sha = tools.call('read_local_file', {'path': 'a.py'})['sha256']
+                args = {'path': 'a.py', 'old': old, 'new': new, 'expected_sha256': sha}
+                tools.call('apply_code_patch', args, grants.issue('apply_code_patch', args))
+            self.assertEqual((root / 'a.py').read_text(encoding='utf-8'), 'x = 2\ny = 2\n')
 
 class Commands(unittest.TestCase):
     def test_cd_into_the_workspace_itself_is_dropped(self):
