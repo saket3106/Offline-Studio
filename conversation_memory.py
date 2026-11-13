@@ -1059,3 +1059,143 @@ def memory_action(recall,action,args,cancel=None):
     if action=='remindersList':return recall.reminders()
     if action=='reminderDismiss':return recall.dismiss_reminder(a['id'])
     raise ValueError('Unsupported local memory operation.')
+
+
+# Real app 2026-11-13: even with hidden thinking the 9B model answered "9:00 AM Monday in Tokyo" as
+# "1:00 AM Sunday" in Paris (right hour, wrong day). Clock conversions between named places are computed
+# here and handed to the model as a fact; the model only phrases the answer.
+# Offsets are minutes east of UTC; rule = daylight-saving scheme ('eu', 'us', 'au', 'nz' or None).
+_TZ_PLACES={
+    'tokyo':('Tokyo',540,None),'japan':('Japan',540,None),'jst':('JST',540,None),'osaka':('Osaka',540,None),
+    'seoul':('Seoul',540,None),'korea':('Korea',540,None),
+    'beijing':('Beijing',480,None),'shanghai':('Shanghai',480,None),'china':('China',480,None),'hong kong':('Hong Kong',480,None),
+    'singapore':('Singapore',480,None),'taipei':('Taipei',480,None),'manila':('Manila',480,None),'kuala lumpur':('Kuala Lumpur',480,None),
+    'perth':('Perth',480,None),'bangkok':('Bangkok',420,None),'jakarta':('Jakarta',420,None),'hanoi':('Hanoi',420,None),
+    'dhaka':('Dhaka',360,None),'kathmandu':('Kathmandu',345,None),'nepal':('Nepal',345,None),
+    'india':('India',330,None),'ist':('IST',330,None),'delhi':('Delhi',330,None),'new delhi':('New Delhi',330,None),'mumbai':('Mumbai',330,None),
+    'bombay':('Mumbai',330,None),'pune':('Pune',330,None),'bangalore':('Bangalore',330,None),'bengaluru':('Bengaluru',330,None),
+    'chennai':('Chennai',330,None),'kolkata':('Kolkata',330,None),'hyderabad':('Hyderabad',330,None),'nagpur':('Nagpur',330,None),
+    'colombo':('Colombo',330,None),'karachi':('Karachi',300,None),'pakistan':('Pakistan',300,None),'tashkent':('Tashkent',300,None),
+    'kabul':('Kabul',270,None),'dubai':('Dubai',240,None),'abu dhabi':('Abu Dhabi',240,None),'muscat':('Muscat',240,None),
+    'riyadh':('Riyadh',180,None),'doha':('Doha',180,None),'kuwait':('Kuwait',180,None),'moscow':('Moscow',180,None),
+    'istanbul':('Istanbul',180,None),'nairobi':('Nairobi',180,None),'cairo':('Cairo',120,None),'johannesburg':('Johannesburg',120,None),
+    'lagos':('Lagos',60,None),
+    'paris':('Paris',60,'eu'),'berlin':('Berlin',60,'eu'),'madrid':('Madrid',60,'eu'),'rome':('Rome',60,'eu'),'amsterdam':('Amsterdam',60,'eu'),
+    'brussels':('Brussels',60,'eu'),'vienna':('Vienna',60,'eu'),'zurich':('Zurich',60,'eu'),'stockholm':('Stockholm',60,'eu'),
+    'oslo':('Oslo',60,'eu'),'copenhagen':('Copenhagen',60,'eu'),'warsaw':('Warsaw',60,'eu'),'prague':('Prague',60,'eu'),
+    'munich':('Munich',60,'eu'),'frankfurt':('Frankfurt',60,'eu'),'milan':('Milan',60,'eu'),'barcelona':('Barcelona',60,'eu'),
+    'france':('France',60,'eu'),'germany':('Germany',60,'eu'),'italy':('Italy',60,'eu'),'spain':('Spain',60,'eu'),'cet':('CET',60,'eu'),
+    'athens':('Athens',120,'eu'),'helsinki':('Helsinki',120,'eu'),'kyiv':('Kyiv',120,'eu'),
+    'london':('London',0,'eu'),'uk':('the UK',0,'eu'),'dublin':('Dublin',0,'eu'),'lisbon':('Lisbon',0,'eu'),
+    'gmt':('GMT',0,None),'utc':('UTC',0,None),
+    'new york':('New York',-300,'us'),'nyc':('New York',-300,'us'),'boston':('Boston',-300,'us'),'washington':('Washington',-300,'us'),
+    'toronto':('Toronto',-300,'us'),'miami':('Miami',-300,'us'),'atlanta':('Atlanta',-300,'us'),'est':('Eastern Time',-300,'us'),
+    'chicago':('Chicago',-360,'us'),'dallas':('Dallas',-360,'us'),'houston':('Houston',-360,'us'),'mexico city':('Mexico City',-360,None),
+    'cst':('Central Time',-360,'us'),'denver':('Denver',-420,'us'),'phoenix':('Phoenix',-420,None),'mst':('Mountain Time',-420,'us'),
+    'los angeles':('Los Angeles',-480,'us'),'san francisco':('San Francisco',-480,'us'),'seattle':('Seattle',-480,'us'),
+    'vancouver':('Vancouver',-480,'us'),'pst':('Pacific Time',-480,'us'),'california':('California',-480,'us'),
+    'honolulu':('Honolulu',-600,None),'hawaii':('Hawaii',-600,None),'sao paulo':('São Paulo',-180,None),'são paulo':('São Paulo',-180,None),
+    'buenos aires':('Buenos Aires',-180,None),
+    'sydney':('Sydney',600,'au'),'melbourne':('Melbourne',600,'au'),'canberra':('Canberra',600,'au'),'brisbane':('Brisbane',600,None),
+    'auckland':('Auckland',720,'nz'),'new zealand':('New Zealand',720,'nz'),
+}
+_TZ_PLACE_RE=re.compile(r'(?<![\w-])('+'|'.join(sorted((re.escape(k) for k in _TZ_PLACES),key=len,reverse=True))+r')(?![\w-])',re.I)
+_TZ_WEEKDAYS=['monday','tuesday','wednesday','thursday','friday','saturday','sunday']
+_TZ_CLOCK=re.compile(r'\b(?:(noon|midday|midnight)|(\d{1,2})(?:[:.](\d{2}))?\s*(a\.?m\.?|p\.?m\.?)|([01]?\d|2[0-3]):(\d{2}))(?![\w:])',re.I)
+_TZ_CASE_SENSITIVE={'ist','est','cst','mst','pst','cet','jst','gmt','utc','uk','nyc'}
+
+
+def _tz_nth_sunday(year,month,n):
+    """n-th Sunday of a month (n=-1: last Sunday) as a date."""
+    if n>0:
+        first=datetime.date(year,month,1);return first+datetime.timedelta(days=(6-first.weekday())%7+7*(n-1))
+    nxt=datetime.date(year+(month==12),month%12+1,1)-datetime.timedelta(days=1)
+    return nxt-datetime.timedelta(days=(nxt.weekday()-6)%7)
+
+
+def _tz_offset(place,utc):
+    """Minutes east of UTC for a place at a UTC moment (naive datetime in UTC)."""
+    _,std,rule=place
+    if rule=='eu':
+        start=datetime.datetime.combine(_tz_nth_sunday(utc.year,3,-1),datetime.time(1));end=datetime.datetime.combine(_tz_nth_sunday(utc.year,10,-1),datetime.time(1))
+        return std+60 if start<=utc<end else std
+    if rule=='us':
+        start=datetime.datetime.combine(_tz_nth_sunday(utc.year,3,2),datetime.time(2))-datetime.timedelta(minutes=std)
+        end=datetime.datetime.combine(_tz_nth_sunday(utc.year,11,1),datetime.time(2))-datetime.timedelta(minutes=std+60)
+        return std+60 if start<=utc<end else std
+    if rule in ('au','nz'):
+        # Southern summer time: from the first Sunday of October (AU) / last Sunday of September (NZ), 2:00 standard,
+        # to the first Sunday of April, 3:00 summer time (= 2:00 standard).
+        begin=_tz_nth_sunday(utc.year,10,1) if rule=='au' else _tz_nth_sunday(utc.year,9,-1)
+        start=datetime.datetime.combine(begin,datetime.time(2))-datetime.timedelta(minutes=std)
+        end=datetime.datetime.combine(_tz_nth_sunday(utc.year,4,1),datetime.time(2))-datetime.timedelta(minutes=std)
+        return std if end<=utc<start else std+60
+    return std
+
+
+def _tz_label(minutes):
+    sign='+' if minutes>=0 else '-';minutes=abs(minutes)
+    return f'UTC{sign}{minutes//60}'+(f':{minutes%60:02d}' if minutes%60 else '')
+
+
+def _tz_clock(moment):
+    return moment.strftime('%I:%M %p').lstrip('0')
+
+
+def time_zone_hint(text,now=None):
+    """Exact clock conversion between named places as a fact line, or '' when the text is not one."""
+    t=str(text or '')
+    if not t.strip() or len(t)>600 or '```' in t:return ''
+    if not re.search(r'\btime\b|\bwhen\b|\bclock\b|\bconvert|\bwhat\s+(?:day|hour)\b|\bwill\s+it\s+be\b',t,re.I):return ''
+    places=[]
+    for match in _TZ_PLACE_RE.finditer(t):
+        key=match.group(1).lower()
+        # Short codes only count in capitals ("est" is also a word fragment, "uk" a pronoun in some languages).
+        if key in _TZ_CASE_SENSITIVE and match.group(1)!=match.group(1).upper():continue
+        place=_TZ_PLACES[key]
+        if not places or places[-1][1][0]!=place[0]:places.append((match.start(),place))
+    if not places:return ''
+    now=now or datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None)
+    season=re.search(r'\b(winter|summer)\b',t,re.I)
+    clock=None
+    for match in _TZ_CLOCK.finditer(t):
+        word,hour,minute,meridian,h24,m24=match.groups()
+        if word:clock=(match.start(),0 if word.lower()=='midnight' else 12,0);break
+        if hour is not None:
+            h=int(hour);m=int(minute or 0)
+            if not 1<=h<=12 or m>59:continue
+            h=h%12+(12 if meridian.lower().startswith('p') else 0);clock=(match.start(),h,m);break
+        if h24 is not None:clock=(match.start(),int(h24),int(m24));break
+    if clock is None:
+        # "What time is it in Tokyo (now)?" - current time in each named place.
+        if len(places)>2 or not re.search(r'\bwhat\s+time\s+is\s+it\b|\bcurrent\s+time\b|\btime\s+(?:right\s+)?now\b|\blocal\s+time\b|\btime\s+is\s+it\b',t,re.I):return ''
+        parts=[]
+        for _,place in places:
+            off=_tz_offset(place,now);local=now+datetime.timedelta(minutes=off)
+            parts.append(f"{place[0]}: {_tz_clock(local)} {local.strftime('%A %d %B %Y')} ({_tz_label(off)})")
+        return 'Current time computed from the system clock - '+'; '.join(parts)+'.'
+    if len(places)<2:return ''
+    # The source place is the one named closest before the clock time (else the first); the target is another.
+    before=[p for p in places if p[0]<=clock[0]]
+    source=(before[-1] if before else places[0])[1]
+    targets=[p for _,p in places if p[0]!=source[0]]
+    if not targets:return ''
+    day_match=re.search(r'\b('+'|'.join(_TZ_WEEKDAYS)+r')\b',t,re.I)
+    reference=now.date()
+    if season:
+        reference=datetime.date(now.year,1,15) if season.group(1).lower()=='winter' else datetime.date(now.year,7,15)
+    if day_match:
+        wanted=_TZ_WEEKDAYS.index(day_match.group(1).lower());reference+=datetime.timedelta(days=(wanted-reference.weekday())%7)
+    local=datetime.datetime.combine(reference,datetime.time(clock[1],clock[2]))
+    off=_tz_offset(source,local-datetime.timedelta(minutes=source[1]))
+    utc=local-datetime.timedelta(minutes=off)
+    def stamp(moment):return _tz_clock(moment)+(' '+moment.strftime('%A') if day_match else '')
+    lines=[f'{stamp(local)} in {source[0]} ({_tz_label(off)})']
+    for target in targets[:3]:
+        toff=_tz_offset(target,utc);there=utc+datetime.timedelta(minutes=toff)
+        shift=(there.date()-local.date()).days
+        note=' (the previous day)' if shift<0 else ' (the next day)' if shift>0 else ' (the same day)'
+        lines.append(f'= {stamp(there)} in {target[0]} ({_tz_label(toff)}){note if not day_match else ""}')
+    basis='winter (standard) time' if season and season.group(1).lower()=='winter' else 'summer (daylight-saving) time' if season else 'the offsets in effect on '+reference.strftime('%d %B %Y')
+    diff=(_tz_offset(targets[0],utc)-off)/60
+    return ' '.join(lines)+f'. Difference: {diff:+g} hours, using {basis}.'

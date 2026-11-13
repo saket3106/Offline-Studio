@@ -50,3 +50,15 @@ class Commands(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class StaleHash(unittest.TestCase):
+    def test_refused_patch_reports_the_current_hash(self):
+        # Real app 13i: a stale sha256 in risky-only mode ended the whole task instead of being retried.
+        import hashlib
+        from agent_runtime import current_source_identity
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+            root = Path(tmp) / 'p'; root.mkdir(); (root / 'a.py').write_text('x = 2\n', encoding='utf-8')
+            note = current_source_identity(WorkspaceAccess(root), {'path': 'p/a.py'})
+            self.assertIn(hashlib.sha256('x = 2\n'.encode()).hexdigest(), note)
+            self.assertEqual(current_source_identity(WorkspaceAccess(root), {'path': 'missing.py'}), '')

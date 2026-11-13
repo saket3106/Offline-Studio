@@ -16014,7 +16014,7 @@ class App(QMainWindow):
 
 
 
-        from conversation_memory import memory_intent,evidence_prompt,reasoning_profile,selective_review_required,apply_history_task_context
+        from conversation_memory import memory_intent,evidence_prompt,reasoning_profile,selective_review_required,apply_history_task_context,time_zone_hint
 
 
 
@@ -16249,6 +16249,9 @@ class App(QMainWindow):
 
 
         system=build_system_prompt(load_system_prompt(APP_DIR,cfg.get('chat_system_prompt_path')),analysis,ctx,prior,runtime_identity=self._chat_runtime_identity(active_model))
+        # Clock conversions between named places are computed exactly; the small model only phrases them.
+        clock_fact=time_zone_hint(text)
+        if clock_fact:system+='\n[COMPUTED TIME CONVERSION]\n'+clock_fact+' These values are exact: state them as given and do not recompute the hour or the day.'
 
         if getattr(self,'voice_mode_active',False):
 

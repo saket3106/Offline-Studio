@@ -29,6 +29,16 @@ from agent_permissions import ApprovalBroker, GrantAuthority, canonical
 from agent_workspace import WorkspaceAccess
 
 
+def current_source_identity(access,args):
+    """' Current sha256: <hex>' for the file a refused patch names, so the model can retry from the real file."""
+    try:
+        path=access.clean_relative(args.get('path','')) if hasattr(access,'clean_relative') else args.get('path','')
+        target=access.root/path
+        if not target.is_file() or target.stat().st_size>2_000_000:return ''
+        return ' Current sha256 of '+str(path).replace(chr(92),'/')+': '+hashlib.sha256(target.read_text(encoding='utf-8').encode()).hexdigest()+' (after your earlier edits; check the old text still matches).'
+    except (OSError,ValueError,UnicodeDecodeError,PermissionError):return ''
+
+
 def verified_inventory_count(prompt,tool,result):
     """Only a count-only request can be satisfied by a complete inventory total.
 
@@ -1020,7 +1030,7 @@ class AgentRuntime:
                             self.emit('VERIFYING','Skipping a repeated step',tool);continue
                         action_counts[identity]=action_counts.get(identity,0)+1
                         self.emit('REQUESTING_TOOL','Validating '+tool,tool)
-                        approved=False;artifact_id=None;declined=False
+                        approved=False;artifact_id=None;declined=False;preview_refusal=""
                         if tool=='run_python_tests':
                             matching_plan=any(o['tool']=='prepare_python_tests' and o.get('result',{}).get('prepared') is True and o['result'].get('testPath')==args.get('test_path') and o['result'].get('planSha256')==args.get('plan_sha256') for o in observations)
                             try:
@@ -1053,9 +1063,15 @@ class AgentRuntime:
                                 declined=True
                         elif risk:approved=True
                         elif tool in APPROVAL_TOOLS and self.autonomy=='risky_only' and tool in AUTO_APPROVED_TOOLS and self.workspace_authorized:
-                            preview=await asyncio.to_thread(previews.preview,tool,args)
-                            self.emit('AUTO_APPROVED','Applying a recoverable change inside the authorized folder',tool,preview={k:v for k,v in preview.items() if k!='ticket'})
-                            approved=True
+                            try:
+                                preview=await asyncio.to_thread(previews.preview,tool,args)
+                                self.emit('AUTO_APPROVED','Applying a recoverable change inside the authorized folder',tool,preview={k:v for k,v in preview.items() if k!='ticket'})
+                                approved=True
+                            except (PermissionError,ValueError,OSError) as exc:
+                                # Real app 2026-11-13: a stale sha256 after the agent's own edit ended the whole task here.
+                                # A refused preview is an observation the model can correct (nothing was changed).
+                                if self.cancel_event.is_set():raise
+                                preview_refusal=str(exc)[:600]+current_source_identity(previews.access,args)
                         elif tool in APPROVAL_TOOLS:
                             if tool=='save_research':preview=self.intelligence.preview(args)
                             elif tool!='run_python_tests':preview=await asyncio.to_thread(self.specialists.preview_document,args) if tool=='create_workspace_document' else await asyncio.to_thread(previews.preview,tool,args)
@@ -1077,6 +1093,7 @@ class AgentRuntime:
                         try:
                             self._tool_t0 = time.perf_counter()
                             if declined:raise PermissionError('You declined this step, so it was not run.')
+                            if preview_refusal:raise PermissionError(preview_refusal)
                             elif tool=='run_command':
                                 stop=types.SimpleNamespace(is_set=lambda:self.cancel_event.is_set() or time.monotonic()>=deadline-2)
                                 value=await asyncio.to_thread(run_workspace_command,self.root,args,stop,self.protected,risk)
