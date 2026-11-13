@@ -3,15 +3,19 @@
 ## MISSION / CURRENT PHASE
 User mission: Offline Studio works smartly and professionally like online AI apps, Codex/Claude Code agents and local
 assistants (Jarvis/Alexa): unlimited local use, Live Voice, PC control, premium minimal UI. In-place install authorized.
-Phase: Agent full-access testing + frontend makeover. Route-20261113zj installed (u = partial prepare folder, y = gate fail; never reuse). Data in UserData.
+Phase: Agent full-access testing + frontend makeover. Route-20261113zl installed (u = partial prepare folder, y = gate fail; never reuse). Data in UserData.
 Owner autonomy rule: "Ask for risky only" (DECISIONS 2026-11-13). Commits carry no Claude attribution.
 
 ## NEXT STEP (exact, executable)
-1. Frontend pass: Knowledge, Library, Image Studio, Models; light theme; heavy speech player; agent "Task is partial…
-   Actual tool limitations" footer → plain summary; Agent desk "Task activity"/"Recent agent tasks" raw; chat auto-title
-   from a refusal answer ("No Access To Project").
+1. Heavy speech player review (only frontend item left); then QUEUE 2 (Models single primary button).
 
 ## DONE (newest first; older history in git log + DECISIONS)
+- Frontend sweep (all pages, 14 Settings sections, dark + light contrast, 760 px layout, QWebChannel timing via
+  qa preload): Library 427 KB images/view load once (was 3x + at startup), residency poll paused while hidden, page
+  titles in top bar, 4 detail chips fit (auto-fit grid), version badge overlays thumbnail, plain Agent desk task lists,
+  memory/search labels, seed placeholder, shorter workspace hint, agent "What could not be done" summary, refusal
+  answers no longer become chat titles · 4ef88a3 8688a9a bcbce01 · VERIFIED-REAL on zk/zl (0 JS errors, 0 failed or
+  slow bridge calls, 0 low-contrast text); refusal titles + desk task lists UNIT-TESTED only.
 - Agent desk footer follows the level ("full access" / "asks before risky steps"), one line · VERIFIED-REAL on zj.
 - Opt-in "Full access" Agent level (Agent desk radio, saved as agent_autonomy, default stays risky_only): deletes,
   renames, risky commands run with no card; system commands still refused; backups kept · VERIFIED-REAL on zh
@@ -45,7 +49,7 @@ Owner autonomy rule: "Ask for risky only" (DECISIONS 2026-11-13). Commits carry 
 
 ## QUEUE
 1. Real-speaker barge-in UNTESTED (rule: internal only).
-2. Frontend pass on remaining views (see NEXT STEP 2); Models single primary button.
+2. Models single primary button. Image Studio refetches 427 KB library list per visit (acceptable; cache if slow).
 3. Web synthesis for spec comparisons is weak ("cannot verify"); 9B arithmetic without thinking.
 4. More tools: window switching, clipboard.
 

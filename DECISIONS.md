@@ -236,3 +236,13 @@ Real-app runs with every approval auto-allowed exposed answers that described wo
 - Chats keep the first-request title rule for Agent turns too; at startup, chats still titled "New chat" that hold
   messages get their first request as title (renamed chats untouched). Owner data stays; only the placeholder changes.
 - Python dunder names (__init__.py, __main__) render as inline code; `__word__` emphasis is given up for this.
+
+## 2026-11-13 — Frontend sweep: load once, plain words
+- Pages load their own data only when shown; Library no longer loads at startup, and its images list is fetched once
+  per visit (images kept in a ref so callbacks do not re-trigger loads). Background polls pause while the window is hidden.
+- Agent partial-task text says "What could not be done:" with plain reasons; the failing tool id stays in each line
+  because recovery tests and traces rely on it (provenance unchanged).
+- A chat whose first answer is a refusal keeps the user's own request as its title; model titles that only name a
+  limitation ("No File System Access") are rejected.
+- Probe false positives recorded: Base UI selects keep aria-hidden 1 px inputs; closed <details> content keeps layout
+  boxes; screen-reader-only headings report 1 px widths. Not defects.
