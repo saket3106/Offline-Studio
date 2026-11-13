@@ -68,6 +68,25 @@ def listed_workspace_paths(observations):
     return list(dict.fromkeys(paths))
 
 
+_TYPE_FOLDER_WORDS={'.md':('markdown','md','docs','documents','notes'),'.txt':('text','txt','notes','docs','documents'),
+                    '.csv':('csv','data','spreadsheets','tables'),'.pdf':('pdf','pdfs','documents','docs'),'.docx':('docx','word','documents','docs'),
+                    '.png':('images','pictures','photos','png'),'.jpg':('images','pictures','photos','jpg'),'.py':('python','code','scripts','src')}
+
+
+def likely_folder(path,folders,observations):
+    """Destination already used for this extension, else a created folder named for the type, else a placeholder."""
+    ext=Path(path).suffix.casefold()
+    for o in observations:
+        if o.get('tool')=='rename_local_file' and 'error' not in o.get('result',{}):
+            src=str(o['args'].get('path',''));dst=str(o['args'].get('new_path','')).replace(chr(92),'/')
+            if Path(src).suffix.casefold()==ext and '/' in dst:return dst.rsplit('/',1)[0]
+    clean=[str(f).replace(chr(92),'/').strip('/') for f in folders if f]
+    for word in _TYPE_FOLDER_WORDS.get(ext,())+((ext.lstrip('.'),) if ext else ()):
+        for folder in clean:
+            if folder.rsplit('/',1)[-1].casefold()==word:return folder
+    return '<folder>'
+
+
 def unmoved_top_level_files(prompt,observations):
     """For an organize-into-folders task: listed top-level files no completed rename has moved yet."""
     own_words=re.sub(r'(?m)^Your previous reply:.*$','',str(prompt or ''))
@@ -976,7 +995,7 @@ class AgentRuntime:
                                 messages.append({'role':'assistant','content':canonical(plan)})
                                 # Real app 13o: a general reminder was ignored three times; a concrete next call is followed.
                                 folders=[str(o['args'].get('path','')) for o in observations if o['tool']=='create_workspace_directory' and 'error' not in o['result']]
-                                example=canonical({'tool':'rename_local_file','arguments':{'path':left[0],'new_path':'<folder>/'+left[0]}})
+                                example=canonical({'tool':'rename_local_file','arguments':{'path':left[0],'new_path':likely_folder(left[0],folders,observations)+'/'+left[0]}})
                                 messages.append({'role':'user','content':'Runtime check: the task is not finished. Still at the top level: '+', '.join(left)+'. '
                                                  +('Folders you created: '+', '.join(folders)+'. ' if folders else 'Create a folder first with create_workspace_directory. ')
                                                  +'Your next reply must be exactly one tool call, for example '+example+' with the right folder. Answer only when every file is moved.'})

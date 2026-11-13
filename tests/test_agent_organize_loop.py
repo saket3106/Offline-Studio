@@ -75,6 +75,14 @@ class OrganizeLoop(unittest.TestCase):
                {'tool': 'rename_local_file', 'args': {'path': 'a.csv', 'new_path': 'data/a.csv'}, 'result': {'error': 'You declined this step, so it was not run.'}}]
         self.assertEqual(unmoved_top_level_files(TASK, obs), [])
 
+    def test_next_move_names_the_matching_folder(self):
+        # Real app 13p: a markdown/ folder existed but todo.md was never moved.
+        from agent_runtime import likely_folder
+        moved = [{'tool': 'rename_local_file', 'args': {'path': 'a.txt', 'new_path': 'text/a.txt'}, 'result': {'ok': True}}]
+        self.assertEqual(likely_folder('todo.md', ['csv', 'text', 'markdown'], moved), 'markdown')
+        self.assertEqual(likely_folder('b.txt', ['csv', 'notes'], moved), 'text')
+        self.assertEqual(likely_folder('x.zip', ['csv'], []), '<folder>')
+
 
 if __name__ == '__main__':
     unittest.main()
