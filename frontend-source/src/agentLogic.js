@@ -98,7 +98,9 @@ export function summarizeTraces(traces = []) {
   const parts = [];
   const edited = files("edit") - done("edit").filter(i => i.tool === "prepare_code_patch" && !done("edit").some(j => j !== i && j.target === i.target && j.tool !== "prepare_code_patch")).length;
   if (edited > 0) parts.push(`edited ${plural(edited, "file")}`);
-  if (done("create").length) parts.push(`created ${plural(done("create").length, "item")}`);
+  const folders = done("create").filter(i => i.verb === "Created folder").length, newFiles = done("create").length - folders;
+  if (newFiles) parts.push(`created ${plural(newFiles, "file")}`);
+  if (folders) parts.push(`created ${plural(folders, "folder")}`);
   if (done("move").length) parts.push(`moved ${plural(done("move").length, "file")}`);
   if (done("delete").length) parts.push(`deleted ${plural(done("delete").length, "file")}`);
   const runs = items.filter(i => i.kind === "run" && i.tool !== "prepare_python_tests").length;
