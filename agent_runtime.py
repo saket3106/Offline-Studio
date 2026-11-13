@@ -75,7 +75,8 @@ def unmoved_top_level_files(prompt,observations):
     # Only whole-folder requests: "move the csv files into data/" must not move everything else too.
     if not re.search(r'\bby\s+(?:file\s+)?(?:type|extension|kind|format)|\ball\s+(?:of\s+)?(?:the\s+|my\s+)?files\b|\beverything\b|\beach\s+file\b',own_words,re.I):return []
     listed=[p for p in listed_workspace_paths(observations) if '/' not in p]
-    moved=[str(o['args'].get('path','')).replace(chr(92),'/') for o in observations if o.get('tool')=='rename_local_file' and 'error' not in o.get('result',{})]
+    # A move the user declined is settled too: never ask for it again.
+    moved=[str(o['args'].get('path','')).replace(chr(92),'/') for o in observations if o.get('tool')=='rename_local_file' and ('error' not in o.get('result',{}) or 'declined' in str(o['result'].get('error','')))]
     return [p for p in dict.fromkeys(listed) if p and not any(m==p or m.endswith('/'+p) for m in moved)][:20]
 
 
@@ -973,8 +974,17 @@ class AgentRuntime:
                                 # Real app 13m: one folder created, then "Now creating docs..." as the final answer.
                                 organize_repairs+=1
                                 messages.append({'role':'assistant','content':canonical(plan)})
-                                messages.append({'role':'user','content':'Runtime check: the task is not finished. Still at the top level: '+', '.join(left)+'. Create any missing folder with create_workspace_directory, then move each file with rename_local_file (one call per file). Answer only when every file is moved.'})
+                                # Real app 13o: a general reminder was ignored three times; a concrete next call is followed.
+                                folders=[str(o['args'].get('path','')) for o in observations if o['tool']=='create_workspace_directory' and 'error' not in o['result']]
+                                example=canonical({'tool':'rename_local_file','arguments':{'path':left[0],'new_path':'<folder>/'+left[0]}})
+                                messages.append({'role':'user','content':'Runtime check: the task is not finished. Still at the top level: '+', '.join(left)+'. '
+                                                 +('Folders you created: '+', '.join(folders)+'. ' if folders else 'Create a folder first with create_workspace_directory. ')
+                                                 +'Your next reply must be exactly one tool call, for example '+example+' with the right folder. Answer only when every file is moved.'})
                                 self.emit('VERIFYING','Moving the remaining files');continue
+                            if left:
+                                errors=True
+                                done=[o['args'].get('path','')+' -> '+o['args'].get('new_path','') for o in observations if o['tool']=='rename_local_file' and 'error' not in o['result']]
+                                self.final='Not every file was moved. Still in the top folder: '+', '.join(left)+'.'+(' Moved: '+', '.join(done)+'.' if done else '')
                             claimed=unverified_move_claims(self.final,observations)
                             if claimed and claim_repairs<2 and self.step<self.max_steps:
                                 # Real app 13j: one file moved, the answer said all five were.
