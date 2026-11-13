@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { AssistantCards } from "./assistantCards.jsx";
 import "./assistantWorkspace.css";
-import { ShieldAlert, Play, SkipBack, SkipForward, Volume1, Volume2, VolumeX, SunDim, Sun, Camera, FolderDown, Settings, BatteryCharging, Mic, Square } from "lucide-react";
+import { ShieldAlert, Play, SkipBack, SkipForward, Volume1, Volume2, VolumeX, SunDim, Sun, Camera, FolderDown, Settings, BatteryCharging, Mic, Square, AppWindow, ClipboardList } from "lucide-react";
 
 // Assistant workspace ("Jarvis"): one command box that controls this PC through allowlisted
 // tools. Everyday actions can run instantly; anything disruptive waits for Allow. Runs arrive
@@ -10,7 +10,8 @@ import { ShieldAlert, Play, SkipBack, SkipForward, Volume1, Volume2, VolumeX, Su
 const TOOL_LABELS = {
   open_app: "Open app", close_app: "Close app", media: "Media", volume: "Volume", brightness: "Brightness",
   open_folder: "Open folder", open_settings: "Settings", screenshot: "Screenshot", timer: "Timer", system_status: "System status",
-  find_files: "Find files", open_file: "Open file", lock_pc: "Lock PC", sleep_pc: "Sleep", power_mode: "Power mode", email: "Email",
+  find_files: "Find files", open_file: "Open file", lock_pc: "Lock PC", sleep_pc: "Sleep", list_windows: "Open windows", switch_window: "Switch window",
+  read_clipboard: "Read clipboard", copy_to_clipboard: "Copy to clipboard", power_mode: "Power mode", email: "Email",
 };
 const QUICK = [
   { label: "Play / Pause", tool: "media", args: { action: "play_pause" }, Icon: Play },
@@ -25,9 +26,11 @@ const QUICK = [
   { label: "Downloads", tool: "open_folder", args: { name: "downloads" }, Icon: FolderDown },
   { label: "Settings", tool: "open_settings", args: { page: "settings" }, Icon: Settings },
   { label: "PC status", tool: "system_status", args: {}, Icon: BatteryCharging },
+  { label: "Open windows", tool: "list_windows", args: {}, Icon: AppWindow },
+  { label: "Clipboard", tool: "read_clipboard", args: {}, Icon: ClipboardList },
 ];
 const SUGGESTIONS = ["I feel like playing GTA 5", "Open Spotify and set the volume to 30", "Set a timer for 10 minutes",
-  "Find my resume", "Turn on gaming mode", "Email sam@example.com about lunch tomorrow"];
+  "Find my resume", "Switch to Chrome", "Turn on gaming mode", "Email sam@example.com about lunch tomorrow"];
 const STATUS_TEXT = { pending: "Queued", awaiting: "Needs your OK", running: "Working…", done: "Done", error: "Failed", skipped: "Skipped" };
 
 const RISK_TEXT = { confirm: "Changes something on this PC", high: "Hard to undo", low: "Everyday action" };

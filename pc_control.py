@@ -43,6 +43,133 @@ FOLDER_ALIASES = {"download": "downloads", "document": "documents", "my document
                   "images": "pictures", "picture": "pictures", "video": "videos", "movies": "videos", "user folder": "home"}
 
 
+CLIPBOARD_SHOW_CHARS = 600
+CLIPBOARD_MAX_CHARS = 100_000
+
+
+def _win32():
+    """Private WinDLL handles with 64-bit-safe signatures (never mutates the shared ctypes.windll)."""
+    from ctypes import wintypes as w
+    u = ctypes.WinDLL("user32", use_last_error=True); k = ctypes.WinDLL("kernel32", use_last_error=True)
+    u.OpenClipboard.argtypes = [w.HWND]; u.OpenClipboard.restype = w.BOOL
+    u.GetClipboardData.argtypes = [w.UINT]; u.GetClipboardData.restype = ctypes.c_void_p
+    u.SetClipboardData.argtypes = [w.UINT, ctypes.c_void_p]; u.SetClipboardData.restype = ctypes.c_void_p
+    u.GetWindowTextLengthW.argtypes = [w.HWND]; u.GetWindowTextW.argtypes = [w.HWND, w.LPWSTR, ctypes.c_int]
+    u.IsWindowVisible.argtypes = [w.HWND]; u.IsIconic.argtypes = [w.HWND]; u.GetWindow.argtypes = [w.HWND, w.UINT]; u.GetWindow.restype = w.HWND
+    u.GetWindowLongW.argtypes = [w.HWND, ctypes.c_int]; u.GetWindowThreadProcessId.argtypes = [w.HWND, ctypes.POINTER(w.DWORD)]
+    u.ShowWindow.argtypes = [w.HWND, ctypes.c_int]; u.SetForegroundWindow.argtypes = [w.HWND]; u.GetForegroundWindow.restype = w.HWND
+    k.GlobalAlloc.argtypes = [w.UINT, ctypes.c_size_t]; k.GlobalAlloc.restype = ctypes.c_void_p
+    k.GlobalLock.argtypes = [ctypes.c_void_p]; k.GlobalLock.restype = ctypes.c_void_p
+    k.GlobalUnlock.argtypes = [ctypes.c_void_p]; k.GlobalFree.argtypes = [ctypes.c_void_p]
+    k.OpenProcess.argtypes = [w.DWORD, w.BOOL, w.DWORD]; k.OpenProcess.restype = w.HANDLE
+    k.QueryFullProcessImageNameW.argtypes = [w.HANDLE, w.DWORD, w.LPWSTR, ctypes.POINTER(w.DWORD)]; k.CloseHandle.argtypes = [w.HANDLE]
+    return u, k
+
+
+def _open_clipboard(u):
+    for _ in range(10):  # another app may hold the clipboard for a moment
+        if u.OpenClipboard(None):
+            return
+        time.sleep(0.03)
+    raise RuntimeError("The clipboard is busy in another app; try again in a moment.")
+
+
+def win_clipboard_get() -> str:
+    u, k = _win32(); _open_clipboard(u)
+    try:
+        handle = u.GetClipboardData(13)  # CF_UNICODETEXT
+        if not handle:
+            return ""
+        ptr = k.GlobalLock(handle)
+        try:
+            return ctypes.wstring_at(ptr) if ptr else ""
+        finally:
+            k.GlobalUnlock(handle)
+    finally:
+        u.CloseClipboard()
+
+
+def win_clipboard_set(text: str) -> None:
+    u, k = _win32(); data = ctypes.create_unicode_buffer(text)
+    size = ctypes.sizeof(data)
+    handle = k.GlobalAlloc(0x0002, size)  # GMEM_MOVEABLE
+    if not handle:
+        raise RuntimeError("Not enough memory to copy that.")
+    ptr = k.GlobalLock(handle); ctypes.memmove(ptr, data, size); k.GlobalUnlock(handle)
+    _open_clipboard(u)
+    try:
+        u.EmptyClipboard()
+        if not u.SetClipboardData(13, handle):
+            k.GlobalFree(handle); raise RuntimeError("Windows refused the clipboard update.")
+    finally:
+        u.CloseClipboard()
+
+
+def win_list_windows() -> list[dict]:
+    """Visible top-level app windows (what Alt+Tab shows), newest z-order first."""
+    from ctypes import wintypes as w
+    u, k = _win32(); out = []
+    try:
+        dwm = ctypes.WinDLL("dwmapi"); dwm.DwmGetWindowAttribute.argtypes = [w.HWND, w.DWORD, ctypes.c_void_p, w.DWORD]
+    except OSError:
+        dwm = None
+
+    def process_name(hwnd):
+        pid = w.DWORD(); u.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+        handle = k.OpenProcess(0x1000, False, pid.value)  # PROCESS_QUERY_LIMITED_INFORMATION
+        if not handle:
+            return ""
+        try:
+            buf = ctypes.create_unicode_buffer(1024); size = w.DWORD(1024)
+            return Path(buf.value).stem if k.QueryFullProcessImageNameW(handle, 0, buf, ctypes.byref(size)) else ""
+        finally:
+            k.CloseHandle(handle)
+
+    @ctypes.WINFUNCTYPE(w.BOOL, w.HWND, w.LPARAM)
+    def visit(hwnd, _):
+        if not u.IsWindowVisible(hwnd) or u.GetWindow(hwnd, 4) or u.GetWindowLongW(hwnd, -20) & 0x80:  # owned or tool window
+            return True
+        if dwm is not None:
+            cloaked = w.DWORD()
+            if dwm.DwmGetWindowAttribute(hwnd, 14, ctypes.byref(cloaked), ctypes.sizeof(cloaked)) == 0 and cloaked.value:
+                return True  # suspended Store apps and windows on other virtual desktops
+        length = u.GetWindowTextLengthW(hwnd)
+        if length:
+            buf = ctypes.create_unicode_buffer(length + 1); u.GetWindowTextW(hwnd, buf, length + 1)
+            if buf.value.strip() and buf.value not in {"Program Manager", "Windows Input Experience"}:
+                out.append({"handle": int(hwnd), "title": buf.value.strip(), "process": process_name(hwnd), "minimized": bool(u.IsIconic(hwnd))})
+        return True
+
+    u.EnumWindows(visit, 0)
+    return out
+
+
+def win_focus_window(handle: int) -> bool:
+    u, _ = _win32()
+    if u.IsIconic(handle):
+        u.ShowWindow(handle, 9)  # SW_RESTORE
+    # Windows only lets the foreground app hand focus over; a tap of Alt marks this as user input.
+    u.keybd_event(0x12, 0, 0, 0); u.keybd_event(0x12, 0, 2, 0)
+    return bool(u.SetForegroundWindow(handle))
+
+
+def match_window(windows: list[dict], name: str) -> dict | None:
+    """Best window for a spoken name: process name first ("chrome"), then title words ("budget.xlsx")."""
+    q = re.sub(r"\s+", " ", name.strip().lower())
+    q = re.sub(r"^(?:the|my)\s+|\s+(?:window|app|application)$", "", q).strip()
+    if not q:
+        return None
+    squashed = q.replace(" ", "")
+    best, best_score = None, 0
+    for index, win in enumerate(windows):
+        proc, title = win.get("process", "").lower(), win.get("title", "").lower()
+        score = (100 if proc == squashed else 80 if title == q else 60 if proc.startswith(squashed) or squashed in proc
+                 else 50 if re.search(r"(?:^|\W)" + re.escape(q) + r"(?:$|\W)", title) else 30 if q in title else 0)
+        if score and score - index * 0.01 > best_score:
+            best, best_score = win, score - index * 0.01
+    return best
+
+
 class Tool:
     def __init__(self, name, risk, summary, params, fn):
         self.name, self.risk, self.summary, self.params, self.fn = name, risk, summary, params, fn
@@ -51,7 +178,10 @@ class Tool:
 class PCControl:
     """Holds the tool implementations. OS access is injectable for tests."""
 
-    def __init__(self, keypress=None, starter=None, runner=None, screenshot=None, notify=None, app_index=None):
+    def __init__(self, keypress=None, starter=None, runner=None, screenshot=None, notify=None, app_index=None,
+                 windows=None, focus=None, clipboard_get=None, clipboard_set=None):
+        self.windows_fn, self.focus_fn = windows or win_list_windows, focus or win_focus_window
+        self.clipboard_get, self.clipboard_set = clipboard_get or win_clipboard_get, clipboard_set or win_clipboard_set
         self.keypress = keypress or self._send_key
         self.starter = starter or getattr(os, "startfile", None)
         self.runner = runner or (lambda cmd: subprocess.run(cmd, capture_output=True, text=True, timeout=20, creationflags=CREATE_NO_WINDOW))
@@ -253,6 +383,42 @@ class PCControl:
         threading.Timer(1.5, lambda: ctypes.windll.powrprof.SetSuspendState(0, 0, 0)).start()
         return {"ok": True, "message": "Going to sleep."}
 
+    def list_windows(self):
+        wins = self.windows_fn()
+        if not wins:
+            return {"ok": True, "message": "No app windows are open.", "windows": []}
+        names = []
+        for win in wins[:12]:
+            label = win["title"] if len(win["title"]) <= 60 else win["title"][:57] + "…"
+            names.append(label + (" (minimized)" if win.get("minimized") else ""))
+        more = f" and {len(wins) - 12} more" if len(wins) > 12 else ""
+        return {"ok": True, "message": f"{len(wins)} window(s) open: " + "; ".join(names) + more + ".", "windows": [w["title"] for w in wins]}
+
+    def switch_window(self, name: str):
+        win = match_window(self.windows_fn(), name)
+        if win is None:
+            raise RuntimeError(f"No open window matches “{name.strip()}”. Ask me which windows are open, or to open the app.")
+        if not self.focus_fn(win["handle"]):
+            raise RuntimeError(f"Windows didn't let me bring “{win['title']}” to the front; click it in the taskbar.")
+        return {"ok": True, "message": f"Switched to {win['title']}."}
+
+    def read_clipboard(self):
+        text = self.clipboard_get() or ""
+        if not text.strip():
+            return {"ok": True, "message": "The clipboard has no text (it may be empty or hold an image or files).", "text": ""}
+        shown = text if len(text) <= CLIPBOARD_SHOW_CHARS else text[:CLIPBOARD_SHOW_CHARS].rstrip() + f"… ({len(text):,} characters in total)"
+        return {"ok": True, "message": "Clipboard: " + shown, "text": text[:CLIPBOARD_MAX_CHARS]}
+
+    def copy_to_clipboard(self, text: str):
+        text = str(text or "")
+        if not text.strip():
+            raise ValueError("Tell me what text to copy.")
+        if len(text) > CLIPBOARD_MAX_CHARS:
+            raise ValueError("That text is too long to copy (100,000 characters at most).")
+        self.clipboard_set(text)
+        preview = text if len(text) <= 80 else text[:77] + "…"
+        return {"ok": True, "message": f"Copied to the clipboard: {preview}"}
+
     # ------------------------------------------------------------------ catalog
     def _catalog(self):
         return [
@@ -272,6 +438,10 @@ class PCControl:
             Tool("open_website", "low", "Open a web page in the default browser", {"url": "https://... or a site like youtube.com"}, lambda a: self.open_website(a["url"])),
             Tool("find_files", "low", "Find files in your user folders by name", {"query": "part of the file name"}, lambda a: self.find_files(a["query"])),
             Tool("open_file", "confirm", "Open a file found by find_files", {"path": "full path from find_files"}, lambda a: self.open_file(a["path"])),
+            Tool("list_windows", "low", "List the app windows that are open", {}, lambda a: self.list_windows()),
+            Tool("switch_window", "low", "Bring an open app window to the front", {"name": "app or window title, e.g. chrome or budget.xlsx"}, lambda a: self.switch_window(a["name"])),
+            Tool("read_clipboard", "low", "Read the text currently on the clipboard", {}, lambda a: self.read_clipboard()),
+            Tool("copy_to_clipboard", "low", "Copy text to the clipboard", {"text": "the exact text to copy"}, lambda a: self.copy_to_clipboard(a["text"])),
             Tool("lock_pc", "confirm", "Lock the PC", {}, lambda a: self.lock()),
             Tool("sleep_pc", "confirm", "Put the PC to sleep", {}, lambda a: self.sleep()),
         ]
@@ -291,7 +461,7 @@ _WORD_NUM = {"one": 1, "two": 2, "three": 3, "five": 5, "ten": 10, "fifteen": 15
 _CONTROL_HINT = re.compile(r"\b(?:timer|alarm|remind|countdown|volume|louder|quieter|mute|unmute|brightness|brighter|dimmer|screenshot|screen\s?shot|"
                            r"lock|sleep|shut\s?down|restart|pause|resume|skip|next|previous|song|track|music|play|open|launch|start|close|quit|"
                            r"folder|downloads|documents|desktop|settings|wi-?fi|bluetooth|battery|charging|find|search\s+for|file|minimi[sz]e|"
-                           r"gaming|game\s+mode|power\s+mode|website)\b", re.I)
+                           r"gaming|game\s+mode|power\s+mode|website|clipboard|switch\s+to|bring\s+up|open\s+windows)\b", re.I)
 
 
 def action_candidate(text: str) -> bool:
@@ -340,8 +510,24 @@ def quick_command(text: str) -> list[dict] | None:
     t = re.sub(r"[.!?]+$", "", (text or "").strip().lower())
     t = re.sub(r"^(?:hey\s+\w+[,!]?\s+|ok(?:ay)?[,]?\s+|please\s+|can you\s+|could you\s+|would you\s+)+", "", t).strip()
     t = re.sub(r"\s+(?:please|for me|now)$", "", t)
+    # Copying keeps the user's exact casing, so it is matched on the original text (it may be longer than 120).
+    original = re.sub(r"^(?:hey\s+\w+[,!]?\s+|ok(?:ay)?[,]?\s+|please\s+|can you\s+|could you\s+|would you\s+)+", "", (text or "").strip(), flags=re.I)
+    m = re.fullmatch(r"copy\s+(?:the\s+text\s+)?([\"“'])(.+?)[\"”']\s+(?:to|into|onto)\s+(?:my\s+|the\s+)?clipboard[.!]?(?:\s+please)?", original, re.I | re.S) \
+        or re.fullmatch(r"copy\s+(?:the\s+text\s+)?()(.+?)\s+(?:to|into|onto)\s+(?:my\s+|the\s+)?clipboard[.!]?(?:\s+please)?", original, re.I | re.S)
+    if m and not re.fullmatch(r"(?:it|this|that|these|those|the\s+(?:answer|reply|response|text|result|last\s+\w+)|your\s+\w+)", m.group(2).strip(), re.I):
+        return [{"tool": "copy_to_clipboard", "args": {"text": m.group(2).strip()}}]
     if not t or len(t) > 120:
         return None
+    if re.fullmatch(r"(?:what(?:'s| is)\s+(?:on|in)\s+(?:my\s+|the\s+)?clipboard|(?:read|show)\s+(?:me\s+)?(?:what(?:'s| is)\s+(?:on|in)\s+)?(?:my\s+|the\s+)?clipboard(?:\s+(?:text|contents?))?|what\s+did\s+i\s+(?:just\s+)?copy)", t):
+        return [{"tool": "read_clipboard", "args": {}}]
+    if re.fullmatch(r"(?:what|which)\s+(?:windows|apps|programs)\s+(?:are\s+)?(?:open|running)(?:\s+right\s+now)?|(?:list|show)\s+(?:me\s+)?(?:all\s+)?(?:my\s+|the\s+)?open\s+(?:windows|apps)|list\s+(?:all\s+)?(?:the\s+)?windows", t):
+        return [{"tool": "list_windows", "args": {}}]
+    # Window switching: only unambiguous forms ("focus on X" / "change to X" are ordinary chat phrasing).
+    m = re.fullmatch(r"switch\s+(?:over\s+)?to\s+(?:the\s+|my\s+)?(\S+(?:\s+\S+){0,2}?)(?:\s+(?:window|app))?|(?:switch\s+to|bring\s+up)\s+(?:the\s+|my\s+)?(.+?)\s+window|bring\s+(?:the\s+|my\s+)?(.+?)(?:\s+window)?\s+to\s+the\s+front", t)
+    if m:
+        target = (m.group(1) or m.group(2) or m.group(3) or "").strip()
+        if target and not re.search(r"\b(?:mode|theme|model|light|dark|voice|chat|tab|language|english|hindi|marathi|desktop|settings|folder|power|plan|profile|account|user)\b", target):
+            return [{"tool": "switch_window", "args": {"name": target}}]
     m = re.fullmatch(r"(?:set\s+(?:the\s+)?)?volume\s+(?:to\s+)?" + _NUM + r"\s*(?:%|percent)?|(?:set|turn)\s+(?:the\s+)?volume\s+(?:to\s+)?" + _NUM + r"\s*(?:%|percent)?", t)
     if m: return [{"tool": "volume", "args": {"level": int(m.group(1) or m.group(2))}}]
     if re.fullmatch(r"(?:turn\s+(?:the\s+)?)?volume\s+up|turn\s+(?:it|the\s+volume)\s+up|louder|increase\s+(?:the\s+)?volume", t): return [{"tool": "volume", "args": {"change": "up"}}]
