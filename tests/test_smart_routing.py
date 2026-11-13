@@ -79,5 +79,13 @@ class WebRouteTests(unittest.TestCase):
         self.assertFalse(needs_web('search the web about iphone 17 price', 'offline'))
 
 
+
+class FolderQuestionRouting(__import__('unittest').TestCase):
+    def test_questions_about_my_folder_go_to_the_agent(self):
+        from router import agent_route
+        # Real app 13q: chat cannot see the folder and asked the user for a file list.
+        self.assertEqual(agent_route('How would you organize the files in my project folder into subfolders by file type? Just describe the plan.'), 'agent')
+        self.assertEqual(agent_route('What is a project folder?'), 'chat')
+
 if __name__ == '__main__':
     unittest.main()

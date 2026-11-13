@@ -1040,6 +1040,10 @@ def agent_route(text: str, has_files: bool = False) -> str:
     # Attached documents are answered by chat document Q&A unless the request changes or saves files.
     if has_files and not re.search(r"\b(?:edit|modify|rename|move|delete|save|patch|fix|refactor|organi[sz]e|convert|merge)\b", low, re.I):
         return "chat"
+    # Real app 13q: "How would you organize the files in my project folder? Just describe the plan" went to chat,
+    # which cannot see the folder and asked for a file list. Questions about the user's own folder need the Agent.
+    if _QUESTION.search(low) and re.search(r"\b(?:in|of|inside)\s+(?:my|this|the)\s+(?:project\s+)?(?:folder|workspace|directory|project)\b", low, re.I):
+        return "agent"
     return "maybe" if _QUESTION.search(low) else "agent"
 
 
