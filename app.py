@@ -385,13 +385,25 @@ def apply_windows_titlebar_theme(widget,dark):
         return False
 
 
+_REFUSAL_START=re.compile(r"(?:i\s+(?:can['’]?t|cannot|can\s+not|am\s+unable|['’]m\s+unable|don['’]?t\s+have|do\s+not\s+have)|sorry|unfortunately|as\s+an\s+ai|i(?:['’]m|\s+am)\s+(?:offline\s+studio|qwen|a\s+(?:local|text)|an\s+ai|your))\b",re.I)
+# Model titles naming what the assistant could not do ("No File System Access") describe a refusal, not the chat.
+_LIMITATION_TITLE=re.compile(r"^(?:no|cannot|can't|unable|lack(?:ing|s)?|limited|unavailable|missing|denied|restricted)\b.*\b(?:access|ability|permission|support|capability)\b|\b(?:access\s+denied|not\s+(?:available|possible|supported))\b",re.I)
+
+
+def refusal_answer(answer):
+    """True when an answer opens by refusing or explaining a limitation."""
+    text=re.sub(r'[#*_`>]',' ',str(answer or '')).strip()
+    text=re.sub(r'^(?:(?:sure|okay|ok|yes|well|so|hi|hello|hey|great)[,!.\s]+)+','',text,flags=re.I)
+    return bool(_REFUSAL_START.match(text))
+
+
 def answer_title(answer,max_words=6):
     """Short chat title (3-6 words) from the first sentence of a finished answer."""
     text=re.sub(r'```.*?```',' ',str(answer or ''),flags=re.S)
     text=re.sub(r'[#*_`>\[\]()]|https?://\S+',' ',text)
     text=re.sub(r'^(?:(?:sure|okay|ok|yes|well|so|hi|hello|hey|great)[,!.\s]+)+','',text.strip(),flags=re.I)
     # Refusals and self-introductions make broken titles ("I can't set a timer for", "I'm Offline Studio your local AI").
-    if re.match(r"(?:i\s+(?:can['’]?t|cannot|can\s+not|am\s+unable|['’]m\s+unable|don['’]?t\s+have|do\s+not\s+have)|sorry|unfortunately|as\s+an\s+ai|i(?:['’]m|\s+am)\s+(?:offline\s+studio|qwen|a\s+(?:local|text)|an\s+ai|your))\b",text,flags=re.I):return ''
+    if _REFUSAL_START.match(text):return ''
     first=re.split(r'(?<=[.!?])\s',text,maxsplit=1)[0]
     words=re.findall(r"[A-Za-z0-9][\w'’+-]*",first)
     if len(words)<2:return ''
@@ -409,7 +421,7 @@ def clean_model_title(raw):
     match=re.search(r'"title"\s*:\s*"([^"]{1,120})"',raw);text=match.group(1) if match else raw.strip().splitlines()[0] if raw.strip() else ''
     text=re.sub(r'^(?:title\s*:\s*)','',text,flags=re.I).strip().strip('"\'*#.:;!?,`').strip()
     words=text.split()
-    if not 2<=len(words)<=7 or re.search(r"\b(?:i can't|i cannot|sorry|as an ai)\b",text,re.I):return ''
+    if not 2<=len(words)<=7 or re.search(r"\b(?:i can't|i cannot|sorry|as an ai)\b",text,re.I) or _LIMITATION_TITLE.search(text):return ''
     return ' '.join(words[:5])[:48]
 
 
@@ -18117,6 +18129,8 @@ class App(QMainWindow):
     def _auto_title(self,pending,final):
         """Replace the first-message title with a model-written 3-5 word title (2026-11-08 UI spec)."""
         cid,first_title,question=pending
+        # A refusal says nothing about the chat's subject; the first title (the user's own request) stays.
+        if refusal_answer(final):return
         relay=getattr(self,'_title_relay',None)
         if relay is None:
             relay=self._title_relay=_TitleRelay();relay.ready.connect(lambda c,old,new:App._apply_auto_title(self,c,old,new))
