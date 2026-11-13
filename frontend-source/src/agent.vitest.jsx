@@ -67,3 +67,16 @@ test('auto-applied steps read as tool use, not as a permission request',async()=
  expect(document.querySelector('.agent-phase').textContent).toBe('Using tools');
  expect(screen.queryByRole('dialog')).toBeNull();
 });
+
+test('agent activity reads like a work log and opens command output on click',()=>{
+ const traces=[{tool:'list_workspace_files',status:'completed',output:{files:[{path:'a.py'}],totalFiles:1}},
+  {tool:'run_command',status:'completed',input_args:{command:'python -m unittest'},output:{exitCode:1,stderr:'FAILED (failures=2)'}},
+  {tool:'edit_local_file',status:'completed',input_args:{path:'expenses/report.py',content:'fixed'},output:{ok:true,path:'expenses/report.py'}}];
+ const {container,getByText}=render(<AgentExecutionTraceView traces={traces}/>);
+ expect(container.querySelector('.agent-trace-header').textContent).toContain('Worked through 3 steps · edited 1 file · ran 1 command');
+ expect(container.textContent).not.toMatch(/filesystem_mcp|ms\b|\{"/);
+ expect(getByText('python -m unittest')).toBeTruthy();
+ expect(getByText('exit 1')).toBeTruthy();
+ fireEvent.click(getByText('python -m unittest').closest('button'));
+ expect(container.querySelector('.activity-terminal').textContent).toContain('FAILED (failures=2)');
+});

@@ -167,3 +167,38 @@ h1, h2, h3, .chat-greeting { letter-spacing: -0.02em; }
 .library-card .library-thumb-wrap { flex: 1 1 auto; min-height: 0; }
 .library-card .library-thumb { width: 100%; height: 100%; object-fit: cover; }
 .library-card .library-card-info { flex: none; }
+
+/* ======================= Agent activity (Codex-style: what it read, edited, ran) ======================= */
+.agent-trace-container { margin: 10px 0 8px; border: 1px solid var(--border-hairline); border-radius: 12px; background: rgb(var(--panel)); overflow: hidden; }
+.agent-trace-container > .agent-trace-header { list-style: none; display: flex; align-items: center; gap: 8px; padding: 9px 12px; font-size: 13px; font-weight: 500; color: var(--text-primary); background: transparent; border-bottom: 1px solid transparent; cursor: pointer; user-select: none; }
+.agent-trace-container > .agent-trace-header::-webkit-details-marker { display: none; }
+.agent-trace-container[open] > .agent-trace-header { border-bottom-color: var(--border-hairline); }
+.agent-trace-container > .agent-trace-header:hover { background: color-mix(in srgb, var(--text-primary) 4%, transparent); }
+.agent-trace-container > .agent-trace-header > svg { color: var(--text-muted); flex: none; }
+.activity-headline { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.activity-failed-count { margin-left: auto; flex: none; font-size: 12px; color: rgb(var(--danger)); }
+.agent-trace-steps { list-style: none; margin: 0; padding: 4px 0; max-height: 420px; overflow-y: auto; }
+.agent-trace-step { border: 0 !important; }
+.agent-trace-step > .trace-step-summary { display: grid; grid-template-columns: 18px minmax(0, 1fr) auto 14px; align-items: center; gap: 8px; width: 100%; padding: 5px 12px; font-size: 13px; line-height: 20px; text-align: left; color: var(--text-muted); background: transparent; border: 0; border-radius: 0; cursor: pointer; }
+.agent-trace-step > .trace-step-summary:disabled { cursor: default; opacity: 1; }
+.agent-trace-step > .trace-step-summary:not(:disabled):hover { background: color-mix(in srgb, var(--text-primary) 4%, transparent); }
+.agent-trace-step > .trace-step-summary:focus-visible { outline: 2px solid var(--border-focus, rgb(var(--accent))); outline-offset: -2px; }
+.activity-icon { display: inline-flex; color: var(--text-muted); }
+.trace-error .activity-icon { color: rgb(var(--danger)); }
+.activity-line { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.activity-verb { color: var(--text-muted); }
+.activity-target { color: var(--text-primary); }
+.activity-target.mono { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-size: 12.5px; }
+.activity-note { color: var(--text-muted); font-size: 12px; }
+.activity-status { flex: none; font-size: 12px; padding: 0 7px; border-radius: 999px; line-height: 18px; white-space: nowrap; }
+.activity-status.good { color: rgb(var(--success)); background: rgb(var(--success) / .10); }
+.activity-status.bad { color: rgb(var(--danger)); background: rgb(var(--danger) / .10); }
+.activity-chevron { color: var(--text-muted); width: 13px; }
+.agent-trace-step > .trace-step-details { margin: 2px 12px 8px 38px; padding: 0; background: transparent; border: 0; }
+.activity-terminal, .activity-diff, .activity-code { margin: 0; padding: 9px 11px; max-height: 260px; overflow: auto; border-radius: 8px; border: 1px solid var(--border-hairline); background: rgb(var(--canvas)); font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-size: 12px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--text-primary); }
+.activity-prompt { color: var(--text-muted); }
+.activity-diff .diff-added { display: block; color: rgb(var(--success)); background: rgb(var(--success) / .07); }
+.activity-diff .diff-removed { display: block; color: rgb(var(--danger)); background: rgb(var(--danger) / .07); }
+.activity-list { margin: 0; padding: 6px 0 6px 18px; font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-size: 12px; line-height: 1.6; color: var(--text-muted); max-height: 220px; overflow: auto; }
+.activity-text { margin: 0; font-size: 12.5px; line-height: 1.5; color: var(--text-muted); white-space: pre-wrap; }
+.activity-text.error { color: rgb(var(--danger)); }

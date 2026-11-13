@@ -3535,6 +3535,11 @@ const Message = React.memo(function Message({ message: sourceMessage, bridge, vo
 
       {assistant && isFailure && <div className="task-error-card" role="alert"><AlertCircle size={17} /><div><strong>Task could not finish</strong><p>{message.content}</p>{canRegenerate && <button type="button" onClick={() => {setResponseVersion(-1);bridge?.retryLastMessage?.();}}><RotateCcw size={13} /> Retry</button>}</div></div>}
 
+      {/* Codex-style: what the Agent read, edited and ran comes before its answer. */}
+      {assistant && message.metrics?.agent_traces?.length > 0 && (
+        <AgentExecutionTraceView traces={message.metrics.agent_traces} />
+      )}
+
       {assistant && !isFailure && responseText && (!isImage || documentAttachment) && (showRaw
 
         ? <pre className="raw-response-text">{stripUiControlArtifacts(message.raw_content || responseText)}</pre>
@@ -3583,9 +3588,6 @@ const Message = React.memo(function Message({ message: sourceMessage, bridge, vo
 
       </div>}
 
-      {assistant && message.metrics?.agent_traces?.length > 0 && (
-        <AgentExecutionTraceView traces={message.metrics.agent_traces} />
-      )}
       {assistant && shouldShowSources(message) && <SourceChip count={usedMemorySources(message).length}><small>{message.metrics.memory_coverage?.coverageComplete?'From your past chats':'From your past chats (some may not be shown)'}</small>{usedMemorySources(message).slice(0,30).map((source,index)=><button key={`${source.id}-${source.chatId}`} title="Open this message" onClick={()=>bridge?.navigateMemorySource?.(source.chatId,source.messageId)}><span className="source-index">{index+1}</span>{memorySourceLabel(source)}</button>)}</SourceChip>}
 
       {assistant && speechError && <p className="speech-error" role="alert">{speechError}</p>}

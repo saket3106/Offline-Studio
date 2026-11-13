@@ -1,8 +1,8 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Dialog } from "@base-ui/react/dialog";
-import { FolderOpen, ShieldCheck, Square, CheckCircle2, AlertCircle, Clock, ChevronDown, ChevronRight, Server, Cpu, FileText, Database, HardDrive, Terminal, X } from "lucide-react";
+import { FolderOpen, ShieldCheck, Square, ChevronDown, ChevronRight, Server, FileText, Database, HardDrive, Terminal, X, FolderSearch, Search, Pencil, FilePlus, ArrowRight, Trash2, Image as ImageIcon, Globe, Calculator, Wrench } from "lucide-react";
 
-import { isAgentTerminal, traceOutcome, executionPreviewValid } from "./agentLogic.js";
+import { isAgentTerminal, executionPreviewValid, summarizeTraces } from "./agentLogic.js";
 export function agentPhase(state) {
   if (!state || state === "IDLE") return "Ready";
   if (["PREPARING", "RUNNING_MODEL", "REPAIRING_FORMAT"].includes(state)) return "Planning";
@@ -149,69 +149,60 @@ export function MCPServersManagerPanel({ bridge, onClose }) {
   );
 }
 
-export function AgentExecutionTraceView({ traces = [] }) {
+const ACTIVITY_ICONS = { explore: FolderSearch, search: Search, read: FileText, edit: Pencil, create: FilePlus, move: ArrowRight, delete: Trash2, run: Terminal, image: ImageIcon, web: Globe, calc: Calculator, other: Wrench };
+
+function ActivityDetail({ detail }) {
+  if (!detail) return null;
+  if (detail.type === "terminal") return <pre className="activity-terminal"><span className="activity-prompt">$ {detail.command}</span>{"\n"}{detail.text}</pre>;
+  if (detail.type === "diff") return <pre className="activity-diff">
+    {detail.removed ? detail.removed.split("\n").map((line, i) => <span key={"r" + i} className="diff-removed">- {line}{"\n"}</span>) : null}
+    {detail.added ? detail.added.split("\n").map((line, i) => <span key={"a" + i} className="diff-added">+ {line}{"\n"}</span>) : null}
+  </pre>;
+  if (detail.type === "list") return <ul className="activity-list">{detail.items.map((item, i) => <li key={i}>{item}</li>)}</ul>;
+  if (detail.type === "code") return <pre className="activity-code">{detail.text}</pre>;
+  return <p className={"activity-text" + (detail.error ? " error" : "")}>{detail.text}</p>;
+}
+
+export function AgentExecutionTraceView({ traces = [], live = false }) {
   const [openIndices, setOpenIndices] = useState({});
+  const [expanded, setExpanded] = useState(!!live);
 
   if (!traces || traces.length === 0) return null;
 
   const toggle = (idx) => {
     setOpenIndices(prev => ({ ...prev, [idx]: !prev[idx] }));
   };
+  const summary = summarizeTraces(traces);
 
   return (
-    <details className="agent-trace-container" aria-label="Agentic Execution Trace">
+    <details className="agent-trace-container" aria-label="Agent activity" open={expanded} onToggle={event => setExpanded(event.currentTarget.open)}>
       <summary className="agent-trace-header">
-        <Cpu size={14} />
-        <span>Execution details ({traces.length} tool step{traces.length > 1 ? "s" : ""})</span>
+        <span className="activity-headline">{summary.text}</span>
+        {summary.failed > 0 && <span className="activity-failed-count">{summary.failed} failed</span>}
       </summary>
-      <div className="agent-trace-steps">
-        {traces.map((trace, idx) => {
+      <ol className="agent-trace-steps">
+        {summary.items.map((item, idx) => {
           const isOpen = !!openIndices[idx];
-          const outcome = traceOutcome(trace);
+          const Icon = ACTIVITY_ICONS[item.kind] || Wrench;
+          const outcome = item.outcome;
           return (
-            <div key={idx} className={"agent-trace-step " + `trace-${outcome}`}>
-              <button type="button" className="trace-step-summary" aria-expanded={isOpen} onClick={() => toggle(idx)}>
-                <div className="trace-step-left">
-                  {outcome === "error" ? (
-                    <AlertCircle size={14} className="trace-status-icon error" />
-                  ) : outcome === "success" ? (
-                    <CheckCircle2 size={14} className="trace-status-icon success" />
-                  ) : <Clock size={14} className="trace-status-icon" />}
-                  <span className="sr-only">{outcome === "success" ? "Succeeded" : outcome === "error" ? "Failed or blocked" : "Not confirmed successful"}</span>
-                  <span className="trace-server-tag">{trace.mcp_server || "mcp"}</span>
-                  <span className="trace-tool-tag">{trace.tool}</span>
-                </div>
-                <div className="trace-step-right">
-                  {trace.duration_ms != null && (
-                    <span className="trace-duration">
-                      <Clock size={11} />
-                      {trace.duration_ms}ms
-                    </span>
-                  )}
-                  {isOpen ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
-                </div>
+            <li key={idx} className={"agent-trace-step " + `trace-${outcome}` + (item.bad ? " activity-bad" : "")}>
+              <button type="button" className="trace-step-summary" aria-expanded={isOpen} disabled={!item.detail} onClick={() => toggle(idx)}>
+                <span className="activity-icon" aria-hidden="true"><Icon size={14} /></span>
+                <span className="activity-line">
+                  <span className="activity-verb">{item.verb}</span>{item.target ? " " : ""}
+                  {item.target && <span className={"activity-target" + (item.mono || ["read", "edit", "create", "move", "delete", "run"].includes(item.kind) || item.tool === "inspect_image" ? " mono" : "")} title={item.target}>{item.target}</span>}
+                  {item.note && <span className="activity-note"> · {item.note}</span>}
+                </span>
+                <span className="sr-only">{outcome === "success" ? "Succeeded" : outcome === "error" ? "Failed or blocked" : "Not confirmed successful"}</span>
+                {item.status && <span className={"activity-status" + (item.bad ? " bad" : " good")}>{item.status}</span>}
+                {item.detail ? (isOpen ? <ChevronDown size={13} className="activity-chevron" /> : <ChevronRight size={13} className="activity-chevron" />) : <span className="activity-chevron" />}
               </button>
-
-              {isOpen && (
-                <div className="trace-step-details">
-                  {trace.input_args && Object.keys(trace.input_args).length > 0 && (
-                    <div className="trace-payload-section">
-                      <span className="trace-section-title">Arguments</span>
-                      <pre className="trace-json-payload">{JSON.stringify(trace.input_args, null, 2)}</pre>
-                    </div>
-                  )}
-                  <div className="trace-payload-section">
-                    <span className="trace-section-title">Observation Output</span>
-                    <pre className="trace-json-payload">
-                      {typeof trace.output === "object" ? JSON.stringify(trace.output, null, 2) : String(trace.output || "")}
-                    </pre>
-                  </div>
-                </div>
-              )}
-            </div>
+              {isOpen && item.detail && <div className="trace-step-details"><ActivityDetail detail={item.detail} /></div>}
+            </li>
           );
         })}
-      </div>
+      </ol>
     </details>
   );
 }
@@ -329,7 +320,7 @@ export function AgentWorkspacePanel({ bridge, chatId, info, onInfo, request, err
       {latest && <div className="agent-current" role="status"><span>{latest.summary}</span><small>{latest.step || 0}/{latest.maxSteps || 8} steps • {latest.elapsedSeconds || 0}s</small>
         {!isAgentTerminal(latest.state) && <button onClick={() => bridge?.cancelAgent?.()}><Square size={12}/> Cancel</button>}
       </div>}
-      {liveTraces.length > 0 && <AgentExecutionTraceView traces={liveTraces} />}
+      {liveTraces.length > 0 && <AgentExecutionTraceView traces={liveTraces} live={!isAgentTerminal(latest?.state)} />}
       {events.length > 0 && <details><summary>Task activity</summary><ol>{events.map((event,index) => <li key={index}>{event.summary}{event.failed ? " • failed" : ""}</li>)}</ol></details>}
       {previews.length > 0 && <div aria-label="Visually inspected images">{previews.map(item => <figure key={item.id}>
         <img src={item.thumbnail} alt={`Inspected source: ${item.name}`} width="160" style={{maxHeight:120,objectFit:"contain"}}/>
