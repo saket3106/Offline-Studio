@@ -42,8 +42,10 @@ class CalendarFactTests(unittest.TestCase):
 
     def test_day_spans(self):
         facts = calendar_facts("leave for 3 days starting 20 November", self.TODAY)
+        self.assertIn("working days of leave from Friday 20 November are Friday 20 November, Monday 23 November, Tuesday 24 November", facts)
+        self.assertIn("return date is Wednesday 25 November", facts)
+        facts = calendar_facts("a conference for 3 days starting 20 November", self.TODAY)
         self.assertIn("include a weekend", facts)
-        self.assertIn("Friday 20 November, Monday 23 November, Tuesday 24 November", facts)
         self.assertIn("run to Wednesday 18 November", calendar_facts("2 days starting 17 November", self.TODAY))
 
     def test_no_dates_no_note(self):

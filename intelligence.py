@@ -234,12 +234,18 @@ def calendar_facts(text: str, today: "datetime.date | None" = None) -> str:
                 if day.weekday() < 5:
                     working.append(day)
                 day += _dt.timedelta(days=1)
-            if span.group(2):
-                facts.append(f"{count} working days from {label(start)} are " + ", ".join(label(d) for d in working))
+            back = working[-1] + _dt.timedelta(days=1)
+            while back.weekday() >= 5:
+                back += _dt.timedelta(days=1)
+            if span.group(2) or re.search(r"\b(?:leave|time\s+off|day\s+off|days\s+off|absence|vacation|holiday)\b", low):
+                # Leave is counted in working days (measured on 20261114g: offered both readings, the letter asked
+                # for Friday to Sunday and planned cover for the following Monday).
+                facts.append(f"the {count} working days of leave from {label(start)} are " + ", ".join(label(d) for d in working)
+                             + f"; the return date is {label(back)}. Use exactly these dates")
             elif any(d.weekday() >= 5 for d in calendar):
                 facts.append(f"{count} days from {label(start)} run to {label(calendar[-1])} and include a weekend; "
                              f"{count} working days would be " + ", ".join(label(d) for d in working)
-                             + " (say which one the letter means, or use the working days for leave)")
+                             + " (say which one is meant)")
             else:
                 facts.append(f"{count} days from {label(start)} run to {label(calendar[-1])}")
     now = f"{_WEEKDAYS[today.weekday()].title()} {today.day} {_MONTHS[today.month - 1].title()} {today.year}"
