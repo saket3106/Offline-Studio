@@ -55,6 +55,20 @@ def plan_only_answer(prompt,final,changed,catalog):
     return bool(_FUTURE_STEPS.search(text)) and len(text)<4000
 
 
+def unmoved_top_level_files(prompt,observations):
+    """For an organize-into-folders task: listed top-level files no completed rename has moved yet."""
+    own_words=re.sub(r'(?m)^Your previous reply:.*$','',str(prompt or ''))
+    if not _ORGANIZE_TASK.search(own_words) or not re.search(r'(?:sub)?folders?|director',own_words,re.I):return []
+    # Only whole-folder requests: "move the csv files into data/" must not move everything else too.
+    if not re.search(r'\bby\s+(?:file\s+)?(?:type|extension|kind|format)|\ball\s+(?:of\s+)?(?:the\s+|my\s+)?files\b|\beverything\b|\beach\s+file\b',own_words,re.I):return []
+    listed=[]
+    for o in observations:
+        if o.get('tool')=='list_workspace_files' and isinstance(o.get('result'),dict):
+            listed+=[str(f.get('path','')) for f in o['result'].get('files',[]) if isinstance(f,dict) and '/' not in str(f.get('path','')).replace(chr(92),'/')]
+    moved=[str(o['args'].get('path','')).replace(chr(92),'/') for o in observations if o.get('tool')=='rename_local_file' and 'error' not in o.get('result',{})]
+    return [p for p in dict.fromkeys(listed) if p and not any(m==p or m.endswith('/'+p) for m in moved)][:20]
+
+
 def unverified_move_claims(final,observations):
     """Listed workspace files the answer says were moved or renamed although no completed rename shows it."""
     listed=set()
@@ -854,7 +868,7 @@ class AgentRuntime:
         if time.monotonic()>=deadline:raise TimeoutError('Agent time budget exhausted.')
 
     async def run(self,prompt):
-        self.started=time.monotonic();deadline=self.started+self.seconds;failed=set();observations=[];previews=None;history_sources={};format_repairs=0;action_counts={};repeat_nudges=0;coverage_repairs=0;visual_repairs=0;verification_repairs=0;synthesis_repairs=0;test_plan_repairs=0;plan_repairs=0;claim_repairs=0
+        self.started=time.monotonic();deadline=self.started+self.seconds;failed=set();observations=[];previews=None;history_sources={};format_repairs=0;action_counts={};repeat_nudges=0;coverage_repairs=0;visual_repairs=0;verification_repairs=0;synthesis_repairs=0;test_plan_repairs=0;plan_repairs=0;claim_repairs=0;organize_repairs=0
         self.loop=asyncio.get_running_loop();self.async_task=asyncio.current_task()
         try:
             if not isinstance(prompt,str) or not prompt.strip() or len(prompt.encode())>8000:raise ValueError('Use a nonempty agent task under 8 KiB.')
@@ -947,6 +961,13 @@ class AgentRuntime:
                                 messages.append({'role':'assistant','content':canonical(plan)})
                                 messages.append({'role':'user','content':'Runtime guidance: you described steps but performed none of them. Do them now, one tool call at a time (for example create_workspace_directory, then rename_local_file for each file). Risky steps ask the user automatically. Give the final answer only after the work is done, saying what changed.'})
                                 self.emit('VERIFYING','Carrying out the described steps');continue
+                            left=unmoved_top_level_files(prompt,observations) if 'rename_local_file' in catalog else []
+                            if left and organize_repairs<3 and self.step<self.max_steps:
+                                # Real app 13m: one folder created, then "Now creating docs..." as the final answer.
+                                organize_repairs+=1
+                                messages.append({'role':'assistant','content':canonical(plan)})
+                                messages.append({'role':'user','content':'Runtime check: the task is not finished. Still at the top level: '+', '.join(left)+'. Create any missing folder with create_workspace_directory, then move each file with rename_local_file (one call per file). Answer only when every file is moved.'})
+                                self.emit('VERIFYING','Moving the remaining files');continue
                             claimed=unverified_move_claims(self.final,observations)
                             if claimed and claim_repairs<2 and self.step<self.max_steps:
                                 # Real app 13j: one file moved, the answer said all five were.

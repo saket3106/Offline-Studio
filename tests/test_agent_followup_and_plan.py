@@ -86,5 +86,16 @@ class OrganizePolicy(unittest.TestCase):
         self.assertNotIn('apply_code_patch', self.excluded('Fix the bug in cart.py'))
 
 
+class UnmovedFiles(unittest.TestCase):
+    # Real app 13m: one folder was created, then the final answer said it was still creating the next one.
+    def test_whole_folder_requests_list_what_is_left(self):
+        from agent_runtime import unmoved_top_level_files
+        obs = [{'tool': 'list_workspace_files', 'args': {}, 'result': {'files': [{'path': p} for p in ('budget.csv', 'todo.md', 'old/x.txt')]}},
+               {'tool': 'rename_local_file', 'args': {'path': 'ws/budget.csv', 'new_path': 'data/budget.csv'}, 'result': {'ok': True}}]
+        self.assertEqual(unmoved_top_level_files(TASK, obs), ['todo.md'])
+        self.assertEqual(unmoved_top_level_files('Move the csv files into a data folder', obs), [])  # a subset was asked for
+        self.assertEqual(unmoved_top_level_files('Sort these numbers: 3 1 2', obs), [])
+
+
 if __name__ == '__main__':
     unittest.main()
