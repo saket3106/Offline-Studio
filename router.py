@@ -1042,16 +1042,17 @@ def agent_route(text: str, has_files: bool = False) -> str:
         return "agent"
     if _NOT_AGENT.search(low):
         return "chat"
+    # Real app 13q: "How would you organize the files in my project folder? Just describe the plan" went to chat,
+    # which cannot see the folder and asked for a file list. Questions about the user's own folder need the Agent.
+    # Real app 13ze: "Which files in this folder are Python files?" has no action verb, so this runs before that check.
+    if not has_files and _QUESTION.search(low) and re.search(r"\b(?:in|of|inside)\s+(?:my|this|the)\s+(?:project\s+)?(?:folder|workspace|directory|project|repo(?:sitory)?|codebase)\b", low, re.I):
+        return "agent"
     pair = re.search(rf"\b{_AGENT_VERB}\b.{{0,70}}\b{_AGENT_OBJECT}\b|\b{_AGENT_OBJECT}\b.{{0,40}}\b(?:and|then)\s+{_AGENT_VERB}\b", low, re.I)
     if not pair:
         return "chat"
     # Attached documents are answered by chat document Q&A unless the request changes or saves files.
     if has_files and not re.search(r"\b(?:edit|modify|rename|move|delete|save|patch|fix|refactor|organi[sz]e|convert|merge)\b", low, re.I):
         return "chat"
-    # Real app 13q: "How would you organize the files in my project folder? Just describe the plan" went to chat,
-    # which cannot see the folder and asked for a file list. Questions about the user's own folder need the Agent.
-    if _QUESTION.search(low) and re.search(r"\b(?:in|of|inside)\s+(?:my|this|the)\s+(?:project\s+)?(?:folder|workspace|directory|project)\b", low, re.I):
-        return "agent"
     return "maybe" if _QUESTION.search(low) else "agent"
 
 

@@ -16,6 +16,13 @@ class Routing(unittest.TestCase):
         self.assertEqual(agent_route('Describe what is in the image assets/logo.jpg.'), 'agent')
         self.assertEqual(agent_route('What is in photo.png?'), 'agent')
 
+    def test_questions_about_my_folder_without_an_action_verb_go_to_the_agent(self):
+        # Real app 13ze: answered in chat with "I do not have access to your local file system".
+        self.assertEqual(agent_route('Which files in this folder are Python files?'), 'agent')
+        self.assertEqual(agent_route('Which file in my project has the bug?'), 'agent')
+        self.assertEqual(agent_route('What is a folder?'), 'chat')
+        self.assertEqual(agent_route('Which files in this folder are Python files?', has_files=True), 'chat')
+
     def test_picture_requests_without_a_workspace_file_stay_in_chat(self):
         self.assertEqual(agent_route('Generate an image like logo.png but blue'), 'chat')
         self.assertEqual(agent_route('Describe this picture', has_files=True), 'chat')
