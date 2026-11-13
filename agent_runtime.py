@@ -39,6 +39,18 @@ def current_source_identity(access,args):
     except (OSError,ValueError,UnicodeDecodeError,PermissionError):return ''
 
 
+_ACTION_TASK=re.compile(r'\b(?:organi[sz]e|sort|move|rename|create|make|write|save|delete|remove|fix|repair|edit|update|change|patch|add|convert|copy|clean\s+up|tidy|generate|go\s+ahead|do\s+it|proceed|continue|yes)\b',re.I)
+_FUTURE_STEPS=re.compile(r"\b(?:i\s*(?:will|'ll|am\s+going\s+to|shall)|let\s+me|i\s+can\s+now|next,?\s+i|here(?:'s|\s+is)\s+(?:the|my)\s+plan|the\s+plan\s+is|steps?\s*:|would\s+you\s+like\s+me\s+to|shall\s+i)\b",re.I)
+_WRITE_CATALOG={'create_workspace_directory','rename_local_file','write_local_file','edit_local_file','apply_code_patch','delete_local_file','patch_local_file','create_workspace_document'}
+
+
+def plan_only_answer(prompt,final,changed,catalog):
+    """True when an action task ends on a described plan with no change made and write tools were available."""
+    if changed or not (catalog&_WRITE_CATALOG) or not _ACTION_TASK.search(str(prompt or '')):return False
+    text=str(final or '')
+    return bool(_FUTURE_STEPS.search(text)) and len(text)<4000
+
+
 def verified_inventory_count(prompt,tool,result):
     """Only a count-only request can be satisfied by a complete inventory total.
 
@@ -813,7 +825,7 @@ class AgentRuntime:
         if time.monotonic()>=deadline:raise TimeoutError('Agent time budget exhausted.')
 
     async def run(self,prompt):
-        self.started=time.monotonic();deadline=self.started+self.seconds;failed=set();observations=[];previews=None;history_sources={};format_repairs=0;action_counts={};repeat_nudges=0;coverage_repairs=0;visual_repairs=0;verification_repairs=0;synthesis_repairs=0;test_plan_repairs=0
+        self.started=time.monotonic();deadline=self.started+self.seconds;failed=set();observations=[];previews=None;history_sources={};format_repairs=0;action_counts={};repeat_nudges=0;coverage_repairs=0;visual_repairs=0;verification_repairs=0;synthesis_repairs=0;test_plan_repairs=0;plan_repairs=0
         self.loop=asyncio.get_running_loop();self.async_task=asyncio.current_task()
         try:
             if not isinstance(prompt,str) or not prompt.strip() or len(prompt.encode())>8000:raise ValueError('Use a nonempty agent task under 8 KiB.')
@@ -898,6 +910,14 @@ class AgentRuntime:
                             self.check(deadline);plan=parse_plan(raw)
                         if 'final' in plan:
                             self.final=plan['final']
+                            # Real app 1109f: "organize my files into subfolders" listed the folder, replied
+                            # "I will create the necessary directories..." and ended with nothing done.
+                            changed=any(o['tool'] in WRITE_TOOLS and 'error' not in o['result'] for o in observations)
+                            if plan_only_answer(prompt,self.final,changed,set(catalog)) and plan_repairs<2 and self.step<self.max_steps:
+                                plan_repairs+=1
+                                messages.append({'role':'assistant','content':canonical(plan)})
+                                messages.append({'role':'user','content':'Runtime guidance: you described steps but performed none of them. Do them now, one tool call at a time (for example create_workspace_directory, then rename_local_file for each file). Risky steps ask the user automatically. Give the final answer only after the work is done, saying what changed.'})
+                                self.emit('VERIFYING','Carrying out the described steps');continue
                             # A successful read of B cannot repair a failed read of A.
                             # Resolve only a later successful observation of the exact
                             # runtime-derived operation identity or a verified same-objective

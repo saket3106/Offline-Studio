@@ -15,6 +15,29 @@ from agent_runtime import AgentRuntime,AgentTaskStore,LocalAgentModel
 from agent_workspace import WorkspaceAccess
 
 
+def agent_followup_prompt(prompt,rows):
+    """The new request plus the previous Agent turn of this chat, so "go ahead" continues that job.
+
+    Real app 1109f: "Go ahead" after the Agent described a plan started a fresh run that answered
+    "Please provide your task". rows are (role, content, attachment, metrics) oldest first; only the
+    user's own earlier request and the Agent's reply are carried, bounded, and only for short follow-ups.
+    """
+    text=str(prompt or '')
+    if not rows or len(text)>300:return text
+    rows=list(rows)
+    if rows and rows[-1][0]=='user' and rows[-1][1]==text:rows=rows[:-1]
+    if len(rows)<2 or rows[-1][0]!='assistant' or rows[-2][0]!='user':return text
+    try:metrics=json.loads(rows[-1][3] or '{}') if isinstance(rows[-1][3],str) else (rows[-1][3] or {})
+    except ValueError:metrics={}
+    try:asked=json.loads(rows[-2][3] or '{}') if isinstance(rows[-2][3],str) else (rows[-2][3] or {})
+    except ValueError:asked={}
+    if not (isinstance(metrics,dict) and 'agent_traces' in metrics) and not (isinstance(asked,dict) and 'agent_resources' in asked):return text
+    earlier=str(rows[-2][1] or '').strip()[:1000];reply=str(rows[-1][1] or '').strip()[:1500]
+    if not earlier:return text
+    return (text+chr(10)+chr(10)+'[Earlier in this chat - context for this request]'+chr(10)+'My previous request: '+earlier+chr(10)
+            +'Your previous reply: '+reply+chr(10)+'If this request continues that job, carry it out now with tools instead of describing it again.')
+
+
 class AgentWorker(QThread):
     activity=Signal(str)
     def __init__(self,backend,root,protected,prompt,parent=None,resources=None):
@@ -60,7 +83,7 @@ class AgentWorker(QThread):
             from intelligence_actions import AgentIntelligence
             runtime.intelligence=AgentIntelligence(self.backend.store.workspace,self.intelligence_config,self.prompt,self.network_grant,self.project_id,self.chat,lambda event:self.activity.emit(json.dumps(event)))
             if self.cancelled:runtime.cancel()
-            self.answer=asyncio.run(runtime.run(self.prompt))
+            self.answer=asyncio.run(runtime.run(getattr(self,'task_prompt','') or self.prompt))
             if runtime.state not in {"CANCELED","FAILED"}:self.answer=runtime.intelligence.complete(self.answer)
             self.model_identity=dict(getattr(planner,'completion_identity',{}))
             self.files=runtime.specialists.completed_files;self.evidence=runtime.evidence
@@ -200,6 +223,7 @@ class DesktopAgentController(QObject):
             self.backend.cancel_voice_input()
             if self.bridge.speech is not None:self.bridge.speech.shutdown()
             worker=AgentWorker(self.backend,self.root,self.protected,prompt,self,resources)
+            worker.task_prompt=agent_followup_prompt(prompt,self.backend.store.messages(self.backend.current)[-6:])
             worker.network_grant=network_grant;worker.intelligence_config=intelligence_host.engine().config;worker.project_id=intelligence_host.project();self.worker=worker
             worker.activity.connect(self.bridge.event.emit);worker.finished.connect(self.finished)
             self.backend.store.add(self.backend.current,'user',prompt,attachment=json.dumps(current_paths) if current_paths else '',metrics={'agent_resources':resources.public()})

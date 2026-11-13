@@ -1,0 +1,51 @@
+"""Agent carries out described plans and a short follow-up continues the previous Agent job (real app 1109f)."""
+import json, sys, unittest
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from agent_runtime import plan_only_answer
+from agent_desktop import agent_followup_prompt
+
+WRITES = {'create_workspace_directory', 'rename_local_file'}
+TASK = 'Organize the files in my project folder into subfolders by file type'
+PLAN = 'I will create the necessary directories and move the files accordingly.'
+
+
+class PlanOnly(unittest.TestCase):
+    def test_described_plan_without_changes_is_sent_back(self):
+        self.assertTrue(plan_only_answer(TASK, PLAN, False, WRITES))
+        self.assertTrue(plan_only_answer('go ahead', "Here's the plan: 1. create csv/ 2. move files", False, WRITES))
+
+    def test_finished_work_questions_and_read_only_sessions_are_left_alone(self):
+        self.assertFalse(plan_only_answer(TASK, PLAN, True, WRITES))  # something was changed
+        self.assertFalse(plan_only_answer('What is in budget.csv?', 'I will list it: rent 500', False, WRITES))
+        self.assertFalse(plan_only_answer(TASK, PLAN, False, {'read_local_file'}))  # no write tools offered
+        self.assertFalse(plan_only_answer(TASK, 'Moved 5 files into csv/ and text/.', False, WRITES))
+
+
+def rows(*items):
+    return [(role, text, '', json.dumps(metrics)) for role, text, metrics in items]
+
+
+class FollowUp(unittest.TestCase):
+    def test_go_ahead_carries_the_previous_agent_turn(self):
+        history = rows(('user', TASK, {'agent_resources': []}), ('assistant', PLAN, {'agent_traces': []}))
+        prompt = agent_followup_prompt('Go ahead', history)
+        self.assertTrue(prompt.startswith('Go ahead'))
+        self.assertIn('My previous request: ' + TASK, prompt)
+        self.assertIn('Your previous reply: ' + PLAN, prompt)
+
+    def test_current_message_already_stored_is_skipped(self):
+        history = rows(('user', TASK, {'agent_resources': []}), ('assistant', PLAN, {'agent_traces': []}), ('user', 'yes', {}))
+        self.assertIn('My previous request: ' + TASK, agent_followup_prompt('yes', history))
+
+    def test_plain_chat_history_and_long_new_tasks_are_unchanged(self):
+        chat = rows(('user', 'hello', {}), ('assistant', 'Hi! How can I help?', {}))
+        self.assertEqual(agent_followup_prompt('Go ahead', chat), 'Go ahead')
+        self.assertEqual(agent_followup_prompt('Go ahead', []), 'Go ahead')
+        long_task = 'Summarise every document in the folder ' * 10
+        agent = rows(('user', TASK, {'agent_resources': []}), ('assistant', PLAN, {'agent_traces': []}))
+        self.assertEqual(agent_followup_prompt(long_task, agent), long_task)
+
+
+if __name__ == '__main__':
+    unittest.main()
