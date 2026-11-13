@@ -29,7 +29,7 @@ import {
 
   Plus, PowerOff, RotateCcw, Search, Settings2, ShieldCheck, SlidersHorizontal, Sparkles, Square, Sun, Trash2,
 
-  WandSparkles, X, ZoomIn, ZoomOut, Cpu, Volume2, VolumeX, Play, Pause, Pin, Bookmark, Bell, Globe, WifiOff, PanelLeftOpen, Mail
+  WandSparkles, X, ZoomIn, ZoomOut, Cpu, Volume2, VolumeX, Play, Pause, Pin, Bookmark, Bell, Globe, WifiOff, PanelLeftOpen, Mail, WrapText
 
 } from "lucide-react";
 
@@ -1395,6 +1395,25 @@ function isInspectableModelSetting(name, value) {
 
 
 
+// One page failing must never blank the whole window: show a calm recovery card instead.
+class ViewBoundary extends React.Component {
+  constructor(props) { super(props); this.state = { failed: false }; }
+  static getDerivedStateFromError() { return { failed: true }; }
+  componentDidCatch(error, info) { console.error("View failed to render", error, info?.componentStack); }
+  render() {
+    if (!this.state.failed) return this.props.children;
+    return <section className="view-recovery" role="alert">
+      <AlertCircle size={22} aria-hidden="true"/>
+      <h2>This page couldn’t open</h2>
+      <p>Your chats and files are safe. Try again, or go back to your conversation.</p>
+      <div className="view-recovery-actions">
+        <button type="button" className="primary-button" onClick={() => this.setState({ failed: false })}>Try again</button>
+        <button type="button" className="text-action" onClick={() => { this.setState({ failed: false }); this.props.onHome?.(); }}>Back to chat</button>
+      </div>
+    </section>;
+  }
+}
+
 function ImageResultCard({ message, bridge, onOpenLightbox, canRegenerate, onPrefillPrompt }) {
 
   const imageArrival=useRef(performance.now()),imagePaintReported=useRef(false);
@@ -1567,11 +1586,8 @@ function ImageResultCard({ message, bridge, onOpenLightbox, canRegenerate, onPre
 
               <div className="image-hover-overlay">
 
-                <button type="button" className="overlay-btn" title="View Fullscreen" onClick={(e) => { e.stopPropagation(); onOpenLightbox?.(path, imageSizes[path]?.label || ""); }}>
-
-                  <Maximize2 size={15} /> <span>View</span>
-
-                </button>
+                <button type="button" className="overlay-btn icon-only" title="Save as…" aria-label="Save as" onClick={(e) => { e.stopPropagation(); handleSave(path, e); }}><Download size={15} /></button>
+                <button type="button" className="overlay-btn icon-only" title="View full size" aria-label="View full size" onClick={(e) => { e.stopPropagation(); onOpenLightbox?.(path, imageSizes[path]?.label || ""); }}><Maximize2 size={15} /></button>
 
 
               </div>
@@ -1581,14 +1597,14 @@ function ImageResultCard({ message, bridge, onOpenLightbox, canRegenerate, onPre
 
 
             <div className="image-result-toolbar">
-              {imageSizes[path] ? <span className="image-file-dimensions" aria-label="Image size">{imageSizes[path].label}</span> : <span/>}
               <div className="image-actions-group">
                 <button type="button" className="image-action-btn icon-only" title={copiedPath === path ? "Copied" : "Copy image"} aria-label="Copy image" onClick={(e) => handleCopyImage(path, e)}>{copiedPath === path ? <Check size={15} className="text-success" /> : <Copy size={15} />}</button>
-                <button type="button" className="image-action-btn icon-only" title="Save as…" aria-label="Save as" onClick={(e) => handleSave(path, e)}><Download size={15} /></button>
                 <button type="button" className="image-action-btn icon-only" title="Show in folder" aria-label="Show in folder" onClick={(e) => handleReveal(path, e)}><FolderOpen size={15} /></button>
                 <button type="button" className="image-action-btn icon-only" title="Create a variation" aria-label="Create a variation" onClick={() => onPrefillPrompt?.(`Create a variation of this image with varied composition and lighting: ${message.userPrompt || message.prompt || ""}`, path)}><SlidersHorizontal size={15} /></button>
                 {canRegenerate && <button type="button" className="image-action-btn icon-only" title="Regenerate" aria-label="Regenerate image" onClick={()=>bridge?.retryLastMessage?.()}><RotateCcw size={15}/></button>}
+                {promptText && <button type="button" className={`image-action-btn icon-only${promptOpen ? " active" : ""}`} title="Prompt & details" aria-label="Prompt and details" aria-expanded={promptOpen} onClick={() => setPromptOpen((o) => !o)}><Info size={15}/></button>}
               </div>
+              <span className="image-file-dimensions">{[imageSizes[path]?.label, path === paths[0] && Number(message.duration) >= 2 ? formatDuration(Number(message.duration)) : ""].filter(Boolean).join(" · ")}</span>
             </div>
 
           </div>
@@ -1608,20 +1624,6 @@ function ImageResultCard({ message, bridge, onOpenLightbox, canRegenerate, onPre
       {promptText && (
 
         <div className="image-prompt-accordion">
-
-          <button type="button" className="prompt-accordion-toggle" aria-expanded={promptOpen} onClick={() => setPromptOpen((o) => !o)}>
-
-            <div className="accordion-label">
-
-              <Info size={13} />
-
-              <span>Prompt & details</span>
-
-            </div>
-
-            <ChevronDown size={14} className={`accordion-chevron ${promptOpen ? "open" : ""}`} />
-
-          </button>
 
           {promptOpen && (
 
@@ -3158,11 +3160,11 @@ function CodeBlock({ node, children, bridge, ...props }) {
         <span className="code-lang-tag">{langLabel}</span>
 
         <div className="code-toolbar-actions">
-        {source.trim() && <button type="button" className="code-copy-btn" onClick={() => openArtifact({ lang, source })} title={canPreview(lang, source) ? "Preview this code beside the chat (sandboxed)" : "Open this code in the side pane"}>{canPreview(lang, source) ? "Preview" : "Open"}</button>}
+        {source.trim() && <button type="button" className="code-copy-btn" onClick={() => openArtifact({ lang, source })} aria-label={canPreview(lang, source) ? "Preview code" : "Open code in side pane"} title={canPreview(lang, source) ? "Preview beside the chat (sandboxed)" : "Open in side pane"}>{canPreview(lang, source) ? <Eye size={14} aria-hidden="true"/> : <ExternalLink size={14} aria-hidden="true"/>}</button>}
 
-        <button type="button" className="code-copy-btn" aria-pressed={wrapped} onClick={() => setWrapped(value => !value)} title="Wrap long code lines">Wrap</button>
+        <button type="button" className="code-copy-btn" aria-pressed={wrapped} onClick={() => setWrapped(value => !value)} aria-label="Wrap long lines" title={wrapped ? "Unwrap lines" : "Wrap long lines"}><WrapText size={14} aria-hidden="true"/></button>
 
-        {['python','py'].includes(lang.toLowerCase()) && <button type="button" className="code-copy-btn" disabled={checkingCode} onClick={async()=>{setCheckingCode(true);try{const r=await workspaceCall(bridge,'codeCheck',{code:source});setCodeCheck(r.value)}catch(e){setCodeCheck({error:e.message})}finally{setCheckingCode(false)}}}>{checkingCode ? "Checking…" : "Check syntax"}</button>}
+        {['python','py'].includes(lang.toLowerCase()) && <button type="button" className="code-copy-btn" disabled={checkingCode} onClick={async()=>{setCheckingCode(true);try{const r=await workspaceCall(bridge,'codeCheck',{code:source});setCodeCheck(r.value)}catch(e){setCodeCheck({error:e.message})}finally{setCheckingCode(false)}}} aria-label="Check syntax" title={checkingCode ? "Checking…" : "Check syntax (does not run the code)"}>{checkingCode ? <LoaderCircle size={14} className="spin" aria-hidden="true"/> : <ShieldCheck size={14} aria-hidden="true"/>}</button>}
 
         <button
 
@@ -3180,7 +3182,7 @@ function CodeBlock({ node, children, bridge, ...props }) {
 
           {copied ? <Check size={13} className="text-success" aria-hidden="true" /> : <Copy size={13} aria-hidden="true" />}
 
-          <span>{copied ? "Copied" : "Copy code"}</span>
+          <span>{copied ? "Copied" : "Copy"}</span>
 
         </button>
 
@@ -3630,19 +3632,6 @@ const Message = React.memo(function Message({ message: sourceMessage, bridge, vo
 
       </ResponseDrawer>}
 
-      {assistant && isImage && (
-
-        <div className="message-actions image-meta-actions">
-
-          <div className="message-meta-info">
-
-            {message.duration != null && Number.isFinite(Number(message.duration)) && Number(message.duration) >= 2 ? <span className="message-duration" title="Time to finish this answer">{formatDuration(Number(message.duration))}</span> : null}
-
-          </div>
-
-        </div>
-
-      )}
 
 
 
@@ -6821,7 +6810,7 @@ function App() {
 
       {localReminders.length>0 && <aside className="local-reminder" role="status">{localReminders.map(r=><span key={r.id}>{r.title} <button onClick={async()=>{await workspaceCall(bridge,'reminderDismiss',{id:r.id});setLocalReminders(v=>v.filter(x=>x.id!==r.id))}}>Dismiss</button></span>)}</aside>}
 
-      {activeView === "assistant" ? <AssistantWorkspace runs={assistantRuns}
+      <ViewBoundary key={activeView} onHome={()=>setActiveView("chat")}>{activeView === "assistant" ? <AssistantWorkspace runs={assistantRuns}
           onCommand={async text => { const r = parse(await call(bridge, "assistantCommand", text), {}); if (r?.run) setAssistantRuns(runs => mergeRun(runs, r.run)); else if (r?.error) setStatus(r.error); }}
           onQuick={async (tool, args) => parse(await call(bridge, "assistantQuick", tool, JSON.stringify(args || {})), {})}
           onDecide={(runId, index, allow) => call(bridge, "assistantDecide", runId, index, !!allow)}
@@ -6890,7 +6879,7 @@ function App() {
           {!messages.length&&(modelHealth.modelSelectionState==="missing-model"||modelHealth.loadState==="missing-model")&&<p className="chat-model-hint">Choose a compatible local model to begin. <button onClick={()=>openSettings("Model Manager")}>Choose model</button></p>}
           <Composer key={chatId||"new"} {...composerProps}/>
         </div>
-      </section>}
+      </section>}</ViewBoundary>
 
     </main>
     <ArtifactPane onOpen={closeInspectorForArtifact}/>

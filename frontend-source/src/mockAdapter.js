@@ -64,6 +64,12 @@ export function createMockAdapter({
     ui_message_details: "minimal",
     ui_code_wrap: false,
   };
+  messages.set(chats[2].id, [
+    { id: 11, role: "user", content: "Generate an image of a red fox sitting in snow at sunset, photorealistic" },
+    { id: 12, role: "assistant", type: "image", images: [location.origin + "/src/fixtures/sample-image.jpg"], attachment: location.origin + "/src/fixtures/sample-image.jpg",
+      dimensions: "1600 x 900", duration: 55, userPrompt: "Generate an image of a red fox sitting in snow at sunset, photorealistic",
+      prompt: "A photorealistic red fox sitting in fresh snow at golden-hour sunset, soft rim light, shallow depth of field." },
+  ]);
   messages.set(current, [
     {
       id: 1,
@@ -160,8 +166,7 @@ export function createMockAdapter({
     getModelStatus: (cb) => reply(cb, status),
     getModelLibraryVersion: (cb) => reply(cb, "1"),
     getModels: (cb) => reply(cb, []),
-    getChatModel: (id, cb) =>
-      reply(cb, { model: "", effectiveModel: "fixture", source: "default" }),
+    getChatModel: (id, cb) => reply(cb, ""),
     getAppearancePreferences: (cb) =>
       reply(cb, { ok: true, preferences: prefs }),
     saveAppearancePreferences: (raw, cb) => {

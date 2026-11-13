@@ -493,3 +493,36 @@ body { background: var(--bg-canvas); color: var(--text-primary); }
 .image-action-btn.icon-only:focus-visible { outline: 2px solid var(--border-focus); outline-offset: 1px; }
 .image-file-dimensions { font-size: 12px; color: var(--text-muted); }
 .source-index { display: inline-grid; place-items: center; min-width: 18px; height: 18px; margin-right: 8px; border-radius: 6px; font-size: 11px; font-weight: 600; background: var(--bg-surface-2); color: var(--text-secondary); }
+
+/* Image result, quiet edition: one low-contrast icon row, no rules or boxes; details open from the info icon. */
+.image-result-toolbar { display:flex; align-items:center; justify-content:space-between; gap:8px; padding:6px 0 0; border:0; }
+.image-actions-group { display:flex; align-items:center; gap:2px; margin-left:-6px; }
+.image-action-btn.icon-only { width:30px; height:30px; min-height:30px; color:var(--text-muted); opacity:.85; }
+.image-action-btn.icon-only:hover, .image-action-btn.icon-only.active { opacity:1; color:var(--text-primary); background:var(--bg-surface-2); }
+.image-file-dimensions { font-size:11.5px; color:var(--text-muted); opacity:.75; font-variant-numeric:tabular-nums; white-space:nowrap; }
+.image-prompt-accordion { border:0; margin-top:6px; }
+.image-prompt-accordion:empty { display:none; }
+.prompt-accordion-body { padding:12px 14px; border-radius:12px; background:var(--bg-surface-1, #0C0C0C); border:1px solid color-mix(in srgb, var(--text-primary) 6%, transparent); font-size:13px; animation: imgDetailsIn .16s ease-out; }
+.prompt-accordion-body .prompt-text { color:var(--text-secondary); line-height:1.55; margin:6px 0 10px; }
+.prompt-accordion-body .image-original-request-text { color:var(--text-muted); font-size:12px; margin:0 0 4px; }
+.prompt-accordion-body .prompt-copy-btn { min-height:28px; padding:4px 10px; border-radius:999px; font-size:12px; border-color:transparent; background:var(--bg-surface-2); }
+.overlay-btn.icon-only { width:32px; height:32px; padding:0; justify-content:center; border-radius:999px; border:0; background:rgba(10,10,12,.62); backdrop-filter:blur(8px); -webkit-backdrop-filter:blur(8px); }
+.overlay-btn.icon-only:hover { background:rgba(10,10,12,.85); }
+.image-preview-wrapper img.image-preview { border-radius:16px; }
+@keyframes imgDetailsIn { from { opacity:0; transform:translateY(-3px); } to { opacity:1; transform:none; } }
+@media (prefers-reduced-motion: reduce) { .prompt-accordion-body { animation:none; } }
+
+/* Code blocks: language on the left, small quiet tools on the right; only Copy keeps a word. */
+.code-block-header { min-height:36px; padding:4px 6px 4px 14px; }
+.code-toolbar-actions { display:flex; align-items:center; gap:2px; }
+.code-toolbar-actions .code-copy-btn { min-height:26px; height:26px; padding:0 7px; border:0; border-radius:7px; background:transparent; color:var(--text-muted); font-size:12px; gap:5px; }
+.code-toolbar-actions .code-copy-btn:hover { background:var(--bg-surface-2); color:var(--text-primary); }
+.code-toolbar-actions .code-copy-btn[aria-pressed="true"] { color:var(--text-primary); background:var(--bg-surface-2); }
+.code-lang-tag { font-size:11.5px; letter-spacing:.02em; text-transform:lowercase; color:var(--text-muted); }
+.code-toolbar-actions .spin { animation: studio-spin .9s linear infinite; }
+@media (prefers-reduced-motion: reduce) { .code-toolbar-actions .spin { animation:none; } }
+
+.view-recovery { margin:auto; max-width:420px; padding:32px 24px; text-align:center; display:flex; flex-direction:column; align-items:center; gap:10px; color:var(--text-secondary); }
+.view-recovery h2 { margin:4px 0 0; font-size:17px; font-weight:600; color:var(--text-primary); }
+.view-recovery p { margin:0; font-size:13.5px; line-height:1.55; }
+.view-recovery-actions { display:flex; gap:8px; margin-top:10px; }

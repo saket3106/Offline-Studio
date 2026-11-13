@@ -215,9 +215,10 @@ export function ProjectWorkspace({bridge, chatId, onSelectChat}) {
 
   const refresh = async () => {
     const r = await run('projectsList');
-    if (r) setProjects(r);
+    // Accept a bare list or {projects:[…]}; anything else is an empty list, never a crash.
+    if (r) setProjects(Array.isArray(r) ? r : Array.isArray(r?.projects) ? r.projects : []);
     const rem = await run('remindersList');
-    if (rem) setReminders(rem);
+    if (rem) setReminders(Array.isArray(rem) ? rem : Array.isArray(rem?.reminders) ? rem.reminders : []);
   };
 
   useEffect(() => {
