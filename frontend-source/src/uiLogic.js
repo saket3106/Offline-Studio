@@ -243,3 +243,31 @@ export function readableMath(markdown = "") {
     .replace(/(^|[^\\$\w])\$([^$\n]{1,200}?)\$(?![\w$])/g, (m, pre, a) => /\\[A-Za-z]|[\^_=]/.test(a) && !/^\d+([.,]\d+)?$/.test(a.trim()) ? pre + latexToText(a) : m)
   ).join("");
 }
+
+
+// A PC command typed in chat (2026-11-14): its outcome is answered in the conversation, not only in the Tasks tray.
+// Returns {content, final} for the run's chat message; final is true once nothing more will change.
+export function chatRunReply(run) {
+  const status = String(run?.status || "");
+  const steps = Array.isArray(run?.steps) ? run.steps : [];
+  if (status === "planning" || status === "running") return {content: "", final: false};
+  if (status === "awaiting") {
+    const step = steps.find((s) => s.status === "awaiting");
+    const what = step?.tool ? String(step.tool).replace(/_/g, " ") : "this action";
+    return {content: `This needs your OK first (${what}). Confirm or skip it on the card in the Tasks tray.`, final: false};
+  }
+  if (status === "cancelled") return {content: "Stopped. Nothing else was changed.", final: true};
+  const lines = [];
+  const reply = String(run?.reply || "").trim();
+  const done = steps.filter((s) => s.status === "done");
+  const failed = steps.filter((s) => s.status === "error");
+  const skipped = steps.filter((s) => s.status === "skipped");
+  if (status === "error") lines.push(String(run?.error || "").trim() ? `That didn't work: ${String(run.error).trim()}` : "Sorry, that didn't work.");
+  else if (reply) lines.push(reply);
+  else if (done.length) lines.push(done.map((s) => s.message).filter(Boolean).join(" ") || "Done.");
+  const files = done.flatMap((s) => Array.isArray(s.files) ? s.files : []).slice(0, 8);
+  if (files.length) lines.push(files.map((f) => `- ${f?.name || String(f?.path || f).split(/[\\/]/).pop()}`).join("\n"));
+  for (const s of failed) if (!reply.includes(s.message || "")) lines.push(`Couldn't finish ${String(s.tool || "a step").replace(/_/g, " ")}: ${s.message || "unknown error"}.`);
+  if (skipped.length) lines.push(`Skipped: ${skipped.map((s) => String(s.tool || "step").replace(/_/g, " ")).join(", ")}.`);
+  return {content: lines.join("\n\n") || "Done.", final: true};
+}

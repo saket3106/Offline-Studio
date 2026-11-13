@@ -21590,7 +21590,17 @@ class DesktopBridge(QObject):
                     return json.dumps({'ok':True,'run':self._assistant_agent().start(text,'chat')})
         except Exception as exc:return json.dumps({'ok':False,'error':str(exc)[:300]})
         return json.dumps({'ok':bool(card),'card':card})
-
+    @Slot(str,str,str,result=str)
+    def recordAssistantTurn(self,chat_id,request,reply):
+        """A PC command typed in chat is saved as an ordinary exchange, so the conversation shows what happened."""
+        try:
+            store=self.backend.store;cid=str(chat_id or '')
+            if not cid or not store.con.execute('SELECT 1 FROM chats WHERE id=?',(cid,)).fetchone():return json.dumps({'ok':False,'error':'Conversation not found.'})
+            request=str(request or '').strip()[:4000];reply=str(reply or '').strip()[:8000]
+            if not request or not reply:return json.dumps({'ok':False,'error':'Nothing to save.'})
+            store.add(cid,'user',request);store.add(cid,'assistant',reply)
+            return json.dumps({'ok':True})
+        except Exception as exc:return json.dumps({'ok':False,'error':str(exc)[:300]})
     @Slot(str,str,result=str)
     def assistantExecute(self,card_id,overrides):
         try:values=json.loads(overrides or '{}')

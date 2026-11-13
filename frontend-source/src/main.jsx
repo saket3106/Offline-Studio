@@ -1,5 +1,5 @@
 import {createDesktopAdapter,desktopCall} from "./dataAccess.js";
-import {collapseDraftChats,formatModelName,linkCitations,shouldShowSources,usedMemorySources,memorySourceLabel,protectDunders,readableMath,stabilizeStreamingMarkdown} from "./uiLogic.js";
+import {chatRunReply,collapseDraftChats,formatModelName,linkCitations,shouldShowSources,usedMemorySources,memorySourceLabel,protectDunders,readableMath,stabilizeStreamingMarkdown} from "./uiLogic.js";
 import {useUIState,useVirtualGrid,applyLocalDisplay,readUI,writeUI} from "./uiState.js";
 import {ResponseDrawer,DiagnosticValue,SourceChip,LocalDisplayPreferences,ThemeSegment,PanelResizeHandle,AboutDialog,VirtualChatList} from "./upgrade.jsx";
 import React, { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -5505,6 +5505,7 @@ function App() {
   const renderClock = useRef({ started: 0 });
 
   const currentChatRef = useRef(chatId);
+  const chatRunsRef = useRef({});
 
   useEffect(() => { currentChatRef.current = chatId; }, [chatId]);
 
@@ -6104,7 +6105,7 @@ function App() {
         if (/^Scheduled email sent/i.test(event.message || "")) setAssistantCards(cards => cards.map(c => c.kind === "email" && c.status === "scheduled" && (c.sendAt || 0) <= Date.now() / 1000 + 60 ? {...c, status: "done", summary: event.message} : c));
         return;
       }
-      if (event.type === "assistantRun") { setAssistantRuns(runs => mergeRun(runs, event.run)); return; }
+      if (event.type === "assistantRun") { setAssistantRuns(runs => mergeRun(runs, event.run)); noteChatRun(event.run); return; }
       if (event.type === "liveVoiceSession" && event.active && event.chatId !== currentChatRef.current) return;
 
       if (event.type?.startsWith("voice") && Object.prototype.hasOwnProperty.call(event,"chatId") && event.chatId !== (currentChatRef.current || "")) return;
@@ -6567,6 +6568,19 @@ function App() {
 
   };
 
+  // Shows a chat-typed PC command's outcome as the assistant's reply, and saves the exchange once it is final.
+  const noteChatRun = (run) => {
+    const entry = run?.id && chatRunsRef.current[run.id];
+    if (!entry) return;
+    entry.latest = run;
+    const {content, final} = chatRunReply(run);
+    setMessages((items) => items.map((m) => m.id === "run-" + run.id ? {...m, content, status: content ? "" : "Working on it…", streaming: !content} : m));
+    if (!final || !entry.chat || entry.saved) return;
+    entry.saved = true;
+    Promise.resolve(call(bridge, "recordAssistantTurn", entry.chat, entry.text, content)).catch(() => {});
+    delete chatRunsRef.current[run.id];
+  };
+
   const materializeChat = async () => {
     if(currentChatRef.current)return currentChatRef.current;
     const raw=await call(bridge,"newChat");const id=typeof raw==="string"?parse(raw,raw):raw;
@@ -6626,7 +6640,16 @@ function App() {
     if (!useAgent && !(file || []).length && bridge?.assistantPlan) {
       const plan = parse(await call(bridge, "assistantPlan", text), {});
       if (plan?.ok && plan.card) { setAssistantCards(cards => mergeAssistantCard(cards, plan.card)); return true; }
-      if (plan?.ok && plan.run) { setAssistantRuns(runs => mergeRun(runs, plan.run)); return true; }
+      if (plan?.ok && plan.run) {
+        // The command runs in the Tasks tray and is also answered here, in the conversation.
+        chatRunsRef.current[plan.run.id] = {text, chat: ""};
+        setAssistantRuns(runs => mergeRun(runs, plan.run));
+        const stamp = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+        try { chatRunsRef.current[plan.run.id].chat = await materializeChat(); } catch { delete chatRunsRef.current[plan.run.id]; return true; }
+        setMessages((items) => [...items, { id: "local-" + Date.now(), role: "user", content: text, enterAnimate: true, time: stamp }, { id: "run-" + plan.run.id, role: "assistant", content: "", status: "Working on it…", streaming: true }]);
+        noteChatRun(chatRunsRef.current[plan.run.id].latest || plan.run);
+        return true;
+      }
     }
     try {await materializeChat();} catch(error) {setStatus(error.message);return false;}
 
