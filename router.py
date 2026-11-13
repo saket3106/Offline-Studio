@@ -110,6 +110,9 @@ def has_document_reference(text: str, has_document: bool = False) -> bool:
     return bool(re.search(r"\b[\w().-]{1,120}\.(?:pdf|docx?|pptx?|xlsx?|csv|txt|md|rtf|html?)\b", value))
 
 
+_NUMBER_WORDS = {"one": 1, "a": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10}
+
+
 def extract_constraints(text: str) -> dict[str, Any]:
     """Extract deterministic format, length, and content constraints from the user's prompt."""
     low = text.casefold()
@@ -149,12 +152,16 @@ def extract_constraints(text: str) -> dict[str, Any]:
             constraints["word_count_target"] = int(approx.group(1))
 
     # Sentence count: "in exactly 3 sentences", "write 2 sentences", "a 3-sentence summary"
+    # Measured 2026-11-14 on 20261114f: "Summarize in two sentences" was not detected (number words), and the
+    # answer added "Key Details", "Example" and "Takeaway" sections after its two sentences.
+    number = r"(\d{1,3}|one|a|two|three|four|five|six|seven|eight|nine|ten)"
     sentences = (
-        re.search(r"\b(?:exactly|in|write)\s+(\d{1,3})\s+sentences?\b", low)
-        or re.search(r"\b(\d{1,3})[-\s]?sentences?\s+(?:answer|response|summary|statement)\b", low)
+        re.search(r"\b(?:exactly|in|write|using|use|with)\s+(?:just\s+|only\s+)?" + number + r"\s+(?:short\s+|single\s+)?sentences?\b", low)
+        or re.search(r"\b" + number + r"[-\s]sentences?\s+(?:answer|response|summary|statement|reply|explanation|description)\b", low)
     )
     if sentences:
-        constraints["sentence_count_exact"] = int(sentences.group(1))
+        token = sentences.group(1)
+        constraints["sentence_count_exact"] = int(token) if token.isdigit() else _NUMBER_WORDS[token]
 
     # Maximum word count: "under 50 words", "at most 30 words", "no more than 20 words", "max 100 words"
     max_words = re.search(r"\b(?:under|at most|no more than|maximum|max|within)\s+(\d{1,4})\s+words?\b", low)

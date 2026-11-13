@@ -40,6 +40,12 @@ class CalendarFactTests(unittest.TestCase):
         self.assertIn("tomorrow is Sunday 15 November 2026", facts)
         self.assertIn("next monday is Monday 16 November 2026", facts)
 
+    def test_day_spans(self):
+        facts = calendar_facts("leave for 3 days starting 20 November", self.TODAY)
+        self.assertIn("include a weekend", facts)
+        self.assertIn("Friday 20 November, Monday 23 November, Tuesday 24 November", facts)
+        self.assertIn("run to Wednesday 18 November", calendar_facts("2 days starting 17 November", self.TODAY))
+
     def test_no_dates_no_note(self):
         self.assertEqual(calendar_facts("hello there", self.TODAY), "")
         self.assertEqual(calendar_facts("31 February", self.TODAY), "")
@@ -48,6 +54,32 @@ class CalendarFactTests(unittest.TestCase):
         text = "Write a leave application for 20 November 2026"
         note = response_guidance_message(response_plan(text, analyze_request(text), 0), text)
         self.assertIn("is a Friday", note)
+
+
+class BatteryRegressionTests(unittest.TestCase):
+    """Measured on the installed 20261114f daily battery."""
+
+    def test_sentence_counts_in_words(self):
+        from router import extract_constraints
+        cases = {"Summarize in two sentences: the council voted.": 2, "answer in one sentence": 1,
+                 "a two-sentence summary please": 2, "explain in 3 sentences": 3, "in a few sentences": None}
+        for text, expected in cases.items():
+            self.assertEqual(extract_constraints(text)["sentence_count_exact"], expected, text)
+
+    def test_summary_and_list_shapes(self):
+        self.assertEqual(kind("Summarize the following article about the city council and its new bike lanes."), "summary")
+        self.assertEqual(kind("Write a shopping list for a week of healthy vegetarian meals for two people."), "list")
+        self.assertEqual(kind("Make me a packing list for a beach trip"), "list")
+
+    def test_percent_facts(self):
+        from intelligence import percent_facts
+        self.assertIn("18% of 60,000 is 10,800; 60,000 + 10,800 = 70,800", percent_facts("What is 18% GST on 60,000 rupees and the total?"))
+        self.assertIn("1,499 − 299.80 = 1,199.20", percent_facts("20% discount on Rs 1,499"))
+        self.assertIn("5% of 2,50,000 is 12,500.", percent_facts("5% interest on 2,50,000 rupees"))
+        self.assertIn("12.5% of 640 is 80", percent_facts("what is 12.5% of 640"))
+        self.assertEqual(percent_facts("I got 90% in maths"), "")
+        note = response_guidance_message(response_plan("Is a 15% tip on $80 fair?", analyze_request("Is a 15% tip on $80 fair?"), 0), "Is a 15% tip on $80 fair?")
+        self.assertIn("80 + 12 = 92", note)
 
 
 class EarlierTurnsDigestTests(unittest.TestCase):

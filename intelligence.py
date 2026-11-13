@@ -58,6 +58,8 @@ _TABLE = re.compile(r"\b(?:table|tabular|spreadsheet|grid)\b", re.I)
 _CODE = re.compile(r"\b(?:write|create|implement|build|give me|show me|generate)\b.{0,40}\b(?:function|script|code|class|program|snippet|regex|query|component|method)\b|\b(?:python|javascript|typescript|java|c\+\+|c#|rust|go(?:lang)?|sql|bash|powershell|html|css)\b.{0,40}\b(?:function|script|code|snippet|example)\b", re.I | re.S)
 _EXPLAIN = re.compile(r"\b(?:explain|how (?:does|do|is|are|can|to)|why (?:does|do|is|are)|what (?:is|are) the (?:difference|purpose|role)|walk me through|teach me|describe|overview of|architecture|in depth|in detail)\b", re.I)
 _CREATIVE = re.compile(r"\b(?:poem|story|song|lyrics|haiku|limerick|joke|caption|slogan|tagline|toast|speech)\b", re.I)
+_SUMMARY = re.compile(r"^\W*(?:please\s+)?(?:summari[sz]e|sum\s+up|give\s+(?:me\s+)?(?:a\s+)?(?:short\s+|brief\s+|quick\s+)?summary|tl;?dr)\b", re.I)
+_LIST = re.compile(r"\b(?:write|make|create|give|prepare|draw\s+up)\s+(?:me\s+)?(?:a|an|my)\s+(?:\w+\s+){0,3}?(?:shopping|grocery|packing|to-?do|check|reading|bucket|task)\s?lists?\b|\bchecklist\b", re.I)
 _WRITING = re.compile(r"\b(?:draft|write|compose|prepare|rewrite|reword|proofread)\b.{0,50}?\b(?:e-?mail|mail|letter|message|note|reply|response|post|caption|bio|cover letter|application|announcement|invitation|resume|cv|essay|article|blog|proposal|statement|review|description|complaint|request|notice|memo|newsletter|tweet|apology|thank-you note)s?\b", re.I | re.S)
 _PLANNING = re.compile(r"\b(?:plan|schedule|organi[sz]e|timetable|itinerary|agenda)\s+(?:out\s+)?(?:my|a|the|our|for)\b.{0,40}?\b(?:day|days|week|weekend|month|trip|tasks?|study|studies|morning|evening|workouts?|meals?|diet|holiday|vacation|visit|exams?|routine)\b|\b(?:daily|weekly|study|workout|meal)\s+(?:plan|schedule|routine|timetable)\b", re.I | re.S)
 _VENT = re.compile(r"\b(?:ugh|lol|lmao|rough day|tired|stressed|bored|annoyed|frustrated|sad|happy|excited)\b", re.I)
@@ -111,6 +113,14 @@ def response_plan(text: str, analysis: dict[str, Any] | None = None, history_tur
         return plan("table", "medium",
                     "Give a well-formed Markdown table (header row, separator row, one row per item, same number of cells "
                     "in every row), with at most one short sentence before or after it.")
+    if category == "summarization" or _SUMMARY.search(value):
+        return plan("summary", "short",
+                    "Summary request: give only the summary, faithful to the given text and in the length asked. Do not add "
+                    "sections, examples, key-detail lists or takeaways unless the user asks for them.")
+    if _LIST.search(value) and not _CODE.search(value):
+        return plan("list", "medium",
+                    "List request: give a bulleted list grouped under a few short headings, with quantities sized to the "
+                    "people and days stated. One intro line at most; no long paragraphs.")
     if _WRITING.search(value) and not _CODE.search(value):
         return plan("writing", "medium",
                     "Writing request: write the finished text itself, ready to send or post (an email gets a subject line, "
@@ -209,6 +219,29 @@ def calendar_facts(text: str, today: "datetime.date | None" = None) -> str:
         facts.append(f"{label} is {_WEEKDAYS[value.weekday()].title()} {stamp}" if label else f"{stamp} is a {_WEEKDAYS[value.weekday()].title()}")
         if len(facts) == 4:
             break
+    # "3 days starting 20 November": spell out the span, and the working days when it crosses a weekend.
+    # Measured 2026-11-14: a leave letter for 3 days from Friday 20 November asked for Friday to Sunday.
+    span = re.search(r"\b(\d{1,2}|one|two|three|four|five|six|seven|eight|nine|ten)\s+(working\s+|business\s+|week\s?)?days?\b[^.\n]{0,25}?\b(?:starting|from|beginning|commencing)\b", low)
+    if span:
+        words = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10}
+        count = int(span.group(1)) if span.group(1).isdigit() else words[span.group(1)]
+        start = next((value for position, value, _ in sorted(found, key=lambda item: item[0]) if position > span.start()), None)
+        if start and 1 < count <= 31:
+            label = lambda day: f"{_WEEKDAYS[day.weekday()].title()} {day.day} {_MONTHS[day.month - 1].title()}"
+            calendar = [start + _dt.timedelta(days=offset) for offset in range(count)]
+            working, day = [], start
+            while len(working) < count:
+                if day.weekday() < 5:
+                    working.append(day)
+                day += _dt.timedelta(days=1)
+            if span.group(2):
+                facts.append(f"{count} working days from {label(start)} are " + ", ".join(label(d) for d in working))
+            elif any(d.weekday() >= 5 for d in calendar):
+                facts.append(f"{count} days from {label(start)} run to {label(calendar[-1])} and include a weekend; "
+                             f"{count} working days would be " + ", ".join(label(d) for d in working)
+                             + " (say which one the letter means, or use the working days for leave)")
+            else:
+                facts.append(f"{count} days from {label(start)} run to {label(calendar[-1])}")
     now = f"{_WEEKDAYS[today.weekday()].title()} {today.day} {_MONTHS[today.month - 1].title()} {today.year}"
     return f"Calendar facts computed by the app (today is {now}): " + "; ".join(facts) + ". Use these weekdays; do not guess others."
 
@@ -216,7 +249,7 @@ def calendar_facts(text: str, today: "datetime.date | None" = None) -> str:
 def response_guidance_message(plan: dict[str, Any], text: str = "") -> str:
     """The plan as a note appended to the current user turn (never stored in the conversation)."""
     guidance = str((plan or {}).get("guidance") or "").strip()
-    facts = calendar_facts(text) if text else ""
+    facts = " ".join(part for part in ((calendar_facts(text), percent_facts(text)) if text else ()) if part)
     note = " ".join(part for part in (guidance, facts) if part)
     return f"\n\n(Offline Studio response note, not written by the user: {note})" if note else ""
 
@@ -824,3 +857,63 @@ def earlier_turns_digest(dropped: list[dict[str, Any]], budget: int = 800) -> st
     gap = len(lines) - len(kept) - len(tail)
     body = kept + (["- …"] if gap > 0 else []) + list(reversed(tail))
     return head + "\n".join(body)
+
+
+def _grouped(value: float, indian: bool) -> str:
+    """12500.5 -> "12,500.50"; with indian=True 108000 -> "1,08,000"."""
+    rounded = round(value, 2)
+    whole, cents = divmod(round(abs(rounded) * 100), 100)
+    digits = str(int(whole))
+    if indian and len(digits) > 3:
+        head, tail = digits[:-3], digits[-3:]
+        parts = []
+        while len(head) > 2:
+            parts.insert(0, head[-2:]); head = head[:-2]
+        digits = ",".join(([head] if head else []) + parts) + "," + tail
+    else:
+        digits = f"{int(whole):,}"
+    return ("-" if rounded < 0 else "") + digits + (f".{int(cents):02d}" if cents else "")
+
+
+_PERCENT_ADD = r"gst|tax|vat|tip|service\s+charge|markup|mark-up|surcharge|commission|fee|increase|hike|raise"
+_PERCENT_SUB = r"discount|off|reduction|decrease|cut|tds|deduction"
+
+
+def percent_facts(text: str) -> str:
+    """Percentages of amounts the message names, computed rather than estimated.
+
+    Measured 2026-11-14 on 20261114f: "What is 18% GST on 60,000 rupees and the total?" was right, but took 17 s
+    because the question was sent to deep reasoning (622 hidden tokens for a 23-token answer)."""
+    value = str(text or "")
+    indian = bool(re.search(r"₹|\brs\.?\b|\binr\b|\brupees?\b|\blakhs?\b|\bcrores?\b|\bgst\b", value, re.I))
+    amount = r"(?:rs\.?\s*|₹\s*|inr\s*|\$\s*|€\s*|£\s*|usd\s*)?(\d{1,3}(?:,\d{2,3})+(?:\.\d+)?|\d+(?:\.\d+)?)"
+    facts: list[str] = []
+    patterns = (
+        rf"(\d+(?:\.\d+)?)\s*(?:%|percent|per\s*cent)\s+(?:of\s+)?(?:the\s+)?(?:({_PERCENT_ADD}|{_PERCENT_SUB})\b|[a-z]+)?\s*(?:on|of|from|for)\s+(?:a\s+|an\s+|the\s+)?{amount}",
+        rf"(\d+(?:\.\d+)?)\s*(?:%|percent|per\s*cent)\s+()(?:of\s+)?{amount}",
+    )
+    seen = set()
+    for pattern in patterns:
+        for match in re.finditer(pattern, value, re.I):
+            rate = float(match.group(1))
+            base = float(match.group(3).replace(",", ""))
+            if (rate, base) in seen or not 0 < rate <= 1000 or base <= 0:
+                continue
+            seen.add((rate, base))
+            word = (match.group(2) or "").lower()
+            if not word:
+                window = value[max(0, match.start() - 40): match.end() + 40]
+                word = next((w.group(0).lower() for w in re.finditer(rf"\b(?:{_PERCENT_ADD}|{_PERCENT_SUB})\b", window, re.I)), "")
+            part = base * rate / 100
+            rate_text = f"{rate:g}%"
+            fact = f"{rate_text} of {_grouped(base, indian)} is {_grouped(part, indian)}"
+            if word and re.fullmatch(_PERCENT_ADD, word, re.I):
+                fact += f"; {_grouped(base, indian)} + {_grouped(part, indian)} = {_grouped(base + part, indian)} in total"
+            elif word and re.fullmatch(_PERCENT_SUB, word, re.I):
+                fact += f"; {_grouped(base, indian)} − {_grouped(part, indian)} = {_grouped(base - part, indian)} after it"
+            facts.append(fact)
+            if len(facts) == 3:
+                break
+    if not facts:
+        return ""
+    return "Calculations done by the app (exact): " + "; ".join(facts) + ". Use these figures."

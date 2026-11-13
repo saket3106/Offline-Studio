@@ -314,7 +314,7 @@ from grounding import FactualGroundingState, localize_unsupported_task_responses
 
 
 
-from intelligence import (calendar_facts, earlier_turns_digest, analyze_request, build_correction_messages, build_task_correction_messages, build_system_prompt,
+from intelligence import (calendar_facts, earlier_turns_digest, percent_facts, analyze_request, build_correction_messages, build_task_correction_messages, build_system_prompt,
 
 
 
@@ -16253,9 +16253,10 @@ class App(QMainWindow):
 
 
         profile=reasoning_profile(text,analysis,cfg.get('reasoning_mode','auto'))
-
-
-
+        # A percentage the app has already computed needs no deep reasoning (17 s -> one short answer, measured 2026-11-14).
+        computed=percent_facts(text)
+        if computed and profile['mode']=='deep' and cfg.get('reasoning_mode','auto') not in ('deep','standard') and not analysis.get('multi_task') and len(text)<300:
+            profile={'mode':'quick','effort':'low'}
         analysis['reasoning_mode']=profile['mode'];analysis['reasoning_effort']=profile['effort']
 
 
@@ -16552,6 +16553,8 @@ class App(QMainWindow):
                 or any(value for value in (analysis.get('constraints') or {}).values())
                 or (analysis.get('category') in {'math','probability','logic','exact_format','tool_required','document'} and plan['kind']!='multi_part')):
             planned_text=current_text+response_guidance_message(plan,text)
+        if computed and planned_text==current_text and not (analysis.get('constraints') or {}).get('json'):
+            planned_text=current_text+'\n\n(Offline Studio note, not written by the user: '+computed+')'
         dropped=history_msgs[:len(history_msgs)-len(kept_history)] if len(kept_history)<len(history_msgs) else []
         digest=earlier_turns_digest(dropped) if dropped and not compact else ''
         msgs=[{'role':'system','content':system+('\n\n'+digest if digest else '')}] + kept_history + [{'role':'user','content':planned_text}]
