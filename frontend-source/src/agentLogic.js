@@ -123,3 +123,6 @@ export function summarizeTraces(traces = []) {
   const text = parts.length ? `${head} · ${parts.join(" · ")}` : head;
   return { items, text: text.charAt(0).toUpperCase() + text.slice(1), failed: failedCount };
 }
+
+// Real app 13zh: the Agent desk footer said "explicit permissions" while Full access was on.
+export const permissionFooter = autonomy => autonomy === "full_access" ? "Local tools · full access" : "Local tools · asks before risky steps";

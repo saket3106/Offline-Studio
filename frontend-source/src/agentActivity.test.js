@@ -47,3 +47,10 @@ test("failure notes keep what went wrong, not hints meant for the model", async 
   assert.equal(plainError("Workspace file not found: 'test_report.py'"), "Workspace file not found: 'test_report.py'");
   assert.equal(plainError("Call prepare_code_patch first."), "Call prepare_code_patch first.");
 });
+
+test("the Agent desk footer names the chosen permission level", async () => {
+  const {permissionFooter} = await import("./agentLogic.js");
+  assert.equal(permissionFooter("full_access"), "Local tools · full access");
+  assert.equal(permissionFooter("risky_only"), "Local tools · asks before risky steps");
+  assert.equal(permissionFooter(undefined), "Local tools · asks before risky steps");
+});

@@ -7,6 +7,7 @@ import React, { useState, useEffect, useLayoutEffect, useRef, useMemo } from 're
 import { Dialog } from '@base-ui/react/dialog';
 import { boundedNumber, measuredGiB, recentStudioImages } from './presentation.js';
 import { AgentExecutionTraceView } from './agent.jsx';
+import { permissionFooter } from "./agentLogic.js";
 import { Menu } from '@base-ui/react/menu';
 import {
   Lock,
@@ -263,7 +264,7 @@ export function CommandPalette({ open, onOpenChange, actions }) {
   );
 }
 
-export function ContextInspector({ open, onClose, agentMode, agentPanel, attachments, messages, bridge, modelHealth, onModels, onImages, onVoice, onLiveControl, liveSession, activeView }) {
+export function ContextInspector({ open, onClose, agentMode, agentPanel, autonomy, attachments, messages, bridge, modelHealth, onModels, onImages, onVoice, onLiveControl, liveSession, activeView }) {
   const [tab, setTab] = useState(agentMode ? 'agent' : 'sources');
   useEffect(() => { if (agentMode) setTab('agent'); else if (tab === 'agent') setTab('sources'); }, [agentMode]);
   const sources = useMemo(() => {
@@ -292,7 +293,7 @@ export function ContextInspector({ open, onClose, agentMode, agentPanel, attachm
         {tab === 'model' && <><div className="context-section-title"><Cpu size={16}/><h3>Local inference</h3></div><article className="context-model"><Cpu size={24}/><strong>{modelHealth.modelName || 'See model selector'}</strong><span className="status-pill">{(modelHealth.runtimeLoaded ?? modelHealth.loaded) ? 'Loaded' : 'Not loaded'}</span></article><dl className="context-properties"><dt>Selection</dt><dd>{modelHealth.modelSelectionState || 'See Model Manager'}</dd><dt>Backend</dt><dd>{modelHealth.backend || 'Configured local runtime'}</dd></dl><button className="primary-button" onClick={onModels}>Manage models <ChevronRight size={14}/></button>{activeView === 'studio' && <button className="secondary-button" onClick={onImages}><SlidersHorizontal size={14}/> Image configuration</button>}</>}
         {tab === 'voice' && <div className="context-voice"><div className={'context-orb ' + (liveSession.active ? 'active' : '')}><Mic size={26}/></div><h3>Live Voice</h3><p role="status">{liveSession.active ? liveSession.state : 'Ready when you are.'}</p>{liveSession.active ? <><button className="primary-button" onClick={() => onLiveControl(liveSession.muted ? 'unmute' : 'mute')}>{liveSession.muted ? 'Resume listening' : 'Mute microphone'}</button><button className="secondary-button" onClick={() => onLiveControl('interrupt')}>Interrupt response</button><button className="secondary-button" onClick={() => onLiveControl('exit')}>End voice session</button></> : <button className="primary-button" onClick={onVoice}>Start Live Voice</button>}</div>}
       </div>
-      <footer className="inspector-footer"><ShieldCheck size={13}/><span>Local tools · explicit permissions</span></footer>
+      <footer className="inspector-footer"><ShieldCheck size={13}/><span>{permissionFooter(autonomy)}</span></footer>
     </aside>
   );
 }

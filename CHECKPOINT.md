@@ -3,16 +3,16 @@
 ## MISSION / CURRENT PHASE
 User mission: Offline Studio works smartly and professionally like online AI apps, Codex/Claude Code agents and local
 assistants (Jarvis/Alexa): unlimited local use, Live Voice, PC control, premium minimal UI. In-place install authorized.
-Phase: Agent full-access testing + frontend makeover. Route-20261113zh installed (u = partial prepare folder, y = gate fail; never reuse). Data in UserData.
+Phase: Agent full-access testing + frontend makeover. Route-20261113zj installed (u = partial prepare folder, y = gate fail; never reuse). Data in UserData.
 Owner autonomy rule: "Ask for risky only" (DECISIONS 2026-11-13). Commits carry no Claude attribution.
 
 ## NEXT STEP (exact, executable)
-1. Agent desk footer still reads "Local tools · explicit permissions" even on Full access; make it follow the level.
-2. Frontend pass: Knowledge, Library, Image Studio, Models; light theme; heavy speech player; agent "Task is partial…
+1. Frontend pass: Knowledge, Library, Image Studio, Models; light theme; heavy speech player; agent "Task is partial…
    Actual tool limitations" footer → plain summary; Agent desk "Task activity"/"Recent agent tasks" raw; chat auto-title
    from a refusal answer ("No Access To Project").
 
 ## DONE (newest first; older history in git log + DECISIONS)
+- Agent desk footer follows the level ("full access" / "asks before risky steps"), one line · VERIFIED-REAL on zj.
 - Opt-in "Full access" Agent level (Agent desk radio, saved as agent_autonomy, default stays risky_only): deletes,
   renames, risky commands run with no card; system commands still refused; backups kept · VERIFIED-REAL on zh
   (fullaccess_proj9: delete tmp.log, rename expenses.csv, pip --version: 0 cards, 2 backups) + UNIT-TESTED (5 py, 3 vitest).
