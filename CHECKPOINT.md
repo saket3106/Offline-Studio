@@ -3,13 +3,17 @@
 ## MISSION / CURRENT PHASE
 User mission: Offline Studio works smartly and professionally like online AI apps, Codex/Claude Code agents and local
 assistants (Jarvis/Alexa): unlimited local use, Live Voice, PC control, premium minimal UI. In-place install authorized.
-Phase: Agent full-access testing + frontend makeover. Route-20261113zl installed (u = partial prepare folder, y = gate fail; never reuse). Data in UserData.
+Phase: Agent full-access testing + frontend makeover. Route-20261113zm installed (u = partial prepare folder, y = gate fail; never reuse). Data in UserData.
 Owner autonomy rule: "Ask for risky only" (DECISIONS 2026-11-13). Commits carry no Claude attribution.
 
 ## NEXT STEP (exact, executable)
-1. Heavy speech player review (only frontend item left); then QUEUE 2 (Models single primary button).
+1. QUEUE 2 (Models single primary button).
 
 ## DONE (newest first; older history in git log + DECISIONS)
+- Speech player: "Paused" label, role=status announcements, progress track visible (invalid rgba(var()) fixed),
+  per-message event listeners skip non-speech events before JSON parse; silent mock read-aloud for dev preview ·
+  VERIFIED-MOCK (full lifecycle in ?mock, no audio) + VERIFIED-REAL on zm (bundle + computed CSS; playback not
+  triggered: Qt fallback has no mute hook and would reach speakers).
 - Frontend sweep (all pages, 14 Settings sections, dark + light contrast, 760 px layout, QWebChannel timing via
   qa preload): Library 427 KB images/view load once (was 3x + at startup), residency poll paused while hidden, page
   titles in top bar, 4 detail chips fit (auto-fit grid), version badge overlays thumbnail, plain Agent desk task lists,

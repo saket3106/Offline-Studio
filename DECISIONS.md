@@ -246,3 +246,8 @@ Real-app runs with every approval auto-allowed exposed answers that described wo
   limitation ("No File System Access") are rejected.
 - Probe false positives recorded: Base UI selects keep aria-hidden 1 px inputs; closed <details> content keeps layout
   boxes; screen-reader-only headings report 1 px widths. Not defects.
+
+## 2026-11-13 — Read-aloud QA stays silent
+Read-aloud is reviewed through the dev mock only: the page route could be muted in-page, but the backend falls back to
+Qt playback (speakers) when the page does not start a chunk, and that path has no mute hook. The mock emits the native
+snapshot shape and never produces audio.
