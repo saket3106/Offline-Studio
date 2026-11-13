@@ -83,6 +83,31 @@ class OrganizeLoop(unittest.TestCase):
         self.assertEqual(likely_folder('b.txt', ['csv', 'notes'], moved), 'text')
         self.assertEqual(likely_folder('x.zip', ['csv'], []), '<folder>')
 
+    def test_runtime_proposes_the_last_moves_when_the_model_stalls(self):
+        # Real app 13r: the exact call was named twice and still ignored; the runtime proposes it (approval still applies).
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
+            for name in ('a.txt', 'b.txt', 'c.txt'):
+                (Path(folder) / name).write_text('x', encoding='utf-8')
+            calls = []
+            listing = {'inspected': [{'source': n} for n in ('a.txt', 'b.txt', 'c.txt')], 'unreadable': [], 'coverageComplete': True}
+
+            class Client:
+                def __init__(self, *_, **__): pass
+                async def __aenter__(self): return self
+                async def __aexit__(self, *_): pass
+                async def call(self, tool, args, approved=False):
+                    calls.append((tool, args.get('path'), args.get('new_path')))
+                    return listing if tool == 'inspect_workspace' else {'ok': True, 'path': args.get('path')}
+
+            first = iter(['{"tool":"inspect_workspace","arguments":{}}',
+                          '{"tool":"rename_local_file","arguments":{"path":"a.txt","new_path":"text/a.txt"}}'])
+            def model(messages, *_):
+                return next(first, '{"final":"All done."}')
+            task = AgentRuntime(model, folder, None, 'chat', lambda _: None, broker=Broker(), client_factory=Client)
+            asyncio.run(task.run(TASK))
+            self.assertIn(('rename_local_file', 'b.txt', 'text/b.txt'), calls)
+            self.assertIn(('rename_local_file', 'c.txt', 'text/c.txt'), calls)
+
 
 if __name__ == '__main__':
     unittest.main()

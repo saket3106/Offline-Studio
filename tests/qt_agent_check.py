@@ -82,7 +82,7 @@ try:
  active_title=backend.store.con.execute('SELECT title FROM chats WHERE id=?',(active_chat,)).fetchone()[0]
  js("[...document.querySelectorAll('.history-item')].find(e=>e.textContent.trim()==="+json.dumps(active_title)+").click()")
  check('sidebar_returns_to_agent_conversation',until("[...document.querySelectorAll('.assistant-message')].some(e=>e.textContent.includes('original Juniper notes'))") and backend.current==active_chat)
- submit('DIRECT');check('no_action_answer_visible',until("!document.querySelector('[aria-label=\"Stop generation\"]')&&[...document.querySelectorAll('.assistant-message')].some(e=>e.textContent.includes('No tools were executed'))"))
+ submit('DIRECT');check('no_action_answer_visible',until("!document.querySelector('[aria-label=\"Stop generation\"]')&&[...document.querySelectorAll('.assistant-message')].some(e=>e.textContent.includes('No files were read or changed'))"))
  check('no_action_not_completed',any(row['state']=='ANSWERED' for row in json.loads(window.bridge.getAgentHistory())))
  check('answered_state_hides_cancel',js("!document.querySelector('.agent-current button')"))
  # Simulate a lost acknowledgement after a partial NEW write. Do not replay.

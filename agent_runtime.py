@@ -895,7 +895,7 @@ class AgentRuntime:
         if time.monotonic()>=deadline:raise TimeoutError('Agent time budget exhausted.')
 
     async def run(self,prompt):
-        self.started=time.monotonic();deadline=self.started+self.seconds;failed=set();observations=[];previews=None;history_sources={};format_repairs=0;action_counts={};repeat_nudges=0;coverage_repairs=0;visual_repairs=0;verification_repairs=0;synthesis_repairs=0;test_plan_repairs=0;plan_repairs=0;claim_repairs=0;organize_repairs=0
+        self.started=time.monotonic();deadline=self.started+self.seconds;failed=set();observations=[];previews=None;history_sources={};format_repairs=0;action_counts={};repeat_nudges=0;coverage_repairs=0;visual_repairs=0;verification_repairs=0;synthesis_repairs=0;test_plan_repairs=0;plan_repairs=0;claim_repairs=0;organize_repairs=0;forced_plan=None;proposed_moves=set()
         self.loop=asyncio.get_running_loop();self.async_task=asyncio.current_task()
         try:
             if not isinstance(prompt,str) or not prompt.strip() or len(prompt.encode())>8000:raise ValueError('Use a nonempty agent task under 8 KiB.')
@@ -956,7 +956,8 @@ class AgentRuntime:
                     self.active_client=client
                     for step in range(1,self.max_steps+1):
                         self.step=step;self.check(deadline);self.emit('RUNNING_MODEL','Planning the next local action')
-                        raw=await asyncio.to_thread(self.model,messages,self.cancel_event,deadline)
+                        if forced_plan is not None:raw=canonical(forced_plan);forced_plan=None
+                        else:raw=await asyncio.to_thread(self.model,messages,self.cancel_event,deadline)
                         self.check(deadline)
                         try:plan=parse_plan(raw)
                         except (json.JSONDecodeError,ToolContractError) as exc:
@@ -989,13 +990,19 @@ class AgentRuntime:
                                 messages.append({'role':'user','content':'Runtime guidance: you described steps but performed none of them. Do them now, one tool call at a time (for example create_workspace_directory, then rename_local_file for each file). Risky steps ask the user automatically. Give the final answer only after the work is done, saying what changed.'})
                                 self.emit('VERIFYING','Carrying out the described steps');continue
                             left=unmoved_top_level_files(prompt,observations) if 'rename_local_file' in catalog else []
-                            if left and organize_repairs<3 and self.step<self.max_steps:
+                            folders=[str(o['args'].get('path','')) for o in observations if o['tool']=='create_workspace_directory' and 'error' not in o['result']]
+                            target=likely_folder(left[0],folders,observations) if left else '<folder>'
+                            # Real app 13r: hints named the exact call and were still ignored. After two, the runtime proposes that
+                            # move itself (once per file); it goes through the same approval card as any model-planned rename.
+                            proposable=bool(left) and target!='<folder>' and left[0] not in proposed_moves and organize_repairs>=2
+                            if left and (organize_repairs<3 or proposable) and self.step<self.max_steps:
                                 # Real app 13m: one folder created, then "Now creating docs..." as the final answer.
                                 organize_repairs+=1
                                 messages.append({'role':'assistant','content':canonical(plan)})
                                 # Real app 13o: a general reminder was ignored three times; a concrete next call is followed.
-                                folders=[str(o['args'].get('path','')) for o in observations if o['tool']=='create_workspace_directory' and 'error' not in o['result']]
-                                example=canonical({'tool':'rename_local_file','arguments':{'path':left[0],'new_path':likely_folder(left[0],folders,observations)+'/'+left[0]}})
+                                example=canonical({'tool':'rename_local_file','arguments':{'path':left[0],'new_path':target+'/'+left[0]}})
+                                if proposable:
+                                    proposed_moves.add(left[0]);forced_plan={'tool':'rename_local_file','arguments':{'path':left[0],'new_path':target+'/'+left[0]}}
                                 messages.append({'role':'user','content':'Runtime check: the task is not finished. Still at the top level: '+', '.join(left)+'. '
                                                  +('Folders you created: '+', '.join(folders)+'. ' if folders else 'Create a folder first with create_workspace_directory. ')
                                                  +'Your next reply must be exactly one tool call, for example '+example+' with the right folder. Answer only when every file is moved.'})
@@ -1118,7 +1125,7 @@ class AgentRuntime:
                                     errors=True
                                     self.final='Response incomplete. Missing required IDs: '+', '.join(map(str,completeness.missing_tasks))+'.\n\n'+self.final
                             if errors:self.final='Task is partial. Review incomplete outputs and task activity.\n\n'+self.final
-                            elif not observations:self.final='No tools were executed.\n\n'+self.final
+                            elif not observations:self.final=self.final.rstrip()+'\n\n_No files were read or changed._'
                             final_state='PARTIAL' if errors else 'COMPLETED' if observations else 'ANSWERED'
                             final_summary='Partial answer; review task activity' if errors else 'Task completed' if observations else 'Answer ready; no tool operations performed'
                             break

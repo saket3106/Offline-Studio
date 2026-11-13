@@ -355,7 +355,7 @@ class AgentTests(unittest.TestCase):
                 async def __aexit__(self,*_):pass
             events=[];runtime=AgentRuntime(lambda *_:'{"final":"I cannot inspect those files."}',folder,None,'chat',events.append,client_factory=Client)
             text=asyncio.run(runtime.run('Read two workspace files'))
-            self.assertEqual(runtime.state,'ANSWERED');self.assertIn('No tools were executed',text)
+            self.assertEqual(runtime.state,'ANSWERED');self.assertIn('No files were read or changed',text)
             self.assertEqual(events[-1]['toolCalls'],0)
             self.assertFalse(any(event['state']=='COMPLETED' for event in events))
 
