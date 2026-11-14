@@ -132,7 +132,7 @@ class SafeWebClient:
                 if abandoned.is_set():stream.close();return
                 self.check()
                 connection.sock=stream
-                request_headers={'User-Agent':self.USER_AGENT,'Accept':'text/html, application/json, text/plain;q=0.8','Accept-Encoding':'identity','Connection':'close'}
+                request_headers={'User-Agent':self.USER_AGENT,'Accept':'text/html, application/json, application/pdf;q=0.9, text/plain;q=0.8','Accept-Encoding':'identity','Connection':'close'}
                 if headers:request_headers.update(headers)
                 connection.request('GET',urlunsplit(('','',p.path or '/',p.query,'')),headers=request_headers)
                 response=connection.getresponse();maximum=min(limit or self.max_bytes,self.max_bytes)
@@ -211,12 +211,91 @@ class SafeWebClient:
         if parser and not parser.can_fetch(self.USER_AGENT,url):raise ResearchError('Website robots policy disallows this page.')
 
 
+def _cell_text(parts):
+    return re.sub(r'\s+',' ',' '.join(parts)).strip()
+
+
+def table_lines(rows,caption='',head=None):
+    """A table as 'row label — column: value' lines, so each value stays with its row and column.
+
+    Measured 2026-11-15: the old reader joined cells with spaces, so a 3-column spec table read
+    'Battery 30 kWh 45 kWh' and the second figure lost its variant."""
+    rows=[row for row in rows if any(cell for cell in row)][:200]
+    if not rows:return []
+    width=max(len(row) for row in rows);rows=[row+['']*(width-len(row)) for row in rows]
+    lines=['Table: '+caption] if caption else []
+    if width<=2:
+        return lines+[(f'{row[0]}: {row[1]}' if row[0] and row[1] else row[0] or row[1]) for row in rows]
+    # The first row is the column header when it was written with <th> cells, or its first cell is empty.
+    header=rows[0] if (head if head is not None else rows[0][0]=='') else None
+    for row in rows[1:] if header else rows:
+        values=[(header[i] if header and header[i] else '',row[i]) for i in range(1,width) if row[i]]
+        if not values:
+            if row[0]:lines.append(row[0])
+            continue
+        shown='; '.join(f'{name}: {value}' if name else value for name,value in values)
+        lines.append(f'{row[0]} — {shown}' if row[0] else shown)
+    return lines
+
+
+_LD_TYPES={'product','car','vehicle','motorcycle','individualproduct','productmodel','softwareapplication','mobileapplication',
+           'webapplication','videogame','book','offer','aggregateoffer','motorizedbicycle','busorcoach','drug','dataset'}
+_LD_SKIP={'@context','@id','image','logo','url','sameas','review','aggregaterating','potentialaction','mainentityofpage','publisher','author',
+          'description','breadcrumb','itemlistelement','thumbnailurl','contenturl','embedurl','hasmerchantreturnpolicy','shippingdetails','seller'}
+
+
+def _ld_value(value,depth=0):
+    if depth>3:return ''
+    if isinstance(value,(str,int,float)):return str(value)[:200]
+    if isinstance(value,list):return ', '.join(filter(None,(_ld_value(v,depth+1) for v in value[:6])))
+    if isinstance(value,dict):
+        if 'value' in value or 'minValue' in value:
+            number=value.get('value',' to '.join(str(value[k]) for k in ('minValue','maxValue') if k in value))
+            return f"{number} {value.get('unitText') or value.get('unitCode') or ''}".strip()
+        if 'price' in value or 'lowPrice' in value:
+            price=value.get('price') or ' to '.join(str(value[k]) for k in ('lowPrice','highPrice') if k in value)
+            return f"{value.get('priceCurrency','')} {price}".strip()
+        return value.get('name','') if isinstance(value.get('name',''),str) else ''
+    return ''
+
+
+def jsonld_lines(raw):
+    """Product and specification facts a page publishes as schema.org JSON-LD (scripts were dropped before)."""
+    try:data=json.loads(raw)
+    except (ValueError,TypeError):return []
+    lines=[];stack=[data] if not isinstance(data,list) else list(data)
+    while stack and len(lines)<40:
+        node=stack.pop(0)
+        if isinstance(node,list):stack.extend(node[:20]);continue
+        if not isinstance(node,dict):continue
+        if '@graph' in node:stack.extend(node['@graph'][:20] if isinstance(node['@graph'],list) else []);continue
+        kinds={str(kind).lower() for kind in (node.get('@type') if isinstance(node.get('@type'),list) else [node.get('@type')])}
+        if not kinds&_LD_TYPES:continue
+        name=_ld_value(node.get('name',''))
+        facts=[]
+        for key,value in node.items():
+            if key.lower() in _LD_SKIP or key=='@type' or key=='name':continue
+            if key=='additionalProperty' and isinstance(value,list):
+                facts+=[f"{_ld_value(p.get('name'))}: {_ld_value(p)}" for p in value[:30] if isinstance(p,dict) and p.get('name')]
+                continue
+            if key=='offers':
+                shown=_ld_value(value if not isinstance(value,list) else value[0])
+                if shown:facts.append('price: '+shown)
+                continue
+            shown=_ld_value(value)
+            if shown:facts.append(re.sub(r'(?<=[a-z])(?=[A-Z])',' ',key).lower()+': '+shown)
+        if facts:lines.append(f"Structured data{' for '+name if name else ''}: "+'; '.join(facts[:30]))
+    return lines
+
+
 class PageExtractor(HTMLParser):
     DROP={'script','style','nav','footer','header','form','svg','noscript','template'}
     def __init__(self,url):
         super().__init__(convert_charrefs=True);self.url=url;self.skip=0;self.title=False;self.title_parts=[];self.parts=[];self.images=[];self.published='';self.canonical=url
+        self.tables=[];self.table_count=0;self.ld=None;self.ld_lines=[];self.caption=False
     def handle_starttag(self,tag,attrs):
         attrs=dict(attrs)
+        if tag=='script' and str(attrs.get('type','')).lower()=='application/ld+json' and not self.skip:self.ld=[]
         if tag in self.DROP:self.skip+=1
         if tag=='title':self.title=True
         if tag=='meta':
@@ -229,13 +308,60 @@ class PageExtractor(HTMLParser):
                 candidate=canonical_url(urljoin(self.url,attrs.get('href','')))
                 if urlsplit(candidate).hostname==urlsplit(self.url).hostname:self.canonical=candidate
             except (ValueError,ResearchError):pass
-        if tag in {'p','div','article','section','h1','h2','h3','li','tr','br'} and not self.skip:self.parts.append('\n')
+        if self.skip:return
+        if tag=='table':
+            if self.tables and self.tables[-1]['cell'] is not None:self.tables[-1]['cell'].append(' ')  # nested: its text joins the outer cell
+            self.tables.append({'rows':[],'row':None,'cell':None,'caption':[],'span':1,'th':True,'head':None});return
+        if self.tables:
+            table=self.tables[-1]
+            if tag=='tr':self._end_row(table);table['row']=[];table['th']=True
+            elif tag in {'td','th'}:
+                self._end_cell(table)
+                if table['row'] is None:table['row']=[];table['th']=True
+                if tag=='td':table['th']=False
+                table['cell']=[];table['span']=max(1,min(8,int(attrs.get('colspan') or 1) if str(attrs.get('colspan') or '1').isdigit() else 1))
+            elif tag=='caption':self.caption=True
+            elif tag=='br' and table['cell'] is not None:table['cell'].append(' ')
+            return
+        if tag=='dt':self.parts.append('\n')
+        if tag=='dd':  # "Boot space: 350 litres", the colon joined to its term
+            last=next((i for i in range(len(self.parts)-1,-1,-1) if self.parts[i].strip()),None)
+            if last is not None:self.parts[last]=self.parts[last].rstrip()+':'
+        if tag in {'p','div','article','section','h1','h2','h3','h4','li','tr','br','dl'}:self.parts.append('\n')
+    def _end_cell(self,table):
+        if table['cell'] is not None and table['row'] is not None:table['row'].extend([_cell_text(table['cell'])]*table['span'])
+        table['cell']=None;table['span']=1
+    def _end_row(self,table):
+        self._end_cell(table)
+        if table['row']:
+            if not table['rows']:table['head']=table['th']
+            table['rows'].append(table['row'])
+        table['row']=None
     def handle_endtag(self,tag):
+        if tag=='script' and self.ld is not None:
+            self.ld_lines+=jsonld_lines(''.join(self.ld)[:200_000]);self.ld=None
         if tag in self.DROP:self.skip=max(0,self.skip-1)
         if tag=='title':self.title=False
+        if self.skip or not self.tables:return
+        table=self.tables[-1]
+        if tag in {'td','th'}:self._end_cell(table)
+        elif tag=='tr':self._end_row(table)
+        elif tag=='caption':self.caption=False
+        elif tag=='table':
+            self._end_row(table);self.tables.pop()
+            lines=table_lines(table['rows'],_cell_text(table['caption']),table['head'])
+            if self.tables and self.tables[-1]['cell'] is not None:self.tables[-1]['cell'].append(' '.join(lines))
+            else:
+                self.table_count+=1;self.parts.append('\n'+'\n'.join(lines)+'\n')
     def handle_data(self,data):
+        if self.ld is not None:self.ld.append(data);return
         if self.title:self.title_parts.append(data)
-        elif not self.skip:self.parts.append(data)
+        elif self.skip:return
+        elif self.tables:
+            table=self.tables[-1]
+            if self.caption:table['caption'].append(data)
+            elif table['cell'] is not None:table['cell'].append(data)
+        else:self.parts.append(data)
     def add_image(self,path,alt):
         if not path or len(self.images)>=16:return
         try:url=canonical_url(urljoin(self.url,path))
@@ -243,17 +369,49 @@ class PageExtractor(HTMLParser):
         if url not in {r['url'] for r in self.images}:self.images.append({'url':url,'alt':str(alt)[:300],'sourceUrl':self.url,'license':'Not established; inspect the source before reuse.'})
 
 
+def pdf_text(body,max_pages=40):
+    """Text and tables of a PDF (brochures, spec sheets, official reports), page by page, with PyMuPDF."""
+    import pymupdf as fitz
+    lines=[];tables=0
+    with fitz.open(stream=body,filetype='pdf') as document:
+        title=(document.metadata or {}).get('title','')
+        for number,page in enumerate(document,1):
+            if number>max_pages:break
+            lines.append(f'[Page {number}]')
+            try:
+                found=page.find_tables()
+                for table in found.tables[:8]:
+                    rows=[[re.sub(r'\s+',' ',str(cell or '')).strip() for cell in row] for row in table.extract()]
+                    header=getattr(table,'header',None)  # PyMuPDF says whether the first row is the column header
+                    lines+=table_lines(rows,head=bool(header is not None and not getattr(header,'external',True)));tables+=1
+            except Exception:pass
+            lines.append(page.get_text('text'))
+    return '\n'.join(lines),title,tables
+
+
 def extract_page(result):
     content_type=result['headers'].get('content-type','').lower()
+    method='text'
+    if 'application/pdf' in content_type or result['body'][:5]==b'%PDF-':
+        try:text,pdf_title,tables=pdf_text(result['body'])
+        except Exception as exc:raise ResearchError('The PDF could not be read: '+str(exc)[:120])
+        text=re.sub(r'[^\S\n]+',' ',text);text=re.sub(r'\n\s*\n+','\n',text).strip()[:150_000]
+        if len(text)<80:raise ResearchError('The PDF has no readable text (it may be scanned images).')
+        return {'url':result['url'],'canonicalUrl':result['url'],'title':(pdf_title or urlsplit(result['url']).path.rsplit('/',1)[-1] or urlsplit(result['url']).hostname)[:240],
+                'domain':urlsplit(result['url']).hostname,'published':'','retrievedAt':time.time(),'text':text,'contentFingerprint':hashlib.sha256(text.encode()).hexdigest(),
+                'responseFingerprint':result['sha256'],'fetchStatus':'FETCHED','sourceType':'pdf','images':[],'extraction':{'method':'pdf','tables':tables,'structured':0}}
     if not any(kind in content_type for kind in ['html','text/plain','application/json']):raise ResearchError('This source is not a supported text page.')
     raw=result['body'].decode('utf-8','replace');parser=PageExtractor(result['url'])
-    if 'html' in content_type:parser.feed(raw);text=' '.join(parser.parts)
+    if 'html' in content_type:
+        parser.feed(raw);parser.close();method='html'
+        # Product facts published as JSON-LD lead the page text (they name the exact model and its offer price).
+        text='\n'.join(parser.ld_lines)+'\n'+' '.join(parser.parts)
     elif 'json' in content_type:text=json.dumps(json.loads(raw),ensure_ascii=False)
     else:text=raw
     text=re.sub(r'[^\S\n]+',' ',text);text=re.sub(r'\n\s*\n+','\n',text).strip()[:150_000]
     if len(text)<80:raise ResearchError('The page has insufficient readable content; it may require browser rendering.')
     title=' '.join(parser.title_parts).strip()[:240] or urlsplit(result['url']).hostname
-    return {'url':result['url'],'canonicalUrl':parser.canonical,'title':title,'domain':urlsplit(result['url']).hostname,'published':parser.published,'retrievedAt':time.time(),'text':text,'contentFingerprint':hashlib.sha256(text.encode()).hexdigest(),'responseFingerprint':result['sha256'],'fetchStatus':'FETCHED','sourceType':'webpage','images':parser.images}
+    return {'url':result['url'],'canonicalUrl':parser.canonical,'title':title,'domain':urlsplit(result['url']).hostname,'published':parser.published,'retrievedAt':time.time(),'text':text,'contentFingerprint':hashlib.sha256(text.encode()).hexdigest(),'responseFingerprint':result['sha256'],'fetchStatus':'FETCHED','sourceType':'webpage','images':parser.images,'extraction':{'method':method,'tables':parser.table_count,'structured':len(parser.ld_lines)}}
 
 
 _DDG_PAUSED_UNTIL=[0.0]
