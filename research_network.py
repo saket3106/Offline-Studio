@@ -267,6 +267,60 @@ _FIXED_ZONES={'Asia/Kolkata':330,'Asia/Calcutta':330,'Asia/Colombo':330,'Asia/Ka
 # Questions whose answer changes over time also get a news search in the 'web' composite.
 FRESH=re.compile(r'\b(?:latest|news|today|tonight|right now|nowadays|these days|as of now|yesterday|tomorrow|this (?:week|month|year)|current(?:ly)?|recent(?:ly)?|update[sd]?|price[sd]?|cost|rate|score|won|wins?|winner|results?|election|launch(?:ed|es)?|released?|announced?|stock|weather|match|20(?:2[4-9]|[3-9]\d))\b',re.I)
 
+_INFOBOX_SKIP={'name','logo','logo_size','image','image_size','alt','caption','colors','colours','website','hac','type','module','embed','signature','map','pushpin_map','coordinates'}
+_UNITS={'in':'inches','mm':'mm','cm':'cm','g':'g','kg':'kg','oz':'oz','lb':'lb','km':'km','mi':'miles','m':'m','ft':'ft','km2':'km2','sqmi':'sq mi','kmh':'km/h','mph':'mph'}
+_LIST_TEMPLATES={'ubl','unbulleted list','plainlist','flatlist','hlist','nowrap','nobr','small','br separated entries','bulleted list','enum','abbr','lang'}
+
+
+def _template(match):
+    parts=[part.strip() for part in match.group(1).split('|')];name=parts[0].casefold().strip()
+    args=[part for part in parts[1:] if '=' not in part.split(' ')[0] and not re.match(r'^\w+\s*=',part)]
+    if name=='convert' and len(args)>=2:return f"{args[0].replace('xx',' x ')} {_UNITS.get(args[1],args[1])}"
+    if name in {'nbsp','spaces'}:return ' '
+    if name in {'br','-'}:return '; '
+    if name.startswith(('start date','end date','birth date','death date','film date')):return '-'.join(arg for arg in args[:3] if arg.isdigit())
+    if name in _LIST_TEMPLATES or name.startswith('plainlist'):return '; '.join(arg.lstrip('* ').strip() for arg in args if arg.strip())
+    if name in {'resx'} and len(args)>=2:return f'{args[0]}x{args[1]}'
+    if name in {'f/'}:return 'f/'
+    if name in {'us$','usd'} and args:return 'US$'+args[0]
+    if name in {'inrconvert','inr'} and args:return '₹'+args[0]
+    return ''
+
+
+def infobox_text(wikitext,limit=3600):
+    """'Key: value' lines from the first {{Infobox ...}} of a Wikipedia article's lead wikitext.
+
+    Plain-text extracts drop the infobox, where Wikipedia keeps a product's battery, weight, display and dates."""
+    text=str(wikitext or '');start=re.search(r'\{\{\s*infobox',text,re.I)
+    if not start:return ''
+    depth=0;end=None;index=start.start()
+    while index<len(text)-1:
+        pair=text[index:index+2]
+        if pair=='{{':depth+=1;index+=2;continue
+        if pair=='}}':
+            depth-=1;index+=2
+            if depth==0:end=index;break
+            continue
+        index+=1
+    if end is None:return ''
+    body=text[start.start()+2:end-2]
+    body=re.sub(r'<ref[^>/]*/>|<ref[^>]*>.*?</ref>','',body,flags=re.S|re.I)
+    body=re.sub(r'<!--.*?-->','',body,flags=re.S)
+    body=re.sub(r'\[\[(?:[^|\]]*\|)?([^\]]*)\]\]',r'\1',body)
+    body=re.sub(r'\[https?://\S+\s+([^\]]*)\]',r'\1',body)
+    for _ in range(8):
+        body,count=re.subn(r'\{\{([^{}]*)\}\}',_template,body)
+        if not count:break
+    body=re.sub(r'<br\s*/?>',';',body,flags=re.I);body=re.sub(r'<[^>]+>','',body)
+    body=body.replace("'''",'').replace("''",'').replace('&nbsp;',' ')
+    lines=[]
+    for param in re.split(r'\n\s*\|',body)[1:]:
+        key,_,value=param.partition('=');key=key.strip().casefold()
+        value=re.sub(r'\s*;\s*(?:;\s*)*','; ',re.sub(r'\s+',' ',value)).strip(' ;|')
+        if not value or key in _INFOBOX_SKIP or not re.match(r'^[a-z][a-z0-9_ ]*$',key):continue
+        lines.append(f"{key.replace('_',' ').capitalize()}: {value[:300]}.")
+    return '\n'.join(lines)[:limit]
+
 
 class SearchProviders:
     """Documented search APIs through the same bounded public network client.
@@ -287,7 +341,7 @@ class SearchProviders:
         'brave':{'breadth':'Brave internet-wide search API; user-controlled subscription/quota','web':True,'images':True,'keyRequired':True},
     }
     def __init__(self,client,settings,secret=''):
-        self.client=client;self.settings=settings;self.secret=secret;self.query_count=0;self.reference_query_count=0;self.last_meta={};self.responses=[]
+        self.client=client;self.settings=settings;self.secret=secret;self.query_count=0;self.reference_query_count=0;self.last_meta={};self.responses=[];self._budget_lock=threading.Lock()
         self.query_budget=max(1,min(4,int(settings.get('research_max_queries',2))));self.reference_budget=1
         # One query to each of the composite's engines (web results, news, encyclopedia).
         if settings.get('research_provider')=='web':self.query_budget=max(self.query_budget,3)
@@ -321,8 +375,9 @@ class SearchProviders:
             if self.reference_query_count>=self.reference_budget:raise ResearchError('Configured visual reference query budget exhausted.')
             self.client.check();self.reference_query_count+=1
         else:
-            if self.query_count>=self.query_budget:raise ResearchError('Configured discovery query budget exhausted.')
-            self.client.check();self.query_count+=1
+            with self._budget_lock:  # searches run in parallel threads (2026-11-14)
+                if self.query_count>=self.query_budget:raise ResearchError('Configured discovery query budget exhausted.')
+                self.client.check();self.query_count+=1
         return self._json(url,headers)
     def search(self,query,images=False,page=1,limit=8,engines=None):
         self.client.check();provider=self.settings.get('research_provider','none');query=str(query).strip()[:400]
@@ -533,7 +588,9 @@ class SearchProviders:
         if provider=='wikimedia':
             ident=int(row.get('metadataId','0'))
             if ident<=0:raise ResearchError('Invalid discovered Wikipedia page identity.')
-            params={'action':'query','prop':'extracts|info|revisions|extlinks','pageids':ident,'explaintext':1,'exchars':1200,'inprop':'url','rvprop':'timestamp|ids','ellimit':30,'format':'json','formatversion':2,'maxlag':5}
+            # Whole article plus the lead section's infobox (2026-11-14: 'exchars':1200 gave the model only the intro,
+            # so the iPhone 16 / Pixel 9 articles yielded no battery, weight or price for a comparison).
+            params={'action':'query','prop':'extracts|info|revisions|extlinks','pageids':ident,'explaintext':1,'inprop':'url','rvprop':'timestamp|ids|content','rvslots':'main','rvsection':0,'ellimit':30,'format':'json','formatversion':2,'maxlag':5}
             data,response=self._json('https://en.wikipedia.org/w/api.php?'+urlencode(params));pages=data.get('query',{}).get('pages',[])
             if not pages or pages[0].get('missing'):raise ResearchError('Discovered Wikipedia article no longer exists.')
             page=pages[0];text=str(page.get('extract','')).strip();url=self.checked_url(page.get('canonicalurl') or page.get('fullurl') or row['url'])
@@ -541,6 +598,8 @@ class SearchProviders:
             if urlsplit(url).hostname!='en.wikipedia.org':raise ResearchError('Wikipedia canonical host changed.')
             if len(text)<80:raise ResearchError('Discovered article has insufficient readable extract.')
             revisions=page.get('revisions') or [{}]
+            facts=infobox_text(((revisions[0].get('slots') or {}).get('main') or {}).get('content',''))
+            if facts:text='Key facts (Wikipedia infobox):\n'+facts+'\n\n'+text
             external=[]
             for link in page.get('extlinks',[])[:30]:
                 try:external.append(self.checked_url(link.get('url') or link.get('*','')))

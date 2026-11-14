@@ -52,6 +52,17 @@ class SpecTests(unittest.TestCase):
     def test_no_specs_no_change(self):
         self.assertEqual(correct_comparison_table("| a | b |\n|---|---|\n| 1 | 2 |", {}), ("| a | b |\n|---|---|\n| 1 | 2 |", []))
 
+    def test_body_size_and_panorama_are_not_specs(self):
+        """Real app 20261114l: Apple's spec page gave Display 5.81 (the height) and camera 63 MP (panorama)."""
+        from intelligence_engine import page_specs
+        text = ("Size and Weight Width: 2.82 inches (71.6 mm) Height: 5.81 inches (147.6 mm) Depth: 0.31 inch (7.80 mm) "
+                "Weight: 6.00 ounces (170 grams) Display Super Retina XDR display 6.1‑inch (diagonal) all-screen OLED. "
+                "48MP Fusion camera. Panorama (up to 63MP)")
+        specs = page_specs(text)
+        self.assertEqual(specs["Display"], ("6.1", "inches"))
+        self.assertEqual(specs["Main camera"], ("48", "MP"))
+        self.assertEqual(specs["Weight"], ("170", "g"))
+
 
 if __name__ == "__main__":
     unittest.main()
