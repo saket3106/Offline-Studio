@@ -12,15 +12,13 @@ Real-app runs: battery_u_* = 15b (before), battery_v_* = 15c (after; heldout5 ne
 n_ctx_slot = 4096 confirmed in UserData\logs\llama-server.log on 15b (VERIFIED-REAL). Install: after the app exits, wait 8 s more or the exe copy hits WinError 32.
 Owner autonomy rule: "Ask for risky only" (DECISIONS 2026-11-13). Commits carry no Claude attribution.
 
-## STATE 2026-11-15 04:30 (single session; frontend side session stopped by owner)
-Installed: Route-20261115g (prior 15f; backup pre-Route-20261115g, 694 chats). Next build: --prior Route-20261115g.
-15g contains 3555cd7 (no citation chips), 6a437b6 (search speed) and the frontend makeover commits 532d8ed
-(Projects/Documents) + b5584b2 (shell: compact top bar, Recents, home starters, Ctrl+/ shortcuts dialog, bookmarks
-reachable, read-aloud in + menu). VERIFIED-MOCK on :5179, light+dark. Audit items left: C16 (five model sections in
-Settings), P17 (Assistant orb) - see side-session notes ui-makeover-audit-20261115.md.
-Research measured with scratchpad probe_research.py: 5.5-12 s vs 40-59 s on 15f. Real-app battery: battery_g (heldout5).
-Known table issues on 15f: MG ZS EV battery cell picks other MG models (42/51.4 kWh); Creta price cell mixes a Tata
-Sierra figure; XPS 13 cells from old-generation pages.
+## STATE 2026-11-15 05:30 (single session)
+Installed: Route-20261115h (prior 15g; backup pre-Route-20261115h, 699 chats). Next build: --prior Route-20261115h.
+15h adds 2c60451 (comparison-table accuracy: rival models/strips, guesses, stale pages, on-road and foreign prices,
+secondary lenses, figure-only cells, 1% agreement). 15g had the speed work, no citation chips and the frontend makeover
+(532d8ed, b5584b2; audit items left: C16 Settings model sections, P17 Assistant orb).
+Real-app timing on 15g: web comparisons 26-34 s (66-75 s on 15f). Real-app battery for 15h: battery_h (set_h.txt).
+Remaining table issues seen in probes: laptop "Battery life" rarely found; some prices show two listings without labels.
 
 ## NEXT STEP (exact, executable)
 Search engine: local SearXNG (owner approved 2026-11-15) in WSL distro OfflineStudio-Search (SearchEngine\wsl), on
