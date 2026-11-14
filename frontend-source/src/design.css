@@ -234,3 +234,9 @@ h1, h2, h3, .chat-greeting { letter-spacing: -0.02em; }
 button.auto-read-toggle:focus-visible { outline: 2px solid var(--border-focus); outline-offset: 2px; }
 .settings-search:focus-within { border-color: var(--border-focus); box-shadow: 0 0 0 3px var(--accent-soft); }
 @media (prefers-reduced-motion: reduce) { .skip-link { transition: none; } }
+/* Tables keep whole words: .markdown's overflow-wrap:anywhere let columns shrink to one letter ("FEATU RE",
+   "Batter y", real app 20261114o). Cells wrap between words; .table-scroll scrolls wide tables. */
+.markdown th, .markdown td { overflow-wrap: normal; word-break: normal; hyphens: manual; min-width: 7ch; vertical-align: top; }
+.markdown th { white-space: nowrap; }
+.markdown td a { overflow-wrap: anywhere; }
+.markdown td:first-child { font-weight: 600; }
