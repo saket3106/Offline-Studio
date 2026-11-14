@@ -61,8 +61,9 @@ class CitationTests(unittest.TestCase):
 
     def test_a_dropped_digit_still_cites_and_raw_ids_never_show(self):
         ident, packet = self.packet()
-        text, *_ = finalize_citations("The mission won an award [K446ddf7a92f2464]. Also [K999999999999].", packet)
-        self.assertIn("[[1]](https://x.example/a", text)
+        text, check = finalize_citations("The mission won an award [K446ddf7a92f2464]. Also [K999999999999].", packet)
+        self.assertEqual(check["citedSourceIds"], [ident])
+        self.assertEqual(text, "The mission won an award. Also.")
         self.assertNotIn("K446ddf7a92f2464]", text)
         self.assertNotIn("K999999999999", text)
         self.assertNotIn("|", text)

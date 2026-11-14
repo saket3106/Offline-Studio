@@ -695,6 +695,13 @@ def finalize_citations(text,packet):
     # An unknown "—" cell cites nothing (real app 20261114z3: "— [2]" in four MG ZS EV cells).
     text='\n'.join(re.sub(r'(?<=\|)\s*—(?:\s*\[\[\d+\]\]\([^)\s]*(?:\s+"[^"]*")?\))+\s*(?=\|)',' — ',line) if line.lstrip().startswith('|') else line for line in text.split('\n'))
     text=sanitize_table_units(text)
+    # The numbered chips are not shown (owner, 2026-11-15: a number after every sentence and table cell looked
+    # cluttered). Each citation was checked above and its result is kept in the packet; the Sources panel under
+    # the answer lists the pages. Pairs the model joined ("[2] vs [3]", "[3] and [2]") go with them.
+    chip_link=r'\[\[\d+\]\]\([^)\s]*(?:\s+"[^"]*")?\)'
+    shown=text
+    text=re.sub(r'[ \t]*'+chip_link+r'(?:[ \t]*(?:vs\.?|and|&|,|;)?[ \t]*'+chip_link+r')*','',text)
+    if text!=shown:text=re.sub(r'(?<=\S)[ \t]{2,}(?=\|)',' ',re.sub(r'[ \t]+([.,;:!?)])',r'\1',re.sub(r'\([ \t]*\)','',text)))
     review=any(row['requiresReview'] for row in claims)
     return text,{'citedSourceIds':sorted(used),'unverifiedCitationIds':unknown,'claimAssociations':claims,'claimSupportRequiresReview':review,'status':'PARTIAL' if review or unknown or (sources and not used) else 'PASS'}
 
@@ -928,6 +935,7 @@ class IntelligenceEngine:
                             'excerpt':excerpt,'fetchStatus':'SEARCH_RESULT_SNIPPET','provider':row.get('provider',''),'published':row.get('published',''),'retrievedAt':time.time(),
                             'contentFingerprint':hashlib.sha256(excerpt.encode()).hexdigest(),'scope':'search result summary; page not read','license':'Not established; source attribution is not a redistribution license.'})
                 timings['research']=round(time.monotonic()-started,1)
+                if provider:packet['searchTrace']=list(getattr(provider,'trace',[]))[:60]
                 packet['networkRequests']=client.requests
                 if not packet['sources']:raise ResearchError('; '.join(packet['errors']) or 'No readable sources were found. Configure a provider or supply public source URLs.')
             unique={source['id']:source for source in packet['sources']};packet['sources']=balance_by_item(comparison_items(query),subject_first(query,list(unique.values())))[:16 if depth=='deep' else 10]

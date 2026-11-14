@@ -194,13 +194,13 @@ class SearchBudgetTests(unittest.TestCase):
         text, _ = finalize_citations("Users can withdraw consent [General Knowledge].", {"sources": [], "contextSourceIds": []})
         self.assertEqual(text.strip(), "Users can withdraw consent.")
 
-    def test_source_labels_become_chips(self):
+    def test_source_labels_are_checked_and_not_shown(self):
         from intelligence_engine import finalize_citations
         source = {"id": "K1", "title": "Nexon EV safety", "url": "https://example.com/nexon", "text": "5-star BNCAP safety rating"}
         packet = {"sources": [{"id": "K0", "title": "x", "url": "https://example.com/x"}, source], "contextSourceIds": ["K0", "K1"]}
-        text, _ = finalize_citations("| Safety | 5-star BNCAP [Source 2] | — [Source 9] |", packet)
-        self.assertIn("[[2]](https://example.com/nexon", text)
-        self.assertNotIn("[Source", text)
+        text, check = finalize_citations("| Safety | 5-star BNCAP [Source 2] | — [Source 9] |", packet)
+        self.assertEqual(check["citedSourceIds"], ["K1"])
+        self.assertEqual(text, "| Safety | 5-star BNCAP | — |")
 
 
 class EvidenceFocusTests(unittest.TestCase):
@@ -422,13 +422,13 @@ class TableHygieneTests(unittest.TestCase):
         self.assertIn("| Top speed | 90 km/h | — |", fixed)
         self.assertIn("| Display refresh rate | 120 Hz | 60 Hz |", fixed)
 
-    def test_dash_cells_cite_nothing_and_parenthesised_urls_stay_links(self):
+    def test_dash_cells_cite_nothing_and_cell_citations_are_not_shown(self):
         from intelligence_engine import finalize_citations
         source = {"id": "K1", "title": "MG ZS (crossover)", "url": "https://en.wikipedia.org/wiki/MG_ZS_(crossover)", "text": "range of 461 km"}
         packet = {"sources": [source], "contextSourceIds": ["K1"]}
-        text, _ = finalize_citations("| Range | 461 km [1] |" + NL + "| Price | — [1] |", packet)
-        self.assertIn("MG_ZS_%28crossover%29", text)
-        self.assertIn("| Price | — |", text)
+        text, check = finalize_citations("| Range | 461 km [1] |" + NL + "| Price | — [1] |", packet)
+        self.assertEqual(text, "| Range | 461 km |" + NL + "| Price | — |")
+        self.assertEqual(check["citedSourceIds"], ["K1"])
 
     def test_sibling_model_and_old_year_prices_are_not_the_items(self):
         from intelligence_engine import page_prices

@@ -57,7 +57,7 @@ class Fixture(unittest.TestCase):
         with self.assertRaisesRegex(ResearchError,'No search provider configured'):IntelligenceEngine(self.ws,{'intelligence_mode':'web'},client_factory=FakeClient).prepare('latest Orchid specifications',grant=NetworkGrant.issue('test','latest Orchid specifications'))
         self.assertEqual('FAILED',self.k.research()[0]['state']);self.assertEqual([],FakeClient.calls)
     def test_citation_allowlist_unknown_and_missing(self):
-        engine,p=self.research();ident=p['sources'][0]['id'];answer,p=engine.complete(p,'Seventeen days ['+ident+'].');self.assertIn('https://example.org/orchid',answer);self.assertEqual(1,p['counts']['cited']);self.assertEqual('PASS',p['citationValidation']['status'])
+        engine,p=self.research();ident=p['sources'][0]['id'];answer,p=engine.complete(p,'Seventeen days ['+ident+'].');self.assertEqual('Seventeen days.',answer.strip());self.assertEqual(1,p['counts']['cited']);self.assertEqual('PASS',p['citationValidation']['status'])
         answer,v=finalize_citations('Wrong [K0000000000000000] [fake](https://evil.example/)',p);self.assertEqual('PARTIAL',v['status']);self.assertNotIn('https://evil',answer)
         self.assertEqual('PARTIAL',finalize_citations('No citations.',p)[1]['status'])
     def test_memory_is_persistent_versioned_and_never_authority(self):
