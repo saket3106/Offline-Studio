@@ -1639,6 +1639,12 @@ def fact_attribute(label, value):
                 continue
             if name == "DC fast charging" and _slow_charge(value):
                 name = "AC charging"  # "Fast charging: 0-100% in 9 h with a 7.2 kW charger" is a home (AC) charge
+            # "6.1 vs 6.3 inches" is a head-to-head row of other models; "₹1.09/km" is a running cost; gross and
+            # payload weights are not the vehicle's weight (real app 20261115d).
+            if re.search(r"\bvs\.?\b|\bversus\b", value, re.I) or name == "Price" and re.search(r"/\s*(?:km|month|kwh|charge)\b", value, re.I):
+                return ""
+            if name == "Weight" and re.search(r"\b(?:gross|payload|load|carrying|towing)\b", label, re.I):
+                return ""
             return name if _plausible(name, value) else ""
     return ""
 
@@ -1738,6 +1744,8 @@ def page_facts(text, items=(), page_item=""):
                 owner = named(column) or named(label) or page_item
                 if attribute and owner:
                     variant = "" if named(column) else column.strip()
+                    if re.search(r"\b(?:information|specifications?|overview|features|details|transmission|dimensions|performance|key specs?|summary)\b", variant, re.I):
+                        variant = ""  # a section heading used as a column header is not a version of the item
                     facts.append({"item": owner, "attribute": attribute, "value": _fact_value(value, attribute), "variant": variant[:60], "evidence": line[:200]})
         else:
             value = match.group(3)
@@ -1864,7 +1872,7 @@ def build_fact_table(items, sources, wanted):
             if conflict:
                 # Equally backed figures are shown side by side, never one picked silently.
                 values = [group for groups_ in by_variant.values() for group in groups_]
-                table.setdefault(item, {})[attribute] = {"status": "conflict", "values": values[:3], "others": []}
+                table.setdefault(item, {})[attribute] = {"status": "conflict", "values": values[:2], "others": []}
             else:
                 values, others = [], []
                 for group in by_variant.values():
@@ -1873,7 +1881,8 @@ def build_fact_table(items, sources, wanted):
                     for extra in group[1:]:
                         # the same page's other version is shown with it; a lone minority page is "another source"
                         (values if set(extra["sources"]) & set(lead["sources"]) or not single(extra) else others).append(extra)
-                table.setdefault(item, {})[attribute] = {"status": "ok", "values": values[:3], "others": others[:1]}
+                # Two figures per cell at most: a cell listing every trim (four prices) was unreadable (real app 20261115d).
+                table.setdefault(item, {})[attribute] = {"status": "ok", "values": values[:2], "others": others[:1]}
     return table
 
 

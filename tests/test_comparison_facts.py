@@ -53,6 +53,16 @@ class FactCleaningTests(unittest.TestCase):
         self.assertEqual(ie.fact_attribute('Price', '₹0'), '')
         self.assertEqual(ie.fact_attribute('Battery', '9 mAh'), '')
 
+    def test_head_to_head_running_cost_and_payload_values_are_skipped(self):
+        self.assertEqual(ie.fact_attribute('Display', '6.1 inches vs 6.3 inches'), '')
+        self.assertEqual(ie.fact_attribute('Price', '₹1.10/km'), '')
+        self.assertEqual(ie.fact_attribute('Gross vehicle weight', '380 kg'), '')
+        self.assertEqual(ie.fact_attribute('Kerb weight', '190 kg'), 'Weight')
+
+    def test_section_heading_columns_are_not_variants(self):
+        facts = ie.page_facts('Price — Basic Information: ₹20,00,000', ITEMS, 'Volta EV')
+        self.assertEqual([(f['value'], f['variant']) for f in facts], [('₹20,00,000', '')])
+
     def test_values_lose_shop_text_repeats_and_long_detail(self):
         self.assertEqual(ie._fact_value('₹ 1,20,000 Get Offers', 'Price'), '₹ 1,20,000')
         self.assertEqual(ie._fact_value('Volta Volta X1 chip', 'Processor'), 'Volta X1 chip')
