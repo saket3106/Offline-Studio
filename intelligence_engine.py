@@ -162,6 +162,9 @@ def comparison_items(text):
     patterns=(r"\b(?:compare|comparing|comparison\s+(?:of|between))\s+(?:the\s+)?(.+?)\s+(?:and|with|to|vs\.?|versus|against)\s+(?:the\s+)?(.+?)"+_ITEM_END,
               r"\bdifferences?\s+between\s+(?:the\s+)?(.+?)\s+and\s+(?:the\s+)?(.+?)"+_ITEM_END,
               r"(?:^|\bis\s+(?:the\s+)?|\bshould\s+i\s+(?:buy|get|choose|pick)\s+(?:the\s+)?)([A-Za-z0-9][\w .+#-]*?)\s+(?:vs\.?|versus|or)\s+(?:the\s+)?(.+?)"+_ITEM_END)
+    # "compare battery and price of A and B": the aspects' "and" is not the one between the items
+    value=re.sub(r"\b(compare|comparing|comparison\s+of)\s+(?:the\s+)?((?:[\w&-]+[\s,]+){1,6}?)of\s+",
+                 lambda m:m.group(1)+' ' if all(w.casefold() in _ASPECT_WORDS_OF for w in re.findall(r"[\w&-]+",m.group(2))) else m.group(0),value,count=1,flags=re.I)
     for index,pattern in enumerate(patterns):
         match=re.search(pattern,value,re.I)
         if not match:continue
@@ -169,9 +172,23 @@ def comparison_items(text):
         first=[part for part in re.split(r'\s*,\s*',match.group(1).strip()) if part]
         items=[re.sub(r"^(?:the|a|an)\s+|\s+(?:phones?|models?)$",'',item.strip(" .'\""),flags=re.I) for item in first+[match.group(2)]]
         items=[_ITEM_CATEGORY.sub('',_ITEM_TOPIC.sub('',item)).strip() or item for item in items]
+        items=[_aspect_prefix(item) for item in items]
         items=[item for item in items if item and len(item.split())<=6 and not re.fullmatch(r'(?:it|them|this|that|these|those|others?)',item,re.I)]
         if 2<=len(items)<=3 and len({item.casefold() for item in items})==len(items):return items
     return []
+
+
+_ASPECT_WORDS_OF={'battery','batteries','price','prices','pricing','cost','costs','camera','cameras','range','specs','specifications','features',
+                  'performance','display','displays','screen','mileage','safety','charging','size','weight','storage','ram','processor','design',
+                  'interest','rates','rate','fees','returns','engine','power','speed','warranty','and','the','overall','key','main','&'}
+
+
+def _aspect_prefix(item):
+    """"battery and price of Volta EV" -> "Volta EV" (the aspects asked about are not part of the item's name)."""
+    match=re.match(r"^((?:[\w&-]+[\s,]+){1,6}?)of\s+(?:the\s+)?(.+)$",item,re.I)
+    if match and all(word.casefold() in _ASPECT_WORDS_OF for word in re.findall(r"[\w&-]+",match.group(1))):
+        return match.group(2).strip()
+    return item
 
 
 def comparison_suffix(text):
@@ -732,8 +749,8 @@ class IntelligenceEngine:
                 if not grant or not grant.allowed:raise PermissionError('Internet permission is required for this request. Choose Offline or approve the displayed query.')
                 expected=hashlib.sha256(str(query).encode()).hexdigest()
                 if grant.query_digest!=expected:raise PermissionError('Network approval does not match this exact request.')
-                client=self.client_factory(grant,cancel,deadline=time.monotonic()+cfg['research_timeout'],max_requests=cfg['research_max_pages']*3+cfg['research_max_queries']+4)
-                urls=requested_urls(query);discovered=[];provider=None
+                client=self.client_factory(grant,cancel,deadline=time.monotonic()+cfg['research_timeout'],max_requests=cfg['research_max_pages']*3+cfg['research_max_queries']+4+3*int(cfg.get('research_gap_pages',4))+int(cfg.get('research_gap_searches',3)))
+                urls=requested_urls(query);discovered=[];provider=None;urls_given=bool(urls)
                 if not urls:
                     if cfg['research_provider']=='none':raise ResearchError('No search provider configured. Open Intelligence settings, or include public source URLs for direct research.')
                     base=compact_query(query)
@@ -807,27 +824,60 @@ class IntelligenceEngine:
                     for url,future in futures:
                         try:outcomes.append((url,future.result(),None))
                         except Exception as exc:outcomes.append((url,None,exc))
+                def analyze(page):
+                    packet['counts']['fetched']+=1
+                    words=set(tokens(query));paragraphs=page_blocks(page['text'])
+                    ranked=sorted(enumerate(paragraphs),key=lambda item:len(words.intersection(tokens(item[1]))),reverse=True)[:5]
+                    excerpt='\n'.join(value for _,value in sorted(ranked))[:2400] or page['text'][:2400]
+                    if depth=='deep':
+                        named=own_article(query,page)  # the subject's own article gets more room and ranks facts, not its name
+                        excerpt=fact_notes(page['text'],query,2000 if named else 1400,page.get('title','') if named else '') or excerpt
+                    source={k:v for k,v in page.items() if k!='text'};source.update(id='K'+hashlib.sha256((page['url']+page['contentFingerprint']).encode()).hexdigest()[:16],excerpt=excerpt,license='Not established; source attribution is not a redistribution license.')
+                    if older_model(source):source['excerpt']='(This page is about an older model generation; its figures may not be the current model\'s.) '+source['excerpt']
+                    if compared:
+                        own=source_item(compared,source)
+                        source.update(specs=page_specs(page['text'],compared),prices=page_prices(page['text'],compared,own))
+                        # Labelled values from spec tables, spec lists and schema.org data, each tied to one item (2026-11-15).
+                        source['facts']=page_facts(page['text'],compared,own)
+                    packet['sources'].append(source);packet['counts']['analyzed']+=1;event('ANALYZED',page['title'])
+                compared=comparison_items(query)
                 read=0
                 for url,page,failure in outcomes:
                     if read>=cfg['research_max_pages']:break
                     try:
                         if failure:raise failure
-                        packet['counts']['fetched']+=1
-                        words=set(tokens(query));paragraphs=page_blocks(page['text'])
-                        ranked=sorted(enumerate(paragraphs),key=lambda item:len(words.intersection(tokens(item[1]))),reverse=True)[:5]
-                        excerpt='\n'.join(value for _,value in sorted(ranked))[:2400] or page['text'][:2400]
-                        if depth=='deep':
-                            named=own_article(query,page)  # the subject's own article gets more room and ranks facts, not its name
-                            excerpt=fact_notes(page['text'],query,2000 if named else 1400,page.get('title','') if named else '') or excerpt
-                        source={k:v for k,v in page.items() if k!='text'};source.update(id='K'+hashlib.sha256((page['url']+page['contentFingerprint']).encode()).hexdigest()[:16],excerpt=excerpt,license='Not established; source attribution is not a redistribution license.')
-                        if older_model(source):source['excerpt']='(This page is about an older model generation; its figures may not be the current model\'s.) '+source['excerpt']
-                        if comparison_items(query):
-                            source.update(specs=page_specs(page['text'],comparison_items(query)))
-                            source.update(prices=page_prices(page['text'],comparison_items(query),source_item(comparison_items(query),source)))
-                        packet['sources'].append(source);packet['counts']['analyzed']+=1;read+=1;event('ANALYZED',page['title'])
+                        analyze(page);read+=1
                     except Exception as exc:
                         if cancel.is_set():raise InterruptedError('Research cancelled.')
                         packet['errors'].append(url+': '+str(exc)[:400]);event('SOURCE_FAILED',str(exc))
+                # Gap round: rows of the comparison table still empty get targeted searches ("<item> <attribute> India"),
+                # bounded by research_gap_searches searches and research_gap_pages pages, and stopped by cancel.
+                if provider and len(compared)>=2 and not urls_given:
+                    found=[fact for source in packet['sources'] for fact in source.get('facts') or []]
+                    wanted=wanted_attributes(query,found)
+                    gaps=missing_cells(compared,build_fact_table(compared,packet['sources'],wanted),wanted)
+                    follow=gap_queries(compared,gaps,query,limit=int(cfg.get('research_gap_searches',3)))
+                    packet['gapSearch']={'missingBefore':len(gaps),'queries':follow,'pagesRead':0}
+                    if follow:
+                        event('GAP_SEARCH',str(len(gaps))+' table values missing: '+'; '.join(follow))
+                        provider.query_budget=provider.query_count+len(follow)
+                        with ThreadPoolExecutor(max_workers=3) as pool:extra=list(pool.map(one,[(search,None) for search in follow]))
+                        seen={source.get('url') for source in packet['sources']}|set(candidates);picked=[]
+                        for results,exc in extra:
+                            if exc is not None:packet['errors'].append('Gap search: '+str(exc)[:300]);continue
+                            discovered.extend(results)
+                            fresh=[row for row in results if row['url'] not in seen and on_topic(row) and not foreign_model(compared,row)]
+                            for row in fresh[:2]:seen.add(row['url']);picked.append(row['url'])
+                        picked=picked[:int(cfg.get('research_gap_pages',4))]
+                        for url in picked:event('READING',url)
+                        with ThreadPoolExecutor(max_workers=4,thread_name_prefix='research-gap') as pool:
+                            futures=[(url,pool.submit(read_page,url)) for url in picked]
+                            for url,future in futures:
+                                try:analyze(future.result());packet['gapSearch']['pagesRead']+=1;urls.append(url)
+                                except Exception as exc:
+                                    if cancel.is_set():raise InterruptedError('Research cancelled.')
+                                    packet['errors'].append(url+': '+str(exc)[:400]);event('SOURCE_FAILED',str(exc))
+                        packet['counts']['queries']=provider.query_count
                 # Search results carry their own summaries (news descriptions, result snippets). Unread results add
                 # them as citable search-result evidence so a blocked page still informs the answer.
                 fetched={source.get('url') for source in packet['sources']}
@@ -845,7 +895,9 @@ class IntelligenceEngine:
             # runtime cut the middle of the evidence, Wikipedia facts included. 6400 fits without that cut.
             packet['context'],packet['contextSourceIds']=citation_context(packet['sources'],packet.get('memories',[]),budget=6400 if depth=='deep' else 5200,query=query,depth=depth)
             packet['specFacts']=comparison_specs(comparison_items(query),[s for s in packet['sources'] if s['id'] in packet['contextSourceIds']])
-            if packet['specFacts']:packet['context']+=spec_facts_text(packet['specFacts'],comparison_items(query))
+            table_text=fact_table_context(packet,query)
+            if table_text:packet['context']+=table_text
+            elif packet['specFacts']:packet['context']+=spec_facts_text(packet['specFacts'],comparison_items(query))
             if packet['potentialConflicts']:packet['context']+='\nPotential conflicting measurements; do not silently choose a value. Check entity/variant/date and attribute each source: '+json.dumps(packet['potentialConflicts'])[:600]
             packet['state']='READY_FOR_SYNTHESIS';event('READY_FOR_SYNTHESIS','Evidence ready for the existing local model')
             self.knowledge.save_run(packet);return packet
@@ -854,10 +906,15 @@ class IntelligenceEngine:
     def complete(self,packet,answer):
         answer=mark_unknown_cells(answer)
         answer,packet['specCorrections']=correct_comparison_table(answer,packet.get('specFacts') or {})
+        built=(packet.get('factTable') or {}).get('markdown')
+        # The app-built table replaces the model's; the figure guard checks the model's own writing, not the app's cells.
+        if built:answer=place_fact_table(answer,packet['factTable'],marker=FACT_TABLE_MARK)
         if packet.get('context') and comparison_items(packet.get('query','')):  # other tables hold app-computed figures (tax slabs)
             answer,unsupported=drop_unsupported_figures(answer,packet['context'])
             if unsupported:packet['specCorrections']=list(packet['specCorrections'])+[{'spec':'unsupported figure','was':value,'now':'—'} for value in unsupported]
+            if built:answer=answer.replace(FACT_TABLE_MARK,built)
             answer=drop_unbacked_comparisons(answer)
+        if built:answer=answer.replace(FACT_TABLE_MARK,built)
         if packet.get('context') and packet.get('sources'):
             answer,rates=drop_unsupported_percentages(answer,packet['context'],packet.get('query',''))
             if rates:packet['specCorrections']=list(packet['specCorrections'])+[{'spec':'unsupported rate','was':value,'now':'removed'} for value in rates]
@@ -1427,7 +1484,7 @@ def drop_unbacked_comparisons(answer):
     for line in text.split("\n"):
         if line.lstrip().startswith("|"):
             cells = [c.strip() for c in line.strip().strip("|").split("|")]
-            if len(cells) >= 3 and any(c in {"—", "-", "–"} for c in cells[1:]):
+            if len(cells) >= 3 and any(c in {"—", "-", "–", MISSING_TEXT} for c in cells[1:]):
                 rows.append(re.sub(r"[*_`]", "", cells[0]))
     words = [re.compile(prose, re.I) for label, prose in _ASPECT_WORDS if any(re.search(label, row, re.I) for row in rows)]
     if not words:
@@ -1508,3 +1565,360 @@ def sanitize_table_units(answer):
 def _dash_empty_cells(answer):
     """'Not in sources' table cells become '—' as instructed (real app 20261114w left one in the Pixel 9 price cell)."""
     return "\n".join(_WORDY_EMPTY.sub("| —", line) if line.strip().startswith("|") else line for line in answer.split("\n"))
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# Structured comparison facts (2026-11-15). Spec tables, spec lists and schema.org data are read as
+# "label: value" pairs; each pair maps to one named attribute, one compared item and, when the table has
+# variant columns, one variant. The app builds the comparison table from these facts with a citation in every
+# cell, so the local model explains the comparison instead of re-typing figures from long evidence (screen
+# recording 2026-11-15: the model wrote the Galaxy S25+'s 6.7-inch display for the S25 and left the processor and
+# price blank although the pages were read).
+_NUM = r"\d[\d,]*(?:\.\d+)?"
+FACT_ATTRIBUTES = (
+    # (attribute, label pattern, value pattern the value must contain)
+    ("Price", r"\b(?:ex[- ]?showroom|on[- ]?road|launch|starting|introductory|retail)?\s*(?:price|mrp|cost)\b",
+     r"(?:₹|rs\.?|inr|\$|usd|us\$|€|£|lakh|crore)\s*" + _NUM + "|" + _NUM + r"\s*(?:lakh|crore)"),
+    ("Battery", r"\bbattery(?:\s+(?:capacity|size|pack|pack\s+capacity))?\b(?!.*\b(?:life|warranty|type|chemistry|range)\b)",
+     _NUM + r"\s*(?:kwh|mah|wh)\b"),
+    ("Battery chemistry", r"\bbattery\s+(?:type|chemistry|cell)", r"\b(?:lfp|nmc|li-?ion|lithium[- ]\w+|nca)\b"),
+    ("Range", r"\b(?:driving\s+|claimed\s+|certified\s+|real[- ]world\s+|arai\s+|midc\s+|wltp\s+|epa\s+)?range\b", _NUM + r"\s*(?:km|kms|miles)\b"),
+    ("DC fast charging", r"\b(?:dc|fast|rapid|quick)\b[^:]{0,25}\bcharg", _NUM + r"\s*(?:min|mins|minutes|hrs?|hours?|h)\b"),
+    ("AC charging", r"\bcharg\w*\b", _NUM + r"\s*(?:min|mins|minutes|hrs?|hours?|h)\b"),
+    ("Charging power", r"\bcharg\w*\b", _NUM + r"\s*w\b"),
+    ("Power", r"\b(?:max(?:imum)?\s+)?(?:power|output)\b|\bbhp\b|\bhorsepower\b", _NUM + r"\s*(?:ps|bhp|hp|kw|kilowatts?)\b"),
+    ("Torque", r"\btorque\b", _NUM + r"\s*nm\b"),
+    ("Safety rating", r"\b(?:ncap|safety\s+rating|crash\s+test|global\s+ncap|bharat\s+ncap)\b", r"\b[0-5](?:\.\d)?\s*[- ]?stars?\b|\b[0-5]\s*/\s*5\b"),
+    ("Warranty", r"\bwarranty\b", r"\d+\s*(?:years?|yrs?|km|kms|lakh)"),
+    ("Boot space", r"\b(?:boot|cargo|luggage)\b", _NUM + r"\s*(?:l|litres?|liters?)\b"),
+    ("Ground clearance", r"\bground\s+clearance\b", _NUM + r"\s*mm\b"),
+    ("Engine", r"\b(?:engine|displacement)\b", _NUM + r"\s*cc\b"),
+    ("Mileage", r"\b(?:mileage|fuel\s+efficiency|fuel\s+economy)\b", _NUM + r"\s*(?:kmpl|km/l|km/kg)\b"),
+    ("Transmission", r"\b(?:transmission|gearbox)\b", r"\b(?:manual|automatic|amt|cvt|dct|ivt|single[- ]speed|\d[- ]speed)\b"),
+    ("Seating", r"\bseating(?:\s+capacity)?\b|\bseats\b", r"\b\d\b"),
+    ("Display", r"\b(?:main\s+)?(?:display|screen)(?:\s+size)?\b", _NUM + r"\s*(?:-?\s?inch(?:es)?|in\b|″|”|\")"),
+    ("Refresh rate", r"\brefresh", _NUM + r"\s*hz\b"),
+    ("Processor", r"\b(?:processor|chipset|soc|cpu|chip)\b", r"[a-z]{2,}.*\d|\b(?:snapdragon|dimensity|exynos|tensor|apple|bionic|helio|kirin|core|ryzen|m\d)\b"),
+    ("Main camera", r"\b(?:main|rear|primary|back|wide)\s+cameras?\b|^\s*cameras?\b", _NUM + r"\s*(?:mp|megapixels?)\b"),
+    ("Front camera", r"\b(?:front|selfie)\s+camera\b", _NUM + r"\s*(?:mp|megapixels?)\b"),
+    ("RAM", r"^\s*(?:ram|memory)\b", _NUM + r"\s*gb\b"),
+    ("Storage", r"\b(?:storage|internal|ssd|rom)\b", _NUM + r"\s*(?:gb|tb)\b"),
+    ("Weight", r"\b(?:weight|kerb\s+weight)\b", _NUM + r"\s*(?:g|grams|kg)\b"),
+    ("Operating system", r"\b(?:os|operating\s+system)\b", r"\b(?:android|ios|windows|macos|linux|chromeos|harmonyos|oxygenos|one\s*ui|hyperos)\b"),
+    ("Launch date", r"\b(?:launch(?:ed)?|release(?:d)?|announced)(?:\s+date)?\b", r"\b(?:19|20)\d{2}\b"),
+)
+_FACT_LINE = re.compile(r"^\s*([^:\n—]{2,70}?)\s*(?:—\s*(.+)|:\s*(.+))$")
+_ASKED_ATTRS = (
+    ("Display", r"\b(?:display|screen)s?\b"), ("Battery", r"\bbatter(?:y|ies)\b"), ("Main camera", r"\bcameras?\b"),
+    ("Processor", r"\b(?:processor|chip(?:set)?|soc|cpu)s?\b"), ("Price", r"\b(?:price|cost|pricing)s?\b"),
+    ("Range", r"\brange\b"), ("DC fast charging", r"\bcharg\w*\b"), ("AC charging", r"\bcharg\w*\b"),
+    ("Safety rating", r"\b(?:safety|ncap|crash)\b"), ("Warranty", r"\bwarranty\b"), ("Power", r"\b(?:power|performance|bhp|horsepower)\b"),
+    ("Torque", r"\btorque\b"), ("Boot space", r"\bboot\b"), ("Mileage", r"\b(?:mileage|fuel efficiency)\b"), ("Engine", r"\bengines?\b"),
+    ("RAM", r"\bram\b"), ("Storage", r"\bstorage\b"), ("Weight", r"\bweight\b"), ("Refresh rate", r"\brefresh\b"),
+    ("Operating system", r"\b(?:os|software|operating system)\b"), ("Charging power", r"\bcharg\w*\b"),
+)
+DOMAIN_ATTRS = {
+    "ev": ("Price", "Battery", "Range", "DC fast charging", "AC charging", "Power", "Torque", "Safety rating", "Warranty", "Boot space"),
+    "car": ("Price", "Engine", "Power", "Torque", "Mileage", "Transmission", "Safety rating", "Boot space", "Ground clearance"),
+    "phone": ("Price", "Display", "Refresh rate", "Processor", "Battery", "Charging power", "Main camera", "RAM", "Storage", "Operating system"),
+    "laptop": ("Price", "Processor", "RAM", "Storage", "Display", "Battery", "Weight", "Operating system"),
+}
+
+
+def fact_attribute(label, value):
+    """The attribute a 'label: value' pair states, when its value has that attribute's kind of figure."""
+    label, value = str(label).strip(), str(value).strip()
+    if not label or not value or len(label) > 70:
+        return ""
+    for name, label_pattern, value_pattern in FACT_ATTRIBUTES:
+        if re.search(label_pattern, label, re.I) and re.search(value_pattern, value, re.I):
+            if name == "AC charging" and re.search(r"\b(?:dc|fast|rapid|quick)\b", label, re.I):
+                continue
+            return name
+    return ""
+
+
+def _fact_value(value):
+    value = re.sub(r"\s+", " ", re.sub(r"\[[^\]]{0,40}\]", "", str(value))).strip(" .;,")
+    # schema.org prices are bare numbers with a currency code: "INR 1749000" -> "₹17,49,000"
+    coded = re.fullmatch(r"(INR|USD)\s*(\d+(?:\.\d+)?)", value)
+    if coded:
+        value = ("₹" if coded.group(1) == "INR" else "US$") + _money_text(coded.group(1), float(coded.group(2)))
+    value = re.sub(r"(?<![\w₹])(?:Rs\.?|INR)\s*(?=\d)", "₹", value)
+    return value[:90].rsplit(" ", 1)[0] + "…" if len(value) > 90 else value
+
+
+def page_facts(text, items=(), page_item=""):
+    """Labelled facts on a page: [{'item','attribute','value','variant','evidence'}].
+
+    A value goes to the item its column or label names; otherwise to the item the whole page is about.
+    Facts that cannot be tied to exactly one compared item are not kept."""
+    facts = []
+    names = {item: item_names(item) for item in items}
+    own = {word for item in items for word in tokens(item)}
+    def foreign(blob):
+        # "Galaxy S25+" or "Nexon EV Max" columns are other models, not the compared item (screen recording
+        # 2026-11-15: the S25+'s 6.7-inch display was given for the S25).
+        # Only a label naming a compared item can name a sibling model ("Max power" is not a Max model).
+        if not any(item_on_topic([alias], blob) for aliases in names.values() for alias in aliases):
+            return False
+        return bool((VARIANTS - own) & set(tokens(blob))) or any(re.search(re.escape(alias) + r"\s*\+", blob, re.I) for aliases in names.values() for alias in aliases)
+    def named(blob):
+        if foreign(blob):
+            return ""
+        found = [item for item, aliases in names.items() if any(item_on_topic([alias], blob) for alias in aliases)]
+        return found[0] if len(found) == 1 else ""
+    for raw in str(text or "").split("\n")[:3000]:
+        line = raw.strip()
+        if len(line) > 600 or ":" not in line and "—" not in line:
+            continue
+        structured = re.match(r"Structured data(?: for ([^:]{1,120}))?:\s*(.+)$", line)
+        if structured:
+            if foreign(structured.group(1) or ""):
+                continue
+            owner = named(structured.group(1) or "") or page_item
+            pairs = [part.split(":", 1) for part in structured.group(2).split("; ") if ":" in part]
+            for label, value in pairs:
+                attribute = fact_attribute(label, value)
+                if attribute and owner:
+                    facts.append({"item": owner, "attribute": attribute, "value": _fact_value(value), "variant": "", "evidence": line[:200]})
+            continue
+        match = _FACT_LINE.match(line)
+        if not match:
+            continue
+        label = match.group(1)
+        if foreign(label):
+            continue
+        if match.group(2):  # "Battery — Long Range: 45 kWh; Medium Range: 30 kWh" (a table row with column headers)
+            for part in match.group(2).split("; ")[:8]:
+                column, _, value = part.partition(": ") if ": " in part else ("", "", part)
+                if foreign(column):
+                    continue
+                attribute = fact_attribute(label, value)
+                owner = named(column) or named(label) or page_item
+                if attribute and owner:
+                    variant = "" if named(column) else column.strip()
+                    facts.append({"item": owner, "attribute": attribute, "value": _fact_value(value), "variant": variant[:60], "evidence": line[:200]})
+        else:
+            value = match.group(3)
+            attribute = fact_attribute(label, value)
+            owner = named(label) or page_item
+            if attribute and owner and not re.search(r"\b(?:vs\.?|versus|compared)\b", label, re.I):
+                facts.append({"item": owner, "attribute": attribute, "value": _fact_value(value), "variant": "", "evidence": line[:200]})
+    unique, seen = [], set()
+    for fact in facts:
+        key = (fact["item"], fact["attribute"], fact["value"].casefold(), fact["variant"].casefold())
+        if key not in seen:
+            seen.add(key)
+            unique.append(fact)
+    return unique[:60]
+
+
+_SPEC_TO_ATTR = {"Battery": "Battery", "Battery pack": "Battery", "Display": "Display", "Refresh rate": "Refresh rate",
+                 "Main camera": "Main camera", "Weight": "Weight", "Charging": "Charging power", "RAM": "RAM", "Engine": "Engine",
+                 "Torque": "Torque", "Mileage": "Mileage", "Range": "Range"}
+
+
+def wanted_attributes(query, facts=()):
+    """The table rows: what the request names, else the usual rows for the kind of product."""
+    text = str(query or "")
+    asked = [name for name, pattern in _ASKED_ATTRS if re.search(pattern, text, re.I)]
+    attrs = {fact["attribute"] for fact in facts}
+    electric = bool(re.search(r"\b(?:ev|evs|electric)\b", text, re.I)) or any(re.search(r"kwh", f["value"], re.I) for f in facts if f["attribute"] == "Battery")
+    phone = bool(re.search(r"\b(?:phones?|smartphones?|galaxy|iphone|pixel|oneplus|redmi|realme|vivo|oppo|nothing phone|motorola|poco|iqoo)\b", text, re.I))
+    laptop = bool(re.search(r"\b(?:laptops?|notebooks?|macbook|thinkpad|zenbook|vivobook|ideapad|xps|chromebook)\b", text, re.I))
+    domain = "ev" if electric else "laptop" if laptop else "phone" if phone else "car" if re.search(r"\b(?:cars?|suvs?|sedans?|hatchbacks?)\b", text, re.I) or "Engine" in attrs else ""
+    if asked:
+        # "charging" means charging time for an EV, charging power for a phone or laptop
+        drop = {"Charging power"} if domain == "ev" else {"DC fast charging", "AC charging"}
+        if domain in {"phone", "laptop"}:  # "price range" or "power user" is not a vehicle's range or power
+            drop |= {"Range", "Power", "Torque", "Mileage", "Engine", "Boot space", "Safety rating"}
+        return [name for name in dict.fromkeys(asked) if name not in drop]
+    if domain:
+        return list(DOMAIN_ATTRS[domain])
+    counts = {}
+    for fact in facts:
+        counts[fact["attribute"]] = counts.get(fact["attribute"], 0) + 1
+    return [name for name, _ in sorted(counts.items(), key=lambda pair: -pair[1])][:8]
+
+
+def _number_of(value):
+    """The figure a value states, in base units for money (₹12.49 lakh and Rs 12,49,000 are one price)."""
+    text = str(value)
+    found = re.search(r"\d[\d,]*(?:\.\d+)?", text)
+    if not found:
+        return None
+    number = float(found.group(0).replace(",", ""))
+    tail = text[found.end():found.end() + 12].casefold()
+    if re.match(r"\s*(?:lakh|lac)\b", tail):
+        number *= 100000
+    elif re.match(r"\s*(?:crore|cr)\b", tail):
+        number *= 10000000
+    return round(number, 2)
+
+
+def build_fact_table(items, sources, wanted):
+    """{item: {attribute: cell}}; a cell is {'status', 'values': [{'value','variant','sources'}], 'others': [...]}.
+
+    status: 'ok' (one figure, or one per variant), 'conflict' (sources back different figures for the same variant
+    equally) or 'missing'. A figure only an older-generation page gives is used only when no current page gives one."""
+    collected = {item: {} for item in items}
+    current = [source for source in sources if not PRELAUNCH.search(str(source.get("title", "")))]
+    for source in sorted(current, key=older_model):
+        old = older_model(source)
+        for fact in source.get("facts") or []:
+            if fact["item"] not in collected or fact["attribute"] not in wanted:
+                continue
+            rows = collected[fact["item"]].setdefault(fact["attribute"], [])
+            if old and any(not row["old"] for row in rows):
+                continue
+            rows.append({"value": fact["value"], "variant": fact.get("variant", ""), "source": source["id"], "old": old})
+    # Figures read from prose by the fixed patterns fill attributes no labelled fact gave.
+    for item, rows in comparison_specs(list(items), current).items():
+        for label, row in rows.items():
+            attribute = _SPEC_TO_ATTR.get(label) or ("Price" if label.startswith("Launch price") else "")
+            if attribute not in wanted or item not in collected or attribute in collected[item]:
+                continue
+            money = {"USD": "US$", "INR": "₹"}.get(row["unit"])
+            show = (lambda value: money + str(value)) if money else (lambda value: f"{value} {row['unit']}")
+            collected[item][attribute] = [{"value": show(row["value"]), "variant": "", "source": row["sources"][0], "old": False}] + [
+                {"value": show(value), "variant": "", "source": ids[0], "old": False} for value, ids in row["others"].items()]
+    table = {}
+    for item in items:
+        for attribute in wanted:
+            rows = collected[item].get(attribute, [])
+            if not rows:
+                table.setdefault(item, {})[attribute] = {"status": "missing", "values": [], "others": []}
+                continue
+            groups = {}
+            for row in rows:
+                number = _number_of(row["value"])
+                key = (row["variant"].casefold(), number if number is not None else row["value"].casefold())
+                group = groups.setdefault(key, {"value": row["value"], "variant": row["variant"], "sources": [], "key": key[1]})
+                if row["source"] not in group["sources"]:
+                    group["sources"].append(row["source"])
+            # An unlabelled figure equal to a variant's figure supports that variant ("45 kWh" and "Long Range: 45 kWh").
+            for key, group in list(groups.items()):
+                if key[0] == "":
+                    match = next((other for other_key, other in groups.items() if other_key[0] and other["key"] == group["key"]), None)
+                    if match:
+                        match["sources"] += [ident for ident in group["sources"] if ident not in match["sources"]]
+                        del groups[key]
+            by_variant = {}
+            for group in sorted(groups.values(), key=lambda group: -len(group["sources"])):
+                by_variant.setdefault(group["variant"].casefold(), []).append(group)
+            conflict = any(len(group) > 1 and len(group[0]["sources"]) == len(group[1]["sources"]) for group in by_variant.values())
+            if conflict:
+                # Equally backed figures are shown side by side, never one picked silently.
+                values = [group for groups_ in by_variant.values() for group in groups_]
+                table.setdefault(item, {})[attribute] = {"status": "conflict", "values": values[:3], "others": []}
+            else:
+                table.setdefault(item, {})[attribute] = {"status": "ok", "values": [group[0] for group in by_variant.values()][:4],
+                                                         "others": [value for group in by_variant.values() for value in group[1:]][:2]}
+    return table
+
+
+MISSING_TEXT = "Not found in sources"
+
+
+def render_fact_table(items, table, wanted):
+    """The comparison table as Markdown with a citation in every filled cell."""
+    if not items or not wanted:
+        return ""
+    lines = ["| Specification | " + " | ".join(items) + " |", "|---|" + "---|" * len(items)]
+    filled = 0
+    for attribute in wanted:
+        cells = []
+        for item in items:
+            cell = table.get(item, {}).get(attribute, {"status": "missing", "values": []})
+            if cell["status"] == "missing":
+                cells.append(MISSING_TEXT)
+                continue
+            filled += 1
+            shown = cell["values"]
+            if len(shown) > 1 and len({_number_of(value["value"]) or value["value"].casefold() for value in shown}) == 1:
+                shown = [dict(shown[0], variant="")]  # every variant has the same figure (5-star rating): say it once
+            parts = [f"{value['value']}{' (' + value['variant'] + ')' if value['variant'] else ''} [{value['sources'][0]}]" for value in shown]
+            text = " / ".join(parts)
+            if cell["status"] == "conflict":
+                text += " (sources differ)"
+            elif cell.get("others"):
+                text += " (another source: " + ", ".join(f"{value['value']} [{value['sources'][0]}]" for value in cell["others"][:1]) + ")"
+            cells.append(text.replace("|", "/"))
+        lines.append(f"| {attribute} | " + " | ".join(cells) + " |")
+    return "\n".join(lines) if filled else ""
+
+
+def missing_cells(items, table, wanted):
+    return [(item, attribute) for item in items for attribute in wanted if table.get(item, {}).get(attribute, {}).get("status") == "missing"]
+
+
+_GAP_WORDS = {"Price": "price in India", "Battery": "battery capacity", "Range": "range km", "DC fast charging": "DC fast charging time",
+              "AC charging": "AC charging time", "Power": "power torque specifications", "Torque": "torque specifications",
+              "Safety rating": "NCAP safety rating", "Warranty": "battery warranty", "Display": "display size specifications",
+              "Processor": "processor chipset", "Main camera": "camera specifications", "Boot space": "boot space litres",
+              "Charging power": "charging speed watts", "RAM": "RAM storage specifications", "Storage": "RAM storage specifications",
+              "Operating system": "software operating system", "Refresh rate": "display refresh rate", "Weight": "weight specifications"}
+
+
+def gap_queries(items, gaps, query="", limit=4):
+    """Targeted follow-up searches for the cells still missing, one search per item covering its missing rows."""
+    country = "India" if re.search(r"\bindia\b|₹|\brs\.?\b|\blakh\b", str(query), re.I) or local_country(query) == "India" else ""
+    searches = []
+    for item in items:
+        wanted = [attribute for owner, attribute in gaps if owner == item]
+        if not wanted:
+            continue
+        words = list(dict.fromkeys(_GAP_WORDS.get(attribute, attribute.lower()) for attribute in wanted[:2]))
+        text = f"{item} {' '.join(words)}"
+        if country and "India" not in text:
+            text += " " + country
+        searches.append(re.sub(r"\s+", " ", text).strip())
+    return searches[:limit]
+
+
+def fact_table_context(packet, query):
+    """Builds packet['factTable'] and returns the table as model context ('' when no cell could be filled)."""
+    items = comparison_items(query)
+    if len(items) < 2:
+        return ""
+    sources = packet.get("sources") or []
+    found = [fact for source in sources for fact in source.get("facts") or []]
+    wanted = wanted_attributes(query, found)
+    cells = build_fact_table(items, sources, wanted)
+    markdown = render_fact_table(items, cells, wanted)
+    gaps = missing_cells(items, cells, wanted)
+    packet["factTable"] = {"items": items, "attributes": wanted, "cells": cells, "markdown": markdown,
+                           "missing": [{"item": item, "attribute": attribute} for item, attribute in gaps],
+                           "filled": len(items) * len(wanted) - len(gaps)}
+    if not markdown:
+        return ""
+    cited = {ident for row in cells.values() for cell in row.values() for value in cell["values"] + cell.get("others", []) for ident in value["sources"]}
+    for source in sources:
+        if source["id"] in cited:
+            # The cell's own table row is the evidence its citation is checked against.
+            source["factEvidence"] = list(dict.fromkeys(fact["evidence"] for fact in source.get("facts") or [] if fact["attribute"] in wanted))[:12]
+            if source["id"] not in packet["contextSourceIds"]:
+                packet["contextSourceIds"].append(source["id"])
+    return ("\nComparison table the app built from the pages' specification tables (the ID in each cell is that figure's source). "
+            "Use exactly this table as your table, copied unchanged: never change, add or move a figure, and keep each \""
+            + MISSING_TEXT + "\" cell as written. The key differences and the recommendation use only these figures:\n" + markdown)
+
+
+FACT_TABLE_MARK = "⁣FACT-TABLE⁣"
+
+
+def place_fact_table(answer, fact_table, marker=None):
+    """The answer's comparison table becomes the app-built one; without a table, it goes after the opening paragraph."""
+    lines = str(answer or "").split("\n")
+    table = [marker] if marker else fact_table["markdown"].split("\n")
+    names = [name.casefold() for item in fact_table["items"] for name in item_names(item)]
+    heads = [index for index, line in enumerate(lines) if line.lstrip().startswith("|") and not (index and lines[index - 1].lstrip().startswith("|"))]
+    start = next((index for index in heads if any(name in lines[index].casefold() for name in names)), heads[0] if heads else None)
+    if start is not None:
+        end = start
+        while end < len(lines) and lines[end].lstrip().startswith("|"):
+            end += 1
+        return "\n".join(lines[:start] + table + lines[end:])
+    opening = next((index for index, line in enumerate(lines) if index and not line.strip() and any(l.strip() for l in lines[:index])), len(lines))
+    return "\n".join(lines[:opening] + ["", *table] + lines[opening:]).strip("\n")

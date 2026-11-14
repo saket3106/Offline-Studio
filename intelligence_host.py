@@ -213,7 +213,12 @@ class IntelligenceHost(QObject):
         return {'started':True,'method':'FLUX2_NATIVE_REFERENCE_ARGUMENT','referenceSha256':reference['imageHash'],'inferenceVerified':False}
 
 
-def public_packet(packet):return {key:value for key,value in packet.items() if key not in {'context','memories'}}
+def public_packet(packet):
+    # Per-source fact lists stay in the research record; the chat message keeps the built table (2026-11-15).
+    public={key:value for key,value in packet.items() if key not in {'context','memories'}}
+    if public.get('sources'):public['sources']=[{k:v for k,v in source.items() if k not in {'facts','factEvidence'}} for source in public['sources']]
+    if public.get('factTable'):public['factTable']={k:v for k,v in public['factTable'].items() if k!='cells'}
+    return public
 
 
 def host(backend):

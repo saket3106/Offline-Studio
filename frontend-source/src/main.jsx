@@ -3228,7 +3228,8 @@ function AssistantActivity({ status, activity, elapsedSeconds }) {
 
   const remaining = Math.max(0, count - completed - processing);
 
-  const phase = /load|starting|engine/i.test(status || "") ? "Loading model" : /reading|retriev|search/i.test(status || "") ? "Reading context" : /stop/i.test(status || "") ? "Stopping" : activity?.phase === "Generating answer" ? "Responding" : "Thinking";
+  // "Generating answer from research" matched "search" and showed "Reading context" while the answer streamed.
+  const phase = activity?.phase === "Generating answer" || /generating|writing (?:the )?answer/i.test(status || "") ? "Responding" : /load|starting|engine/i.test(status || "") ? "Loading model" : /reading|retriev|\bsearch/i.test(status || "") ? "Reading context" : /stop/i.test(status || "") ? "Stopping" : activity?.phase === "Generating answer" ? "Responding" : "Thinking";
 
   return <div className="assistant-activity" role="status">
 
@@ -3499,7 +3500,7 @@ const Message = React.memo(function Message({ message: sourceMessage, bridge, vo
   return <article data-source-message={message.sourceMessageId} className={"message-row " + (message.enterAnimate ? "message-enter " : "") + (user ? "user-message" : "assistant-message")}>
 
     <div className="message-content">
-      {assistant&&(message.intelligence||message.metrics?.intelligence)&&<ResearchPanel packet={message.intelligence||message.metrics?.intelligence} bridge={bridge}/>}
+      {assistant&&(message.intelligence||message.metrics?.intelligence)&&<ResearchPanel packet={message.intelligence||message.metrics?.intelligence} bridge={bridge} onPrefill={onPrefillPrompt}/>}
 
       {user && <div className="message-bubble user-bubble">
 

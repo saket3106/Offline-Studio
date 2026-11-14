@@ -240,3 +240,15 @@ button.auto-read-toggle:focus-visible { outline: 2px solid var(--border-focus); 
 .markdown th { white-space: nowrap; }
 .markdown td a { overflow-wrap: anywhere; }
 .markdown td:first-child { font-weight: 600; }
+/* Answer tables keep their column widths while rows stream in (screen recording 2026-11-15: auto layout
+   re-measured every column on each token, so the table jumped sideways). Fixed layout sizes columns from the
+   header row once; the label column is narrower and the item columns share the rest. */
+.assistant-markdown table { table-layout: fixed; }
+.assistant-markdown th:first-child, .assistant-markdown td:first-child { width: 26%; }
+.assistant-markdown th { white-space: normal; overflow-wrap: break-word; }
+.assistant-markdown td { overflow-wrap: break-word; }
+
+/* Comparison values no page gave: one quiet line with a follow-up search (2026-11-15) */
+.research-gaps { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 6px 0 2px; font-size: 12.5px; color: var(--text-muted); }
+.research-gaps button { border: 1px solid var(--border-hairline); background: transparent; color: inherit; border-radius: 999px; padding: 3px 10px; font: inherit; cursor: pointer; }
+.research-gaps button:hover { color: var(--text-primary); border-color: var(--border-focus); }

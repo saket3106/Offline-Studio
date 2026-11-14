@@ -10,9 +10,14 @@ def preceding_claim(text,offset):
     before=text[max(0,offset-700):offset]
     before=re.sub(r'\[K[a-f0-9]{16}\](?:\([^)]*\))?','',before)
     parts=re.split(r'(?<=[.!?])\s+|\n',before.strip())
-    return (parts[-1] if parts else before).strip(' -*\t')
+    claim=(parts[-1] if parts else before).strip(' -*\t')
+    if claim.startswith('|') and claim.count('|')>=2:
+        # A table cell's claim is its row label and its own value, not the other items' cells (2026-11-15).
+        cells=[cell.strip() for cell in claim.strip('|').split('|')]
+        claim=(cells[0]+' '+cells[-1].split(' / ')[-1]).strip() if len(cells)>1 else cells[0]
+    return claim
 def check_support(claim,source):
-    excerpt=str(source.get('excerpt',''));clean=normalized(excerpt);claim=claim.strip();claimed=words(claim);available=words(excerpt)
+    excerpt=str(source.get('excerpt',''))+' '+' '.join(source.get('factEvidence') or []);clean=normalized(excerpt);claim=claim.strip();claimed=words(claim);available=words(excerpt)
     quotes=re.findall(r'["“]([^"”]{12,})["”]',claim);missing_quotes=[q for q in quotes if normalized(q) not in clean]
     if len(claimed)<=1 and not numbers(claim) and not quotes:
         return {'claimText':claim,'sourceId':source['id'],'supportStatus':'CITATION_ONLY','reason':'No substantive claim text precedes the citation.','contentOverlap':0.0,'unmatchedNumbers':[],'automaticCheckScope':'literal quote/numbers/negation/content overlap; not perfect entailment','requiresReview':False}
