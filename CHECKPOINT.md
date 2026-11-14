@@ -13,7 +13,7 @@ n_ctx_slot = 4096 confirmed in UserData\logs\llama-server.log on 15b (VERIFIED-R
 Owner autonomy rule: "Ask for risky only" (DECISIONS 2026-11-13). Commits carry no Claude attribution.
 
 ## STATE 2026-11-15 05:30 (single session)
-Installed: Route-20261115h (prior 15g; backup pre-Route-20261115h, 699 chats). Next build: --prior Route-20261115h.
+Installed: Route-20261115i (prior 15h; backup pre-Route-20261115i, 706 chats; adds old-chip spellings + power-to-weight). Next build: --prior Route-20261115i.
 15h adds 2c60451 (comparison-table accuracy: rival models/strips, guesses, stale pages, on-road and foreign prices,
 secondary lenses, figure-only cells, 1% agreement). 15g had the speed work, no citation chips and the frontend makeover
 (532d8ed, b5584b2; audit items left: C16 Settings model sections, P17 Assistant orb).
