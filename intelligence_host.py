@@ -53,6 +53,13 @@ class PreparationWorker(QObject):
 class IntelligenceHost(QObject):
     def __init__(self,bridge):
         super().__init__(bridge);self.bridge=bridge;self.backend=bridge.backend;self.path_grants={}
+        # The local search engine takes several seconds to start; start it now so the first web answer does not wait.
+        try:
+            from integrated_runtime import load_config
+            if load_config().get('research_provider')=='web':
+                from research_network import warm_local_search
+                warm_local_search()
+        except Exception:pass
     def engine(self):
         from integrated_runtime import load_config
         return IntelligenceEngine(self.backend.store.workspace,load_config())

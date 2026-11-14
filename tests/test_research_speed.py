@@ -69,5 +69,52 @@ class RobotsParallelTests(unittest.TestCase):
         self.assertEqual(seen, [SafeWebClient.ROBOTS_TIMEOUT])
 
 
+class SearchWaitTests(unittest.TestCase):
+    def setUp(self):
+        import research_network
+        self.rn = research_network
+        self.saved = (research_network._WIKI_COOLDOWN[0], research_network._DDG_PAUSED_UNTIL[0])
+
+    def tearDown(self):
+        self.rn._WIKI_COOLDOWN[0], self.rn._DDG_PAUSED_UNTIL[0] = self.saved
+
+    def provider(self, fetch):
+        provider = self.rn.SearchProviders(mock.Mock(fetch=fetch, check=lambda: None), {'research_provider': 'web', 'research_max_queries': 9})
+        provider.query_budget = 50
+        return provider
+
+    def test_wikipedia_refusing_twice_is_skipped_for_a_while_not_waited_on(self):
+        calls = []
+        def fetch(url, **_):
+            calls.append(url); raise self.rn.ResearchError('Website returned HTTP 429')
+        provider = self.provider(fetch)
+        self.rn._WIKI_COOLDOWN[0] = 0.0
+        with mock.patch.object(self.rn.time, 'sleep'):
+            with self.assertRaises(self.rn.ResearchError):provider._json('https://en.wikipedia.org/w/api.php?a=1')
+            begun = time.monotonic()
+            with self.assertRaisesRegex(self.rn.ResearchError, 'limiting'):provider._json('https://en.wikipedia.org/w/api.php?a=2')
+        self.assertEqual(len(calls), 2)  # the second call asked nothing
+        self.assertLess(time.monotonic() - begun, .1)
+
+    def test_a_hanging_duckduckgo_is_paused(self):
+        def fetch(url, **_):raise TimeoutError('The website request timed out.')
+        provider = self.provider(fetch)
+        self.rn._DDG_PAUSED_UNTIL[0] = 0.0
+        with self.assertRaisesRegex(self.rn.ResearchError, 'did not answer'):provider._duckduckgo('phone', 5)
+        with self.assertRaisesRegex(self.rn.ResearchError, 'paused'):provider._duckduckgo('phone', 5)
+
+    def test_engines_of_one_search_run_together_and_keep_their_order(self):
+        provider = self.provider(lambda url, **_: None)
+        def slow(source, query, images, page, limit):
+            time.sleep(.3)
+            return [{'url': f'https://{source}.example/{query}', 'title': source, 'snippet': ''}]
+        provider._search = slow
+        with mock.patch.object(self.rn, 'local_search_available', return_value=True):
+            begun = time.monotonic()
+            rows = provider.search('battery news', engines=['ddg', 'wikimedia', 'bingnews'])
+        self.assertLess(time.monotonic() - begun, .6)
+        self.assertEqual([row['title'] for row in rows], ['local', 'wikimedia', 'bingnews'])
+
+
 if __name__ == '__main__':
     unittest.main()

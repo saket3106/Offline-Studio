@@ -520,16 +520,33 @@ def local_search_available(start=True,runner=None):
         except (OSError,http.client.HTTPException,ResearchError):pass
         if not start or os.name!='nt':
             _LOCAL_SEARCH.update(ok=False,checked=now);return False
+        ok=False
         try:
-            run=runner or subprocess.run
-            run(['wsl.exe','-d',LOCAL_SEARCH_DISTRO,'-u','root','--','bash','/opt/searxng/run.sh'],capture_output=True,timeout=45,
-                creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
-            ok=_local_get('/healthz',3)[0]==200
-        except (OSError,subprocess.SubprocessError,http.client.HTTPException,ResearchError):ok=False
+            # Measured 2026-11-15: WSL stopped the distro soon after the starting command returned, so SearXNG died
+            # between questions and each search fell back to DuckDuckGo (10 s timeouts, 30-50 s searches). The
+            # starting wsl.exe now stays open, sleeping, which keeps the engine up; it ends itself after 30 minutes
+            # and is started again by the next search after that.
+            keeper=(runner or subprocess.Popen)(['wsl.exe','-d',LOCAL_SEARCH_DISTRO,'-u','root','--','bash','-c','bash /opt/searxng/run.sh && exec sleep 1800'],
+                stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
+            _LOCAL_SEARCH['keeper']=keeper;end=time.monotonic()+30
+            while time.monotonic()<end:
+                try:
+                    if _local_get('/healthz',2)[0]==200:ok=True;break
+                except (OSError,http.client.HTTPException,ResearchError):pass
+                if keeper.poll() is not None:break  # the start script failed
+                time.sleep(.5)
+        except (OSError,subprocess.SubprocessError):ok=False
         _LOCAL_SEARCH.update(ok=ok,checked=time.monotonic());return ok
 
 
+def warm_local_search():
+    """Start the local search engine in the background so the first web question does not wait for it."""
+    if os.name=='nt':threading.Thread(target=local_search_available,daemon=True,name='search-warmup').start()
+
+
 COMPOSITE={'web','brave','searxng'}  # providers searched together with encyclopedia and news
+WIKI_COOLDOWN_SECONDS=60
+_WIKI_COOLDOWN=[0.0]  # monotonic time until which Wikipedia's API is not asked again after it kept refusing
 
 
 class SearchProviders:
@@ -552,6 +569,7 @@ class SearchProviders:
     }
     def __init__(self,client,settings,secret=''):
         self.client=client;self.settings=settings;self.secret=secret;self.query_count=0;self.reference_query_count=0;self.last_meta={};self.responses=[];self._budget_lock=threading.Lock();self._found={}
+        self.trace=[]  # seconds and result count per engine search, kept with the research run
         self.query_budget=max(1,min(4,int(settings.get('research_max_queries',2))));self.reference_budget=1
         # One query to each of the composite's engines (web results, news, encyclopedia).
         if settings.get('research_provider') in COMPOSITE:self.query_budget=max(self.query_budget,3)
@@ -577,11 +595,17 @@ class SearchProviders:
             # Real app 20261114y: parallel reads got HTTP 429 for every article, and the model invented the phone specs.
             # Wikipedia asks API clients to send requests one at a time; a refusal is retried once after a pause.
             # Real app 20261114z: one retry after 2.5 s was refused again; two retries back off 3 s, then 6 s.
+            # Real app 20261115f: those pauses ran while holding the lock every other Wikipedia call waits on, so one
+            # refusal made searches take 12-32 s each. Now one retry after 1 s; if Wikipedia still refuses, it is
+            # skipped for a minute (the web search engine still answers) instead of being waited on.
+            if time.monotonic()<_WIKI_COOLDOWN[0]:raise ResearchError('Wikipedia is limiting requests; skipped for now (HTTP 429).')
             with self._WIKI_LOCK:
-                for pause in (3,6,None):
+                for pause in (1,None):
+                    if time.monotonic()<_WIKI_COOLDOWN[0]:raise ResearchError('Wikipedia is limiting requests; skipped for now (HTTP 429).')
                     try:response=self.client.fetch(url,headers=headers,robots=False,limit=limit);break
                     except ResearchError as exc:
-                        if 'HTTP 429' not in str(exc) or pause is None:raise
+                        if 'HTTP 429' not in str(exc):raise
+                        if pause is None:_WIKI_COOLDOWN[0]=time.monotonic()+WIKI_COOLDOWN_SECONDS;raise
                         time.sleep(pause);self.client.check()
         else:response=self.client.fetch(url,headers=headers,robots=False,limit=limit)
         if 'json' not in response.get('headers',{}).get('content-type','').lower():raise ResearchError('Provider did not return JSON. For SearXNG, enable JSON output on the selected instance.')
@@ -616,13 +640,25 @@ class SearchProviders:
             sources=list(dict.fromkeys(sources))
             if provider=='brave' and not self.secret:raise ResearchError('Brave Search is selected, but its API key is not configured.')
             primary_rows=None
-            for source in sources:
-                if self.query_count>=self.query_budget:break
-                try:
-                    groups.append(self._once(source,query,page,limit))
-                    if source==primary:primary_rows=len(groups[-1])
-                except (InterruptedError,PermissionError):raise
-                except Exception as exc:errors.append(source+': '+str(exc)[:240])
+            # The engines of one search run at the same time (2026-11-15: one after another they took 3 s a search);
+            # their results keep the plan's order.
+            def one(source):
+                begun=time.monotonic()
+                try:found=self._once(source,query,page,limit)
+                except (InterruptedError,PermissionError) as exc:return None,exc
+                except Exception as exc:
+                    self.trace.append({'source':source,'query':query[:80],'seconds':round(time.monotonic()-begun,2),'error':str(exc)[:120]});return None,exc
+                self.trace.append({'source':source,'query':query[:80],'seconds':round(time.monotonic()-begun,2),'rows':len(found)});return found,None
+            live=sources if self.query_count<self.query_budget else []
+            if live:
+                from concurrent.futures import ThreadPoolExecutor
+                with ThreadPoolExecutor(max_workers=len(live),thread_name_prefix='search-engine') as pool:outcomes=list(pool.map(one,live))
+            else:outcomes=[]
+            for source,(found,exc) in zip(live,outcomes):
+                if isinstance(exc,(InterruptedError,PermissionError)):raise exc
+                if exc is not None:errors.append(source+': '+str(exc)[:240]);continue
+                groups.append(found)
+                if source==primary:primary_rows=len(found)
             # Web results blocked (human check): current news still answers most open questions.
             if provider!='public' and primary in sources and 'bingnews' not in sources and (primary_rows==0 or any(e.startswith(primary+':') for e in errors)):
                 try:groups.insert(0,self._once('bingnews',query,page,limit))
@@ -694,15 +730,20 @@ class SearchProviders:
         raise ResearchError('Unsupported discovery provider.')
     def _page(self,url):
         # Keyless HTML/RSS endpoints are read like pages: robots rules apply and the query budget counts them.
-        if self.query_count>=self.query_budget:raise ResearchError('Configured discovery query budget exhausted.')
-        self.client.check();self.query_count+=1
+        with self._budget_lock:
+            if self.query_count>=self.query_budget:raise ResearchError('Configured discovery query budget exhausted.')
+            self.client.check();self.query_count+=1
         response=self.client.fetch(url,limit=600_000)
         self.responses.append({'url':response['url'],'responseFingerprint':response['sha256'],'bytes':len(response['body']),'retrievedAt':time.time()})
         return response['body'].decode('utf-8','replace'),response
     def _duckduckgo(self,query,limit):
         # After a human check, stay away for 15 minutes instead of repeating automated queries.
         if time.time()<_DDG_PAUSED_UNTIL[0]:raise ResearchError('DuckDuckGo paused after a human check; other sources used.')
-        body,response=self._page('https://lite.duckduckgo.com/lite/?'+urlencode({'q':query,'kl':'wt-wt'}))
+        try:body,response=self._page('https://lite.duckduckgo.com/lite/?'+urlencode({'q':query,'kl':'wt-wt'}))
+        except (TimeoutError,OSError) as exc:
+            # A request left hanging is how DuckDuckGo often refuses this PC: each one cost the full request timeout
+            # (real app 20261115f: Bing News results every 10.5 s). Pause it like a human check, for 5 minutes.
+            _DDG_PAUSED_UNTIL[0]=time.time()+300;raise ResearchError('DuckDuckGo did not answer; other sources used.') from exc
         # A human check is reported, never worked around.
         if response.get('status')!=200 or re.search(r'anomaly|captcha',body[:20000],re.I) and 'result-link' not in body:
             _DDG_PAUSED_UNTIL[0]=time.time()+900;raise ResearchError('DuckDuckGo asked for a human check; web results skipped.')
