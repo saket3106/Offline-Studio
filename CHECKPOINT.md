@@ -4,17 +4,24 @@
 User mission: Offline Studio works smartly and professionally like online AI apps, Codex/Claude Code agents and local
 assistants (Jarvis/Alexa): unlimited local use, Live Voice, PC control, premium minimal UI. In-place install authorized.
 Phase: Project Elevation (owner brief 2026-11-14): professional documents, daily tasks, chat feedback, grounded facts.
-Route-20261114z8 installed (prior z7; backup pre-Route-20261114z8 verified, 583 chats). Data in UserData.
-Next build: --prior Route-20261114z8.
+Route-20261115c installed (prior 15b; backup pre-Route-20261115c verified, 654 chats). Data in UserData.
+Next build: --prior Route-20261115c. Launch exe is "Application\Offline Studio.exe" (not llama-server.exe).
+15c = a33c11f extractor (tables/JSON-LD/PDF), c3211dc streaming, d7f93d6 + 5554c05 app-built comparison table
+(intelligence_engine page_facts/build_fact_table/fact_table_context/place_fact_table, gap round GAP_SEARCH).
+Real-app runs: battery_u_* = 15b (before), battery_v_* = 15c (after; heldout5 new comparisons, 1b, 4).
+n_ctx_slot = 4096 confirmed in UserData\logs\llama-server.log on 15b (VERIFIED-REAL). Install: after the app exits, wait 8 s more or the exe copy hits WinError 32.
 Owner autonomy rule: "Ask for risky only" (DECISIONS 2026-11-13). Commits carry no Claude attribution.
 
 ## NEXT STEP (exact, executable)
-Search engine (owner 2026-11-14 "use whats best"): Brave Search chosen. z8 routes provider 'brave'/'searxng' through the
-same composite plan as 'web' (Brave replaces DuckDuckGo; Wikipedia per item and news fallback kept; news also runs when
-Brave fails or returns nothing). Settings lists Brave first. WAITING ON OWNER: create a Brave Search API key
-(~1,000 searches/month free as a $5 credit, card required) and paste it in Intelligence > Setup. Then rerun held-out
-sets ($S/heldout1..4.txt) and fact-check. Local SearXNG is not possible as-is: no Docker, the only WSL distro is the
-app's own, and the endpoint check blocks private-network addresses. Google: no free API (closed, shuts 2027-01-01).
+Search engine: local SearXNG (owner approved 2026-11-15) in WSL distro OfflineStudio-Search (SearchEngine\wsl), on
+127.0.0.1:8888, started by research_network.local_search_available() via /opt/searxng/run.sh. Setup/engine scripts in
+..\SearchEngine (setup_searxng.sh, engines.sh, probe_engines.sh). Engines that answer this PC: bing, yahoo, yandex
+(+startpage, mojeek); google/duckduckgo/qwant block it. Falls back to DuckDuckGo when the engine is missing. Brave optional.
+Fact-loss trace (scratchpad trace.py, 46 known facts, run t): 20 in answer, 12 never found (item-matching bugs, fixed in
+3d6453d), 2 cut from evidence, 12 in evidence but not in answer: the chat window was 3072 (RAM tier while the model is on
+the RTX 4060), 800 answer tokens left ~2256 for ~3300 tokens of evidence, so the fitter cut its middle (131 times).
+3d6453d: GPU-held model keeps 4096; overflow shrinks evidence blocks evenly. NEXT: finish real-app check of 15b
+(battery_u_* held-out runs), rerun trace.py u, fact-check, confirm llama-server.log n_ctx_slot = 4096.
 Owner rule (2026-11-14): improve accuracy generally, never patch for tested questions; test on unseen held-out sets.
 Remaining errors VERIFIED-REAL on z5/z6: empty second-item columns when DDG is blocked (retrieval); DPDP answer repeats a
 Wikipedia "minimum penalty ₹50 crore" (Act: maximum fines up to ₹250 crore); EPF "interest on 31 March balance" (it is

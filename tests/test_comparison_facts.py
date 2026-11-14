@@ -43,6 +43,23 @@ class FactExtractionTests(unittest.TestCase):
         self.assertEqual(ie.fact_attribute('Range', '465 km'), 'Range')
 
 
+class FactCleaningTests(unittest.TestCase):
+    def test_slow_charge_under_a_fast_label_is_ac(self):
+        self.assertEqual(ie.fact_attribute('DC fast charging', '0-100%: 6 hrs, 7.2 kW charger'), 'AC charging')
+        self.assertEqual(ie.fact_attribute('Fast charging', '10-80% in 40 minutes'), 'DC fast charging')
+
+    def test_implausible_figures_are_not_facts(self):
+        self.assertEqual(ie.fact_attribute('Display', '2.9 inches'), '')
+        self.assertEqual(ie.fact_attribute('Price', '₹0'), '')
+        self.assertEqual(ie.fact_attribute('Battery', '9 mAh'), '')
+
+    def test_values_lose_shop_text_repeats_and_long_detail(self):
+        self.assertEqual(ie._fact_value('₹ 1,20,000 Get Offers', 'Price'), '₹ 1,20,000')
+        self.assertEqual(ie._fact_value('Volta Volta X1 chip', 'Processor'), 'Volta X1 chip')
+        self.assertEqual(ie._fact_value('50 MP, f/1.8, 24mm (wide), 1/1.56", PDAF, OIS', 'Main camera'), '50 MP')
+        self.assertEqual(ie._fact_value('₹12.49 Lakh - ₹17.89 Lakh (ex-showroom price)', 'Price'), '₹12.49 Lakh - ₹17.89 Lakh (ex-showroom price)')
+
+
 class WantedAttributeTests(unittest.TestCase):
     def test_named_aspects_only(self):
         self.assertEqual(ie.wanted_attributes('Compare the battery and price of Volta EV vs Zeta EV'), ['Battery', 'Price'])
@@ -74,6 +91,12 @@ class FactTableTests(unittest.TestCase):
         self.assertIn('| Warranty | Not found in sources | Not found in sources |', markdown)
         self.assertEqual(ie.missing_cells(ITEMS, table, ['Range', 'Warranty']), [('Volta EV', 'Warranty'), ('Zeta EV', 'Warranty')])
 
+    def test_one_page_listing_two_versions_is_not_a_disagreement(self):
+        sources = [source('Ka', 'Volta EV specifications', [self.fact('Volta EV', 'Battery', '30 kWh'), self.fact('Volta EV', 'Battery', '45 kWh')])]
+        cell = ie.build_fact_table(ITEMS, sources, ['Battery'])['Volta EV']['Battery']
+        self.assertEqual(cell['status'], 'ok')
+        self.assertEqual(sorted(v['value'] for v in cell['values']), ['30 kWh', '45 kWh'])
+
     def test_same_price_in_lakh_and_rupees_agrees(self):
         sources = [source('Ka', 'Volta EV price', [self.fact('Volta EV', 'Price', '₹12.49 lakh')]),
                    source('Kb', 'Volta EV on sale', [self.fact('Volta EV', 'Price', '₹12,49,000')])]
@@ -99,6 +122,14 @@ class AnswerTableTests(unittest.TestCase):
         packet = {'query': 'Compare the battery of Volta EV vs Zeta EV', 'sources': sources, 'contextSourceIds': ['Ka1234567890abcde'], 'counts': {}}
         packet['context'] = 'evidence' + ie.fact_table_context(packet, packet['query'])
         return packet
+
+    def test_model_is_told_not_to_retype_the_table(self):
+        packet = {'query': 'Compare the battery of Volta EV vs Zeta EV', 'sources': self.packet()['sources'], 'contextSourceIds': [], 'counts': {}}
+        packet['context'] = 'evidence' + ie.comparison_instruction(packet['query'])
+        table = ie.fact_table_context(packet, packet['query'])
+        packet['context'] += table
+        self.assertNotIn(ie.comparison_instruction(packet['query']), packet['context'])
+        self.assertIn('Do NOT write a table', packet['context'])
 
     def test_context_adds_the_table_and_its_sources(self):
         packet = self.packet()

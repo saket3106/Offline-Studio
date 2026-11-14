@@ -1637,12 +1637,49 @@ def fact_attribute(label, value):
         if re.search(label_pattern, label, re.I) and re.search(value_pattern, value, re.I):
             if name == "AC charging" and re.search(r"\b(?:dc|fast|rapid|quick)\b", label, re.I):
                 continue
-            return name
+            if name == "DC fast charging" and _slow_charge(value):
+                name = "AC charging"  # "Fast charging: 0-100% in 9 h with a 7.2 kW charger" is a home (AC) charge
+            return name if _plausible(name, value) else ""
     return ""
 
 
-def _fact_value(value):
+def _slow_charge(value):
+    hours = re.search(r"(\d+(?:\.\d+)?)\s*(?:hrs?|hours?|h)\b", value, re.I)
+    return bool(hours and float(hours.group(1)) >= 2.5) or bool(re.search(r"\bac\b|\b(?:3\.3|7\.[24]|11)\s*kw\b|wall ?box|home charg", value, re.I))
+
+
+# Figures outside these ranges are another part or a page error (a 3.1-inch "display" was a cover screen,
+# a 375 kg motorcycle weight was a payload limit; real app 20261115c).
+_PLAUSIBLE = {"Display": [(r"inch|in\b|″|”|\"", 4.5, 40)], "Battery": [(r"mah", 1000, 30000), (r"kwh", 1, 250), (r"wh\b", 20, 120)],
+              "Range": [(r"km|kms", 40, 1500)], "Weight": [(r"kg", 0.5, 3500), (r"\bg\b|grams", 80, 900)],
+              "Main camera": [(r"mp|megapixel", 8, 300)], "Front camera": [(r"mp|megapixel", 2, 100)], "Top speed": [(r"km", 20, 400)],
+              "Mileage": [(r"km", 5, 150)], "Engine": [(r"cc", 50, 8000)], "Price": [(r".", 1, 10 ** 12)], "RAM": [(r"gb", 1, 128)],
+              "Refresh rate": [(r"hz", 30, 500)], "Boot space": [(r"l", 50, 2500)], "Ground clearance": [(r"mm", 100, 400)],
+              "Torque": [(r"nm", 5, 2000)], "Battery life": [(r"h", 2, 40)]}
+
+
+def _plausible(name, value):
+    number = _number_of(value)
+    if number is None:
+        return name not in _PLAUSIBLE
+    for unit, low, high in _PLAUSIBLE.get(name, []):
+        if re.search(unit, value, re.I):
+            return low <= number <= high
+    return True
+
+
+def _fact_value(value, attribute=""):
     value = re.sub(r"\s+", " ", re.sub(r"\[[^\]]{0,40}\]", "", str(value))).strip(" .;,")
+    # Shop-page leftovers ("Get Offers", "*", "@@") and doubled words ("Apple Apple M4") are not part of a figure.
+    value = re.sub(r"\b(?:get|view|check)\s+(?:offers?|on[- ]road price|price|details)\b|[*@]+|\bshow more\b", " ", value, flags=re.I)
+    value = re.sub(r"\b(\w+)(\s+\1\b)+", r"\1", re.sub(r"\s+", " ", value)).strip(" .;,:")
+    pattern = next((value_pattern for name, _, value_pattern in FACT_ATTRIBUTES if name == attribute), None)
+    if pattern and len(value) > 34 and attribute != "Price":  # a price range ("₹12.49 - 17.89 lakh") stays whole
+        # A long spec string keeps its figure ("48 MP, f/1.7, 25mm (wide), 1/2.0" ..." -> "48 MP").
+        found = re.search(pattern, value, re.I)
+        if found:
+            head = value[:found.end()]
+            value = head if len(head) <= 40 else found.group(0)
     # schema.org prices are bare numbers with a currency code: "INR 1749000" -> "₹17,49,000"
     coded = re.fullmatch(r"(INR|USD)\s*(\d+(?:\.\d+)?)", value)
     if coded:
@@ -1684,7 +1721,7 @@ def page_facts(text, items=(), page_item=""):
             for label, value in pairs:
                 attribute = fact_attribute(label, value)
                 if attribute and owner:
-                    facts.append({"item": owner, "attribute": attribute, "value": _fact_value(value), "variant": "", "evidence": line[:200]})
+                    facts.append({"item": owner, "attribute": attribute, "value": _fact_value(value, attribute), "variant": "", "evidence": line[:200]})
             continue
         match = _FACT_LINE.match(line)
         if not match:
@@ -1701,13 +1738,13 @@ def page_facts(text, items=(), page_item=""):
                 owner = named(column) or named(label) or page_item
                 if attribute and owner:
                     variant = "" if named(column) else column.strip()
-                    facts.append({"item": owner, "attribute": attribute, "value": _fact_value(value), "variant": variant[:60], "evidence": line[:200]})
+                    facts.append({"item": owner, "attribute": attribute, "value": _fact_value(value, attribute), "variant": variant[:60], "evidence": line[:200]})
         else:
             value = match.group(3)
             attribute = fact_attribute(label, value)
             owner = named(label) or page_item
             if attribute and owner and not re.search(r"\b(?:vs\.?|versus|compared)\b", label, re.I):
-                facts.append({"item": owner, "attribute": attribute, "value": _fact_value(value), "variant": "", "evidence": line[:200]})
+                facts.append({"item": owner, "attribute": attribute, "value": _fact_value(value, attribute), "variant": "", "evidence": line[:200]})
     unique, seen = [], set()
     for fact in facts:
         key = (fact["item"], fact["attribute"], fact["value"].casefold(), fact["variant"].casefold())
@@ -1814,14 +1851,29 @@ def build_fact_table(items, sources, wanted):
             by_variant = {}
             for group in sorted(groups.values(), key=lambda group: -len(group["sources"])):
                 by_variant.setdefault(group["variant"].casefold(), []).append(group)
-            conflict = any(len(group) > 1 and len(group[0]["sources"]) == len(group[1]["sources"]) for group in by_variant.values())
+            # Several figures from one page are that page's versions (30 and 45 kWh packs), not a disagreement.
+            # Sources disagree when single-figure pages give different figures with equal backing (real app 20261115c
+            # labelled the Nexon EV's two battery packs "sources differ").
+            per_source = {}
+            for row in rows:
+                per_source.setdefault(row["source"], set()).add((row["variant"].casefold(), row["value"].casefold()))
+            def single(group):
+                return all(len(per_source.get(ident, ())) == 1 for ident in group["sources"])
+            conflict = any(len(group) > 1 and len(group[0]["sources"]) == len(group[1]["sources"]) and single(group[0]) and single(group[1])
+                           and not set(group[0]["sources"]) & set(group[1]["sources"]) for group in by_variant.values())
             if conflict:
                 # Equally backed figures are shown side by side, never one picked silently.
                 values = [group for groups_ in by_variant.values() for group in groups_]
                 table.setdefault(item, {})[attribute] = {"status": "conflict", "values": values[:3], "others": []}
             else:
-                table.setdefault(item, {})[attribute] = {"status": "ok", "values": [group[0] for group in by_variant.values()][:4],
-                                                         "others": [value for group in by_variant.values() for value in group[1:]][:2]}
+                values, others = [], []
+                for group in by_variant.values():
+                    lead = group[0]
+                    values.append(lead)
+                    for extra in group[1:]:
+                        # the same page's other version is shown with it; a lone minority page is "another source"
+                        (values if set(extra["sources"]) & set(lead["sources"]) or not single(extra) else others).append(extra)
+                table.setdefault(item, {})[attribute] = {"status": "ok", "values": values[:3], "others": others[:1]}
     return table
 
 
@@ -1907,9 +1959,20 @@ def fact_table_context(packet, query):
             source["factEvidence"] = list(dict.fromkeys(fact["evidence"] for fact in source.get("facts") or [] if fact["attribute"] in wanted))[:12]
             if source["id"] not in packet["contextSourceIds"]:
                 packet["contextSourceIds"].append(source["id"])
-    return ("\nComparison table the app built from the pages' specification tables (the ID in each cell is that figure's source). "
-            "Use exactly this table as your table, copied unchanged: never change, add or move a figure, and keep each \""
-            + MISSING_TEXT + "\" cell as written. The key differences and the recommendation use only these figures:\n" + markdown)
+    # The model no longer re-types the table: copying ~1,500 characters of cells used up the answer length and cut the
+    # key differences off (real app 20261115c, 2 of 5 answers). The app places its table after the opening.
+    instruction = comparison_instruction(query)
+    if instruction and instruction in packet.get("context", ""):
+        packet["context"] = packet["context"].replace(instruction, NO_TABLE_INSTRUCTION)
+    return ("\nThe app shows the user this comparison table (the ID in each cell is that figure's source); use only these figures "
+            "for the compared items, and do not write a table yourself:\n" + markdown)
+
+
+NO_TABLE_INSTRUCTION = (" This request compares items, and the app shows the user a comparison table built from the sources (below). "
+                        "Do NOT write a table. Write 2 sentences answering the request directly, then the Markdown heading \"### Key differences\" "
+                        "on its own line with 3-5 \"- \" bullets explaining what each difference means in everyday use (figures and citation IDs from "
+                        "the table), then the heading \"### Which to choose\" with 2-3 sentences on who each item suits. Where the table says \""
+                        + MISSING_TEXT + "\", do not guess that figure.")
 
 
 FACT_TABLE_MARK = "⁣FACT-TABLE⁣"
