@@ -343,7 +343,7 @@ class SearchProviders:
         'brave':{'breadth':'Brave internet-wide search API; user-controlled subscription/quota','web':True,'images':True,'keyRequired':True},
     }
     def __init__(self,client,settings,secret=''):
-        self.client=client;self.settings=settings;self.secret=secret;self.query_count=0;self.reference_query_count=0;self.last_meta={};self.responses=[];self._budget_lock=threading.Lock()
+        self.client=client;self.settings=settings;self.secret=secret;self.query_count=0;self.reference_query_count=0;self.last_meta={};self.responses=[];self._budget_lock=threading.Lock();self._found={}
         self.query_budget=max(1,min(4,int(settings.get('research_max_queries',2))));self.reference_budget=1
         # One query to each of the composite's engines (web results, news, encyclopedia).
         if settings.get('research_provider')=='web':self.query_budget=max(self.query_budget,3)
@@ -388,15 +388,17 @@ class SearchProviders:
         if provider not in self.CAPABILITIES or provider=='none':raise ResearchError('No search provider configured. Choose Public discovery (encyclopedia/scholarly), configure SearXNG/Brave, or include public URLs.')
         rows=[];errors=[];groups=[]
         if provider in {'public','web'} and not images:
-            sources=['wikimedia','crossref'] if provider=='public' else list(engines or ['ddg']+(['bingnews'] if FRESH.search(query) else [])+['wikimedia'])
+            # Encyclopedia before news: searches run in parallel against a small budget, and real app 20261114u spent the
+            # last query on a second news search, so the DPDP Act article was never searched (answer: invented penalties).
+            sources=['wikimedia','crossref'] if provider=='public' else list(engines or ['ddg','wikimedia']+(['bingnews'] if FRESH.search(query) else []))
             for source in sources:
                 if self.query_count>=self.query_budget:break
-                try:groups.append(self._search(source,query,False,page,limit))
+                try:groups.append(self._once(source,query,page,limit))
                 except (InterruptedError,PermissionError):raise
                 except Exception as exc:errors.append(source+': '+str(exc)[:240])
             # Web results blocked (human check): current news still answers most open questions.
             if provider=='web' and 'bingnews' not in sources and any(e.startswith('ddg:') for e in errors):
-                try:groups.insert(0,self._search('bingnews',query,False,page,limit))
+                try:groups.insert(0,self._once('bingnews',query,page,limit))
                 except (InterruptedError,PermissionError):raise
                 except Exception as exc:errors.append('bingnews: '+str(exc)[:240])
             rows=[group[index] for index in range(limit) for group in groups if index<len(group)]
@@ -410,11 +412,18 @@ class SearchProviders:
         result=list(unique.values())[:limit*2 if provider in {'public','web'} and not images else limit]
         self.last_meta={'provider':provider,'breadth':self.capabilities(provider)['breadth'],'images':bool(images),'page':page,'resultsCount':len(result),'queriesSent':(self.query_count-before)+(self.reference_query_count-before_ref),'totalQueriesSent':self.query_count,'totalReferenceQueriesSent':self.reference_query_count,'latencyMs':round((time.monotonic()-started)*1000,2),'errors':errors,'nextPage':page+1 if result and page<5 else None,'responseEvidence':self.responses[before_responses:]}
         return result
+    def _once(self,provider,query,page,limit):
+        # The same engine and words once per run: a DuckDuckGo human check fell back to the news search that a
+        # parallel search also ran, spending the query budget twice on identical results (real app 20261114u).
+        key=(provider,query.casefold(),page,limit)
+        if key not in self._found:self._found[key]=self._search(provider,query,False,page,limit)
+        return list(self._found[key])
     def _search(self,provider,query,images,page,limit):
         if images and provider in {'public','web','wikimedia','wikipedia','commons'}:return self._commons(query,page,limit,reference=True)
         if provider=='ddg':return self._duckduckgo(query,limit)
         if provider=='bingnews':return self._bing_news(query,limit)
         if provider=='weather':return self._weather(query,limit)
+        if provider=='fx':return self._fx(query)
         offset=(page-1)*limit
         if provider=='searxng':
             endpoint=canonical_url(self.settings.get('research_endpoint',''));data,_=self._query(endpoint+('&' if '?' in endpoint else '?')+urlencode({'q':query,'format':'json','categories':'images' if images else 'general','pageno':page}))
@@ -495,6 +504,30 @@ class SearchProviders:
         url=self.checked_url(url)
         return [dict(url=url,title='Weather forecast for '+name+' (MET Norway)',snippet='Live forecast data for '+name+'.',provider='weather',
                      metadataId=json.dumps({'lat':lat,'lon':lon,'name':name,'timezone':hit.get('timezone','')}),scope='live weather forecast API')]
+    def _fx(self,query):
+        """Exchange rate as a citable source: "USD INR 250" -> the Frankfurter API (ECB reference rates, no key).
+
+        Battery 2026-11-14: "convert 250 US dollars to rupees at today's rate" searched "Convert 250", read a
+        file-converter page and an armoured-vehicle article, and the earlier answer used a made-up 83.50."""
+        parts=str(query).split()
+        if len(parts)<2 or not all(re.fullmatch(r'[A-Z]{3}',p) for p in parts[:2]):raise ResearchError('Exchange-rate query needs two currency codes.')
+        amount=parts[2] if len(parts)>2 and re.fullmatch(r'\d+(?:\.\d+)?',parts[2]) else '1'
+        url=self.checked_url('https://api.frankfurter.dev/v1/latest?'+urlencode({'base':parts[0],'symbols':parts[1]}))
+        return [dict(url=url,title=f'{parts[0]} to {parts[1]} exchange rate (ECB reference rate via Frankfurter)',snippet='Latest published reference rate.',
+                     provider='fx',metadataId=json.dumps({'base':parts[0],'target':parts[1],'amount':amount}),scope='live exchange-rate API')]
+    def _fx_page(self,row):
+        meta=json.loads(row.get('metadataId') or '{}')
+        body,response=self._page(row['url'])
+        try:
+            data=json.loads(body);rate=float(data['rates'][meta['target']]);day=str(data.get('date',''))
+        except (ValueError,KeyError,TypeError):raise ResearchError('Exchange-rate service returned no rate.') from None
+        amount=float(meta.get('amount') or 1)
+        lines=[f"1 {meta['base']} = {rate:g} {meta['target']} (European Central Bank reference rate published {day}; banks and cards charge a margin on top).",
+               f"1 {meta['target']} = {1/rate:.6g} {meta['base']}."]
+        if amount!=1:lines.insert(1,f"{amount:g} {meta['base']} = {amount*rate:,.2f} {meta['target']} at this rate.")
+        lines.append('Reference rates are published on working days around 16:00 CET; this is not a live trading quote.')
+        return self._api_evidence(row['url'],row['title'],chr(10).join(lines),response,'exchange_rate',published=day,
+                                  coverage='ECB euro foreign exchange reference rates, served by the Frankfurter API.',license='ECB reference rates (public).')
     def _weather_page(self,row):
         meta=json.loads(row.get('metadataId') or '{}')
         body,response=self._page(row['url'])
@@ -587,6 +620,7 @@ class SearchProviders:
         """
         self.client.check();provider=row.get('provider')
         if provider=='weather':return self._weather_page(row)
+        if provider=='fx':return self._fx_page(row)
         if provider=='wikimedia':
             ident=int(row.get('metadataId','0'))
             if ident<=0:raise ResearchError('Invalid discovered Wikipedia page identity.')

@@ -323,6 +323,13 @@ def calendar_facts(text: str, today: "datetime.date | None" = None) -> str:
         if match.group(1) == "next" and ahead == 0:
             ahead = 7
         found.append((match.start(), today + _dt.timedelta(days=ahead), f"{match.group(1)} {match.group(2)}"))
+    # A bare weekday ("leave on Monday", "by Friday") means its next occurrence. Battery 2026-11-14: a leave email
+    # wrote "Monday, [Date]" instead of Monday 16 November 2026.
+    for match in re.finditer(r"\b(on|by|for|from|until|till|before|after|this)?\s*(monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b", low):
+        if any(abs(start - match.start()) < 12 for start, _, _ in found) or re.search(r"\b(?:next|coming|last|every)\s*$", low[:match.start(2)]):
+            continue
+        ahead = (_WEEKDAYS.index(match.group(2)) - today.weekday()) % 7 or 7
+        found.append((match.start(), today + _dt.timedelta(days=ahead), match.group(2)))
     if not found:
         return ""
     facts, seen = [], set()
@@ -364,7 +371,7 @@ def calendar_facts(text: str, today: "datetime.date | None" = None) -> str:
             else:
                 facts.append(f"{count} days from {label(start)} run to {label(calendar[-1])}")
     now = f"{_WEEKDAYS[today.weekday()].title()} {today.day} {_MONTHS[today.month - 1].title()} {today.year}"
-    return f"Calendar facts computed by the app (today is {now}): " + "; ".join(facts) + ". Use these weekdays; do not guess others."
+    return f"Calendar facts computed by the app (today is {now}): " + "; ".join(facts) + ". Use these weekdays; do not guess others. Write these dates in full wherever the reply needs a date, never a placeholder such as [Date]."
 
 
 def response_guidance_message(plan: dict[str, Any], text: str = "") -> str:
@@ -1126,9 +1133,12 @@ def finance_facts(text: str) -> str:
         t = float(years.group(1))
         r = float(rate.group(1)) / 100
         if p > 0 and 0 < t <= 100 and 0 < r < 1:
-            facts.append(f"{fmt(p)} for {t:g} years at {r * 100:g}% a year: compounded yearly {fmt(p * (1 + r) ** t)}; "
-                         f"compounded quarterly (Indian bank FDs) {fmt(p * (1 + r / 4) ** (4 * t))}; simple interest "
-                         f"{fmt(p * (1 + r * t))}")
+            # Battery 2026-11-14: "simple interest ₹2,70,000" was read as the interest, giving a ₹4,70,000 total.
+            yearly, quarterly, simple = p * (1 + r) ** t, p * (1 + r / 4) ** (4 * t), p * (1 + r * t)
+            facts.append(f"{fmt(p)} for {t:g} years at {r * 100:g}% a year — maturity value (principal + interest): "
+                         f"compounded quarterly as Indian bank FDs are {fmt(quarterly)} (interest {fmt(quarterly - p)}); "
+                         f"compounded yearly {fmt(yearly)} (interest {fmt(yearly - p)}); simple interest {fmt(simple)} "
+                         f"(interest {fmt(simple - p)})")
     income = re.search(r"(?:earn\w*|income\s+(?:of|is)|salary\s+(?:of|is)|ctc\s+(?:of|is)|making)\s+" + _AMOUNT, value, re.I) or \
         re.search(_AMOUNT + r"\s*(?:rupees?\s*)?(?:a|per|each)\s+(?:year|annum)|" + _AMOUNT + r"\s*(?:p\.?a\.?|lpa)\b", value, re.I)
     if re.search(r"\bincome\s*tax\b|\btax\b.{0,60}\bregime\b|\bregime\b.{0,60}\btax\b", low) and income and \

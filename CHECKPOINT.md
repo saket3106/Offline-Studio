@@ -4,11 +4,18 @@
 User mission: Offline Studio works smartly and professionally like online AI apps, Codex/Claude Code agents and local
 assistants (Jarvis/Alexa): unlimited local use, Live Voice, PC control, premium minimal UI. In-place install authorized.
 Phase: Project Elevation (owner brief 2026-11-14): professional documents, daily tasks, chat feedback, grounded facts.
-Route-20261114h installed (prior g; backups pre-Route-20261114f/g/h verified, 471 chats). Data in UserData.
+Route-20261114x installed (prior w; backup pre-Route-20261114x verified, 548 chats). Data in UserData.
+Next build: --prior Route-20261114x.
 Owner autonomy rule: "Ask for risky only" (DECISIONS 2026-11-13). Commits carry no Claude attribution.
 
 ## NEXT STEP (exact, executable)
-No queued defects. Open items from the elevation brief, not yet done:
+Answer-accuracy round (owner 2026-11-14: "analyze every test… factually correct… not made up") is committed.
+Known remaining model-level errors (VERIFIED-REAL on w/x, not app-fixable so far): DPDP answer adds "potential
+imprisonment" (the Act has none); Chandrayaan answer takes the programme article's "follow-up mission worth ₹425 crore"
+as Chandrayaan-3's cost (actual ~₹615 crore); comparison prose adds unsupported claims (charging speed, resolution);
+Pixel 9 launch price not read (price searches return leak/other-model pages). r3 notes not yet fixed: mRNA answer said
+MHC II/Th2, cover letter invented experience for a fresher, bakery answer thin, EV comparison wrong ("65 km/l").
+Open items from the elevation brief, not yet done:
 - Screen-by-screen visual polish (sidebar, Models, Library, Settings, Agent desk) beyond the pure-black tokens.
 - Voice and multimodal improvements; measured performance and accessibility audit.
 - A real-app run of a live web comparison to see spec corrections (packet specCorrections) on actual pages.
@@ -17,6 +24,20 @@ Batteries (scratchpad, drive the real app over CDP 9333): docbat2.sh (19 documen
 tasks), retest.sh, pcrun.js (PC command chat reply; never print window titles). Eval: tools/conversation_eval.
 
 ## DONE (newest first; older history in git log + DECISIONS)
+- Answer accuracy (releases 20261114i..x), every battery answer fact-checked against the web:
+  - Finance computed by the app (intelligence.finance_facts): SIP ₹50,45,760, EMI ₹43,391, FD quarterly/yearly/simple,
+    India new-regime tax (15 L -> ₹97,500, 87A + marginal relief) · UNIT-TESTED + VERIFIED-REAL.
+  - Calculator no longer hijacks "FY 2025-26" or word-problem fragments; thinking stays on when research has no sources.
+  - Live data searches the web (fx/fuel/gold/stocks/scores); 'fx' provider = Frankfurter ECB rate with the amount
+    converted (USD 94.25 -> ₹23,562.50 VERIFIED-REAL); petrol/CNG read rate pages.
+  - Home city learned from "I live in X" (user_profile.json); weather without a city asks; real dates, never [Date];
+    bare weekdays get their date (Monday 16 November 2026).
+  - Search subjects keep versions (24H2), drop filler; named subjects read their own Wikipedia article; other
+    releases (26H2) are off topic; deep evidence budget 6400 (7600 overflowed -> system_shortened cut the middle).
+  - Comparisons: per-item Wikipedia search, sources balanced per item, "No figures were read for X" note, "—" cell
+    never means "same", wordy empty cells -> "—" · VERIFIED-REAL on x (iPhone 16 3561/6.1/170/$799; Pixel 9 4700/6.3/198).
+  - Search budget: wikimedia before bingnews, one search per engine+query per run (DDG human check fell back to a
+    duplicate news search; DPDP article never read), "[General Knowledge]" tags stripped · VERIFIED-REAL on w.
 - Project Elevation round (67ad4c6..ea51909), releases 20261114f/g/h · VERIFIED-REAL on f/g/h:
   - Documents: rule-parsed page/file tools (convert, merge, split, extract, delete, reorder, rotate, blank pages,
     compress, page numbers, watermark, contact redaction) and planner ops insert_after/append/rewrite_section/
@@ -113,6 +134,12 @@ tasks), retest.sh, pcrun.js (PC command chat reply; never print window titles). 
 - api.open-meteo.com forecast robots-disallowed → MET Norway. No tzdata → research_network._FIXED_ZONES.
 - Release tool trims chain authorities to 64 (never use Detail-20261109 as --prior).
 - This PC has no High performance plan (gaming mode duplicates one on confirm).
+- integrated_runtime "system_shortened" cuts the MIDDLE of an over-long system prompt (keeps 72%): evidence must fit.
+- app.py research thinking-downgrade must require research['sources'] (saved-knowledge notes have none).
+- on_topic anchors ("Convert 250") reject API rows: weather/fx rows bypass on_topic.
+- Wikipedia returns 429 under load; DDG lite asks for a human check (falls back to bingnews).
+- Never test "I live in X" in the real app: it writes the user's profile city.
+- Close the app by process name and wait until none remain before install (CloseMainWindow on title can miss one).
 
 ## PRE-EXISTING FAILURES
 test_professional_edition (1 error). Flaky: test_handoff_acceptance timing, test_agent_approved_execution output bound.

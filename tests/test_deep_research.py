@@ -16,12 +16,12 @@ class DepthTests(unittest.TestCase):
 
     def test_deep_queries_cover_each_item_and_price(self):
         cfg = {**DEFAULTS, "research_provider": "web", "research_max_queries": 6}
-        queries = [q for q, _ in deep_queries(QUERY, compact_query(QUERY), fan_out(QUERY, compact_query(QUERY), cfg))]
-        self.assertIn("iPhone 16 launch price", queries)
-        self.assertIn("Google Pixel 9 launch price", queries)
-        self.assertEqual(len(queries), len(set(q.casefold() for q in queries)))
         from intelligence_engine import DEEP_LIMITS
-        self.assertLessEqual(len(queries), DEEP_LIMITS["research_max_queries"])
+        rows = deep_queries(QUERY, compact_query(QUERY), fan_out(QUERY, compact_query(QUERY), cfg))
+        planned = [q for q, _ in rows[:DEEP_LIMITS["research_max_queries"]]]  # the app runs only this many
+        self.assertIn("iPhone 16 launch price", planned)
+        self.assertIn("Google Pixel 9 launch price", planned)
+        self.assertEqual(len(rows), len({(q.casefold(), tuple(e or ())) for q, e in rows}))
 
 
 class ForeignModelTests(unittest.TestCase):

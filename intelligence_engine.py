@@ -60,6 +60,47 @@ LIVE_DATA=re.compile(r"""
 """,re.I|re.X)
 
 
+_CURRENCY_WORDS=(('USD',r'us\s*dollars?|usd|dollars?|\$'),('INR',r'indian\s+rupees?|rupees?|inr|rs\.?|₹'),('EUR',r'euros?|eur|€'),
+    ('GBP',r'british\s+pounds?|pounds?\s+sterling|pounds?|gbp|£'),('JPY',r'japanese\s+yen|yen|jpy|¥'),('AED',r'uae\s+dirhams?|dirhams?|aed'),
+    ('CNY',r'chinese\s+yuan|yuan|renminbi|cny'),('AUD',r'australian\s+dollars?|aud'),('CAD',r'canadian\s+dollars?|cad'),
+    ('SGD',r'singapore\s+dollars?|sgd'),('CHF',r'swiss\s+francs?|chf'),('SAR',r'saudi\s+riyals?|riyals?|sar'))
+
+
+def currency_pair(text):
+    """('USD','INR','250') for "convert 250 US dollars to Indian rupees", else None. One named currency converts to
+    the user's own currency; a dollar named before "Australian/Canadian/Singapore dollar" keeps the specific one."""
+    value=str(text or '')
+    if not re.search(r'\b(?:convert|exchange|conversion|rate|how\s+much\s+is|worth|in\s+(?:rupees|inr|dollars|usd|euros?))\b',value,re.I):return None
+    found=[]
+    for match in re.finditer(r'(?<![A-Za-z])(?:'+'|'.join('(?P<%s>%s)'%(code,words) for code,words in _CURRENCY_WORDS)+r')(?![A-Za-z])',value,re.I):
+        code=match.lastgroup
+        if code=='USD' and re.search(r'(?:australian|canadian|singapore|hong\s+kong|new\s+zealand)\s+$',value[:match.start()],re.I):continue
+        if not found or found[-1][0]!=code:found.append((code,match.start()))
+    codes=[code for code,_ in found]
+    if not codes:return None
+    if len(codes)==1:
+        try:
+            from intelligence import user_locale
+            home=user_locale().get('currency') or 'INR'
+        except Exception:home='INR'
+        if codes[0]==home:return None
+        codes.append(home)
+    amount=re.search(r'(\d[\d,]*(?:\.\d+)?)\s*(?:k\b)?',value[:found[0][1]+40])
+    number=amount.group(1).replace(',','') if amount else '1'
+    if amount and re.match(r'\s*k\b',value[amount.end(1):]):number='%g'%(float(number)*1000)
+    return (codes[0],codes[1],number)
+
+
+def other_release(query,title):
+    """A page titled for a different release than the one asked ("Windows 11 version 26H2" for a 24H2 question).
+
+    Battery 2026-11-14: a 24H2 features question read 25H2/26H2 update news and answered in one sentence."""
+    pattern=r'\b(\d{2}H[12])\b'
+    asked={v.upper() for v in re.findall(pattern,str(query),re.I)}
+    named={v.upper() for v in re.findall(pattern,str(title),re.I)}
+    return bool(asked and named and not asked&named)
+
+
 def needs_web(text,mode):
     """Web research when the message asks for it ("search the web about…", "take a reference from the web…",
     "google it"), a link is pasted, or it asks for live data (weather, exchange rates, fuel/gold prices, scores,
@@ -68,7 +109,7 @@ def needs_web(text,mode):
     if mode=='offline':return False
     if NO_WEB.search(text):return False
     if mode=='web':return True
-    return bool(ASK_WEB.search(text) or requested_urls(text) or weather_place(text) or LIVE_DATA.search(text))
+    return bool(ASK_WEB.search(text) or requested_urls(text) or weather_place(text) or LIVE_DATA.search(text) or currency_pair(text))
 
 
 def weather_place(text):
@@ -140,6 +181,9 @@ def deep_queries(query,base,queries):
     if items:
         wants_price=re.search(r'\b(?:price|cost|pricing|launch)\b',query,re.I)
         country=local_country(query)
+        # Each item's own encyclopedia article (real app 20261114u: "Google Pixel 9" never read the "Pixel 9"
+        # article, so every Pixel cell was empty and the model claimed both phones weighed 170 g).
+        extra+=[(item,['wikimedia']) for item in items]
         for item in items:
             if wants_price:extra.append((item+' launch price',None))
             if not any(item in row[0] and 'specifications' in row[0] for row in queries):extra.append((item+' specifications',None))
@@ -212,6 +256,17 @@ def fan_out(query,base,cfg):
         return queries
     place=weather_place(query)
     if place:return [(place,['weather']),(base,['bingnews'])][:max(1,int(cfg.get('research_max_queries',3)))]
+    # Fuel and gold rates: news pages often carry the city table as an image (battery 2026-11-14: LiveMint's
+    # "Mumbai" fuel story had no figure in its text), so read rate pages that state the unit.
+    commodity=re.search(r'\b(petrol|diesel|cng|lpg|gold|silver)\b',query,re.I) if LIVE_DATA.search(query) else None
+    if commodity:
+        word=commodity.group(1).lower();unit={'petrol':'per litre','diesel':'per litre','cng':'per kg','lpg':'cylinder','gold':'per 10 gram','silver':'per kg'}[word]
+        where=re.search(r'\b(?:in|at)\s+([A-Z][a-z]+(?:\s+[A-Z][a-z]+)?)',query)
+        place=where.group(1) if where else (local_country(query) or '')
+        head=' '.join(part for part in (word,'price',('in '+place) if place else '','today',unit) if part)
+        return [(head,['ddg']),(base,['bingnews']),(head.replace(' today',''),None)][:max(1,int(cfg.get('research_max_queries',3)))]
+    pair=currency_pair(query)
+    if pair:return [(' '.join(pair),['fx']),(pair[0]+' to '+pair[1]+' rate today',['bingnews'])][:max(1,int(cfg.get('research_max_queries',3)))]
     queries=[(base,None)]
     # The user's own country for price/apply/law questions ("passport renewal" means India's process for an Indian user).
     country='' if comparison_items(query) else local_country(query)  # comparisons add per-item local price searches
@@ -245,6 +300,8 @@ def compact_query(text):
     # Only the current explicit request, never chat history or local passages.
     value=re.sub(r'https?://\S+','',str(text));value=re.sub(r'\s+',' ',value).strip()
     value=re.sub(r'^(?:please\s+)?(?:research|search(?: for)?|find|explain|summari[sz]e)\s+','',value,flags=re.I)
+    pair=currency_pair(value)
+    if pair:return pair[0]+' to '+pair[1]+' exchange rate'  # "Convert 250" read file converters (battery 2026-11-14)
     # "Windows 11 version 24H2", "iPhone 16 Pro": the version or variant is part of the name (battery 2026-11-14:
     # "Windows 11" alone read November 2026 news, so the 24H2 features answer was about something else).
     entity=re.search(r'\b([A-Z][A-Za-z.-]+(?:\s+[A-Z][A-Za-z.-]+){0,4}\s+\d{2,4}(?:\s+(?:version\s+)?\d{2}H[12]|\s+(?:Pro|Plus|Max|Ultra|Mini|Lite|Fold|Flip|FE|XL)\b)*)\b',value)
@@ -373,7 +430,7 @@ def comparison_instruction(query):
             +', '.join(items)+') and one row per aspect the user asked about (or the main specifications when none are named). '
             'Each cell holds the exact figure with its unit and the citation ID. Take every figure from a sentence about that same item '
             'and that same part (main camera is not ultrawide; base model is not Pro); never copy a figure from one item to another. '
-            'Write "—" in a cell the sources do not cover, never "not in sources". After the table, write the Markdown heading "### Key differences" on its own line, then 3-5 "- " bullets '
+            'Write "—" in a cell the sources do not cover, never "not in sources"; a "—" cell is unknown, so never write that the items are the same or equal on that aspect. After the table, write the Markdown heading "### Key differences" on its own line, then 3-5 "- " bullets '
             'that explain what each difference means in everyday use (figures and citations included); then the heading "### Which to choose" on its own line, '
             'then 2-3 sentences on who each item suits. Write in a clear, professional tone.')
 
@@ -484,6 +541,8 @@ def finalize_citations(text,packet):
         if not source:return match.group(0)
         used.add(source['id']);support=check_support(preceding_claim(text,match.start()),source);claims.append(support)
         return chip(source['id'],source,support)
+    # The 4B model still tags uncited claims "[General Knowledge]" despite the instruction (battery r3 DPDP answer).
+    text=re.sub(r'\s*[\[(](?:general|common|background) knowledge[\])]','',str(text),flags=re.I)
     # Existing links are not accepted as evidence merely because the model wrote them.
     allowed={source.get('url') for source in sources.values()}
     def link(match):
@@ -627,6 +686,8 @@ class IntelligenceEngine:
                     anchors=[(word.casefold(),number) for word,number in re.findall(r'([A-Za-z][A-Za-z-]+)\s+(\d{2,4})',compact_query(query)) if word.casefold() not in {'year','since','from','in','model','version'}]
                     compared=comparison_items(query)
                     def on_topic(row):
+                        if row.get('provider') in {'weather','fx'}:return True  # a live API answer for this exact request
+                        if other_release(query,row.get('title','')):return False
                         own=terms|(set(tokens(row.get('searchQuery','')))-{'list','overview','comparison','latest','explained'})
                         need=min(2,len(terms));blob=row['title']+' '+row.get('snippet','')
                         acronym=''.join(word[0] for word in re.findall(r'\b[A-Z][A-Za-z]+',row['title'])).casefold()
@@ -701,11 +762,13 @@ class IntelligenceEngine:
                             'contentFingerprint':hashlib.sha256(excerpt.encode()).hexdigest(),'scope':'search result summary; page not read','license':'Not established; source attribution is not a redistribution license.'})
                 packet['networkRequests']=client.requests
                 if not packet['sources']:raise ResearchError('; '.join(packet['errors']) or 'No readable sources were found. Configure a provider or supply public source URLs.')
-            unique={source['id']:source for source in packet['sources']};packet['sources']=list(unique.values())[:16 if depth=='deep' else 10]
+            unique={source['id']:source for source in packet['sources']};packet['sources']=balance_by_item(comparison_items(query),list(unique.values()))[:16 if depth=='deep' else 10]
             packet['potentialConflicts']=source_conflicts(packet['sources'])
-            packet['context'],packet['contextSourceIds']=citation_context(packet['sources'],packet.get('memories',[]),budget=7600 if depth=='deep' else 5200,query=query,depth=depth)
+            # Deep evidence 7600 chars overflowed the 4k window on 20261114t (system prompt + date/place line), so the
+            # runtime cut the middle of the evidence, Wikipedia facts included. 6400 fits without that cut.
+            packet['context'],packet['contextSourceIds']=citation_context(packet['sources'],packet.get('memories',[]),budget=6400 if depth=='deep' else 5200,query=query,depth=depth)
             packet['specFacts']=comparison_specs(comparison_items(query),[s for s in packet['sources'] if s['id'] in packet['contextSourceIds']])
-            if packet['specFacts']:packet['context']+=spec_facts_text(packet['specFacts'])
+            if packet['specFacts']:packet['context']+=spec_facts_text(packet['specFacts'],comparison_items(query))
             if packet['potentialConflicts']:packet['context']+='\nPotential conflicting measurements; do not silently choose a value. Check entity/variant/date and attribute each source: '+json.dumps(packet['potentialConflicts'])[:600]
             packet['state']='READY_FOR_SYNTHESIS';event('READY_FOR_SYNTHESIS','Evidence ready for the existing local model')
             self.knowledge.save_run(packet);return packet
@@ -834,6 +897,19 @@ def source_item(items, source):
     return "" if variants & set(tokens(blob)) else named[0]
 
 
+def balance_by_item(items, sources):
+    """Sources taken in turn per compared item (its own pages first), then the rest, read order kept within each.
+
+    Real app 20261114u: 7 of the 9 sources in the evidence were iPhone 16 pages, none about the Pixel 9 alone."""
+    if len(items) < 2:
+        return list(sources)
+    groups = {item: [s for s in sources if source_item(items, s) == item] for item in items}
+    ordered = []
+    for rank in range(max((len(group) for group in groups.values()), default=0)):
+        ordered += [group[rank] for group in groups.values() if rank < len(group)]
+    return ordered + [s for s in sources if s not in ordered]
+
+
 def item_names(item):
     """An item and its name without the brand word: 'Google Pixel 9' -> {'Google Pixel 9', 'Pixel 9'}."""
     words = str(item).split()
@@ -928,7 +1004,7 @@ def comparison_specs(items, sources):
     return result
 
 
-def spec_facts_text(specs):
+def spec_facts_text(specs, items=()):
     if not specs:
         return ""
     lines = []
@@ -943,8 +1019,11 @@ def spec_facts_text(specs):
                 part += " (another source says " + ", ".join(f"{shown(value)} [{ids[0]}]" for value, ids in row["others"].items()) + ")"
             parts.append(part)
         lines.append(f"{item}: " + "; ".join(parts))
+    missing = [item for item in items if item not in specs] if items else []
+    gap = ("" if not missing else " No figures were read for " + " or ".join(missing) + ": write \"—\" in those cells unless a source "
+           "sentence names that item with the figure, and never say the items share a value they were not both read with.")
     return ("\nFigures the app read from each item's own pages (use these exact numbers and IDs in the table; where a source disagrees, "
-            "say so): " + " | ".join(lines) + ".")
+            "say so): " + " | ".join(lines) + "." + gap)
 
 
 _EMPTY_CELL = re.compile(r"(?:not (?:in|stated|given|mentioned|specified|available|listed|provided|found|detailed)(?: in)?(?: the)?(?: (?:sources?|retrieved \w+|search results|data))?|n/?a|-|—|unknown|tbd|—\s*)\.?", re.I)
@@ -954,8 +1033,10 @@ def correct_comparison_table(answer, specs):
     """Fix table cells whose figure contradicts an undisputed figure read from that item's own pages.
 
     Returns (answer, corrections); a cell is changed only when its row and column map to exactly one spec and item."""
-    if not specs or "|" not in str(answer or ""):
+    if "|" not in str(answer or ""):
         return answer, []
+    if not specs:
+        return _dash_empty_cells(str(answer)), []
     lines = str(answer).split("\n")
     corrections = []
     header = None
@@ -1007,4 +1088,12 @@ def correct_comparison_table(answer, specs):
                 changed = True
         if changed:
             lines[index] = "| " + " | ".join(cells) + " |"
-    return "\n".join(lines), corrections
+    return _dash_empty_cells("\n".join(lines)), corrections
+
+
+_WORDY_EMPTY = re.compile(r"\|\s*not (?:in|stated|given|mentioned|specified|available|listed|provided|found|detailed)\b[^|\n]{0,40}?(?=\s*\|)", re.I)
+
+
+def _dash_empty_cells(answer):
+    """'Not in sources' table cells become '—' as instructed (real app 20261114w left one in the Pixel 9 price cell)."""
+    return "\n".join(_WORDY_EMPTY.sub("| —", line) if line.strip().startswith("|") else line for line in answer.split("\n"))

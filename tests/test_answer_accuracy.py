@@ -65,6 +65,63 @@ class LiveDataTests(unittest.TestCase):
         self.assertFalse(needs_web("gold rate today", "offline"))
 
 
+class ExchangeRateTests(unittest.TestCase):
+    def test_pairs(self):
+        from intelligence_engine import currency_pair
+        self.assertEqual(currency_pair("Convert 250 US dollars to Indian rupees at today's rate."), ("USD", "INR", "250"))
+        self.assertEqual(currency_pair("what is the exchange rate of Australian dollars to INR"), ("AUD", "INR", "1"))
+        self.assertEqual(currency_pair("convert 5000 rupees to AED"), ("INR", "AED", "5000"))
+        self.assertIsNone(currency_pair("What is 18% GST on 45,000 rupees?"))
+        self.assertIsNone(currency_pair("convert 2 km to miles"))
+        self.assertEqual(fan_out("Convert 250 US dollars to Indian rupees at today's rate.", "Convert 250", WEB)[0], ("USD INR 250", ["fx"]))
+
+    def test_rate_page_converts_the_amount(self):
+        from research_network import SearchProviders
+        from tests.test_web_provider import FakeClient
+        body = '{"amount":1.0,"base":"USD","date":"2026-11-13","rates":{"INR":94.25}}'
+        p = SearchProviders(FakeClient({"api.frankfurter.dev": (200, body, "application/json")}), {"research_provider": "web", "research_max_queries": 2})
+        rows = p.search("USD INR 250", engines=["fx"])
+        self.assertEqual(rows[0]["provider"], "fx")
+        page = p.fetch_result(rows[0])
+        self.assertIn("1 USD = 94.25 INR", page["text"])
+        self.assertIn("250 USD = 23,562.50 INR", page["text"])
+        self.assertIn("2026-11-13", page["text"])
+        self.assertTrue(all(robots for _, robots in p.client.urls))
+
+
+class DateAndRateTests(unittest.TestCase):
+    def test_bare_weekday_gets_its_date(self):
+        import datetime
+        from intelligence import calendar_facts
+        saturday = datetime.date(2026, 11, 14)
+        self.assertIn("Monday 16 November 2026", calendar_facts("asking for leave on Monday for a family function", saturday))
+        self.assertIn("never a placeholder", calendar_facts("submit by Friday", saturday))
+        self.assertEqual(calendar_facts("every Monday I go to the gym", saturday), "")
+
+    def test_fuel_and_gold_read_rate_pages(self):
+        self.assertEqual(fan_out("What is the price of petrol in Mumbai today?", "price petrol Mumbai today", WEB)[0],
+                         ("petrol price in Mumbai today per litre", ["ddg"]))
+        self.assertIn("per 10 gram", fan_out("gold rate today", "gold rate today", WEB)[0][0])
+
+
+class ReleaseAndRateFollowUpTests(unittest.TestCase):
+    def test_other_releases_are_off_topic(self):
+        from intelligence_engine import other_release
+        query = "list the main new features of Windows 11 version 24H2"
+        self.assertTrue(other_release(query, "Windows 11 version 26H2 is imminent"))
+        self.assertFalse(other_release(query, "Windows 11 24H2 update rolls out"))
+        self.assertFalse(other_release(query, "Why is the update from Windows 11 24H2 to 25H2 so fast?"))
+        self.assertFalse(other_release("Windows 11 features", "Windows 11 version 26H2"))
+
+    def test_currency_subject_is_the_pair(self):
+        self.assertEqual(compact_query("Convert 250 US dollars to Indian rupees at today's rate."), "USD to INR exchange rate")
+
+    def test_fd_names_maturity_and_interest(self):
+        text = finance_facts("If I invest 2 lakh in an FD at 7% for 5 years, how much will I get?")
+        self.assertIn("simple interest ₹2,70,000 (interest ₹70,000)", text)
+        self.assertIn("(interest ₹82,956)", text)
+
+
 class HomeCityTests(unittest.TestCase):
     def setUp(self):
         self.folder = tempfile.TemporaryDirectory()
@@ -113,6 +170,63 @@ class SearchSubjectTests(unittest.TestCase):
     def test_feature_questions_read_whats_new(self):
         query = "Search the web and list the main new features of Windows 11 version 24H2 in bullet points."
         self.assertIn(("what's new in Windows 11 version 24H2", ["ddg"]), fan_out(query, compact_query(query), WEB))
+
+
+class SearchBudgetTests(unittest.TestCase):
+    """Battery r3 DPDP: a repeated news search used the query budget and the Act's encyclopedia article was never searched."""
+
+    def test_encyclopedia_before_news_and_no_repeat(self):
+        from research_network import SearchProviders
+        from tests.test_web_provider import FakeClient
+        p = SearchProviders(FakeClient({}), {"research_provider": "web", "research_max_queries": 3})
+        calls = []
+        p._search = lambda provider, query, images, page, limit: calls.append(provider) or [
+            {"url": "https://" + provider + ".example/1", "title": provider, "provider": provider}]
+        p.search("Digital Personal Data Protection Act 2023 India")
+        p.search("Digital Personal Data Protection Act 2023 India", engines=["bingnews"])
+        p.search("Digital Personal Data Protection Act 2023 India", engines=["bingnews"])
+        self.assertLess(calls.index("wikimedia"), calls.index("bingnews"))
+        self.assertEqual(calls.count("bingnews"), 1)
+
+    def test_general_knowledge_tags_are_removed(self):
+        from intelligence_engine import finalize_citations
+        text, _ = finalize_citations("Users can withdraw consent [General Knowledge].", {"sources": [], "contextSourceIds": []})
+        self.assertEqual(text.strip(), "Users can withdraw consent.")
+
+
+class ComparisonBalanceTests(unittest.TestCase):
+    QUERY = ("Search the web and compare the iPhone 16 and the Google Pixel 9: battery capacity, display size, "
+             "weight and launch price, in a table.")
+
+    def test_each_item_reads_its_own_article(self):
+        rows = deep_queries(self.QUERY, compact_query(self.QUERY), fan_out(self.QUERY, compact_query(self.QUERY), WEB))[:8]
+        self.assertIn(("Google Pixel 9", ["wikimedia"]), rows)
+        self.assertIn(("iPhone 16", ["wikimedia"]), rows)
+
+    def test_sources_alternate_between_items(self):
+        from intelligence_engine import balance_by_item
+        items = ["iPhone 16", "Google Pixel 9"]
+        phones = [{"id": str(n), "title": "iPhone 16 review " + str(n), "url": "https://a.example/" + str(n)} for n in range(4)]
+        pixel = {"id": "p", "title": "Pixel 9", "url": "https://en.wikipedia.org/wiki/Pixel_9"}
+        both = {"id": "b", "title": "iPhone 16 vs Pixel 9", "url": "https://b.example/vs"}
+        order = [s["id"] for s in balance_by_item(items, phones + [both, pixel])]
+        self.assertEqual(order[:3], ["0", "p", "1"])
+        self.assertIn("b", order)
+
+    def test_wordy_empty_cells_become_dashes(self):
+        from intelligence_engine import correct_comparison_table
+        table = "| Feature | iPhone 16 | Google Pixel 9 |\n|---|---|---|\n| Launch price | US$799 [K1] | Not in sources |"
+        fixed, _ = correct_comparison_table(table, {})
+        self.assertIn("| US$799 [K1] | — |", fixed)
+        self.assertIn("Not stated here.", correct_comparison_table("Not stated here.\n| a | b |", {})[0])
+
+    def test_missing_item_is_never_called_equal(self):
+        from intelligence_engine import comparison_instruction, spec_facts_text
+        specs = {"iPhone 16": {"Weight": {"value": "170", "unit": "g", "sources": ["K1"], "others": {}}}}
+        text = spec_facts_text(specs, ["iPhone 16", "Google Pixel 9"])
+        self.assertIn("No figures were read for Google Pixel 9", text)
+        self.assertNotIn("No figures were read", spec_facts_text(specs, ["iPhone 16"]))
+        self.assertIn("never write that the items are the same", comparison_instruction(self.QUERY))
 
 
 if __name__ == "__main__":

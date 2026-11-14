@@ -39,7 +39,7 @@ class LocalSearchTests(unittest.TestCase):
 
     def test_local_questions_add_the_users_country(self):
         with mock.patch.object(engine, "user_country", return_value="India"):
-            self.assertIn("price petrol today India", self.queries("what is the price of petrol today"))
+            self.assertIn("petrol price in India today per litre", self.queries("what is the price of petrol today"))
             self.assertTrue(any(q.endswith("India step by step guide") for q in self.queries("how do I apply for passport renewal online")))
             compare = self.queries("Search the web and compare the iPhone 16 and the Google Pixel 9: weight and launch price, in a table.")
             self.assertIn("iPhone 16 launch price", compare)
