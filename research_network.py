@@ -3,7 +3,7 @@ from dataclasses import dataclass
 from html.parser import HTMLParser
 from pathlib import Path
 from urllib.parse import urlsplit, urlunsplit, urljoin, urlencode,quote,parse_qs
-import hashlib,html,http.client,ipaddress,json,re,socket,ssl,threading,time
+import hashlib,html,http.client,ipaddress,json,os,re,socket,ssl,subprocess,threading,time
 
 
 class ResearchError(RuntimeError):pass
@@ -324,6 +324,47 @@ def infobox_text(wikitext,limit=3600):
     return '\n'.join(lines)[:limit]
 
 
+LOCAL_SEARCH_HOST,LOCAL_SEARCH_PORT='127.0.0.1',8888
+LOCAL_SEARCH_DISTRO='OfflineStudio-Search'
+_LOCAL_SEARCH={'ok':None,'checked':0.0}
+_LOCAL_SEARCH_LOCK=threading.Lock()
+
+
+def _local_get(path,timeout=4):
+    # The one local service research may reach: the fixed address of Offline Studio's own SearXNG, never a URL taken
+    # from settings or a page, so the private-network guard above stays closed for everything else.
+    connection=http.client.HTTPConnection(LOCAL_SEARCH_HOST,LOCAL_SEARCH_PORT,timeout=timeout)
+    try:
+        connection.request('GET',path,headers={'Accept':'application/json','User-Agent':SafeWebClient.USER_AGENT})
+        response=connection.getresponse();body=response.read(3_000_001)
+        if len(body)>3_000_000:raise ResearchError('Local search answer exceeds the byte limit.')
+        return response.status,body
+    finally:connection.close()
+
+
+def local_search_available(start=True,runner=None):
+    """True when Offline Studio's own SearXNG (WSL distro OfflineStudio-Search) answers, starting it once if needed.
+
+    Owner 2026-11-14: a free, unlimited search engine instead of DuckDuckGo, which asks this PC for a human check.
+    A failed start is remembered for five minutes so a missing engine never slows every question."""
+    with _LOCAL_SEARCH_LOCK:
+        now=time.monotonic()
+        if _LOCAL_SEARCH['ok'] is False and now-_LOCAL_SEARCH['checked']<300:return False
+        try:
+            if _local_get('/healthz',2)[0]==200:
+                _LOCAL_SEARCH.update(ok=True,checked=now);return True
+        except (OSError,http.client.HTTPException,ResearchError):pass
+        if not start or os.name!='nt':
+            _LOCAL_SEARCH.update(ok=False,checked=now);return False
+        try:
+            run=runner or subprocess.run
+            run(['wsl.exe','-d',LOCAL_SEARCH_DISTRO,'-u','root','--','bash','/opt/searxng/run.sh'],capture_output=True,timeout=45,
+                creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
+            ok=_local_get('/healthz',3)[0]==200
+        except (OSError,subprocess.SubprocessError,http.client.HTTPException,ResearchError):ok=False
+        _LOCAL_SEARCH.update(ok=ok,checked=time.monotonic());return ok
+
+
 COMPOSITE={'web','brave','searxng'}  # providers searched together with encyclopedia and news
 
 
@@ -406,7 +447,7 @@ class SearchProviders:
             # last query on a second news search, so the DPDP Act article was never searched (answer: invented penalties).
             # A configured Brave key or SearXNG instance takes DuckDuckGo's place in every search plan, keeping the
             # per-item encyclopedia and news searches (owner 2026-11-14: DuckDuckGo asks this PC for a human check).
-            primary=provider if provider in {'brave','searxng'} else 'ddg'
+            primary=provider if provider in {'brave','searxng'} else 'local' if provider=='web' and local_search_available() else 'ddg'
             sources=['wikimedia','crossref'] if provider=='public' else [primary if e=='ddg' else e for e in (engines or ['ddg','wikimedia']+(['bingnews'] if FRESH.search(query) else []))]
             sources=list(dict.fromkeys(sources))
             if provider=='brave' and not self.secret:raise ResearchError('Brave Search is selected, but its API key is not configured.')
@@ -443,6 +484,7 @@ class SearchProviders:
     def _search(self,provider,query,images,page,limit):
         if images and provider in {'public','web','wikimedia','wikipedia','commons'}:return self._commons(query,page,limit,reference=True)
         if provider=='ddg':return self._duckduckgo(query,limit)
+        if provider=='local':return self._local(query,page,limit)
         if provider=='bingnews':return self._bing_news(query,limit)
         if provider=='weather':return self._weather(query,limit)
         if provider=='fx':return self._fx(query)
@@ -582,6 +624,19 @@ class SearchProviders:
         lines.append('Data: MET Norway (CC BY 4.0); place lookup: Open-Meteo.')
         return self._api_evidence(row['url'],row['title'],'\n'.join(lines),response,'live_weather_forecast',published=first['time'],
                                   coverage='Point forecast from the MET Norway Locationforecast API.',license='MET Norway data, CC BY 4.0 (attribution: MET Norway).')
+    def _local(self,query,page,limit):
+        with self._budget_lock:
+            if self.query_count>=self.query_budget:raise ResearchError('Configured discovery query budget exhausted.')
+            self.client.check();self.query_count+=1
+        params={'q':query,'format':'json','pageno':page,'categories':'general','language':'en-IN'}
+        try:status,body=_local_get('/search?'+urlencode(params),20)
+        except (OSError,http.client.HTTPException) as exc:raise ResearchError('Local search engine did not answer: '+str(exc)[:160])
+        self.client.check()
+        if status!=200:raise ResearchError('Local search engine returned HTTP '+str(status))
+        try:data=json.loads(body.decode('utf-8'))
+        except ValueError:raise ResearchError('Local search engine returned invalid JSON.')
+        if not isinstance(data.get('results'),list):raise ResearchError('Local search engine returned no results array.')
+        return self._normalize(data['results'],'searxng',False,limit)
     def _bing_news(self,query,limit):
         params={'q':query,'format':'rss'}
         # "Latest" questions want the newest articles, not the most relevant old ones (ISRO returned 2023 news).

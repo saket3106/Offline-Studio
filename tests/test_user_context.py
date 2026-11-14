@@ -3,6 +3,7 @@ import datetime
 import unittest
 from unittest import mock
 
+import research_network; research_network._LOCAL_SEARCH.update(ok=False, checked=float('inf'))  # never the PC's real local search engine
 import intelligence_engine as engine
 from intelligence import user_context_line, user_locale
 

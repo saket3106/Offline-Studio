@@ -1,6 +1,7 @@
 """Web comparisons: one search per compared item and a side-by-side table instruction (2026-11-14)."""
 import unittest
 
+import research_network; research_network._LOCAL_SEARCH.update(ok=False, checked=float('inf'))  # never the PC's real local search engine
 from intelligence_engine import citation_context, comparison_items, fan_out, interleave_by_search, item_on_topic, page_blocks
 
 CFG = {"research_provider": "web", "research_max_queries": 3}

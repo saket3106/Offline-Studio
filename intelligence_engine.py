@@ -562,8 +562,8 @@ LIMITED_NOTE='_Web search was limited for this answer (the general search engine
 
 def web_search_paused():
     """True while the general web search engine is paused after a human check."""
-    from research_network import _DDG_PAUSED_UNTIL
-    return time.time()<_DDG_PAUSED_UNTIL[0]
+    from research_network import _DDG_PAUSED_UNTIL,_LOCAL_SEARCH
+    return time.time()<_DDG_PAUSED_UNTIL[0] and not _LOCAL_SEARCH['ok']
 
 
 def finalize_citations(text,packet):

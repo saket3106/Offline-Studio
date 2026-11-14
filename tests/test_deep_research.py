@@ -1,6 +1,7 @@
 """Deep research: detailed requests read more pages and every page contributes fact sentences (2026-11-14)."""
 import unittest
 
+import research_network; research_network._LOCAL_SEARCH.update(ok=False, checked=float('inf'))  # never the PC's real local search engine
 from intelligence_engine import DEFAULTS, citation_context, compact_query, deep_queries, fact_notes, fan_out, research_depth
 
 QUERY = "Search the web and compare the iPhone 16 and the Google Pixel 9: battery capacity, display size, weight and launch price, in a table."

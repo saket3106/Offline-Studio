@@ -4,6 +4,7 @@ import tempfile
 import unittest
 from unittest import mock
 
+import research_network; research_network._LOCAL_SEARCH.update(ok=False, checked=float('inf'))  # never the PC's real local search engine
 from intelligence import finance_facts, india_new_regime_tax, learn_home_city, home_city, resolve_deterministic_task, user_context_line
 from intelligence_engine import compact_query, deep_queries, fan_out, needs_web, weather_place
 from math_engine import extract_and_evaluate_math

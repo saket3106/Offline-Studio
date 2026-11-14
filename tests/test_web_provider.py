@@ -4,9 +4,11 @@ Measured 2026-11-08 (live, through SafeWebClient with robots on): "Nvidia RTX 50
 tracker, three current news articles and the Wikipedia series page; html.duckduckgo.com answered with an
 "anomaly" human check, which is reported and skipped, never worked around.
 """
-import os, sys, unittest
+import json, os, sys, unittest
+from unittest import mock
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import research_network
+import research_network; research_network._LOCAL_SEARCH.update(ok=False, checked=float('inf'))  # never the PC's real local search engine
 from research_network import SearchProviders, FRESH, ResearchError
 from intelligence_engine import needs_web, compact_query, fan_out, citation_context, weather_place
 
@@ -102,6 +104,33 @@ class WebProviderTests(unittest.TestCase):
         self.assertEqual(news[0]['url'], 'https://www.example-news.com/ipl-final')
         self.assertIn('&', news[0]['snippet'])
         self.assertEqual(p.query_count, 3)
+
+    def test_local_search_engine_replaces_duckduckgo_in_web_mode(self):
+        local = json.dumps({'results': [{'url': 'https://www.example-phones.com/a56', 'title': 'Galaxy A56 specs', 'content': '5000 mAh'}]}).encode()
+        saved = dict(research_network._LOCAL_SEARCH)
+        try:
+            research_network._LOCAL_SEARCH.update(ok=None, checked=0.0)
+            with mock.patch.object(research_network, '_local_get', return_value=(200, local)) as get:
+                client = FakeClient({'wikipedia.org': (200, WIKI, 'application/json'), 'bing.com/news': (200, RSS, 'application/xml')})
+                rows = SearchProviders(client, {'research_provider': 'web', 'research_max_queries': 2}).search('Galaxy A56 battery', limit=4)
+            self.assertEqual({r['provider'] for r in rows}, {'searxng', 'wikimedia'})
+            self.assertFalse(any('duckduckgo' in url for url, _ in client.urls))
+            self.assertTrue(all(call.args[0].startswith(('/healthz', '/search?')) for call in get.call_args_list))  # fixed local address only
+        finally:
+            research_network._LOCAL_SEARCH.clear(); research_network._LOCAL_SEARCH.update(saved)
+
+    def test_local_engine_is_started_once_and_a_failed_start_is_remembered(self):
+        saved = dict(research_network._LOCAL_SEARCH)
+        try:
+            research_network._LOCAL_SEARCH.update(ok=None, checked=0.0)
+            runner = mock.Mock()
+            with mock.patch.object(research_network, '_local_get', side_effect=OSError('refused')), mock.patch.object(research_network.os, 'name', 'nt'):
+                self.assertFalse(research_network.local_search_available(runner=runner))
+                self.assertFalse(research_network.local_search_available(runner=runner))
+            self.assertEqual(runner.call_count, 1)
+            self.assertEqual(runner.call_args.args[0][:3], ['wsl.exe', '-d', 'OfflineStudio-Search'])
+        finally:
+            research_network._LOCAL_SEARCH.clear(); research_network._LOCAL_SEARCH.update(saved)
 
     def test_brave_key_takes_duckduckgos_place_and_keeps_encyclopedia(self):
         brave = '{"web":{"results":[{"url":"https://www.example-phones.com/a56","title":"Galaxy A56 specs","description":"5000 mAh"}]}}'
