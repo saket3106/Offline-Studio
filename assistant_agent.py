@@ -42,6 +42,28 @@ class AssistantAgent:
         except Exception:
             return True
 
+    # Free text the user typed or copied (clipboard text, email requests) is never written to the audit log.
+    _PRIVATE_ARGS = {"text", "request", "body", "message", "content"}
+
+    def _audit(self, tool, args, risk, status, message="", ms=None, source=""):
+        """One JSON line per assistant PC action (run, skipped or failed) in assistant_audit.jsonl, for later review.
+
+        Engineering brief 2026-11-14 §3: every tool call is logged with time, parameters and outcome."""
+        path = getattr(self.host, "data_dir", None)
+        if path is None:
+            return
+        safe = {k: (f"<{len(str(v))} chars>" if k in self._PRIVATE_ARGS else str(v)[:200]) for k, v in dict(args or {}).items()}
+        if "clipboard" in tool or set(safe) & self._PRIVATE_ARGS:  # their result messages repeat the private text
+            message = f"<{len(str(message or ''))} chars>"
+        row = {"at": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "tool": tool, "args": safe, "risk": risk,
+               "status": status, "message": str(message or "")[:200], "ms": ms, "source": source}
+        try:
+            from pathlib import Path
+            with self.lock, open(Path(path) / "assistant_audit.jsonl", "a", encoding="utf-8") as handle:
+                handle.write(json.dumps(row, ensure_ascii=False) + "\n")
+        except OSError:
+            pass  # auditing never blocks the action
+
     def _publish(self, run):
         with self.lock:
             snapshot = json.loads(json.dumps(run))
@@ -173,7 +195,9 @@ class AssistantAgent:
                     with self.lock:
                         self.decisions.pop((run["id"], index), None)
                     if step.get("decision") != "allow":
-                        step["status"] = "skipped"; step["message"] = "Skipped."; run["status"] = "running"; self._publish(run); continue
+                        step["status"] = "skipped"; step["message"] = "Skipped."; run["status"] = "running"; self._publish(run)
+                        self._audit(step["tool"], step["args"], step["risk"], "skipped", "not allowed", source=run.get("source", ""))
+                        continue
                     run["status"] = "running"
                 step["status"] = "running"; self._publish(run)
                 started = time.perf_counter()
@@ -184,6 +208,7 @@ class AssistantAgent:
                     if result.get("card"): step["card"] = result["card"]
                 except Exception as exc:
                     step.update(status="error", message=str(exc)[:300])
+                self._audit(step["tool"], step["args"], step["risk"], step["status"], step["message"], step.get("ms"), run.get("source", ""))
                 self._publish(run)
             if run["status"] != "cancelled":
                 run["status"] = "done"
@@ -254,6 +279,9 @@ class AssistantAgent:
         if self.risk(tool) != "low":
             return {"ok": False, "error": "That action needs confirmation; ask for it in the command box."}
         try:
-            return self.control.run(tool, args or {})
+            result = self.control.run(tool, args or {})
+            self._audit(tool, args, "low", "done", result.get("message", ""), source="button")
+            return result
         except Exception as exc:
+            self._audit(tool, args, "low", "error", str(exc), source="button")
             return {"ok": False, "error": str(exc)[:300]}

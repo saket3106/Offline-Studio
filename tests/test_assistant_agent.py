@@ -1,4 +1,4 @@
-import os, sys, tempfile, threading, time, unittest
+import json, os, sys, tempfile, threading, time, unittest
 from types import SimpleNamespace
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import assistant_actions as aa
@@ -109,6 +109,30 @@ class AgentRuns(unittest.TestCase):
         self.assertEqual(route, "rules"); self.assertEqual([s["tool"] for s in steps], ["open_app", "volume", "screenshot"]); self.assertEqual(calls, [])
         _, _, route = agent.plan("open notepad and write my grocery list in it")
         self.assertEqual(route, "model"); self.assertEqual(len(calls), 1)  # one part not understood → model plans the whole
+
+    def audit(self, agent):
+        path = os.path.join(str(agent.host.data_dir), "assistant_audit.jsonl")
+        with open(path, encoding="utf-8") as handle:
+            return [json.loads(line) for line in handle]
+
+    def test_every_action_is_audited_without_private_text(self):
+        agent = self.make(auto_low=False)
+        run = self.wait(agent, agent.start("open notepad")["id"], ("awaiting",))
+        agent.decide(run["id"], 0, False)
+        self.wait(agent, run["id"], ("done",))
+        copied = []
+        agent.control.clipboard_set = copied.append  # never the real clipboard in tests
+        agent.quick("copy_to_clipboard", {"text": "my secret note"})
+        rows = self.audit(agent)
+        self.assertEqual([(r["tool"], r["status"]) for r in rows], [("open_app", "skipped"), ("copy_to_clipboard", "done")])
+        self.assertEqual(rows[1]["args"], {"text": "<14 chars>"})
+        self.assertNotIn("secret", json.dumps(rows))
+        self.assertEqual(copied, ["my secret note"])
+
+    def test_failed_action_is_audited_as_error(self):
+        agent = self.make()
+        run = self.wait(agent, agent.start("open notepad")["id"], ("done",))
+        self.assertEqual(self.audit(agent)[-1]["status"], run["steps"][0]["status"])
 
     def test_quick_buttons_refuse_confirm_tier(self):
         agent = self.make()
