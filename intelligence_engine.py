@@ -721,7 +721,7 @@ class IntelligenceEngine:
                     if depth=='deep':queries=deep_queries(query,base,queries);event('SEARCHING','Deep research: up to '+str(cfg['research_max_queries'])+' searches and '+str(cfg['research_max_pages'])+' pages')
                     wants_visual=bool(re.search(r'\b(?:images?|photos?|references?|cinematic|generate)\b',query,re.I))
                     provider=SearchProviders(client,{**cfg,'research_max_queries':max(1,cfg['research_max_queries']-int(wants_visual))},self.secret.read() if cfg['research_provider']=='brave' else '')
-                    if cfg['research_provider']=='web':provider.query_budget=max(provider.query_budget,3*len(queries))
+                    if cfg['research_provider'] in {'web','brave','searxng'}:provider.query_budget=max(provider.query_budget,3*len(queries))
                     # Searches run three at a time (six sequential searches took 10 s, measured 20261114n); results keep query order.
                     def one(row):
                         search,engines=row

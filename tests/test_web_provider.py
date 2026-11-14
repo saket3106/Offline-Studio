@@ -103,6 +103,20 @@ class WebProviderTests(unittest.TestCase):
         self.assertIn('&', news[0]['snippet'])
         self.assertEqual(p.query_count, 3)
 
+    def test_brave_key_takes_duckduckgos_place_and_keeps_encyclopedia(self):
+        brave = '{"web":{"results":[{"url":"https://www.example-phones.com/a56","title":"Galaxy A56 specs","description":"5000 mAh"}]}}'
+        client = FakeClient({'api.search.brave.com': (200, brave, 'application/json'), 'wikipedia.org': (200, WIKI, 'application/json'),
+                             'bing.com/news': (200, RSS, 'application/xml')})
+        p = SearchProviders(client, {'research_provider': 'brave', 'research_max_queries': 2}, 'test-key')
+        rows = p.search('Galaxy A56 battery', limit=4)
+        self.assertEqual({r['provider'] for r in rows}, {'brave', 'wikimedia'})
+        self.assertFalse(any('duckduckgo' in url for url, _ in client.urls))
+        p.search('Galaxy A56 price', limit=4, engines=['ddg', 'wikimedia'])  # a plan written for DuckDuckGo uses Brave
+        self.assertFalse(any('duckduckgo' in url for url, _ in client.urls))
+        failing = SearchProviders(FakeClient({'api.search.brave.com': (429, '{}', 'application/json'), 'wikipedia.org': (200, WIKI, 'application/json'),
+                                              'bing.com/news': (200, RSS, 'application/xml')}), {'research_provider': 'brave', 'research_max_queries': 2}, 'test-key')
+        self.assertIn('bingnews', {r['provider'] for r in failing.search('best C++ compilers', limit=4)})  # quota used up: news still answers
+
     def test_human_check_is_skipped_and_news_still_answers(self):
         p = self.provider({'lite.duckduckgo.com': (200, '<html>anomaly detected, complete the captcha</html>', 'text/html'),
                            'bing.com/news': (200, RSS, 'application/xml'), 'wikipedia.org': (200, WIKI, 'application/json')})

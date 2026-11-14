@@ -4,16 +4,17 @@
 User mission: Offline Studio works smartly and professionally like online AI apps, Codex/Claude Code agents and local
 assistants (Jarvis/Alexa): unlimited local use, Live Voice, PC control, premium minimal UI. In-place install authorized.
 Phase: Project Elevation (owner brief 2026-11-14): professional documents, daily tasks, chat feedback, grounded facts.
-Route-20261114z7 installed (prior z6; backup pre-Route-20261114z7 verified, 582 chats). Data in UserData.
-Next build: --prior Route-20261114z7.
+Route-20261114z8 installed (prior z7; backup pre-Route-20261114z8 verified, 583 chats). Data in UserData.
+Next build: --prior Route-20261114z8.
 Owner autonomy rule: "Ask for risky only" (DECISIONS 2026-11-13). Commits carry no Claude attribution.
 
 ## NEXT STEP (exact, executable)
-Owner asked (2026-11-14) to replace DuckDuckGo with a stronger engine "like Google". Facts: DDG lite now asks this PC
-for a human check on every query (never worked around); Google has no free API (Custom Search JSON API closed to new
-customers, shuts 2027-01-01) and scraping google.com is bot-checked; Bing web RSS ignores most of the query (useless).
-Waiting on the owner's choice: SearXNG (free, self-hosted, queries Google/Bing; needs install = download permission) or
-a Brave Search API key (owner signs up). Both providers already exist in research_network (research_provider).
+Search engine (owner 2026-11-14 "use whats best"): Brave Search chosen. z8 routes provider 'brave'/'searxng' through the
+same composite plan as 'web' (Brave replaces DuckDuckGo; Wikipedia per item and news fallback kept; news also runs when
+Brave fails or returns nothing). Settings lists Brave first. WAITING ON OWNER: create a Brave Search API key
+(~1,000 searches/month free as a $5 credit, card required) and paste it in Intelligence > Setup. Then rerun held-out
+sets ($S/heldout1..4.txt) and fact-check. Local SearXNG is not possible as-is: no Docker, the only WSL distro is the
+app's own, and the endpoint check blocks private-network addresses. Google: no free API (closed, shuts 2027-01-01).
 Owner rule (2026-11-14): improve accuracy generally, never patch for tested questions; test on unseen held-out sets.
 Remaining errors VERIFIED-REAL on z5/z6: empty second-item columns when DDG is blocked (retrieval); DPDP answer repeats a
 Wikipedia "minimum penalty ₹50 crore" (Act: maximum fines up to ₹250 crore); EPF "interest on 31 March balance" (it is
@@ -150,7 +151,8 @@ tasks), retest.sh, pcrun.js (PC command chat reply; never print window titles). 
   (paused 15 min, falls back to bingnews + Wikipedia). Bing web RSS ignores most of the query: not a replacement.
 - Held-out batteries: $S/heldout1..4.txt via battery.sh; answers in battery_<tag>/<n>.json key "text".
 - Never test "I live in X" in the real app: it writes the user's profile city.
-- Close the app by process name and wait until none remain before install (CloseMainWindow on title can miss one).
+- Close the app by process name and wait until none remain before install (CloseMainWindow on title can miss one);
+  then wait ~8 s more: z8 install first hit WinError 32 on the exe copy (nothing replaced; retry succeeded).
 
 ## PRE-EXISTING FAILURES
 test_professional_edition (1 error). Flaky: test_handoff_acceptance timing, test_agent_approved_execution output bound.

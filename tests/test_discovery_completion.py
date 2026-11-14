@@ -40,7 +40,8 @@ class DiscoveryTests(unittest.TestCase):
         self.assertEqual([],c.requests)
         p,c=self.provider('brave',[{'error':{'message':'Do not leak raw API response'}}]);p.secret='key'
         with self.assertRaisesRegex(ResearchError,'API error'):p.search('query')
-        self.assertEqual(1,len(c.requests))
+        # Brave is asked once; the encyclopedia and news searches still run so the answer is not left empty.
+        self.assertEqual(1,len([r for r in c.requests if 'api.search.brave.com' in r[0]]))
     def test_public_composite_interleaves_and_enforces_total_budget(self):
         wiki={'query':{'search':[{'pageid':1,'title':'Encyclopedia A'},{'pageid':2,'title':'Encyclopedia B'}]}};cross={'message':{'items':[{'DOI':'10.1/example','title':['Scholarly A']}]}}
         p,c=self.provider('public',[wiki,cross],research_max_queries=2);rows=p.search('topic',limit=2)

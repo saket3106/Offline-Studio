@@ -324,6 +324,9 @@ def infobox_text(wikitext,limit=3600):
     return '\n'.join(lines)[:limit]
 
 
+COMPOSITE={'web','brave','searxng'}  # providers searched together with encyclopedia and news
+
+
 class SearchProviders:
     """Documented search APIs through the same bounded public network client.
 
@@ -346,7 +349,7 @@ class SearchProviders:
         self.client=client;self.settings=settings;self.secret=secret;self.query_count=0;self.reference_query_count=0;self.last_meta={};self.responses=[];self._budget_lock=threading.Lock();self._found={}
         self.query_budget=max(1,min(4,int(settings.get('research_max_queries',2))));self.reference_budget=1
         # One query to each of the composite's engines (web results, news, encyclopedia).
-        if settings.get('research_provider')=='web':self.query_budget=max(self.query_budget,3)
+        if settings.get('research_provider') in COMPOSITE:self.query_budget=max(self.query_budget,3)
     @classmethod
     def capabilities(cls,provider):
         return dict(cls.CAPABILITIES.get(provider,cls.CAPABILITIES['none']))
@@ -398,17 +401,25 @@ class SearchProviders:
         page=max(1,min(5,int(page)));limit=max(1,min(20,int(limit)));started=time.monotonic();before=self.query_count;before_ref=self.reference_query_count;before_responses=len(self.responses)
         if provider not in self.CAPABILITIES or provider=='none':raise ResearchError('No search provider configured. Choose Public discovery (encyclopedia/scholarly), configure SearXNG/Brave, or include public URLs.')
         rows=[];errors=[];groups=[]
-        if provider in {'public','web'} and not images:
+        if provider in {'public'}|COMPOSITE and not images:
             # Encyclopedia before news: searches run in parallel against a small budget, and real app 20261114u spent the
             # last query on a second news search, so the DPDP Act article was never searched (answer: invented penalties).
-            sources=['wikimedia','crossref'] if provider=='public' else list(engines or ['ddg','wikimedia']+(['bingnews'] if FRESH.search(query) else []))
+            # A configured Brave key or SearXNG instance takes DuckDuckGo's place in every search plan, keeping the
+            # per-item encyclopedia and news searches (owner 2026-11-14: DuckDuckGo asks this PC for a human check).
+            primary=provider if provider in {'brave','searxng'} else 'ddg'
+            sources=['wikimedia','crossref'] if provider=='public' else [primary if e=='ddg' else e for e in (engines or ['ddg','wikimedia']+(['bingnews'] if FRESH.search(query) else []))]
+            sources=list(dict.fromkeys(sources))
+            if provider=='brave' and not self.secret:raise ResearchError('Brave Search is selected, but its API key is not configured.')
+            primary_rows=None
             for source in sources:
                 if self.query_count>=self.query_budget:break
-                try:groups.append(self._once(source,query,page,limit))
+                try:
+                    groups.append(self._once(source,query,page,limit))
+                    if source==primary:primary_rows=len(groups[-1])
                 except (InterruptedError,PermissionError):raise
                 except Exception as exc:errors.append(source+': '+str(exc)[:240])
             # Web results blocked (human check): current news still answers most open questions.
-            if provider=='web' and 'bingnews' not in sources and any(e.startswith('ddg:') for e in errors):
+            if provider!='public' and primary in sources and 'bingnews' not in sources and (primary_rows==0 or any(e.startswith(primary+':') for e in errors)):
                 try:groups.insert(0,self._once('bingnews',query,page,limit))
                 except (InterruptedError,PermissionError):raise
                 except Exception as exc:errors.append('bingnews: '+str(exc)[:240])
@@ -420,7 +431,7 @@ class SearchProviders:
             key=row.get('imageUrl') if images else row['url']
             if key and key not in unique:unique[key]=row
         # Public composite keeps some results from each successful domain.
-        result=list(unique.values())[:limit*2 if provider in {'public','web'} and not images else limit]
+        result=list(unique.values())[:limit*2 if provider in {'public'}|COMPOSITE and not images else limit]
         self.last_meta={'provider':provider,'breadth':self.capabilities(provider)['breadth'],'images':bool(images),'page':page,'resultsCount':len(result),'queriesSent':(self.query_count-before)+(self.reference_query_count-before_ref),'totalQueriesSent':self.query_count,'totalReferenceQueriesSent':self.reference_query_count,'latencyMs':round((time.monotonic()-started)*1000,2),'errors':errors,'nextPage':page+1 if result and page<5 else None,'responseEvidence':self.responses[before_responses:]}
         return result
     def _once(self,provider,query,page,limit):
