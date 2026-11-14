@@ -76,11 +76,13 @@ test('same-named conversations retain distinct command identities',()=>{
  assert.equal(commandActionKey({label:'Settings'}),'Settings');
 });
 
-test('research citation IDs render as numbered source links, unresolved IDs are removed', async () => {
+test('research citation IDs are not shown in the answer text or table cells', async () => {
   const { linkCitations } = await import('./uiLogic.js');
   const sources = [{ id: 'K5379ff5a635b7b44', url: 'https://example.org/survey' }, { id: 'K4760e53a0e72714d', url: 'https://en.wikipedia.org/wiki/Grok_(chatbot%29' }];
-  assert.equal(linkCitations('and efficiency K5379ff5a635b7b44.', sources), 'and efficiency [\\[1\\]](https://example.org/survey).');
-  assert.equal(linkCitations('a "Think" mode [K4760e53a0e72714d](https://en.wikipedia.org/wiki/Grok_(chatbot%29).', sources), 'a "Think" mode [\\[2\\]](https://en.wikipedia.org/wiki/Grok_%28chatbot%29).');
+  assert.equal(linkCitations('and efficiency K5379ff5a635b7b44.', sources), 'and efficiency.');
+  assert.equal(linkCitations('a "Think" mode [K4760e53a0e72714d](https://en.wikipedia.org/wiki/Grok_(chatbot%29).', sources), 'a "Think" mode.');
+  assert.equal(linkCitations('| Battery | 45 kWh [K5379ff5a635b7b44] / 30 kWh [K4760e53a0e72714d] |', sources), '| Battery | 45 kWh / 30 kWh |');
+  assert.equal(linkCitations('budget option [K5379ff5a635b7b44][K4760e53a0e72714d].', sources), 'budget option.');
   assert.equal(linkCitations('Unknown Kaaaaaaaaaaaaaaaa here.', sources), 'Unknown here.');
   assert.equal(linkCitations('Plain answer with no ids.', []), 'Plain answer with no ids.');
 });
@@ -91,7 +93,7 @@ test('code is never rewritten by citation cleanup (real app: "setTimeout(() =>" 
   assert.equal(linkCitations(code, []), code);
   const mixed = 'See K5379ff5a635b7b44 and run `main()`:\n\n```python\nmain()\n```';
   assert.equal(linkCitations(mixed, [{ id: 'K5379ff5a635b7b44', url: 'https://example.org/a' }]),
-    'See [\\[1\\]](https://example.org/a) and run `main()`:\n\n```python\nmain()\n```');
+    'See and run `main()`:\n\n```python\nmain()\n```');
   assert.equal(linkCitations('Unknown (Kaaaaaaaaaaaaaaaa) then ```\nf()\n```', []), 'Unknown then ```\nf()\n```');
 });
 

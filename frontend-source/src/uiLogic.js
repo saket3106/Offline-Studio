@@ -156,18 +156,12 @@ export function resolveTheme(mode, systemLight = false) {
         : "dark";
 }
 
-// Research answers cite internal source IDs (K + 16 hex). Show them as numbered
-// links to the recorded source and drop any ID that cannot be resolved.
+// Research answers cite internal source IDs (K + 16 hex). The IDs stay in the stored answer (citation checks use
+// them) but are not shown: a numbered chip after every sentence and table cell looked cluttered (owner,
+// 2026-11-15). The Sources panel under the answer lists the pages that were read.
 const CITATION_ID = "K[0-9a-f]{16}";
 export function linkCitations(text, sources = [], memorySources = []) {
-  const index = new Map();
-  (sources || []).forEach((source, i) => { if (source && source.id) index.set(String(source.id), { n: i + 1, url: source.url || "" }); });
-  const chip = (id, fallbackUrl = "") => {
-    const found = index.get(id);
-    if (!found) return "";
-    const url = String(found.url || fallbackUrl || "").replace(/\(/g, "%28").replace(/\)/g, "%29").replace(/\s/g, "%20");
-    return url ? `[\\[${found.n}\\]](${url})` : `[${found.n}]`;
-  };
+  const chip = () => "";
   const source = String(text || "");
   // Past-chat evidence IDs (M2060) become the numbers of the readable source list under the answer.
   const memory = new Map(); (memorySources || []).forEach((s, i) => { if (s?.id) memory.set(String(s.id), i + 1); });
