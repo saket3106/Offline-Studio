@@ -265,5 +265,20 @@ class When(unittest.TestCase):
         self.assertIsNone(aa.parse_when("send it", self.now))
 
 
+class VerbAsNoun(unittest.TestCase):
+    """Real app 20261114j: a web comparison mentioning "launch price" opened a launch card."""
+
+    def test_questions_are_not_launches(self):
+        for text in ["Search the web and compare the iPhone 16 and the Google Pixel 9: battery capacity, display size, weight and launch price, in a table.",
+                     "launch price of pixel 9", "When is the start date of the course?",
+                     "what is the run time of Oppenheimer", "How do I open the registry editor?"]:
+            self.assertIsNone(aa.detect(text), text)
+
+    def test_commands_still_launch(self):
+        for text, name in [("open notepad", "notepad"), ("please launch spotify", "spotify"), ("I want to play GTA 5", "GTA 5"),
+                           ("start the calculator", "calculator"), ("search the web for news, then open chrome", "chrome")]:
+            self.assertEqual(aa.detect(text)["query"], name, text)
+
+
 if __name__ == "__main__":
     unittest.main()

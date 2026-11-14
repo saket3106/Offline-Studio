@@ -628,6 +628,9 @@ MUSIC_APPS = ["spotify", "apple music", "amazon music", "youtube music", "media 
 _SCHEDULE = re.compile(r"\b(?:schedul(?:e|ed|ing)\b|send\s+(?:it|this|that|them|the\s+(?:e-?)?mail)\s+(?=at\b|on\b|tomorrow|tonight|in\s+(?:\d|an?\b|half)|next\b|this\s+(?:evening|afternoon|morning)|later\b))", re.I)
 # Questions about how/what/why are conversation, not commands ("how do I write an email?").
 _QUESTION = re.compile(r"^(?:how|what|why|when|where|who|which|is|are|was|were|does|do|did|should|explain|tell\s+me\s+(?:how|what|why|about))\b", re.I)
+_VERB_AS_NOUN = re.compile(r"^(?:price|prices|pricing|date|dates|day|event|year|cost|costs|time|times|timeline|window|offer|offers|edition|sale|sales|of|up\s+(?:cost|costs|price)|specs?|details)\b", re.I)
+_QUESTION_LEAD = re.compile(r"^\s*(?:search|look\s+up|find|compare|what|when|where|which|who|why|how|is|are|was|were|does|do|did|tell\s+me|explain|summari[sz]e|write|list|give\s+me)\b", re.I)
+_CLAUSE_START = re.compile(r"(?:\b(?:and|then|also|please)|[,;:.!?])\s*$", re.I)
 _NOT_APP = re.compile(r"^(?:a|an|the|some|with|music|song|video|it|this|that|again|game|games|over|around|chess with me|a game with me)$", re.I)
 
 
@@ -725,6 +728,10 @@ def detect(text: str) -> dict | None:
         return {"kind": "launch", "query": "music", "music": True, "gaming": False, "request": t}
     power = _POWER.search(t)
     play = _PLAY.search(t)
+    # "launch price", "start date", "run time": the verb is a noun inside a question, not a command.
+    if play and (_VERB_AS_NOUN.match(play.group("name"))
+                 or (play.start() > 0 and _QUESTION_LEAD.match(t) and not _CLAUSE_START.search(t[:play.start()]))):
+        play = None
     if play:
         name = play.group("name").strip(" .'")
         # "open GTA 5 from Epic Games" — the store/launcher is where it lives, not part of the name.
