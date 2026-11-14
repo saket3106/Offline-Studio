@@ -4,17 +4,20 @@
 User mission: Offline Studio works smartly and professionally like online AI apps, Codex/Claude Code agents and local
 assistants (Jarvis/Alexa): unlimited local use, Live Voice, PC control, premium minimal UI. In-place install authorized.
 Phase: Project Elevation (owner brief 2026-11-14): professional documents, daily tasks, chat feedback, grounded facts.
-Route-20261114x installed (prior w; backup pre-Route-20261114x verified, 548 chats). Data in UserData.
-Next build: --prior Route-20261114x.
+Route-20261114z7 installed (prior z6; backup pre-Route-20261114z7 verified, 582 chats). Data in UserData.
+Next build: --prior Route-20261114z7.
 Owner autonomy rule: "Ask for risky only" (DECISIONS 2026-11-13). Commits carry no Claude attribution.
 
 ## NEXT STEP (exact, executable)
-Answer-accuracy round (owner 2026-11-14: "analyze every test… factually correct… not made up") is committed.
-Known remaining model-level errors (VERIFIED-REAL on w/x, not app-fixable so far): DPDP answer adds "potential
-imprisonment" (the Act has none); Chandrayaan answer takes the programme article's "follow-up mission worth ₹425 crore"
-as Chandrayaan-3's cost (actual ~₹615 crore); comparison prose adds unsupported claims (charging speed, resolution);
-Pixel 9 launch price not read (price searches return leak/other-model pages). r3 notes not yet fixed: mRNA answer said
-MHC II/Th2, cover letter invented experience for a fresher, bakery answer thin, EV comparison wrong ("65 km/l").
+Owner asked (2026-11-14) to replace DuckDuckGo with a stronger engine "like Google". Facts: DDG lite now asks this PC
+for a human check on every query (never worked around); Google has no free API (Custom Search JSON API closed to new
+customers, shuts 2027-01-01) and scraping google.com is bot-checked; Bing web RSS ignores most of the query (useless).
+Waiting on the owner's choice: SearXNG (free, self-hosted, queries Google/Bing; needs install = download permission) or
+a Brave Search API key (owner signs up). Both providers already exist in research_network (research_provider).
+Owner rule (2026-11-14): improve accuracy generally, never patch for tested questions; test on unseen held-out sets.
+Remaining errors VERIFIED-REAL on z5/z6: empty second-item columns when DDG is blocked (retrieval); DPDP answer repeats a
+Wikipedia "minimum penalty ₹50 crore" (Act: maximum fines up to ₹250 crore); EPF "interest on 31 March balance" (it is
+monthly running balance); GST answer gave old 5/12/18/28 slabs; answers are brief on multi-part questions.
 Open items from the elevation brief, not yet done:
 - Screen-by-screen visual polish (sidebar, Models, Library, Settings, Agent desk) beyond the pure-black tokens.
 - Voice and multimodal improvements; measured performance and accessibility audit.
@@ -24,6 +27,12 @@ Batteries (scratchpad, drive the real app over CDP 9333): docbat2.sh (19 documen
 tasks), retest.sh, pcrun.js (PC command chat reply; never print window titles). Eval: tools/conversation_eval.
 
 ## DONE (newest first; older history in git log + DECISIONS)
+- General answer-accuracy guards (releases y..z7, held-out sets 1-4 fact-checked) · UNIT-TESTED + VERIFIED-REAL:
+  comparison search budget 12, per-item aspect/spec/price queries, near-duplicate and older-model page handling,
+  base-article matching, single-source outlier figures dropped, figure proximity check, row-unit sanitising,
+  unsupported-percentage removal, unbacked comparisons removed when a table cell is unknown, unknown-in-words cells -> "—",
+  empty recommendation sections explained, [Source n] labels become chips, limited-search notice, Wikipedia 429 retry.
+- PC assistant actions audit log (assistant_audit.jsonl, private text logged as lengths) · UNIT-TESTED (9ab4aaf).
 - Answer accuracy (releases 20261114i..x), every battery answer fact-checked against the web:
   - Finance computed by the app (intelligence.finance_facts): SIP ₹50,45,760, EMI ₹43,391, FD quarterly/yearly/simple,
     India new-regime tax (15 L -> ₹97,500, 87A + marginal relief) · UNIT-TESTED + VERIFIED-REAL.
@@ -137,7 +146,9 @@ tasks), retest.sh, pcrun.js (PC command chat reply; never print window titles). 
 - integrated_runtime "system_shortened" cuts the MIDDLE of an over-long system prompt (keeps 72%): evidence must fit.
 - app.py research thinking-downgrade must require research['sources'] (saved-knowledge notes have none).
 - on_topic anchors ("Convert 250") reject API rows: weather/fx rows bypass on_topic.
-- Wikipedia returns 429 under load; DDG lite asks for a human check (falls back to bingnews).
+- Wikipedia returns 429 under load (retried 3s/6s); DDG lite asks for a human check on EVERY query since 2026-11-14
+  (paused 15 min, falls back to bingnews + Wikipedia). Bing web RSS ignores most of the query: not a replacement.
+- Held-out batteries: $S/heldout1..4.txt via battery.sh; answers in battery_<tag>/<n>.json key "text".
 - Never test "I live in X" in the real app: it writes the user's profile city.
 - Close the app by process name and wait until none remain before install (CloseMainWindow on title can miss one).
 

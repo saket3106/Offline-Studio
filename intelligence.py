@@ -73,6 +73,19 @@ def _question_parts(text: str) -> int:
     return max(marks, joined + (1 if marks else 0))
 
 
+_PARTS_ASKED = re.compile(r"\b(?:give|list|include|cover|outline|explain|describe|tell me|with|covering)\s+(?:me\s+)?(?:the\s+|its\s+|their\s+)?"
+                          r"((?:[\w-]+\s+){0,3}?[\w-]+(?:\s*,\s*(?:(?:the|a|an)\s+)?(?:[\w-]+\s+){0,3}?[\w-]+)+\s*,?\s+and\s+(?:(?:the|a|an)\s+)?(?:[\w-]+\s+){0,3}[\w-]+)", re.I)
+
+
+def _named_parts(text: str) -> list[str]:
+    """The parts a request names ("give the advantages, risks, rough costs and a rollout plan" -> 4), else []."""
+    match = _PARTS_ASKED.search(str(text or ""))
+    if not match:
+        return []
+    items = [re.sub(r"^(?:about\s+)?(?:the|a|an)?\s*", "", item.strip(), flags=re.I) for item in re.split(r"\s*,\s*(?:and\s+)?|\s+and\s+", match.group(1))]
+    return [item for item in items if item and len(item.split()) <= 4]
+
+
 def response_plan(text: str, analysis: dict[str, Any] | None = None, history_turns: int = 0) -> dict[str, Any]:
     """Classify one message and choose its answer shape: a compact internal plan, never shown to the user.
 
@@ -125,7 +138,9 @@ def response_plan(text: str, analysis: dict[str, Any] | None = None, history_tur
         return plan("writing", "medium",
                     "Writing request: write the finished text itself, ready to send or post (an email gets a subject line, "
                     "greeting, body and sign-off), in the tone asked for. Use [square-bracket placeholders] only for details "
-                    "you do not know. Do not add advice, guides or alternative versions unless asked.")
+                    "you do not know. Never invent the user's experience, employers, internships, projects, results or numbers: "
+                    "use only what they told you, and where a real example would help put a placeholder such as "
+                    "[a project where you used Python and SQL]. Do not add advice, guides or alternative versions unless asked.")
     if _PLANNING.search(value) and not _CODE.search(value):
         return plan("planning", "medium",
                     "Planning request: build a practical plan from the user's own items and times, in time order (a short "
@@ -139,6 +154,13 @@ def response_plan(text: str, analysis: dict[str, Any] | None = None, history_tur
         return plan("comparison", "medium",
                     "Comparison: start with the key difference in a sentence, organize the differences (a table if several "
                     "aspects are compared), and end with a reasoned recommendation for the user's situation.")
+    named = _named_parts(value)
+    if len(named) >= 3:
+        # Battery r3: "advantages, risks, rough costs and a step-by-step rollout plan" got one thin paragraph.
+        return plan("structured", "detailed",
+                    "The user names the parts they want (" + ", ".join(named) + "). Open with a one or two sentence direct answer, "
+                    "then give each part under its own \"### \" heading in that order, with specific bullets (numbered steps for a "
+                    "plan or rollout, rough figures with their basis where costs are asked), and end with one line of advice.")
     if _TROUBLE.search(value) and not _EXPLAIN.search(value[:20]):
         return plan("troubleshooting", "medium",
                     "Troubleshooting: name the most likely causes first, then give numbered steps from quickest and most likely "

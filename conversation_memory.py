@@ -871,6 +871,9 @@ def needs_reasoning(text):
 def reasoning_profile(text,analysis=None,configured='auto'):
     analysis=analysis or {};mode=configured if configured in ('quick','standard','deep') else 'auto'
     if mode=='auto' and needs_reasoning(text):mode='deep'
+    # Expert-level science (battery r3: the vaccine answer for "a university biology student" put the mRNA spike on
+    # MHC class II with a Th2 response; it is made inside cells, shown on MHC I, and mRNA vaccines are Th1-biased).
+    if mode=='auto' and re.search(r'\b(?:university|graduate|postgraduate|medical student|undergraduate|molecular mechanisms?)\b',text,re.I):mode='deep'
     if mode=='auto':
         if len(text)<120 and not analysis.get('multi_task') and analysis.get('category') in ('normal','factual') and not re.search(r'\b(?:debug|design|compare|analy|step.by.step|plan|reason|why)\w*\b',text,re.I):mode='quick'
         elif analysis.get('multi_task') or re.search(r'\b(?:debug|architect|engineering|recovery|failure cases|trade.?offs|step.by.step|complex|deep)\b',text,re.I) or (re.search(r'\b(?:transactions?|database)\b',text,re.I) and re.search(r'\b(?:fails?|failure|rollback|crash|atomicity)\b',text,re.I)):mode='deep'

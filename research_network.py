@@ -361,10 +361,21 @@ class SearchProviders:
         except ValueError:return url
         if not address.is_global or address.is_multicast:raise ResearchError('Private/reserved result URL rejected.')
         return url
+    _WIKI_LOCK=threading.Lock()
     def _json(self,url,headers=None,limit=750_000):
         # Explicit API endpoints are requested as APIs, not crawled HTML. They
         # retain the identical destination/TLS/redirect/byte/time boundary.
-        response=self.client.fetch(url,headers=headers,robots=False,limit=limit)
+        if urlsplit(url).hostname=='en.wikipedia.org':
+            # Real app 20261114y: parallel reads got HTTP 429 for every article, and the model invented the phone specs.
+            # Wikipedia asks API clients to send requests one at a time; a refusal is retried once after a pause.
+            # Real app 20261114z: one retry after 2.5 s was refused again; two retries back off 3 s, then 6 s.
+            with self._WIKI_LOCK:
+                for pause in (3,6,None):
+                    try:response=self.client.fetch(url,headers=headers,robots=False,limit=limit);break
+                    except ResearchError as exc:
+                        if 'HTTP 429' not in str(exc) or pause is None:raise
+                        time.sleep(pause);self.client.check()
+        else:response=self.client.fetch(url,headers=headers,robots=False,limit=limit)
         if 'json' not in response.get('headers',{}).get('content-type','').lower():raise ResearchError('Provider did not return JSON. For SearXNG, enable JSON output on the selected instance.')
         try:data=json.loads(response['body'])
         except (ValueError,TypeError):raise ResearchError('Provider returned malformed JSON.') from None

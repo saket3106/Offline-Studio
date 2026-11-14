@@ -164,7 +164,7 @@ def comparison_suffix(text):
 
 
 DEEP=re.compile(r"\b(?:in[- ]?depth|detail(?:ed|s)?|thorough(?:ly)?|comprehensive|everything|deep[- ]?dive|elaborate(?:ly)?|exhaustive|full (?:report|comparison|breakdown|picture|overview)|all (?:the )?(?:info|information|details|specs|facts)|complete (?:guide|overview|comparison|information))\b",re.I)
-DEEP_LIMITS={'research_max_queries':8,'research_max_pages':12,'research_timeout':120}
+DEEP_LIMITS={'research_max_queries':12,'research_max_pages':12,'research_timeout':120}
 
 
 def research_depth(query):
@@ -172,7 +172,17 @@ def research_depth(query):
 
     Owner feedback 2026-11-14: a detailed comparison searched 6 sources and cited 2; the 4096-token model only
     saw two pages' paragraphs. Deep requests read up to 12 pages and pass each page's best fact sentences."""
-    return 'deep' if DEEP.search(str(query)) or comparison_items(query) else 'standard'
+    return 'deep' if DEEP.search(str(query)) or comparison_items(query) or len(asked_parts(query))>=3 else 'standard'
+
+
+def asked_parts(query):
+    """The parts a request names ("who it applies to, user rights, company duties and penalties").
+
+    Real app 20261114y: that DPDP request ran one standard search, no excerpt covered penalties, and the
+    answer said the fines were set by the 2025 Rules (the Act's own schedule sets them, up to ₹250 crore)."""
+    from intelligence import _named_parts
+    parts=_named_parts(re.sub(r':\s*',' covering ',str(query),count=1))
+    return [part for part in parts if len(part.split())<=4]
 
 
 def deep_queries(query,base,queries):
@@ -184,13 +194,19 @@ def deep_queries(query,base,queries):
         # Each item's own encyclopedia article (real app 20261114u: "Google Pixel 9" never read the "Pixel 9"
         # article, so every Pixel cell was empty and the model claimed both phones weighed 170 g).
         extra+=[(item,['wikimedia']) for item in items]
+        # Each item is searched for the very aspects the user listed (real app 20261114z: the MG ZS EV's price,
+        # charging time and safety were never searched for, so its column stayed empty while the Nexon's filled).
+        aspects=' '.join(asked_parts(query))
+        if aspects and len(aspects.split())<=10:extra+=[(item+' '+aspects,None) for item in items]
         for item in items:
-            if wants_price:extra.append((item+' launch price',None))
             if not any(item in row[0] and 'specifications' in row[0] for row in queries):extra.append((item+' specifications',None))
         if wants_price and country:extra+=[(item+' price in '+country,None) for item in items]  # the user's own price
+        if wants_price:extra+=[(item+' launch price',None) for item in items]
         extra.append((' vs '.join(items)+' review',None))
     else:
         if re.search(r"\bfeatures\b|what.s new",query,re.I):extra.append(("what's new in "+re.sub(r'\s*\bfeatures\b','',base),['ddg']))
+        parts=asked_parts(query)
+        if len(parts)>=3:extra+=[(base+' '+re.sub(r'^(?:who|what|how)\s+(?:it|they)\s+','',part),['ddg']) for part in parts[-3:]]  # each part asked gets pages about it
         extra+=[(base+' explained in detail',None),(base+' guide',['ddg','wikimedia']),(base+' '+time.strftime('%Y'),['bingnews'])]
     seen=set();out=[]
     for row in list(queries)+extra:
@@ -203,21 +219,39 @@ def deep_queries(query,base,queries):
 _SENTENCE=re.compile(r'(?<=[.!?])\s+(?=[A-Z0-9"(])|\s+·\s+|\n+')
 
 
-def fact_notes(text,query,limit=1400):
-    """The page's most relevant sentences in page order: query words count double, figures and units count once."""
+def fact_notes(text,query,limit=1400,title=''):
+    """The page's most relevant sentences in page order: query words count double, figures and units count once.
+
+    On a page named for the subject (title), the subject's name is in every sentence and no longer scores."""
     stop={'search','web','compare','table','detailed','details','please','about','information','and','the','for','with','from','what','which','that','this','are','was','its','into','give','tell','all','everything'}
-    words={word for word in tokens(query) if (len(word)>2 or word.isdigit()) and word not in stop}
+    def stem(word):  # "rights"/"right", "penalties"/"penalty" (DPDP notes missed the Act's rights list)
+        return word[:-3]+'y' if len(word)>4 and word.endswith('ies') else word[:-1] if len(word)>3 and word.endswith('s') and not word.endswith('ss') else word
+    words={stem(word) for word in tokens(query) if (len(word)>2 or word.isdigit()) and word not in stop}-{stem(word) for word in tokens(re.sub(r'\s*\([^)]*\)','',title))}
     parts=[re.sub(r'\s+',' ',part).strip() for part in _SENTENCE.split(str(text or ''))]
-    parts=[part for part in parts if 25<=len(part)<=400]
+    parts=[part for part in parts if 20<=len(part)<=400]
+    # A question word on most of the page ("India" in an Indian law's article) tells sentences apart less than a rare one.
+    seen_in={word:sum(1 for part in parts if word in {stem(w) for w in tokens(part)}) for word in words}
+    weight={word:(1 if seen_in[word]>max(3,len(parts)//6) else 2) for word in words}
+    # Dates matter for history or complete overviews, not for "key points: rights, duties, penalties" (DPDP notes were a bill timeline).
+    dated=bool(re.search(r'\b(?:when|date|dates|history|timeline|complete|detailed|everything|launch\w*)\b',str(query),re.I))
     def score(part):
-        own=set(tokens(part));value=2*len(words&own)
+        own={stem(word) for word in tokens(part)};value=sum(weight[word] for word in words&own)
         if re.search(r'\d',part):value+=1
-        if re.search(r'\b(?:mAh|inch|inches|GB|TB|MP|Hz|W|g|kg|mm|cm|km|kmpl|cc|Nm|%|\$|₹|€|£|USD|INR|price|launched?|released?)\b',part,re.I):value+=1
+        if re.search(r'\b(?:mAh|inch|inches|GB|TB|MP|Hz|W|g|kg|mm|cm|km|kmpl|cc|Nm|%|\$|₹|€|£|USD|INR|price|launched?|released?|crore|lakh|million|billion|cost|budget|landed|landing|penalt(?:y|ies)|fines?)\b|₹',part,re.I):value+=1
+        if dated and re.search(r'\b(?:19|20)\d\d\b',part) and re.search(r'\b(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\b',part):value+=1
+        # Quotes and congratulations name the subject in every sentence but carry no facts (real app 20261114w:
+        # Chandrayaan-3 notes were praise quotes, and the ₹615 crore cost and 14 July launch were left out).
+        if re.search(r'["“”]|\b(?:congratulat\w*|said|wrote|tweeted|praised|hailed)\b|\.(?:png|jpe?g|svg)\b|^(?:Insignia|Image caption|Mission duration)\b',part,re.I):value-=2
+        # Headline facts outrank routine dated steps (orbit manoeuvres, bill readings): cost, landing, firsts, penalties.
+        if re.search(r'\b(?:cost|budget|crore|touched down|landed|soft[- ]land\w*|first (?:in|to|ever|time)|fourth|penalt\w*|fines? (?:of|up to)|up to ₹|imprison\w*|launched on)\b',part,re.I):value+=2
         return value
-    ranked=sorted(range(len(parts)),key=lambda index:score(parts[index]),reverse=True)
+    lead={index for index,part in enumerate(parts) if not re.match(r'[A-Z][\w ]{1,30}: ',part)}
+    lead=set(sorted(lead)[:8])  # an encyclopedia article's opening sentences summarise it
+    scores=[score(part)+(1 if index in lead else 0) for index,part in enumerate(parts)]
+    ranked=sorted(range(len(parts)),key=lambda index:scores[index],reverse=True)
     chosen=[];used=0;seen=set()
     for index in ranked:
-        if score(parts[index])<2:break
+        if scores[index]<2:break
         key=parts[index].casefold()[:80]
         if key in seen:continue
         if used+len(parts[index])+1>limit:continue
@@ -430,7 +464,10 @@ def comparison_instruction(query):
             +', '.join(items)+') and one row per aspect the user asked about (or the main specifications when none are named). '
             'Each cell holds the exact figure with its unit and the citation ID. Take every figure from a sentence about that same item '
             'and that same part (main camera is not ultrawide; base model is not Pro); never copy a figure from one item to another. '
-            'Write "—" in a cell the sources do not cover, never "not in sources"; a "—" cell is unknown, so never write that the items are the same or equal on that aspect. After the table, write the Markdown heading "### Key differences" on its own line, then 3-5 "- " bullets '
+            'Write "—" in a cell the sources do not cover, never "not in sources"; a "—" cell is unknown, so never write that the items are the same or equal on that aspect. '
+            'Add a row only for an aspect the user asked about or a main specification; an electric car has a battery in kWh and a range in km, never a mileage in km/l. '
+            'The opening sentence, key differences and recommendation use only the figures in the table: never add a claim about an aspect '
+            'the table does not show (for example charging speed or screen resolution when those rows are absent).After the table, write the Markdown heading "### Key differences" on its own line, then 3-5 "- " bullets '
             'that explain what each difference means in everyday use (figures and citations included); then the heading "### Which to choose" on its own line, '
             'then 2-3 sentences on who each item suits. Write in a clear, professional tone.')
 
@@ -488,8 +525,10 @@ def citation_context(sources,memories=(),budget=3000,query='',depth='standard'):
           'You DO have this web information: never say you cannot browse, access the internet or verify current sources. ')
     pieces=[lead+'Write it like a search overview: open with a direct 2-3 sentence answer, then cover the main points from ALL the sources '
             'in short sections or bullet points (name the specific items, options, figures and dates they give), and end with one line of key takeaways '
-            'when the topic is broad; a simple factual question gets a short direct answer. Combine the sources with your general knowledge where they are silent; '
-            'do not list what the sources fail to mention. If they do not state the exact figure or fact asked for, say so in one short sentence, '
+            'when the topic is broad; a simple factual question gets a short direct answer. Your general knowledge may explain background where the sources are silent, '
+            'but every number, price, cost, date, penalty, legal provision and specification must come from a source sentence about that same subject: '
+            'a figure about a related mission, model, version or bill is not this subject\'s figure, and a detail no source states is left out, not supplied from memory. '
+            'Do not list what the sources fail to mention.If they do not state the exact figure or fact asked for, say so in one short sentence, '
             'then give the closest information they DO contain (for example another region\'s price, the launch price, the latest known result) with its citation. '
             'Cite the supporting source inline after each sourced fact using the exact ID shown in square brackets after its source number. '
             'Use only IDs listed here, and never tag general knowledge with a label such as [General Knowledge]. Mention a disagreement between sources instead of picking one silently. '
@@ -499,6 +538,7 @@ def citation_context(sources,memories=(),budget=3000,query='',depth='standard'):
     page_cap=max(260,min(1100,(remaining-900)//pages-130)) if depth=='deep' else max(600,min(1100,(remaining-1200)//pages))
     for index,source in enumerate(sources,1):
         cap=(260 if depth=='deep' else 400) if source.get('fetchStatus')=='SEARCH_RESULT_SNIPPET' else page_cap
+        if own_article(query,source):cap=max(cap,1900)  # the subject's own article carries its key facts
         excerpt=source.get('excerpt','')[:min(cap,remaining)]
         if not excerpt:continue
         origin=source.get('url') or source.get('path','')
@@ -517,6 +557,15 @@ def citation_context(sources,memories=(),budget=3000,query='',depth='standard'):
     return '\n'.join(pieces),used
 
 
+LIMITED_NOTE='_Web search was limited for this answer (the general search engine asked for a human check, so only news and encyclopedia sources were read). Some figures may be missing; try again later for a fuller answer._'
+
+
+def web_search_paused():
+    """True while the general web search engine is paused after a human check."""
+    from research_network import _DDG_PAUSED_UNTIL
+    return time.time()<_DDG_PAUSED_UNTIL[0]
+
+
 def finalize_citations(text,packet):
     sources={row['id']:row for row in packet.get('sources',[]) if row['id'] in packet.get('contextSourceIds',[])};used=set();unknown=[];claims=[]
     # Citations render as numbered chips matching the "[Source n]" numbering the model was shown (2026-11-08:
@@ -527,7 +576,7 @@ def finalize_citations(text,packet):
         label=str(number.get(ident,'?'));title=('Support not verified · ' if support['requiresReview'] else '')+str(source.get('title') or ident)[:120]
         # A '|' ends a Markdown table cell and broke the link into raw text (real app 20261114o: "...so far | Mint").
         title=re.sub(r'\s+',' ',re.sub(r'[|\[\]\\<>]',' ',title.replace('"',"'"))).strip()
-        if source.get('url'):return '[['+label+']]('+source['url'].replace(')','%29')+' "'+title+'")'
+        if source.get('url'):return '[['+label+']]('+source['url'].replace('(','%28').replace(')','%29')+' "'+title+'")'
         return '['+label+']'
     def replace(match):
         ident=match.group(1);source=sources.get(ident)
@@ -564,6 +613,11 @@ def finalize_citations(text,packet):
         return cite(cited,match.start()) if len(cited)==17 else ''
     text=re.sub(r'\[(K[a-f0-9]{12,18})\](?:\([^)]*\))?',any_id,text)
     text=re.sub(r'(?<![\[\w])\[(\d{1,2})\](?![\[(\]])',numbered,text)
+    # The evidence label itself ("[Source 3]") was shown raw in a table cell (real app 20261114z EV comparison).
+    text=re.sub(r'\[Sources?\s+(\d{1,2})\]',lambda m:numbered(m) if int(m.group(1)) in by_number else '',text,flags=re.I)
+    # An unknown "—" cell cites nothing (real app 20261114z3: "— [2]" in four MG ZS EV cells).
+    text='\n'.join(re.sub(r'(?<=\|)\s*—(?:\s*\[\[\d+\]\]\([^)\s]*(?:\s+"[^"]*")?\))+\s*(?=\|)',' — ',line) if line.lstrip().startswith('|') else line for line in text.split('\n'))
+    text=sanitize_table_units(text)
     review=any(row['requiresReview'] for row in claims)
     return text,{'citedSourceIds':sorted(used),'unverifiedCitationIds':unknown,'claimAssociations':claims,'claimSupportRequiresReview':review,'status':'PARTIAL' if review or unknown or (sources and not used) else 'PASS'}
 
@@ -715,7 +769,7 @@ class IntelligenceEngine:
                         except Exception as exc:
                             if cancel.is_set():raise InterruptedError('Research cancelled.')
                             packet['errors'].append('Visual reference discovery: '+str(exc)[:400])
-                    packet['counts']['queries']=provider.query_count;packet['provider']=cfg['research_provider'];packet['providerBreadth']=provider.capabilities(cfg['research_provider'])['breadth'];packet['providerEvidence']=provider.responses
+                    packet['counts']['queries']=provider.query_count;packet['webSearchLimited']=cfg['research_provider']=='web' and web_search_paused();packet['provider']=cfg['research_provider'];packet['providerBreadth']=provider.capabilities(cfg['research_provider'])['breadth'];packet['providerEvidence']=provider.responses
                 used_domains={}
                 urls.sort(key=lambda value:(used_domains.get(urlsplit(value).hostname,0),0 if re.search(r'\.(?:gov|edu)(?:\.|/)|docs\.|arxiv.org',value) else 1))
                 # Measured 2026-11-08: news and shop pages often refuse automated reading (robots, 403, JS-only), which
@@ -742,8 +796,11 @@ class IntelligenceEngine:
                         words=set(tokens(query));paragraphs=page_blocks(page['text'])
                         ranked=sorted(enumerate(paragraphs),key=lambda item:len(words.intersection(tokens(item[1]))),reverse=True)[:5]
                         excerpt='\n'.join(value for _,value in sorted(ranked))[:2400] or page['text'][:2400]
-                        if depth=='deep':excerpt=fact_notes(page['text'],query) or excerpt
+                        if depth=='deep':
+                            named=own_article(query,page)  # the subject's own article gets more room and ranks facts, not its name
+                            excerpt=fact_notes(page['text'],query,2000 if named else 1400,page.get('title','') if named else '') or excerpt
                         source={k:v for k,v in page.items() if k!='text'};source.update(id='K'+hashlib.sha256((page['url']+page['contentFingerprint']).encode()).hexdigest()[:16],excerpt=excerpt,license='Not established; source attribution is not a redistribution license.')
+                        if older_model(source):source['excerpt']='(This page is about an older model generation; its figures may not be the current model\'s.) '+source['excerpt']
                         if comparison_items(query):
                             source.update(specs=page_specs(page['text'],comparison_items(query)))
                             source.update(prices=page_prices(page['text'],comparison_items(query),source_item(comparison_items(query),source)))
@@ -762,7 +819,7 @@ class IntelligenceEngine:
                             'contentFingerprint':hashlib.sha256(excerpt.encode()).hexdigest(),'scope':'search result summary; page not read','license':'Not established; source attribution is not a redistribution license.'})
                 packet['networkRequests']=client.requests
                 if not packet['sources']:raise ResearchError('; '.join(packet['errors']) or 'No readable sources were found. Configure a provider or supply public source URLs.')
-            unique={source['id']:source for source in packet['sources']};packet['sources']=balance_by_item(comparison_items(query),list(unique.values()))[:16 if depth=='deep' else 10]
+            unique={source['id']:source for source in packet['sources']};packet['sources']=balance_by_item(comparison_items(query),subject_first(query,list(unique.values())))[:16 if depth=='deep' else 10]
             packet['potentialConflicts']=source_conflicts(packet['sources'])
             # Deep evidence 7600 chars overflowed the 4k window on 20261114t (system prompt + date/place line), so the
             # runtime cut the middle of the evidence, Wikipedia facts included. 6400 fits without that cut.
@@ -775,7 +832,17 @@ class IntelligenceEngine:
         except BaseException as exc:
             packet['state']='CANCELLED' if cancel.is_set() or isinstance(exc,InterruptedError) else 'FAILED';packet['errors'].append(str(exc)[:600]);self.knowledge.save_run(packet);raise
     def complete(self,packet,answer):
+        answer=mark_unknown_cells(answer)
         answer,packet['specCorrections']=correct_comparison_table(answer,packet.get('specFacts') or {})
+        if packet.get('context') and comparison_items(packet.get('query','')):  # other tables hold app-computed figures (tax slabs)
+            answer,unsupported=drop_unsupported_figures(answer,packet['context'])
+            if unsupported:packet['specCorrections']=list(packet['specCorrections'])+[{'spec':'unsupported figure','was':value,'now':'—'} for value in unsupported]
+            answer=drop_unbacked_comparisons(answer)
+        if packet.get('context') and packet.get('sources'):
+            answer,rates=drop_unsupported_percentages(answer,packet['context'],packet.get('query',''))
+            if rates:packet['specCorrections']=list(packet['specCorrections'])+[{'spec':'unsupported rate','was':value,'now':'removed'} for value in rates]
+        if packet.get('webSearchLimited') and LIMITED_NOTE not in answer:
+            answer=answer.rstrip()+'\n\n'+LIMITED_NOTE  # the user should know why figures may be missing (held-out run 20261114z3)
         answer,validation=finalize_citations(answer,packet);packet.update(citationValidation=validation,state='COMPLETED' if validation['status']=='PASS' and not packet.get('errors') else 'PARTIAL');packet['counts']['cited']=len(validation['citedSourceIds']);self.knowledge.save_run(packet);return answer,packet
     def reference_candidates(self,run_id):
         row=next((row for row in self.knowledge.research() if row['id']==run_id),None)
@@ -834,12 +901,16 @@ _SPEC_PATTERNS = (
     ("Engine", "cc", r"(?<![\d.])(\d{2,4}(?:\.\d{1,2})?)\s?cc\b", re.I, ""),
     ("Torque", "Nm", r"(?<![\d.])(\d{1,4}(?:\.\d{1,2})?)\s?Nm\b", re.I, ""),
     ("Mileage", "km/l", r"(?<![\d.])(\d{1,2}(?:\.\d{1,2})?)\s?(?:kmpl|km/l|km per litre)\b", re.I, ""),
+    # Electric cars (battery r3: an MG ZS EV "mileage" of 65 km/l was shown; EVs have a kWh pack and a km range).
+    ("Battery pack", "kWh", r"(?<![\d.])(\d{2,3}(?:\.\d{1,2})?)\s?kWh\b", re.I, ""),
+    ("Range", "km", r"\brange\b[^.\n\d]{0,40}?(?<![\d.])(\d{3})\s?km\b|(?<![\d.])(\d{3})\s?km\b[^.\n]{0,25}\brange\b", re.I, ""),
 )
+_ELECTRIC = re.compile(r"\b(?:EV|electric|e-?tron|BEV)\b", re.I)
 _SPEC_ROWS = (  # how a table row label names each spec
     ("Battery", r"\bbattery\b(?!.*\b(?:life|hours?)\b)"), ("Display", r"\b(?:display|screen)(?:\s+size)?\b"),
     ("Refresh rate", r"\brefresh"), ("Main camera", r"\b(?:main|rear|primary|wide)\s+camera\b|^\W*cameras?\W*$"),
     ("Weight", r"\bweight\b"), ("Charging", r"\bcharg"), ("RAM", r"\b(?:ram|memory)\b"), ("Engine", r"\bengine|displacement"),
-    ("Torque", r"\btorque\b"), ("Mileage", r"\bmileage|fuel efficiency"),
+    ("Torque", r"\btorque\b"), ("Mileage", r"\bmileage|fuel efficiency"), ("Battery pack", r"\bbattery\b"),
 )
 
 
@@ -860,7 +931,10 @@ def _variant_label(items, segment):
 def page_specs(text, items=()):
     """{row label: (value, unit)} for the figures a page states; most frequent value wins, ties go to the first."""
     found = {}
+    electric = bool(items) and all(_ELECTRIC.search(item) for item in items)
     for label, unit, pattern, flags, rule in _SPEC_PATTERNS:
+        if electric and label in {"Mileage", "Engine"} or not electric and label in {"Battery pack", "Range"}:
+            continue
         values = []
         for match in re.finditer(pattern, str(text or ""), flags):
             raw = next((group for group in match.groups() if group), "")
@@ -891,10 +965,32 @@ def source_item(items, source):
     blob = f"{source.get('title', '')} {source.get('url', '')}".replace("-", " ").replace("_", " ")
     # "Pixel 9" (Wikipedia's title) is the item "Google Pixel 9": real app 20261114q verified no Pixel figure.
     named = [item for item in items if any(item_on_topic([name], blob) for name in item_names(item))]
+    if not named and "wikipedia.org" in str(source.get("url", "")):
+        # An encyclopedia article covers every powertrain under the base name: "MG ZS (crossover)" is the MG ZS EV's
+        # article (real app 20261114z read it but left it out of the evidence as about neither car).
+        base = lambda item: re.sub(r"\s+(?:ev|electric|hybrid|phev|5g|4g|lte)$", "", item.strip(), flags=re.I)
+        named = [item for item in items if base(item) != item.strip() and len(base(item).split()) >= 2
+                 and item_on_topic([base(item)], re.sub(r"\([^)]*\)", "", blob))]
     if len(named) != 1 or foreign_model(items, source):
         return ""
     variants = {"pro", "plus", "max", "ultra", "xl", "mini", "fold", "lite", "fe"} - {word for item in items for word in tokens(item)}
     return "" if variants & set(tokens(blob)) else named[0]
+
+
+def subject_first(query, sources):
+    """The encyclopedia article named for the request's own subject goes first, so the evidence budget never drops it.
+
+    Real app 20261114w: the "Chandrayaan-3" article was read 10th of 12 and cut from the evidence; the answer then took
+    "a follow-up mission worth ₹425 crore" from the programme article as Chandrayaan-3's cost (actual ~₹615 crore)."""
+    def own(source):  # a search-result snippet of the article carries no facts to protect
+        return own_article(query, source) and source.get("fetchStatus") != "SEARCH_RESULT_SNIPPET"
+    return [s for s in sources if own(s)] + [s for s in sources if not own(s)]
+
+
+def own_article(query, source):
+    """An encyclopedia page whose title names only words of the request ("Chandrayaan-3" for a Chandrayaan-3 question)."""
+    words = set(tokens(re.sub(r"\s*\([^)]*\)", "", str(source.get("title", "")))))
+    return bool(words) and words <= set(tokens(query)) and "wikipedia.org" in str(source.get("url", ""))
 
 
 def balance_by_item(items, sources):
@@ -903,11 +999,47 @@ def balance_by_item(items, sources):
     Real app 20261114u: 7 of the 9 sources in the evidence were iPhone 16 pages, none about the Pixel 9 alone."""
     if len(items) < 2:
         return list(sources)
-    groups = {item: [s for s in sources if source_item(items, s) == item] for item in items}
+    sources = drop_near_duplicates(sources)
+    # Pages about an older generation ("MG ZS EV 2020-2022") and pages naming none of the items ("MGS5 EV",
+    # "Tata Curvv EV") are read last (real app 20261114z: they gave the MG column outdated or no figures).
+    current = [s for s in sources if not older_model(s)]
+    groups = {item: [s for s in current if source_item(items, s) == item] for item in items}
     ordered = []
     for rank in range(max((len(group) for group in groups.values()), default=0)):
         ordered += [group[rank] for group in groups.values() if rank < len(group)]
-    return ordered + [s for s in sources if s not in ordered]
+    named = lambda s: item_on_topic([n for item in items for n in item_names(item)], f"{s.get('title', '')} {s.get('url', '')}".replace("-", " ").replace("_", " "))
+    rest = [s for s in current if s not in ordered]
+    return ordered + [s for s in rest if named(s)] + [s for s in sources if older_model(s)] + [s for s in rest if not named(s)]
+
+
+def drop_near_duplicates(sources):
+    """One page per near-identical set: same site and folder with almost the same title.
+
+    Real app 20261114z: four "Tata Nexon EV On Road Price in <town>" pages took a third of the comparison evidence."""
+    kept = []
+    for source in sources:
+        url = urlsplit(str(source.get("url", "")))
+        folder = (url.hostname or "", url.path.rstrip("/").rsplit("/", 1)[0])
+        words = set(tokens(re.sub(r"\([^)]*\)", "", str(source.get("title", "")))))
+        def same(other):
+            other_url = urlsplit(str(other.get("url", "")))
+            other_words = set(tokens(re.sub(r"\([^)]*\)", "", str(other.get("title", "")))))
+            return ((other_url.hostname or "", other_url.path.rstrip("/").rsplit("/", 1)[0]) == folder and folder[1] and words and other_words
+                    and len(words & other_words) / len(words | other_words) >= 0.75)
+        if not any(same(other) for other in kept):
+            kept.append(source)
+    return kept
+
+
+def older_model(source, year=None):
+    """A page about a model generation that ended before last year ("ZS EV 2020-2022 Specifications")."""
+    year = int(year or time.strftime("%Y"))
+    blob = f"{source.get('title', '')} {urlsplit(str(source.get('url', ''))).path}"
+    for match in re.finditer(r"\b((?:19|20)\d\d)\s*[-–]\s*((?:19|20)?\d\d)\b", blob):
+        end = int(match.group(2)) + (2000 if len(match.group(2)) == 2 else 0)
+        if int(match.group(1)) < end < year - 1:
+            return True
+    return False
 
 
 def item_names(item):
@@ -936,6 +1068,10 @@ def page_prices(text, items, page_item=""):
     for sentence in _SENTENCE.split(str(text or "")):
         if len(sentence) > 600 or not _PRICE_WORDS.search(sentence) or _DEAL_WORDS.search(sentence):
             continue
+        # A price stated for an earlier year is not today's (held-out run 20261114z3: a 2020 launch price was shown
+        # as the Hyundai Creta's price).
+        if any(1990 < int(year) < int(time.strftime("%Y")) - 1 for year in re.findall(r"\b((?:19|20)\d\d)\b", sentence)):
+            continue
         for match in _MONEY.finditer(sentence):
             if _APPROX.search(sentence[max(0, match.start() - 20):match.start()]):
                 continue
@@ -950,6 +1086,12 @@ def page_prices(text, items, page_item=""):
                     item = next((it for it, name in names if set(tokens(name)) - {name.split()[0].casefold()} <= words and words <= set(tokens(name))), "")
             if not item:
                 continue
+            if mentions:
+                # "Tata Nexon starts at ₹8.99 lakh" is the petrol Nexon's price, not the Nexon EV's (held-out run
+                # 20261114z3): the nearest model mention must carry the item's whole name after its first word.
+                span = set(tokens(before[mentions[-1].start():]))
+                if not any(set(tokens(name)) - {name.split()[0].casefold()} <= span for name in item_names(item)):
+                    continue
             currency = "INR" if re.match(r"₹|rs|inr", match.group(1), re.I) else "USD"
             value = float(match.group(2).replace(",", ""))
             scale = (match.group(3) or "").strip().casefold()
@@ -981,12 +1123,16 @@ def comparison_specs(items, sources):
     Pre-launch pages ("leaked specs", "all we know so far") are skipped: real app 20261114o took a leaked
     4558 mAh as the Pixel 9 battery (4700 mAh)."""
     table = {}
-    for source in sources:
+    # An older generation's page fills only figures no current page gives (real app 20261114z: a "ZS EV 2020-2022"
+    # page gave the MG ZS EV an outdated 44.5 kWh / 419 km).
+    for source in sorted(sources, key=older_model):
         item = source_item(items, source) if len(items) >= 2 else ""
         if not item or PRELAUNCH.search(str(source.get("title", ""))):
             continue
         for label, (value, unit) in (source.get("specs") or {}).items():
-            votes = table.setdefault(item, {}).setdefault(label, {"unit": unit, "votes": {}})
+            if older_model(source) and label in table.get(item, {}) and not table[item][label].get("old"):
+                continue
+            votes = table.setdefault(item, {}).setdefault(label, {"unit": unit, "votes": {}, "old": older_model(source)})
             votes["votes"].setdefault(value, []).append(source["id"])
     for source in sources:  # launch prices name their own model, so head-to-head pages count too
         if PRELAUNCH.search(str(source.get("title", ""))):
@@ -1000,6 +1146,11 @@ def comparison_specs(items, sources):
         for label, row in rows.items():
             ranked = sorted(row["votes"].items(), key=lambda pair: -len(pair[1]))
             value, ids = ranked[0]
+            # Single pages disagreeing widely leave the figure unknown, not a coin flip (held-out run 20261114z5: dealer
+            # pages gave the Hyundai Verna ₹31.99, ₹10.99 and ₹6.99 lakh, and the first was shown as its price).
+            numbers = [float(str(v).replace(",", "")) for v, _ in ranked if re.fullmatch(r"[\d,]+(?:\.\d+)?", str(v))]
+            if len(ids) == 1 and len(numbers) >= 2 and min(numbers) > 0 and max(numbers) / min(numbers) > 1.25:
+                continue
             result.setdefault(item, {})[label] = {"value": value, "unit": row["unit"], "sources": ids, "others": dict(ranked[1:])}
     return result
 
@@ -1063,7 +1214,9 @@ def correct_comparison_table(answer, specs):
             if changed:
                 lines[index] = "| " + " | ".join(cells) + " |"
             continue
-        label = next((name for name, pattern in _SPEC_ROWS if re.search(pattern, cells[0], re.I)), "") if cells else ""
+        known = {name for rows in specs.values() for name in rows}  # an EV "Battery" row is its kWh pack, a phone's its mAh
+        matching = [name for name, pattern in _SPEC_ROWS if cells and re.search(pattern, cells[0], re.I)]
+        label = next((name for name in matching if name in known), matching[0] if matching else "")
         if not label or re.search(r"\b(?:ultra\s*wide|front|selfie|tele|macro|depth|wireless)\b", cells[0], re.I):
             continue
         changed = False
@@ -1091,7 +1244,241 @@ def correct_comparison_table(answer, specs):
     return _dash_empty_cells("\n".join(lines)), corrections
 
 
+_CELL_NUMBER = re.compile(r"(?<![\w.])(\d{1,3}(?:,\d{2,3})+|\d+(?:\.\d+)?)(?![\d])")
+
+
+def drop_unsupported_figures(answer, evidence):
+    """Table figures found nowhere in the evidence become "—", and prose sentences repeating them are removed.
+
+    Real app 20261114y: with both Wikipedia articles refused (HTTP 429) the model filled the table with an
+    iPhone 16 weight of 206 g and a Pixel 9 6.1-inch/189 g, none of which any source stated. Returns (answer, figures)."""
+    text = str(answer or "")
+    if "|" not in text:
+        return answer, []
+    plain = re.sub(r"(?<=\d),(?=\d)", "", str(evidence or ""))
+    # Evidence blocks ("[Source n] ... [End of source n]" and the app's per-item figure lines): a column's figure
+    # must appear in a block that names that column's item (6.1 inches is the iPhone's, not the Pixel's).
+    blocks = re.split(r"\n(?=\[Source \d+\])|(?<=\[End of source \d\])|(?<=\[End of source \d\d\])| \| ", plain)
+    def known(number, name="", others=()):
+        pattern = r"(?<![\d.])" + re.escape(number.replace(",", "")) + r"(?![\d])"
+        names = item_names(name) if name else set()
+        rivals = {n for other in others if other != name for n in item_names(other)}
+        def near(block, match):
+            # The figure must sit near this item's name, or in a page about this item with no other item named near it
+            # (held-out run 20261114z4: a page naming both phones lent the Realme 14 Pro's figures to the Redmi column).
+            window = block[max(0, match.start() - 250):match.end() + 250]
+            if any(item_on_topic([n], window) for n in names):
+                return True
+            return any(item_on_topic([n], block[:160]) for n in names) and not any(item_on_topic([n], window) for n in rivals)
+        return any(not names or near(block, match) for block in blocks for match in re.finditer(pattern, block))
+    lines = text.split("\n")
+    dropped = []
+    header = None
+    for index, line in enumerate(lines):
+        if not line.strip().startswith("|"):
+            header = None
+            continue
+        cells = [cell.strip() for cell in line.strip().strip("|").split("|")]
+        if all(re.fullmatch(r":?-{2,}:?", cell or "--") for cell in cells):
+            continue
+        if header is None:
+            header = [re.sub(r"[*_`]", "", cell) for cell in cells]
+            continue
+        changed = False
+        for column, cell in enumerate(cells[1:], start=1):
+            bare = re.sub(r"\[[^\]]*\]", "", cell)
+            numbers = [n for n in _CELL_NUMBER.findall(bare)]
+            name = header[column] if column < len(header) else ""
+            if numbers and not all(known(n, name, header[1:]) for n in numbers):
+                dropped += [(n, name if known(n) else "") for n in numbers if not known(n, name, header[1:])]
+                cells[column] = "—"
+                changed = True
+        if changed:
+            lines[index] = "| " + " | ".join(cells) + " |"
+    if not dropped:
+        return answer, []
+    def unsupported(sentence):
+        # A figure no source states goes wherever it appears; another item's figure only where this item is named.
+        for number, name in set(dropped):
+            if re.search(r"(?<![\w.])" + re.escape(number) + r"(?![\d])", sentence) and (
+                    not name or any(item_on_topic([n], sentence) for n in item_names(name))):
+                return True
+        return False
+    out = []
+    for line in lines:
+        if line.strip().startswith("|") or not unsupported(line):
+            out.append(line)
+            continue
+        kept = [s for s in re.split(r"(?<=[.!?])\s+", line) if not unsupported(s)]
+        rest = " ".join(kept).strip()
+        if rest and not re.fullmatch(r"[-*\d.)\s]*", rest):
+            out.append(rest if not re.match(r"\s*[-*]\s", line) or re.match(r"\s*[-*]\s", rest) else "- " + rest)
+    return "\n".join(out), sorted({number for number, _ in dropped})
+
+
+_PERCENT = re.compile(r"(?<![\d.])(\d{1,3}(?:\.\d{1,2})?)\s?(?:%|per\s?cent\b|percent\b)", re.I)
+_COMPARATIVE = re.compile(r"\b(?:than|higher|lower|more|less|larger|smaller|cheaper|costlier|faster|slower|increase[sd]?|decrease[sd]?|rise|fall|up|down)\b", re.I)
+
+
+def drop_unsupported_percentages(answer, evidence, query=""):
+    """Prose sentences stating a rate no source states are removed; returns (answer, rates).
+
+    Held-out run 20261114z4: "the standard slabs remain 5%, 12%, 18% and 28%" came from the model's memory (the
+    2025 GST reform had replaced them) although the sentence carried a citation. Comparisons the model derives
+    ("50% larger than") are left alone."""
+    stated = {float(n) for n in _PERCENT.findall(str(evidence or "") + " " + str(query or ""))}
+    removed = []
+    def keep(sentence):
+        rates = [float(n) for n in _PERCENT.findall(sentence)]
+        missing = [r for r in rates if r not in stated]
+        if missing and not _COMPARATIVE.search(sentence):
+            removed.extend(missing)
+            return False
+        return True
+    out = []
+    for line in str(answer or "").split("\n"):
+        if line.lstrip().startswith("|") or not _PERCENT.search(line):
+            out.append(line)
+            continue
+        parts = re.split(r"(?<=[.!?])\s+", line)
+        kept = [part for part in parts if keep(part)]
+        if len(kept) == len(parts):
+            out.append(line)
+        elif kept and not re.fullmatch(r"[-*\d.)\s]*", " ".join(kept)):
+            prefix = re.match(r"\s*(?:[-*]|\d+\.)\s+", line)
+            text = " ".join(kept)
+            out.append(text if not prefix or text.startswith(prefix.group(0)) else prefix.group(0) + text)
+    return ("\n".join(out), sorted({f"{r:g}%" for r in removed})) if removed else (answer, [])
+
+
+_ASPECT_WORDS = (
+    (r"\b(?:price|cost)", r"\b(?:price[sd]?|pricier|cost(?:s|ly|lier)?|expensive|cheaper|affordab\w*|budget)\b"),
+    (r"\b(?:mileage|fuel)", r"\b(?:mileage|fuel[- ]efficien\w*|km/l|kmpl|fuel economy)\b"),
+    (r"\b(?:boot|cargo|luggage)", r"\b(?:boot|cargo|luggage)\b"),
+    (r"\bbattery", r"\bbattery\b"),
+    (r"\brange\b", r"\brange\b"),
+    (r"\bcharg", r"\bcharg\w*"),
+    (r"\b(?:display|screen)", r"\b(?:display|screen)\b"),
+    (r"\b(?:safety|ncap)", r"\b(?:safety|ncap|star rating)\b"),
+    (r"\bweight", r"\b(?:weight|weighs|lighter|heavier)\b"),
+    (r"\b(?:camera)", r"\bcamera\b"),
+    (r"\b(?:speed)", r"\b(?:speed|faster|quicker)\b"),
+)
+_COMPARE = re.compile(r"\b(?:than|more|less|larger|smaller|bigger|better|superior|inferior|higher|lower|cheaper|pricier|"
+                      r"expensive|affordable|faster|slower|longer|shorter|lighter|heavier|times|advantage|edge|wins?)\b", re.I)
+
+
+_UNKNOWN_CELL = re.compile(
+    r"(?:n/?a|unknown|tb[ad]|no (?:data|info\w*|figures?)\b.*|(?:data |info\w* |figures? )?not (?:available|covered|found|"
+    r"specified|stated|listed|given|provided|mentioned|disclosed|confirmed|known)\b.*)", re.I)
+
+
+def mark_unknown_cells(answer):
+    """A table cell that says the figure is unknown in words ("Not covered in provided search results") becomes "—",
+    so every later guard sees the gap (held-out run 20261114z6: the Brezza column said so in words, and the prose
+    still called the XUV 3XO's price "significantly higher")."""
+    out = []
+    for line in str(answer or "").split("\n"):
+        if line.lstrip().startswith("|") and line.count("|") >= 3:
+            lead = line[:len(line) - len(line.lstrip())]
+            cells = line.strip().strip("|").split("|")
+            changed = False
+            for index in range(1, len(cells)):
+                bare = re.sub(r"\[\[?\d+\]?\]?(?:\([^)]*\))?|[*_`]", "", cells[index]).strip().rstrip(".")
+                if bare and len(bare) <= 90 and _UNKNOWN_CELL.fullmatch(bare):
+                    cells[index], changed = " — ", True
+            if changed:
+                line = lead + "|" + "|".join(cells) + "|"
+        out.append(line)
+    return "\n".join(out)
+
+
+def drop_unbacked_comparisons(answer):
+    """A sentence comparing an aspect whose table row is "—" for some item is removed (it has nothing to compare).
+
+    Held-out run 20261114z5: with the Honda City's price and mileage unknown, the answer said the City "costs roughly
+    three times as much" and "offers superior mileage"."""
+    text = str(answer or "")
+    rows = []
+    for line in text.split("\n"):
+        if line.lstrip().startswith("|"):
+            cells = [c.strip() for c in line.strip().strip("|").split("|")]
+            if len(cells) >= 3 and any(c in {"—", "-", "–"} for c in cells[1:]):
+                rows.append(re.sub(r"[*_`]", "", cells[0]))
+    words = [re.compile(prose, re.I) for label, prose in _ASPECT_WORDS if any(re.search(label, row, re.I) for row in rows)]
+    if not words:
+        return answer
+    def unbacked(sentence):
+        return any(w.search(sentence) for w in words) and _COMPARE.search(sentence)
+    out = []
+    for line in text.split("\n"):
+        if line.lstrip().startswith("|") or not line.strip():
+            out.append(line)
+            continue
+        parts = re.split(r"(?<=[.!?])\s+", line)
+        kept = [p for p in parts if not unbacked(p)]
+        if len(kept) == len(parts):
+            out.append(line)
+        elif kept and not re.fullmatch(r"[-*\d.)\s]*(?:\*\*[^*]*\*\*:?)?\s*", " ".join(kept)):
+            prefix = re.match(r"\s*(?:[-*]|\d+\.)\s+", line)
+            joined = " ".join(kept)
+            out.append(joined if not prefix or joined.startswith(prefix.group(0)) else prefix.group(0) + joined)
+    return _fill_empty_sections("\n".join(out))
+
+
+def _fill_empty_sections(text):
+    """A heading left with nothing under it is removed, except a recommendation, which says why there is none."""
+    lines = text.split("\n")
+    out = []
+    for index, line in enumerate(lines):
+        heading = re.match(r"\s*(?:#{1,6}\s+|\*\*)(.+?)\**\s*$", line)
+        if heading:
+            rest = next((l for l in lines[index + 1:] if l.strip()), "")
+            if not rest or re.match(r"\s*(?:#{1,6}\s|\*\*[^*]+\*\*\s*$)", rest):
+                if re.search(r"\b(?:choose|recommend|verdict|pick|which)\b", heading.group(1), re.I):
+                    out += [line, "The sources did not give matching figures for both items on the points that decide this, "
+                            "so a firm recommendation would be a guess; check the current prices and specifications on the makers' sites."]
+                continue
+        out.append(line)
+    return "\n".join(out)
+
+
 _WORDY_EMPTY = re.compile(r"\|\s*not (?:in|stated|given|mentioned|specified|available|listed|provided|found|detailed)\b[^|\n]{0,40}?(?=\s*\|)", re.I)
+
+
+_ROW_UNITS = (
+    (re.compile(r"\b(?:charg\w*\s+time|time\s+to\s+charge|recharge\s+time)\b", re.I), re.compile(r"\b(?:h|hrs?|hours?|mins?|minutes?)\b|\d\s*h\b", re.I)),
+    (re.compile(r"\b(?:top\s+speed|max(?:imum)?\s+speed)\b", re.I), re.compile(r"km/?h|kmph|mph", re.I)),
+    (re.compile(r"\bweight\b", re.I), re.compile(r"\d\s*(?:g|grams?|kg|kilograms?)\b", re.I)),
+    (re.compile(r"\b(?:boot|cargo|luggage)\b", re.I), re.compile(r"\d\s*(?:l|litres?|liters?)\b", re.I)),
+    (re.compile(r"\b(?:mileage|fuel\s+(?:economy|efficiency))\b", re.I), re.compile(r"km/?l|kmpl|km/kwh|mpg|km\s+per", re.I)),
+    (re.compile(r"\b(?:price|cost)\b", re.I), re.compile(r"₹|\$|\brs\.?|\binr\b|\busd\b|lakh|crore|€|£", re.I)),
+    (re.compile(r"^\s*(?:display|screen)(?:\s+size)?\s*$", re.I), re.compile(r"inch|″|\"|\bin\b|cm\b", re.I)),
+)
+
+
+def sanitize_table_units(answer):
+    """A figure in a table row must carry that row's kind of unit, else the cell becomes "—".
+
+    Held-out run 20261114z3: an Ather 450X "Charging time" cell said "700 W" (charger power, not a time)."""
+    lines = str(answer).split("\n")
+    for index, line in enumerate(lines):
+        if not line.lstrip().startswith("|"):
+            continue
+        cells = line.strip().strip("|").split("|")
+        label = re.sub(r"[*_`]", "", cells[0]) if cells else ""
+        rule = next((unit for row, unit in _ROW_UNITS if row.search(label)), None)
+        if rule is None:
+            continue
+        changed = False
+        for column in range(1, len(cells)):
+            bare = re.sub(r"\[\[\d+\]\]\([^)\s]*(?:\s+\"[^\"]*\")?\)|\[[^\]]*\]", "", cells[column])
+            if re.search(r"\d", bare) and not rule.search(bare):
+                cells[column] = " — "
+                changed = True
+        if changed:
+            lines[index] = "| " + " | ".join(cell.strip() for cell in cells) + " |"
+    return "\n".join(lines)
 
 
 def _dash_empty_cells(answer):
