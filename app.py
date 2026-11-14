@@ -16257,6 +16257,11 @@ class App(QMainWindow):
         computed=percent_facts(text)
         if computed and profile['mode']=='deep' and cfg.get('reasoning_mode','auto') not in ('deep','standard') and not analysis.get('multi_task') and len(text)<300:
             profile={'mode':'quick','effort':'low'}
+        # Web research supplies the evidence: hidden thinking only burns the 4k context (2400 tokens, 62 s, then a
+        # discarded answer and a 7 s recovery from shortened evidence; measured on 20261114n). Answer directly.
+        research=getattr(self,'_intelligence_packet',None)
+        if profile['mode']=='deep' and cfg.get('reasoning_mode','auto')=='auto' and research and research.get('chatId')==getattr(self,'current','') and research.get('context'):
+            profile={'mode':'standard','effort':'medium'}
         analysis['reasoning_mode']=profile['mode'];analysis['reasoning_effort']=profile['effort']
 
 
