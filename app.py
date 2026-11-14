@@ -314,7 +314,7 @@ from grounding import FactualGroundingState, localize_unsupported_task_responses
 
 
 
-from intelligence import (calendar_facts, earlier_turns_digest, percent_facts, analyze_request, build_correction_messages, build_task_correction_messages, build_system_prompt,
+from intelligence import (calendar_facts, earlier_turns_digest, percent_facts, finance_facts, analyze_request, build_correction_messages, build_task_correction_messages, build_system_prompt,
 
 
 
@@ -16254,13 +16254,15 @@ class App(QMainWindow):
 
         profile=reasoning_profile(text,analysis,cfg.get('reasoning_mode','auto'))
         # A percentage the app has already computed needs no deep reasoning (17 s -> one short answer, measured 2026-11-14).
-        computed=percent_facts(text)
+        computed=' '.join(part for part in (percent_facts(text),finance_facts(text)) if part)
         if computed and profile['mode']=='deep' and cfg.get('reasoning_mode','auto') not in ('deep','standard') and not analysis.get('multi_task') and len(text)<300:
             profile={'mode':'quick','effort':'low'}
         # Web research supplies the evidence: hidden thinking only burns the 4k context (2400 tokens, 62 s, then a
         # discarded answer and a 7 s recovery from shortened evidence; measured on 20261114n). Answer directly.
+        # Only fetched web pages count: saved-knowledge notes come with every message (no sources) and switched
+        # thinking off for the train and SIP word problems (wrong answers, measured 2026-11-14).
         research=getattr(self,'_intelligence_packet',None)
-        if profile['mode']=='deep' and cfg.get('reasoning_mode','auto')=='auto' and research and research.get('chatId')==getattr(self,'current','') and research.get('context'):
+        if profile['mode']=='deep' and cfg.get('reasoning_mode','auto')=='auto' and research and research.get('chatId')==getattr(self,'current','') and research.get('context') and research.get('sources'):
             profile={'mode':'standard','effort':'medium'}
         analysis['reasoning_mode']=profile['mode'];analysis['reasoning_effort']=profile['effort']
 
@@ -16293,6 +16295,12 @@ class App(QMainWindow):
 
 
         system=build_system_prompt(load_system_prompt(APP_DIR,cfg.get('chat_system_prompt_path')),analysis,ctx,prior,runtime_identity=self._chat_runtime_identity(active_model))
+        # Date, country, time zone and currency of this PC: "launch price" means the user's price, "tomorrow" their date.
+        try:
+            from intelligence import learn_home_city,user_context_line
+            learn_home_city(text)  # "I live in Pune": later weather and local questions use it
+            system+='\n'+user_context_line()
+        except Exception:pass
         # Clock conversions between named places are computed exactly; the small model only phrases them.
         clock_fact=time_zone_hint(text)
         if clock_fact:system+='\n[COMPUTED TIME CONVERSION]\n'+clock_fact+' These values are exact: state them as given and do not recompute the hour or the day.'

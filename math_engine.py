@@ -494,6 +494,8 @@ def _extract_arithmetic_expr(text: str) -> str:
         return ""
     expr = match.group(1).strip()
     if len(expr)>100 or not re.search(r'[+*/%\-]',expr):return ''
+    # "FY 2025-26", "2024-2025", "12-05-2026": a year range or a date, not a subtraction.
+    if re.fullmatch(r'(?:19|20)\d\d\s*-\s*(?:\d\d|(?:19|20)\d\d)|\d{1,4}\s*-\s*\d{1,2}\s*-\s*\d{1,4}',expr):return ''
     try:
         tree=ast.parse(expr,mode='eval')
         if not any(isinstance(n,ast.BinOp) for n in ast.walk(tree)):return ''

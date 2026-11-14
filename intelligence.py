@@ -161,6 +161,121 @@ def response_plan(text: str, analysis: dict[str, Any] | None = None, history_tur
     return plan("general", "medium", "")
 
 
+_LOCALE_CACHE: dict[str, Any] = {}
+_CURRENCY = {"IN": ("INR", "₹"), "US": ("USD", "$"), "GB": ("GBP", "£"), "AE": ("AED", "AED "), "CA": ("CAD", "C$"),
+             "AU": ("AUD", "A$"), "SG": ("SGD", "S$"), "JP": ("JPY", "¥"), "DE": ("EUR", "€"), "FR": ("EUR", "€")}
+
+
+def user_locale(refresh: bool = False) -> dict[str, Any]:
+    """The user's country, time zone and currency, read from this PC (Windows region + clock); no network.
+
+    Owner request 2026-11-14: "i live in india it should know from where i am what time zone im in"."""
+    if _LOCALE_CACHE and not refresh:
+        return dict(_LOCALE_CACHE)
+    import datetime as _dt
+    now = _dt.datetime.now().astimezone()
+    offset = int((now.utcoffset() or _dt.timedelta()).total_seconds() // 60)
+    zone = now.tzname() or ""
+    iso, country = "", ""
+    try:
+        import ctypes
+        kernel = ctypes.windll.kernel32
+        geo = kernel.GetUserGeoID(16)  # GEOCLASS_NATION
+        for kind, size in ((4, 8), (8, 128)):  # GEO_ISO2, GEO_FRIENDLYNAME
+            buffer = ctypes.create_unicode_buffer(size)
+            if kernel.GetGeoInfoW(geo, kind, buffer, size, 0):
+                if kind == 4:
+                    iso = buffer.value.strip().upper()
+                else:
+                    country = buffer.value.strip()
+    except Exception:
+        pass
+    if not iso and offset == 330:  # UTC+05:30 is India's (and Sri Lanka's) clock; India is the common case.
+        iso, country = "IN", "India"
+    if iso == "IN" and offset == 330:  # Windows names it "India Standard Time"
+        zone = "IST"
+    code, symbol = _CURRENCY.get(iso, ("", ""))
+    sign = "+" if offset >= 0 else "-"
+    _LOCALE_CACHE.update({"iso": iso, "country": country, "zone": zone, "utcOffset": f"UTC{sign}{abs(offset) // 60:02d}:{abs(offset) % 60:02d}",
+                          "currency": code, "symbol": symbol})
+    return dict(_LOCALE_CACHE)
+
+
+def user_context_line(locale: dict[str, Any] | None = None, today: "Any" = None) -> str:
+    """One stable line for the system prompt: date (changes daily, so the prompt cache survives), place, zone, currency."""
+    import datetime as _dt
+    locale = locale if locale is not None else user_locale()
+    today = today or _dt.date.today()
+    parts = [f"Today is {today.strftime('%A')}, {today.day} {today.strftime('%B %Y')}."]
+    if locale.get("country"):
+        parts.append(f"The user is in {locale['country']}; local time zone {locale.get('zone') or locale.get('utcOffset')} ({locale.get('utcOffset')}).")
+    elif locale.get("utcOffset"):
+        parts.append(f"The user's local time zone is {locale['utcOffset']}.")
+    if locale.get("currency"):
+        parts.append(f"Give prices, dates, units and services as they apply in {locale.get('country') or 'their country'} "
+                     f"(currency {locale['currency']}, {locale['symbol'].strip()}) unless the user asks about another place; "
+                     "when a source only gives another country's price, state it with its currency.")
+    city = locale["city"] if "city" in locale else home_city()
+    if city:
+        parts.append(f"The user lives in {city}: local questions without a place (weather, nearby services, local prices) are about {city}.")
+    else:
+        parts.append("Their city is not known: for weather or other local questions that name no place, ask which city "
+                     "they are in (one short question) instead of saying you have no real-time data.")
+    # Battery 2026-11-14: a leave email kept a "[Date]" placeholder for "Monday", and a translation added a
+    # remark about tomorrow's date that nobody asked for.
+    parts.append("Use the date and place only where the request needs them; write real dates (for example the date "
+                 "of next Monday) instead of placeholders like [Date], and never add date remarks the user did not ask for.")
+    return "User context (from this PC): " + " ".join(parts)
+
+
+_CITY_SAID = re.compile(
+    r"\b(?:i\s+(?:live|stay|reside)\s+in|i(?:'m|\s+am)\s+(?:from|based\s+in|living\s+in|staying\s+in)|my\s+(?:home\s+)?(?:city|town)\s+is|"
+    r"i(?:'ve|\s+have)\s+moved\s+to)\s+([A-Z][A-Za-z.'-]+(?:\s+[A-Z][A-Za-z.'-]+){0,2})", re.I)
+_NOT_CITY = {"india", "a", "an", "the", "here", "there", "home", "office", "bed", "love", "trouble", "college", "school"}
+
+
+def _profile_path() -> Path:
+    from integrated_runtime import default_data_dir
+    return default_data_dir() / "user_profile.json"
+
+
+def home_city() -> str:
+    """The city the user told Offline Studio they live in ("I live in Pune"), else ''."""
+    try:
+        return str(json.loads(_profile_path().read_text(encoding="utf-8")).get("homeCity") or "")
+    except (OSError, ValueError, ImportError):
+        return ""
+
+
+def learn_home_city(text: str) -> str:
+    """Store the city from "I live in Pune" / "my city is Nagpur" / "I'm from Indore"; returns the stored city or ''."""
+    match = _CITY_SAID.search(str(text or ""))
+    if not match:
+        return ""
+    words = match.group(1).split()
+    # Stop at words that cannot be part of a place name ("I live in Pune and work in IT").
+    kept = []
+    for word in words:
+        if word.lower() in {"and", "but", "so", "now", "since", "for", "with", "near", "where", "which", "currently"} or (kept and not word[0].isupper()):
+            break
+        kept.append(word.strip(".'"))
+    city = " ".join(w[:1].upper() + w[1:] for w in kept)
+    if not city or city.lower() in _NOT_CITY or kept[0].lower() in _NOT_CITY:
+        return ""
+    try:
+        path = _profile_path()
+        try:
+            profile = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            profile = {}
+        if profile.get("homeCity") != city:
+            profile["homeCity"] = city
+            path.write_text(json.dumps(profile, ensure_ascii=False), encoding="utf-8")
+    except (OSError, ImportError):
+        return ""
+    return city
+
+
 _MONTHS = ("january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december")
 _WEEKDAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
 _MONTH_RE = r"(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)"
@@ -255,7 +370,7 @@ def calendar_facts(text: str, today: "datetime.date | None" = None) -> str:
 def response_guidance_message(plan: dict[str, Any], text: str = "") -> str:
     """The plan as a note appended to the current user turn (never stored in the conversation)."""
     guidance = str((plan or {}).get("guidance") or "").strip()
-    facts = " ".join(part for part in ((calendar_facts(text), percent_facts(text)) if text else ()) if part)
+    facts = " ".join(part for part in ((calendar_facts(text), percent_facts(text), finance_facts(text)) if text else ()) if part)
     note = " ".join(part for part in (guidance, facts) if part)
     return f"\n\n(Offline Studio response note, not written by the user: {note})" if note else ""
 
@@ -391,7 +506,20 @@ def resolve_deterministic_task(task: dict[str, Any], document_text: str | None =
         # calculation goes to the model, which still receives the verified result as tool context.
         if _question_parts(prompt) >= 2:
             return None
+        # Measured 2026-11-14: "Search the web and explain India's new income tax regime for FY 2025-26 … 15 lakh"
+        # was answered only with "Calculation: 2025-26 = 1999". A request to search, explain or show working is not
+        # a bare calculation.
+        if re.search(r"\b(?:search|web|explain|describe|show\s+(?:the\s+|your\s+)?(?:calculation|working|steps)|regime|slabs?)\b", prompt, re.I):
+            return None
         result = extract_and_evaluate_math(prompt)
+        if result and result.get("type") == "arithmetic":
+            # Every number in the message must belong to the expression; otherwise the expression is a fragment
+            # (a year range, a date, one figure of a word problem) and the model answers with this as context.
+            rest = str(prompt).replace(",", "")
+            for token in re.findall(r"\d+(?:\.\d+)?", str(result.get("expression", ""))):
+                rest = rest.replace(token, " ", 1)
+            if re.search(r"\d", rest):
+                return None
         if result and result.get("type") in {"arithmetic", "percentage", "percentage_sequence", "ram_calculation", "diagnostic_probability", "number_sequence"}:
             return {"answer": str(result["summary"]), "tool": "calculator",
                     "status": "succeeded", "value": result.get("result", result.get("expected_number"))}
@@ -923,3 +1051,104 @@ def percent_facts(text: str) -> str:
     if not facts:
         return ""
     return "Calculations done by the app (exact): " + "; ".join(facts) + ". Use these figures."
+
+
+_SCALE = {"lakh": 1e5, "lakhs": 1e5, "lac": 1e5, "lacs": 1e5, "l": 1e5, "crore": 1e7, "crores": 1e7, "cr": 1e7,
+          "k": 1e3, "thousand": 1e3, "million": 1e6, "mn": 1e6}
+_AMOUNT = r"(?:₹|rs\.?|inr|\$|usd)?\s*(\d[\d,]*(?:\.\d+)?)\s*(lakhs?|lacs?|crores?|cr|k|thousand|million|mn|l\b)?"
+_YEARS = r"(\d+(?:\.\d+)?)\s*(?:years?|yrs?)\b"
+_MONTHS_TERM = r"(\d+)\s*months?\b"
+_RATE = r"(\d+(?:\.\d+)?)\s*(?:%|percent|per\s*cent)"
+
+
+def _amount(number: str, scale: str | None) -> float:
+    return float(number.replace(",", "")) * _SCALE.get((scale or "").lower().strip(), 1)
+
+
+def india_new_regime_tax(gross: float, salaried: bool = True) -> dict[str, float]:
+    """Income tax under the new regime (section 115BAC) for FY 2025-26 and FY 2026-27 (Budget 2026 kept the
+    slabs): ₹75,000 standard deduction, 87A rebate up to ₹12 lakh taxable with marginal relief, 4% cess.
+    Surcharge (above ₹50 lakh) is not modelled."""
+    taxable = max(0.0, gross - (75000 if salaried else 0))
+    slabs = ((400000, 0), (800000, .05), (1200000, .10), (1600000, .15), (2000000, .20), (2400000, .25), (float("inf"), .30))
+    tax, lower, rows = 0.0, 0.0, []
+    for upper, rate in slabs:
+        if taxable > lower:
+            part = min(taxable, upper) - lower
+            tax += part * rate
+            rows.append((lower, min(taxable, upper), rate, part * rate))
+        lower = upper
+    rebate = tax if taxable <= 1200000 else max(0.0, tax - (taxable - 1200000))
+    after = tax - rebate
+    return {"gross": gross, "taxable": taxable, "slab_tax": tax, "rebate": rebate, "after_rebate": after,
+            "cess": after * .04, "total": after * 1.04, "rows": rows}
+
+
+def finance_facts(text: str) -> str:
+    """SIP, loan EMI, lump-sum growth and Indian new-regime income tax, computed rather than estimated.
+
+    Measured 2026-11-14: "₹10,000 a month SIP for 15 years at 12%" was answered with a corpus of ₹4,66,000 and
+    gains below the amount invested (the right corpus is about ₹50 lakh)."""
+    value = str(text or "")
+    low = value.lower()
+    indian = bool(re.search(r"₹|\brs\.?\b|\binr\b|\brupees?\b|\blakhs?\b|\bcrores?\b|\bsip\b|\bemi\b|\blpa\b|\bregime\b|india", value, re.I))
+    fmt = lambda x: ("₹" if indian else "") + _grouped(round(x), indian).split(".")[0]
+    rate = re.search(_RATE, value, re.I)
+    years = re.search(_YEARS, value, re.I)
+    months = re.search(_MONTHS_TERM, value, re.I)
+    facts: list[str] = []
+    monthly = (re.search(_AMOUNT + r"\s*(?:rupees?\s*)?(?:every|per|a|each)\s+month", value, re.I)
+               or re.search(r"(?:monthly|sip)\s+(?:sip\s+|investment\s+|amount\s+)?(?:of\s+)?" + _AMOUNT, value, re.I))
+    if rate and (years or months) and monthly and re.search(r"\b(?:sip|invest\w*|save|saving|deposit|rd|recurring)\b", low):
+        p = _amount(monthly.group(1), monthly.group(2))
+        n = int(round(float(years.group(1)) * 12)) if years else int(months.group(1))
+        i = float(rate.group(1)) / 1200
+        if p > 0 and 0 < n <= 1200 and 0 < i < 1:
+            fv = p * ((1 + i) ** n - 1) / i * (1 + i)
+            facts.append(f"SIP of {fmt(p)} a month for {n} months at {float(rate.group(1)):g}% a year (monthly rate "
+                         f"{i * 100:.4g}%, compounded monthly, invested at the start of each month as SIP calculators do): "
+                         f"FV = P × [((1 + i)^n − 1) / i] × (1 + i) = {fmt(fv)}; total invested {fmt(p * n)}; "
+                         f"estimated gains {fmt(fv - p * n)}")
+    loan = re.search(r"\b(?:loan|borrow\w*|emi|mortgage)\b", low)
+    principal = re.search(r"(?:loan|borrow\w*|mortgage|principal)\s+(?:amount\s+)?(?:of\s+|for\s+)?" + _AMOUNT, value, re.I) or \
+        re.search(_AMOUNT + r"\s*(?:rupees?\s*)?(?:home\s+|car\s+|personal\s+|education\s+)?loan", value, re.I)
+    if not facts and loan and principal and rate and (years or months):
+        p = _amount(principal.group(1), principal.group(2))
+        n = int(round(float(years.group(1)) * 12)) if years else int(months.group(1))
+        i = float(rate.group(1)) / 1200
+        if p > 0 and 0 < n <= 600 and 0 < i < 1:
+            emi = p * i * (1 + i) ** n / ((1 + i) ** n - 1)
+            facts.append(f"Loan of {fmt(p)} at {float(rate.group(1)):g}% a year for {n} months: EMI = P × i × (1 + i)^n / "
+                         f"((1 + i)^n − 1) = {fmt(emi)} a month; total paid {fmt(emi * n)}; total interest {fmt(emi * n - p)}")
+    lump = re.search(r"(?:invest|deposit|put|fd\s+of|fixed\s+deposit\s+of)\w*\s+(?:a\s+lump\s*sum\s+of\s+)?" + _AMOUNT, value, re.I)
+    if not facts and lump and rate and years and not monthly and not loan:
+        p = _amount(lump.group(1), lump.group(2))
+        t = float(years.group(1))
+        r = float(rate.group(1)) / 100
+        if p > 0 and 0 < t <= 100 and 0 < r < 1:
+            facts.append(f"{fmt(p)} for {t:g} years at {r * 100:g}% a year: compounded yearly {fmt(p * (1 + r) ** t)}; "
+                         f"compounded quarterly (Indian bank FDs) {fmt(p * (1 + r / 4) ** (4 * t))}; simple interest "
+                         f"{fmt(p * (1 + r * t))}")
+    income = re.search(r"(?:earn\w*|income\s+(?:of|is)|salary\s+(?:of|is)|ctc\s+(?:of|is)|making)\s+" + _AMOUNT, value, re.I) or \
+        re.search(_AMOUNT + r"\s*(?:rupees?\s*)?(?:a|per|each)\s+(?:year|annum)|" + _AMOUNT + r"\s*(?:p\.?a\.?|lpa)\b", value, re.I)
+    if re.search(r"\bincome\s*tax\b|\btax\b.{0,60}\bregime\b|\bregime\b.{0,60}\btax\b", low) and income and \
+            not re.search(r"\bold\s+regime\b", low) and not re.search(r"\bfy\s*20(?:1\d|2[0-4])\b|\b20(?:1\d|2[0-4])-\d\d\b", low):
+        groups = [g for g in income.groups()]
+        number = next(g for g in groups if g and re.match(r"\d", g))
+        scale = groups[groups.index(number) + 1] if groups.index(number) + 1 < len(groups) else None
+        if re.search(r"\blpa\b", value, re.I):
+            scale = "lakh"
+        gross = _amount(number, scale)
+        if 100000 <= gross <= 5000000:
+            tax = india_new_regime_tax(gross)
+            steps = "; ".join(f"{fmt(a)}–{fmt(b)} at {int(r * 100)}% = {fmt(t)}" for a, b, r, t in tax["rows"])
+            relief = ("; 87A rebate cancels it (taxable income up to ₹12,00,000)" if tax["rebate"] and not tax["after_rebate"]
+                      else f"; marginal relief reduces it by {fmt(tax['rebate'])}" if tax["rebate"] else "")
+            facts.append(f"India new tax regime, FY 2025-26 and FY 2026-27 (unchanged by Budget 2026), salaried, gross "
+                         f"{fmt(gross)}: minus ₹75,000 standard deduction = taxable {fmt(tax['taxable'])}; slabs {steps}; "
+                         f"slab tax {fmt(tax['slab_tax'])}{relief}; plus 4% health and education cess {fmt(tax['cess'])}; "
+                         f"total tax {fmt(tax['total'])} (about {fmt(tax['total'] / 12)} a month); no surcharge below ₹50 lakh")
+    if not facts:
+        return ""
+    return "Financial calculations done by the app (exact formulas): " + "; ".join(facts) + \
+        ". Use these figures and show this working; do not recompute them."

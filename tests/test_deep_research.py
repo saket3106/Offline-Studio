@@ -20,7 +20,8 @@ class DepthTests(unittest.TestCase):
         self.assertIn("iPhone 16 launch price", queries)
         self.assertIn("Google Pixel 9 launch price", queries)
         self.assertEqual(len(queries), len(set(q.casefold() for q in queries)))
-        self.assertLessEqual(len(queries), 6)
+        from intelligence_engine import DEEP_LIMITS
+        self.assertLessEqual(len(queries), DEEP_LIMITS["research_max_queries"])
 
 
 class ForeignModelTests(unittest.TestCase):

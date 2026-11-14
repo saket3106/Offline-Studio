@@ -318,6 +318,8 @@ def infobox_text(wikitext,limit=3600):
         key,_,value=param.partition('=');key=key.strip().casefold()
         value=re.sub(r'\s*;\s*(?:;\s*)*','; ',re.sub(r'\s+',' ',value)).strip(' ;|')
         if not value or key in _INFOBOX_SKIP or not re.match(r'^[a-z][a-z0-9_ ]*$',key):continue
+        if key in {'display','screen'}:  # a screen diagonal in mm ("160 mm FHD+") also in inches, the unit people compare
+            value=re.sub(r'(?<![\d.x×])(\d{2,3}(?:\.\d)?)\s?mm\b(?!\s*[x×])',lambda m:f'{float(m.group(1))/25.4:.1f} in ({m.group(1)} mm)' if 50<=float(m.group(1))<=400 else m.group(0),value)
         lines.append(f"{key.replace('_',' ').capitalize()}: {value[:300]}.")
     return '\n'.join(lines)[:limit]
 

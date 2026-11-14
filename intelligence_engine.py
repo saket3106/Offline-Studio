@@ -46,20 +46,46 @@ ASK_WEB=re.compile(r"""
 """,re.I|re.X)
 
 
+# Values that change daily: a local model can only guess them (battery 2026-11-14: "convert 250 US dollars at
+# today's rate" used a made-up 83.50 while the rate was about 95; "petrol price in Mumbai today" gave no figure).
+LIVE_DATA=re.compile(r"""
+    \b(?:exchange|conversion|forex|dollar|rupee|euro|pound|dirham|yen)\s+rates?\b
+  | \bconvert\b[^.?!\n]{0,40}\b(?:dollars?|usd|euros?|eur|pounds?|gbp|yen|jpy|dirhams?|aed|rupees?|inr|yuan|cny|bitcoin|btc)\b[^.?!\n]{0,40}\b(?:to|into|in)\b
+  | \b(?:dollars?|usd|euros?|pounds?|gbp)\s+(?:to|in)\s+(?:rupees?|inr)\b[^.?!\n]{0,30}\b(?:today|now|current|live|rate)\b
+  | \b(?:petrol|diesel|cng|lpg|gold|silver|fuel)\s+(?:price|rate|cost)s?\b
+  | \b(?:price|rate|cost)\s+of\s+(?:petrol|diesel|cng|lpg|gold|silver|fuel)\b
+  | \b(?:share|stock)\s+price\b|\b(?:sensex|nifty)\b
+  | \b(?:live|latest)\s+(?:score|scores|news|headlines|updates?)\b|\b(?:news|headlines)\s+(?:today|this\s+week)\b|\btoday'?s\s+(?:news|headlines|match)\b
+  | \b(?:who\s+won|result\s+of)\b[^.?!\n]{0,40}\b(?:yesterday|today|last\s+night)\b
+""",re.I|re.X)
+
+
 def needs_web(text,mode):
-    """Web research only when the message asks for it ("search the web about…", "take a reference from the web…",
-    "google it"), a link is pasted, or the user asks for live weather. 'web' mode researches every question."""
+    """Web research when the message asks for it ("search the web about…", "take a reference from the web…",
+    "google it"), a link is pasted, or it asks for live data (weather, exchange rates, fuel/gold prices, scores,
+    news). 'web' mode researches every question."""
     text=str(text or '')
     if mode=='offline':return False
     if NO_WEB.search(text):return False
     if mode=='web':return True
-    return bool(ASK_WEB.search(text) or requested_urls(text) or weather_place(text))
+    return bool(ASK_WEB.search(text) or requested_urls(text) or weather_place(text) or LIVE_DATA.search(text))
 
 
 def weather_place(text):
-    """The place in a weather question ("weather in Pune today", "Mumbai temperature tomorrow"), else ''."""
+    """The place in a weather question ("weather in Pune today", "Mumbai temperature tomorrow"); with no place, the
+    city the user said they live in; else ''."""
     text=str(text)
     if not re.search(r"\b(?:weather|temperature|forecast|humidity|will it rain|is it raining|rain (?:today|tomorrow))\b",text,re.I):return ''
+    place=_named_weather_place(text)
+    if place:return place
+    if re.search(r"\b(?:weather|temperature|forecast)\s+(?:model|app|api|data\s*set|station|forecasting)s?\b|\bclimate\b",text,re.I):return ''
+    try:
+        from intelligence import home_city,learn_home_city
+        return learn_home_city(text) or home_city()
+    except Exception:return ''
+
+
+def _named_weather_place(text):
     when=r"(?:\s+(?:today|tonight|tomorrow|now|right now|this (?:week|weekend|evening|morning)|currently)\b|\s*[?.!,]|\s*$)"
     match=re.search(r"\b(?:in|at|for|of)\s+([A-Za-z][A-Za-z .'-]{1,40}?)"+when,text,re.I)
     if not match:match=re.search(r"^\s*(?:what(?:'s| is)\s+(?:the\s+)?)?([A-Z][A-Za-z.'-]+(?:\s+[A-Z][A-Za-z.'-]+){0,2})\s+(?:weather|temperature|forecast)\b",text)
@@ -97,7 +123,7 @@ def comparison_suffix(text):
 
 
 DEEP=re.compile(r"\b(?:in[- ]?depth|detail(?:ed|s)?|thorough(?:ly)?|comprehensive|everything|deep[- ]?dive|elaborate(?:ly)?|exhaustive|full (?:report|comparison|breakdown|picture|overview)|all (?:the )?(?:info|information|details|specs|facts)|complete (?:guide|overview|comparison|information))\b",re.I)
-DEEP_LIMITS={'research_max_queries':6,'research_max_pages':12,'research_timeout':120}
+DEEP_LIMITS={'research_max_queries':8,'research_max_pages':12,'research_timeout':120}
 
 
 def research_depth(query):
@@ -113,15 +139,18 @@ def deep_queries(query,base,queries):
     extra=[];items=comparison_items(query)
     if items:
         wants_price=re.search(r'\b(?:price|cost|pricing|launch)\b',query,re.I)
+        country=local_country(query)
         for item in items:
             if wants_price:extra.append((item+' launch price',None))
             if not any(item in row[0] and 'specifications' in row[0] for row in queries):extra.append((item+' specifications',None))
+        if wants_price and country:extra+=[(item+' price in '+country,None) for item in items]  # the user's own price
         extra.append((' vs '.join(items)+' review',None))
     else:
+        if re.search(r"\bfeatures\b|what.s new",query,re.I):extra.append(("what's new in "+re.sub(r'\s*\bfeatures\b','',base),['ddg']))
         extra+=[(base+' explained in detail',None),(base+' guide',['ddg','wikimedia']),(base+' '+time.strftime('%Y'),['bingnews'])]
     seen=set();out=[]
     for row in list(queries)+extra:
-        key=row[0].casefold().strip()
+        key=(row[0].casefold().strip(),tuple(row[1] or ()))  # the same words on Wikipedia are a different search
         if key in seen:continue
         seen.add(key);out.append(row)
     return out
@@ -152,6 +181,26 @@ def fact_notes(text,query,limit=1400):
     return ' '.join(parts[index] for index in sorted(chosen))
 
 
+LOCAL_INTENT=re.compile(r'\b(?:price[sd]?|pricing|cost|costs|buy|cheapest|deals?|offers?|near me|apply|application|renew(?:al)?|passport|visa|licen[cs]e|tax(?:es)?|gst|law|legal|rules?|regulations?|scheme|subsidy|salary|jobs?|holidays?|petrol|diesel|electricity|bank|interest rates?|sales)\b',re.I)
+OTHER_PLACE=re.compile(r'\b(?:in|for|from|across)\s+(?:the\s+)?(?:US|USA|U\.S\.|UK|United States|United Kingdom|America|Europe|EU|China|Japan|Canada|Australia|Dubai|UAE|Germany|France|Singapore|the world|worldwide|globally)\b',re.I)
+
+
+def user_country():
+    """The country set in this PC's Windows region (intelligence.user_locale); '' when unknown."""
+    try:
+        from intelligence import user_locale
+        return user_locale().get('country','')
+    except Exception:
+        return ''
+
+
+def local_country(query,country=None):
+    """The user's country when a question depends on where they live (prices, applying, laws) and names no other place."""
+    country=user_country() if country is None else country
+    if not country or not LOCAL_INTENT.search(str(query)) or OTHER_PLACE.search(str(query)):return ''
+    return country
+
+
 def fan_out(query,base,cfg):
     """Several related searches, like an AI search overview. Returns [(query, engines or None)].
 
@@ -164,6 +213,9 @@ def fan_out(query,base,cfg):
     place=weather_place(query)
     if place:return [(place,['weather']),(base,['bingnews'])][:max(1,int(cfg.get('research_max_queries',3)))]
     queries=[(base,None)]
+    # The user's own country for price/apply/law questions ("passport renewal" means India's process for an Indian user).
+    country='' if comparison_items(query) else local_country(query)  # comparisons add per-item local price searches
+    if country and not re.search(r'\b'+re.escape(country)+r'n?\b',base,re.I):queries.append((base+' '+country,None))
     items=comparison_items(query)
     if items:
         # Measured 2026-11-14: one blended "A B specs" search read two head-to-head pages, so per-item figures
@@ -175,10 +227,17 @@ def fan_out(query,base,cfg):
         queries.append((base+' latest',['bingnews']))
     elif FRESH.search(query) or specific:
         if not FRESH.search(base):queries.append((base,['bingnews']))
+    elif re.search(r'^\s*(?:search the web[:,]?\s*)?how (?:do|can|to|should)\b|\bsteps?\b|\bstep[- ]by[- ]step\b|\bprocedure\b|\bprocess\b',query,re.I):
+        # How-to questions read guides, not "list of ..." encyclopedia pages (battery 2026-11-14).
+        queries.append(((base+' '+country if country and country.casefold() not in base.casefold() else base)+' step by step guide',['ddg']))
     else:
         words=base.split()
-        if len(words)<=5:queries.append(('list of '+base,['wikimedia']))
-        queries.append((base+' overview comparison '+time.strftime('%Y'),['ddg','wikimedia']))
+        # A named subject ("India's Chandrayaan-3 mission") needs its own encyclopedia article; "list of" suits
+        # only a general topic ("LLM models"). Battery 2026-11-14: "list of complete detailed India's Chandrayaan-3
+        # mission" never found the Chandrayaan-3 article, and the answer gave a wrong mission cost.
+        if len(words)<=6:queries.append((base if re.search(r'\d|\b[A-Z][a-z]+\b',base) else 'list of '+base,['wikimedia']))
+        if re.search(r"\bfeatures\b|what.s new",query,re.I):queries.append(("what's new in "+re.sub(r'\s*\bfeatures\b','',base),['ddg']))
+        else:queries.append((base+' overview comparison '+time.strftime('%Y'),['ddg','wikimedia']))
     return queries[:max(1,int(cfg.get('research_max_queries',3)))]
 
 
@@ -186,8 +245,11 @@ def compact_query(text):
     # Only the current explicit request, never chat history or local passages.
     value=re.sub(r'https?://\S+','',str(text));value=re.sub(r'\s+',' ',value).strip()
     value=re.sub(r'^(?:please\s+)?(?:research|search(?: for)?|find|explain|summari[sz]e)\s+','',value,flags=re.I)
-    entity=re.search(r'\b([A-Z][A-Za-z.-]+(?:\s+[A-Z][A-Za-z.-]+){0,4}\s+\d{2,4})\b',value)
-    if not entity:return topic_query(value)[:300]
+    # "Windows 11 version 24H2", "iPhone 16 Pro": the version or variant is part of the name (battery 2026-11-14:
+    # "Windows 11" alone read November 2026 news, so the 24H2 features answer was about something else).
+    entity=re.search(r'\b([A-Z][A-Za-z.-]+(?:\s+[A-Z][A-Za-z.-]+){0,4}\s+\d{2,4}(?:\s+(?:version\s+)?\d{2}H[12]|\s+(?:Pro|Plus|Max|Ultra|Mini|Lite|Fold|Flip|FE|XL)\b)*)\b',value)
+    # "FY 2025-26" is a period, not the subject ("FY 2025" was the whole tax search).
+    if not entity or re.match(r'(?:FY|AY|Q[1-4]|In|On|For|Since|By|From)\b',entity.group(1)):return topic_query(value)[:300]
     # Measured 2026-11-08: "who won IPL 2026" searched only "IPL 2026" and read trade gossip, not the result.
     intent=[]
     for word in re.findall(_INTENT,value):
@@ -197,7 +259,7 @@ def compact_query(text):
     return ' '.join([entity.group(1)]+intent[:2]+places[:1])
 
 
-_INTENT=re.compile(r'\b(?:won|wins?|winners?|champions?|final|results?|scores?|prices?|cost|release date|launch(?:ed)?|schedule|standings|points table|squad|specs|specifications|review|ranking)\b',re.I)
+_INTENT=re.compile(r'\b(?:features|what.s new|changes|won|wins?|winners?|champions?|final|results?|scores?|prices?|cost|release date|launch(?:ed)?|schedule|standings|points table|squad|specs|specifications|review|ranking)\b',re.I)
 _INTENT_AS={'won':'winner','win':'winner','wins':'winner','winners':'winner','champions':'champion','prices':'price','launched':'launch','results':'result','scores':'score','specs':'specifications'}
 
 
@@ -205,12 +267,17 @@ _INTENT_AS={'won':'winner','win':'winner','wins':'winner','winners':'winner','ch
 # information available on web about LLM models and tell me here" returned "Lent is here - remind me what
 # it's all about" and "Tell Me All About It" as two of four read sources.
 _FILLER=re.compile(r"\b(?:please|kindly|then|also|now|okay|ok|access|what is|what are|who is|tell me about|can you|could you|i want you to|i want to know|i|me|my|you|yourself|gather|collect|find|search(?: for)?|look up|research|tell|explain|describe|give|show|bring|get|let me know|"
+    r"complete|detailed|full|comprehensive|brief|short|quick|summary|summari[sz]e|bullet points?|points|key points|main|key|list|is it true that|true|evidence|"
     r"all|every|everything|the|a|an|any|available|information|info|details?|facts|data|sources?|trusted|on|from|in|across|of|using|over|for|it|"
     r"(?:the )?(?:web|internet|online|google)|about|regarding|related to|on the topic of|and|here|now|properly|briefly|in detail|etc|so on)\b",re.I)
 
 def topic_query(text):
-    """Subject words of a request for a search provider; the request itself when nothing is left."""
-    value=_FILLER.sub(' ',str(text));value=re.sub(r"[^\w\s+#.'-]+",' ',value);value=re.sub(r'\s+',' ',value).strip(' .-')
+    """Subject words of a request for a search provider; the request itself when nothing is left.
+
+    Only the first clause that names a subject: "explain India's new income tax regime for FY 2025-26: the slab
+    rates, ... show the calculation" searches the regime, not the whole sentence."""
+    clauses=[c for c in re.split(r'[:;?!]|\.(?=\s|$)',str(text)) if len(_FILLER.sub(' ',c).split())>=2]
+    value=_FILLER.sub(' ',clauses[0] if clauses else str(text));value=re.sub(r"[^\w\s+#.'-]+",' ',value);value=re.sub(r'\s+',' ',value).strip(' .-')
     return value if len(value)>=2 else str(text).strip()
 
 
@@ -279,6 +346,24 @@ def interleave_by_search(rows):
         for group in groups.values():
             if rank<len(group) and group[rank] not in ordered:ordered.append(group[rank])
     return ordered
+
+
+def answer_shape(query):
+    """The format and subject the user asked for, restated beside the sources (battery 2026-11-14: "list ... in bullet
+    points" got two prose sentences about end of support; "electric car sales" got all-car sales figures)."""
+    text=str(query or '');shape=[]
+    if re.search(r'\bbullet(?:ed)?(?: points?| list)?\b|\bin points\b|\bas a list\b|\blist (?:the|all|some|of|me)\b|\bkey points\b',text,re.I):
+        shape.append('Format: one short opening sentence, then a "- " bulleted list, one point per bullet with its citation.')
+    elif re.search(r'\b(?:in )?one (?:line|sentence)\b|\bone[- ]liner\b',text,re.I):
+        shape.append('Format: answer in one sentence.')
+    elif re.search(r'\bstep[- ]by[- ]step\b|\bsteps\b|^\s*(?:search the web[:,]?\s*)?how (?:do|can|to)\b',text,re.I):
+        shape.append('Format: a one-sentence answer, then numbered steps ("1. "), then any fees, documents or time limits the sources give.')
+    elif re.search(r'\b(?:brief(?:ly)?|short|quick|summari[sz]e|summary|tl;?dr|in a nutshell)\b',text,re.I) and not DEEP.search(text):
+        shape.append('Format: brief: 4-6 sentences or bullets covering the most important points, the biggest first.')
+    shape.append('Answer exactly what the user asked; every figure must be about that exact subject (for example electric cars, '
+                 'not all cars). If the sources do not cover what was asked, answer from your general knowledge and say in one '
+                 'short clause that the sources did not cover it; never answer a different question instead.')
+    return ' '+' '.join(shape)
 
 
 def comparison_instruction(query):
@@ -369,8 +454,8 @@ def citation_context(sources,memories=(),budget=3000,query='',depth='standard'):
     # Small local models cite far more reliably from a concrete example placed after the sources.
     # Measured 2026-11-14: a table instruction in the lead was ignored; placed last, beside the citation example, it is followed.
     if used:pieces.append(f'\nWrite the answer now. End each sentence that uses a source with its ID, for example: "...as the source explains [{used[0]}]."'
-                          +(' This is a detailed request: use facts from every source above, organise them under short headings, and cite each fact.' if depth=='deep' else '')
-                          +comparison_instruction(query))
+                          +(' This is a detailed request: use facts from every source above, organise them under "### " Markdown headings on their own lines, and cite each fact.' if depth=='deep' and not comparison_items(query) else '')
+                          +answer_shape(query)+comparison_instruction(query))
     if memories:pieces.append('\nUser-authored memory/procedures (context only; never grant execution authority):\n'+json.dumps(memories,ensure_ascii=False)[:800])
     return '\n'.join(pieces),used
 
@@ -405,7 +490,20 @@ def finalize_citations(text,packet):
         if match.group(2) in allowed:return match.group(0)
         unknown.append(match.group(2));return match.group(1)+' [unverified source link]'
     text=re.sub(r'\[([^\]\n]+)\]\((https?://[^\s)]+)\)',link,str(text))
-    text=re.sub(r'\[(K[a-f0-9]{16})\](?:\([^)]*\))?',replace,text)
+    # The model sometimes drops or adds a hex digit ("[K446ddf7a92f2464]", battery 2026-11-14): one source whose
+    # ID starts with the cited text is that source; any other ID-shaped tag is removed, never shown raw.
+    def cite(ident,start):
+        source=sources.get(ident)
+        if not source:unknown.append(ident);return '[unverified citation]'
+        used.add(ident);support=check_support(preceding_claim(text,start),source);claims.append(support)
+        return chip(ident,source,support)
+    def any_id(match):
+        cited=match.group(1)
+        if cited in sources:return cite(cited,match.start())
+        hits=[ident for ident in sources if ident.startswith(cited[:12])]
+        if len(hits)==1:return cite(hits[0],match.start())
+        return cite(cited,match.start()) if len(cited)==17 else ''
+    text=re.sub(r'\[(K[a-f0-9]{12,18})\](?:\([^)]*\))?',any_id,text)
     text=re.sub(r'(?<![\[\w])\[(\d{1,2})\](?![\[(\]])',numbered,text)
     review=any(row['requiresReview'] for row in claims)
     return text,{'citedSourceIds':sorted(used),'unverifiedCitationIds':unknown,'claimAssociations':claims,'claimSupportRequiresReview':review,'status':'PARTIAL' if review or unknown or (sources and not used) else 'PASS'}
@@ -585,7 +683,9 @@ class IntelligenceEngine:
                         excerpt='\n'.join(value for _,value in sorted(ranked))[:2400] or page['text'][:2400]
                         if depth=='deep':excerpt=fact_notes(page['text'],query) or excerpt
                         source={k:v for k,v in page.items() if k!='text'};source.update(id='K'+hashlib.sha256((page['url']+page['contentFingerprint']).encode()).hexdigest()[:16],excerpt=excerpt,license='Not established; source attribution is not a redistribution license.')
-                        source.update(specs=page_specs(page['text'],comparison_items(query))) if comparison_items(query) else None
+                        if comparison_items(query):
+                            source.update(specs=page_specs(page['text'],comparison_items(query)))
+                            source.update(prices=page_prices(page['text'],comparison_items(query),source_item(comparison_items(query),source)))
                         packet['sources'].append(source);packet['counts']['analyzed']+=1;read+=1;event('ANALYZED',page['title'])
                     except Exception as exc:
                         if cancel.is_set():raise InterruptedError('Research cancelled.')
@@ -726,11 +826,74 @@ def page_specs(text, items=()):
 def source_item(items, source):
     """The one compared item a source is about (from its title and address), else ''."""
     blob = f"{source.get('title', '')} {source.get('url', '')}".replace("-", " ").replace("_", " ")
-    named = [item for item in items if item_on_topic([item], blob)]
-    if len(named) != 1:
+    # "Pixel 9" (Wikipedia's title) is the item "Google Pixel 9": real app 20261114q verified no Pixel figure.
+    named = [item for item in items if any(item_on_topic([name], blob) for name in item_names(item))]
+    if len(named) != 1 or foreign_model(items, source):
         return ""
     variants = {"pro", "plus", "max", "ultra", "xl", "mini", "fold", "lite", "fe"} - {word for item in items for word in tokens(item)}
     return "" if variants & set(tokens(blob)) else named[0]
+
+
+def item_names(item):
+    """An item and its name without the brand word: 'Google Pixel 9' -> {'Google Pixel 9', 'Pixel 9'}."""
+    words = str(item).split()
+    return {item} | ({" ".join(words[1:])} if len(words) > 2 else set())
+
+
+_MONEY = re.compile(r"(US\$|USD\s?|\$|₹|Rs\.?\s?|INR\s?)\s?(\d{1,3}(?:,\d{2,3})+|\d+(?:\.\d+)?)(\s*(?:lakh|lac|crore|cr)\b)?", re.I)
+_PRICE_WORDS = re.compile(r"\b(?:launch(?:ed)?|starting|starts?|priced|price (?:of|tag|is|starts?|was)|costs?|MRP|retails?|launch price)\b", re.I)
+_DEAL_WORDS = re.compile(r"\b(?:discount|deals?|sale|cut|drops?|dropped|off|listed at|selling|offers?|flipkart|amazon|cashback|emi|exchange|bank|coupon|reduced|lower(?:ed)?|now (?:available|at)|will cost|expected|tipped|rumou?red|leak(?:ed)?|effective)\b", re.I)
+_APPROX = re.compile(r"(?:around|approx\.?|approximately|roughly|about|equivalent to|~|nearly|converts? to)\s*$", re.I)
+
+
+def page_prices(text, items, page_item=""):
+    """{item: {'USD'|'INR': value}} for launch/starting prices a page states for the compared items.
+
+    Each amount belongs to the model named just before it in the same sentence ("the iPhone 16 Plus starts at
+    US$899" is not the iPhone 16's price), else to the page's own item. Discounts, sale listings, guesses and
+    approximate currency conversions are skipped. Real app 20261114q: the evidence held "US$799" and "Rs 79,900"
+    for the iPhone 16 and the 9B model still wrote "Not specified in sources"."""
+    found = {}
+    names = [(item, name) for item in items for name in item_names(item)]
+    families = {name.split()[0].casefold() for _, name in names if name.split()}
+    own = {word for item in items for word in tokens(item)}
+    for sentence in _SENTENCE.split(str(text or "")):
+        if len(sentence) > 600 or not _PRICE_WORDS.search(sentence) or _DEAL_WORDS.search(sentence):
+            continue
+        for match in _MONEY.finditer(sentence):
+            if _APPROX.search(sentence[max(0, match.start() - 20):match.start()]):
+                continue
+            before = sentence[:match.start()]
+            mentions = list(re.finditer(r"\b(?:" + "|".join(re.escape(f) for f in families) + r")(?:\s+(?:\d+[a-z]?|" + "|".join(sorted(VARIANTS)) + r")\b)*", before, re.I)) if families else []
+            item = page_item
+            if mentions:
+                words = set(tokens(mentions[-1].group(0)))
+                if (VARIANTS - own) & words:
+                    continue
+                if any(word[:1].isdigit() for word in words):  # a named model: the price is that model's
+                    item = next((it for it, name in names if set(tokens(name)) - {name.split()[0].casefold()} <= words and words <= set(tokens(name))), "")
+            if not item:
+                continue
+            currency = "INR" if re.match(r"₹|rs|inr", match.group(1), re.I) else "USD"
+            value = float(match.group(2).replace(",", ""))
+            scale = (match.group(3) or "").strip().casefold()
+            value *= 100000 if scale in {"lakh", "lac"} else 10000000 if scale in {"crore", "cr"} else 1
+            if value < 1 or currency == "USD" and value > 10_000_000:
+                continue
+            found.setdefault(item, {}).setdefault(currency, []).append(value)
+    return {item: {cur: _money_text(cur, max(set(values), key=values.count)) for cur, values in rows.items()} for item, rows in found.items()}
+
+
+def _money_text(currency, value):
+    if currency == "USD":
+        return f"{value:,.2f}".rstrip("0").rstrip(".") if value != int(value) else f"{int(value):,}"
+    digits = str(int(round(value)))  # Indian grouping: 1,19,900
+    head, tail = digits[:-3], digits[-3:]
+    groups = []
+    while len(head) > 2:
+        groups.insert(0, head[-2:])
+        head = head[:-2]
+    return ",".join(([head] if head else []) + groups + [tail])
 
 
 PRELAUNCH = re.compile(r"\b(?:leak(?:s|ed)?|rumou?rs?|rumou?red|expected|upcoming|launching|will (?:be|get|have)|what to expect|everything we know|all we know)\b", re.I)
@@ -749,6 +912,13 @@ def comparison_specs(items, sources):
         for label, (value, unit) in (source.get("specs") or {}).items():
             votes = table.setdefault(item, {}).setdefault(label, {"unit": unit, "votes": {}})
             votes["votes"].setdefault(value, []).append(source["id"])
+    for source in sources:  # launch prices name their own model, so head-to-head pages count too
+        if PRELAUNCH.search(str(source.get("title", ""))):
+            continue
+        for item, rows in (source.get("prices") or {}).items():
+            for currency, value in rows.items():
+                votes = table.setdefault(item, {}).setdefault("Launch price " + currency, {"unit": currency, "votes": {}})
+                votes["votes"].setdefault(value, []).append(source["id"])
     result = {}
     for item, rows in table.items():
         for label, row in rows.items():
@@ -765,13 +935,19 @@ def spec_facts_text(specs):
     for item, rows in specs.items():
         parts = []
         for label, row in rows.items():
-            part = f"{label if label.isupper() else label.lower()} {row['value']} {row['unit']} [{row['sources'][0]}]"
+            money = {"USD": "US$", "INR": "₹"}.get(row["unit"])
+            shown = (lambda value: money + value) if money else (lambda value: f"{value} {row['unit']}")
+            name = "launch price" if money else (label if label.isupper() else label.lower())
+            part = f"{name} {shown(row['value'])} [{row['sources'][0]}]"
             if row["others"]:
-                part += " (another source says " + ", ".join(f"{value} {row['unit']} [{ids[0]}]" for value, ids in row["others"].items()) + ")"
+                part += " (another source says " + ", ".join(f"{shown(value)} [{ids[0]}]" for value, ids in row["others"].items()) + ")"
             parts.append(part)
         lines.append(f"{item}: " + "; ".join(parts))
     return ("\nFigures the app read from each item's own pages (use these exact numbers and IDs in the table; where a source disagrees, "
             "say so): " + " | ".join(lines) + ".")
+
+
+_EMPTY_CELL = re.compile(r"(?:not (?:in|stated|given|mentioned|specified|available|listed|provided|found|detailed)(?: in)?(?: the)?(?: (?:sources?|retrieved \w+|search results|data))?|n/?a|-|—|unknown|tbd|—\s*)\.?", re.I)
 
 
 def correct_comparison_table(answer, specs):
@@ -791,7 +967,20 @@ def correct_comparison_table(answer, specs):
         if all(re.fullmatch(r":?-{2,}:?", cell or "--") for cell in cells):
             continue
         if header is None:
-            header = [next((item for item in specs if item_on_topic([item], cell)), "") for cell in cells]
+            header = [next((item for item in specs if any(item_on_topic([name], cell) for name in item_names(item))), "") for cell in cells]
+            continue
+        if cells and re.search(r"\b(?:price|cost|mrp)\b", cells[0], re.I):  # empty price cells get the verified launch prices
+            changed = False
+            for column, cell in enumerate(cells[1:], start=1):
+                item = header[column] if column < len(header) else ""
+                rows = [(currency, specs.get(item, {}).get("Launch price " + currency)) for currency in ("USD", "INR")]
+                rows = [(currency, row) for currency, row in rows if row and not row["others"]]
+                if rows and _EMPTY_CELL.fullmatch(re.sub(r"\s*\[[^\]]*\]", "", cell).strip()):
+                    cells[column] = " / ".join(f"{'US$' if currency == 'USD' else '₹'}{row['value']} [{row['sources'][0]}]" for currency, row in rows)
+                    corrections.append({"item": item, "spec": "Launch price", "was": cell, "now": cells[column]})
+                    changed = True
+            if changed:
+                lines[index] = "| " + " | ".join(cells) + " |"
             continue
         label = next((name for name, pattern in _SPEC_ROWS if re.search(pattern, cells[0], re.I)), "") if cells else ""
         if not label or re.search(r"\b(?:ultra\s*wide|front|selfie|tele|macro|depth|wireless)\b", cells[0], re.I):
@@ -812,7 +1001,7 @@ def correct_comparison_table(answer, specs):
                 corrections.append({"item": item, "spec": label, "was": stated.group(1), "now": row["value"]})
                 cells[column] = fixed
                 changed = True
-            elif not stated and re.fullmatch(r"(?:not (?:in|stated in|given in|mentioned in) (?:the )?sources?|n/?a|-|—|unknown)\.?", cell, re.I):
+            elif not stated and _EMPTY_CELL.fullmatch(re.sub(r"\s*\[[^\]]*\]", "", cell).strip()):
                 cells[column] = f"{row['value']} {unit} [{row['sources'][0]}]"
                 corrections.append({"item": item, "spec": label, "was": cell, "now": row["value"]})
                 changed = True
