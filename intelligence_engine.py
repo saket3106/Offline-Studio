@@ -877,6 +877,7 @@ class IntelligenceEngine:
                         named=own_article(query,page)  # the subject's own article gets more room and ranks facts, not its name
                         excerpt=fact_notes(page['text'],query,2000 if named else 1400,page.get('title','') if named else '') or excerpt
                     source={k:v for k,v in page.items() if k!='text'};source.update(id='K'+hashlib.sha256((page['url']+page['contentFingerprint']).encode()).hexdigest()[:16],excerpt=excerpt,license='Not established; source attribution is not a redistribution license.')
+                    if stale_page(page['text']):source['stale']=True
                     if older_model(source):source['excerpt']='(This page is about an older model generation; its figures may not be the current model\'s.) '+source['excerpt']
                     if compared:
                         own=source_item(compared,source)
@@ -1159,6 +1160,8 @@ def drop_near_duplicates(sources):
 
 def older_model(source, year=None):
     """A page about a model generation that ended before last year ("ZS EV 2020-2022 Specifications")."""
+    if source.get("stale"):
+        return True
     year = int(year or time.strftime("%Y"))
     blob = f"{source.get('title', '')} {urlsplit(str(source.get('url', ''))).path}"
     for match in re.finditer(r"\b((?:19|20)\d\d)\s*[-–]\s*((?:19|20)?\d\d)\b", blob):
@@ -1166,6 +1169,15 @@ def older_model(source, year=None):
         if int(match.group(1)) < end < year - 1:
             return True
     return False
+
+
+def stale_page(text, year=None):
+    """A page whose newest year is at least four years old (a 2013 brochure gave the XPS 13 a 4th-generation Core i3;
+    real app 20261115g). A page naming no year is not judged."""
+    year = int(year or time.strftime("%Y"))
+    years = [int(found) for found in re.findall(r"(?<![\d.,/-])((?:19[89]|20\d)\d)(?![\d,/-])(?!\.\d)", str(text or "")[:200000])]
+    years = [found for found in years if found <= year + 1]
+    return bool(years) and max(years) <= year - 4
 
 
 def item_names(item):
@@ -1692,12 +1704,35 @@ def fact_attribute(label, value):
                 name = "DC fast charging"  # "Charging time: 60 Min 50 kW (0-80%)" is a DC charge (real app 20261115d)
             # "6.1 vs 6.3 inches" is a head-to-head row of other models; "₹1.09/km" is a running cost; gross and
             # payload weights are not the vehicle's weight (real app 20261115d).
-            if re.search(r"\bvs\.?\b|\bversus\b", value, re.I) or name == "Price" and re.search(r"/\s*(?:km|month|kwh|charge)\b", value, re.I):
+            if re.search(r"\bvs\.?\b|\bversus\b", value, re.I) or name == "Price" and re.search(r"/\s*(?:km|month|kwh|charge|l|litres?|liters?|unit|day|year)\b", value, re.I):
                 return ""
             if name == "Weight" and re.search(r"\b(?:gross|payload|load|carrying|towing)\b", label, re.I):
                 return ""
+            if name == "Processor" and re.search(r"\b(?:security|co-?processor|neural|npu|gpu|graphics|modem|wi-?fi|bluetooth)\b", label, re.I):
+                return ""  # Pixel's "Security chip: Titan M2" is not its processor
+            if name == "Main camera" and _SECONDARY_LENS.search(label):
+                return ""  # "Ultra wide camera: 12 MP" is not the main camera
             return name if _plausible(name, value) else ""
     return ""
+
+
+_SECONDARY_LENS = re.compile(r"\bultra[\s-]*wide|\btele(?:photo)?\b|\bperiscope\b|\bmacro\b|\bdepth\b|\bselfie\b|\bfront\b|\bmonochrome\b", re.I)
+# Labels of figures for a model not yet sold, or a guess ("Expected Range: 230 km" on an upcoming-cars card).
+_GUESS_LABEL = re.compile(r"\b(?:expected|estimated|upcoming|tentative|rumou?red|likely)\b", re.I)
+# Laptop chips sold before 2018 (Intel 7th generation and older): a current laptop page never lists one.
+_OBSOLETE_CHIP = re.compile(r"\b[1-7](?:st|nd|rd|th)\s+gen(?:eration)?\s+intel|\bi[3579]-[2-7]\d{3}[a-z]{0,2}\b|\bpentium\b|\batom\b", re.I)
+
+
+def _secondary_camera(line, at):
+    """True when the figure at `at` is a secondary lens: an ultra-wide, telephoto or front word follows it before the next
+    megapixel figure ("13 MP; Ultra-Wide Angle"), while "48 MP, f/1.7 (wide) ... 13 MP (ultrawide)" stays the main camera."""
+    rest = str(line)[max(0, at):]
+    first = re.search(r"\d+(?:\.\d+)?\s*(?:mp|megapixels?)\b", rest, re.I)
+    if not first:
+        return False
+    tail = rest[first.end():]
+    following = re.search(r"\d+(?:\.\d+)?\s*(?:mp|megapixels?)\b", tail, re.I)
+    return bool(_SECONDARY_LENS.search(tail[:following.start() if following else 120]))
 
 
 def _slow_charge(value):
@@ -1730,24 +1765,75 @@ def _plausible(name, value):
     return True
 
 
+_FIGURE_ATTRIBUTES = frozenset({"Battery", "Battery life", "Top speed", "Range", "DC fast charging", "AC charging", "Charging power",
+                                "Power", "Torque", "Safety rating", "Boot space", "Ground clearance", "Engine", "Mileage", "Display",
+                                "Refresh rate", "Main camera", "Front camera", "RAM", "Storage", "Weight"})
+
+
 def _fact_value(value, attribute=""):
     value = re.sub(r"\s+", " ", re.sub(r"\[[^\]]{0,40}\]", "", str(value))).strip(" .;,")
     # Shop-page leftovers ("Get Offers", "*", "@@") and doubled words ("Apple Apple M4") are not part of a figure.
-    value = re.sub(r"\b(?:get|view|check)\s+(?:offers?|on[- ]road price|price|details)\b|[*@]+|\bshow more\b", " ", value, flags=re.I)
+    value = re.sub(r"\b(?:get|view|check)\s+(?:offers?|on[- ]road price|price|details)\b|\s*&\s*offers?\b|[*@]+|\bshow more\b", " ", value, flags=re.I)
     value = re.sub(r"\b(\w+)(\s+\1\b)+", r"\1", re.sub(r"\s+", " ", value)).strip(" .;,:")
+    if attribute == "Price" and re.match(r"\s*(?:₹|rs\.?|inr)", value, re.I):
+        value = re.split(r"\s*/\s*(?=[$£€]|us\$|usd|eur|gbp)", value, maxsplit=1, flags=re.I)[0]  # "₹31,999 / $299 / £221"
+    if attribute == "Main camera":
+        value = value.split("+", 1)[0].strip()  # "50 MP + 8 MP + 50 MP": the first figure is the main sensor
     pattern = next((value_pattern for name, _, value_pattern in FACT_ATTRIBUTES if name == attribute), None)
     if pattern and len(value) > 34 and attribute != "Price":  # a price range ("₹12.49 - 17.89 lakh") stays whole
         # A long spec string keeps its figure ("48 MP, f/1.7, 25mm (wide), 1/2.0" ..." -> "48 MP").
         found = re.search(pattern, value, re.I)
         if found:
             head = value[:found.end()]
-            value = head if len(head) <= 40 else found.group(0)
+            value = head if len(head) <= 40 or found.start() < 3 else found.group(0)  # "4th Generation…" keeps its "4"
+            value = re.sub(r"\s*\([^)]*$", "", value)  # a cut "(4" of "(4 nm)" is dropped, not shown
+    if pattern and attribute in _FIGURE_ATTRIBUTES:
+        # A figure cell shows the figure: "The platform boasts an exemplary 5-star" -> "5-star", "a 42 kWh" -> "42 kWh",
+        # "60.48 kWh, Voltage : 403 V" -> "60.48 kWh" (probe 20261115h).
+        found = re.search(pattern, value, re.I)
+        if found and found.start() > 0 and re.match(r"[^\W\d_]|[·•\-–]\s", value):
+            value = value[found.start():]
+        value = re.split(r",\s*[^\W\d_][\w ]{0,24}?\s*:", value, maxsplit=1)[0].strip()
+        value = re.sub(r"(?<=[)a-z])\s+\d{1,2}$", "", value)  # a footnote mark: "2.7 pounds (1.24 kg) 7"
+    if attribute == "Price" and len(value) > 34 and not re.match(r"\s*(?:₹|rs\b|inr\b|\$|us\$)", value, re.I):
+        # "Hunter 350 Base starts at ₹1,37,640. The…" -> "₹1,37,640"; a range stays whole
+        money = r"(?:₹|rs\.?\s?|inr\s?)\s?\d[\d,]*(?:\.\d+)?(?:\s*(?:lakh|crore))?"
+        found = re.search(money + r"(?:\s*(?:-|–|to)\s*(?:" + money + r"|\d[\d,]*(?:\.\d+)?(?:\s*(?:lakh|crore))?))?", value, re.I)
+        if found:
+            value = found.group(0)
     # schema.org prices are bare numbers with a currency code: "INR 1749000" -> "₹17,49,000"
     coded = re.fullmatch(r"(INR|USD)\s*(\d+(?:\.\d+)?)", value)
     if coded:
         value = ("₹" if coded.group(1) == "INR" else "US$") + _money_text(coded.group(1), float(coded.group(2)))
     value = re.sub(r"(?<![\w₹])(?:Rs\.?|INR)\s*(?=\d)", "₹", value)
+    if attribute == "Price" and "₹" in value:  # "₹1912734 to 2662993" -> "₹19,12,734 to 26,62,993"
+        value = re.sub(r"(?<![\d,.])(\d{5,9})(?:\.\d+)?(?![\d,])", lambda found: _money_text("INR", float(found.group(0))), value)
     return value[:90].rsplit(" ", 1)[0] + "…" if len(value) > 90 else value
+
+
+# Makers of cars, two-wheelers, phones and laptops. A column or label naming one of these and none of the compared items
+# is a rival model ("Yamaha MT 15" on an Apache page, "Maruti Suzuki Baleno" on an eC3 page; probe 20261115h).
+# Common words ("nothing", "hero", "force", "honor", "ola", "hp", "moto") are left out.
+MAKERS = frozenset("""tata mahindra maruti suzuki hyundai kia toyota honda mg renault nissan skoda volkswagen citroen jeep byd bmw
+audi mercedes volvo tesla ford jaguar lexus porsche isuzu vinfast mini bajaj tvs yamaha ktm enfield ather triumph harley kawasaki
+ducati benelli jawa yezdi apple iphone samsung galaxy google pixel oneplus xiaomi redmi poco realme vivo iqoo oppo motorola nokia
+asus lenovo dell acer msi microsoft huawei infinix tecno lava sony macbook thinkpad zenbook vivobook ideapad""".split())
+
+
+# Words that follow a maker's name without naming a model ("Tata Motors", "Hyundai India").
+_MAKER_WORDS = frozenset("motor motors india cars car bikes bike mobile mobiles phones laptops group auto automotive electric ev official".split())
+
+
+def _fact(item, attribute, value, variant, line, label, single=False):
+    """One labelled fact. 'weak': a guess ("Expected Range") or an obsolete laptop chip, used only when nothing firmer
+    exists; 'onroad': a price with registration and insurance, set aside when an ex-showroom price exists."""
+    value = _fact_value(value, attribute)
+    # "Octa-core (1x3.1 GHz ...)" is the core layout, not the chip's name.
+    weak = bool(_GUESS_LABEL.search(label)) or attribute == "Processor" and bool(
+        _OBSOLETE_CHIP.search(value) or re.match(r"\W*(?:dual|quad|hexa|octa|deca)[- ]?core\b|\W*\d+\s*x\s*\d", value, re.I))
+    onroad = attribute == "Price" and bool(re.search(r"\bon[- ]?road\b", f"{label} {value}", re.I))
+    return {"item": item, "attribute": attribute, "value": value, "variant": variant, "evidence": str(line)[:200],
+            "weak": weak, "onroad": onroad, "_label": re.sub(r"\s+", " ", label).strip().casefold() if single else ""}
 
 
 def page_facts(text, items=(), page_item=""):
@@ -1765,6 +1851,17 @@ def page_facts(text, items=(), page_item=""):
         if not any(item_on_topic([alias], blob) for aliases in names.values() for alias in aliases):
             return False
         return bool((VARIANTS - own) & set(tokens(blob))) or any(re.search(re.escape(alias) + r"\s*\+", blob, re.I) for aliases in names.values() for alias in aliases)
+    compact = lambda text: re.sub(r"\W", "", str(text)).casefold()
+    def rival(blob):
+        """A model other than the compared items: another maker ("Yamaha MT 15"), or the same maker with a model word
+        no compared item has ("TVS Raider" on a TVS Ronin page, "Tata Tiago EV" in a Punch EV comparison)."""
+        if any(item_on_topic([alias], blob) or compact(alias) in compact(blob) for aliases in names.values() for alias in aliases):
+            return False
+        words = tokens(blob)
+        if (MAKERS - own) & set(words):
+            return True
+        return any(word in MAKERS and word in own and re.fullmatch(r"[a-z]{3,}", following) and following not in own
+                   and following not in VARIANTS and following not in _MAKER_WORDS for word, following in zip(words, words[1:]))
     def named(blob):
         if foreign(blob):
             return ""
@@ -1776,39 +1873,64 @@ def page_facts(text, items=(), page_item=""):
             continue
         structured = re.match(r"Structured data(?: for ([^:]{1,120}))?:\s*(.+)$", line)
         if structured:
-            if foreign(structured.group(1) or ""):
+            if foreign(structured.group(1) or "") or rival(structured.group(1) or ""):
                 continue
             owner = named(structured.group(1) or "") or page_item
             pairs = [part.split(":", 1) for part in structured.group(2).split("; ") if ":" in part]
             for label, value in pairs:
                 attribute = fact_attribute(label, value)
                 if attribute and owner:
-                    facts.append({"item": owner, "attribute": attribute, "value": _fact_value(value, attribute), "variant": "", "evidence": line[:200]})
+                    facts.append(_fact(owner, attribute, value, "", line, label))
             continue
         match = _FACT_LINE.match(line)
         if not match:
             continue
         label = match.group(1)
-        if foreign(label):
+        if foreign(label) or rival(label):
             continue
         if match.group(2):  # "Battery — Long Range: 45 kWh; Medium Range: 30 kWh" (a table row with column headers)
             for part in match.group(2).split("; ")[:8]:
-                column, _, value = part.partition(": ") if ": " in part else ("", "", part)
-                if foreign(column):
+                if ": " in part:
+                    column, _, value = part.partition(": ")
+                else:  # "Focal Length Primary — 48 MP": a sub-label, not a version of the item
+                    column, value = "", part.rsplit(" — ", 1)[-1]
+                if foreign(column) or rival(column):
                     continue
                 attribute = fact_attribute(label, value)
                 owner = named(column) or named(label) or page_item
-                if attribute and owner:
-                    variant = "" if named(column) else column.strip()
-                    if re.search(r"\b(?:information|specifications?|overview|features|details|transmission|dimensions|performance|key specs?|summary)\b", variant, re.I):
-                        variant = ""  # a section heading used as a column header is not a version of the item
-                    facts.append({"item": owner, "attribute": attribute, "value": _fact_value(value, attribute), "variant": variant[:60], "evidence": line[:200]})
+                if not attribute or not owner:
+                    continue
+                pattern = next(value_pattern for name, _, value_pattern in FACT_ATTRIBUTES if name == attribute)
+                if not named(column) and re.search(pattern, label, re.I):
+                    # "Range 461 km — 332-449 km; 390-510 km; ...": the label holds this model's figure and the unnamed
+                    # columns are rival models (a "similar cars" strip; real app 20261115g gave the MG ZS EV 42/51.4 kWh).
+                    continue
+                if attribute == "Main camera" and _secondary_camera(line, line.find(part)):
+                    continue
+                variant = "" if named(column) else column.strip()
+                if re.search(r"\b(?:information|specifications?|overview|features|details|transmission|dimensions|performance|key specs?|summary)\b", variant, re.I):
+                    variant = ""  # a section heading used as a column header is not a version of the item
+                facts.append(_fact(owner, attribute, value, variant[:60], line, label + " " + column, single=False))
         else:
             value = match.group(3)
             attribute = fact_attribute(label, value)
             owner = named(label) or page_item
+            if attribute == "Main camera" and _secondary_camera(line, match.start(3)):
+                continue
             if attribute and owner and not re.search(r"\b(?:vs\.?|versus|compared)\b", label, re.I):
-                facts.append({"item": owner, "attribute": attribute, "value": _fact_value(value, attribute), "variant": "", "evidence": line[:200]})
+                facts.append(_fact(owner, attribute, value, "", line, label, single=True))
+    # One label with three or more different single figures on a page is a list of other models' cards
+    # ("Multiple battery options: 42kWh and 51.4kWh", then 38/52.9, then 45/55 on the MG ZS EV page).
+    repeats = {}
+    for fact in facts:
+        if fact["_label"]:
+            repeats.setdefault((fact["_label"], fact["attribute"]), set()).add(fact["value"].casefold())
+    facts = [fact for fact in facts if len(repeats.get((fact["_label"], fact["attribute"]), ())) < 3]
+    # "Safety rating: 4-Star (Tata Tiago EV)" on an eC3 page is the rival's rating. A chip or an OS names its maker
+    # ("Apple A18", "Google Tensor G4") without being another model.
+    facts = [fact for fact in facts if fact["attribute"] in {"Processor", "Operating system"} or not rival(fact["value"])]
+    for fact in facts:
+        fact.pop("_label", None)
     unique, seen = [], set()
     for fact in facts:
         key = (fact["item"], fact["attribute"], fact["value"].casefold(), fact["variant"].casefold())
@@ -1878,9 +2000,19 @@ def build_fact_table(items, sources, wanted):
             if fact["item"] not in collected or fact["attribute"] not in wanted:
                 continue
             rows = collected[fact["item"]].setdefault(fact["attribute"], [])
-            if old and any(not row["old"] for row in rows):
-                continue
-            rows.append({"value": fact["value"], "variant": fact.get("variant", ""), "source": source["id"], "old": old})
+            rows.append({"value": fact["value"], "variant": fact.get("variant", ""), "source": source["id"],
+                         "old": old or bool(fact.get("weak")), "onroad": bool(fact.get("onroad"))})
+    for attributes in collected.values():
+        for attribute, rows in attributes.items():
+            # Older-generation pages, guesses and obsolete chips fill a cell only when no current figure exists;
+            # on-road prices (which add registration and insurance) only when no ex-showroom price does.
+            if any(not row["old"] for row in rows):
+                rows[:] = [row for row in rows if not row["old"]]
+            if any(not row["onroad"] for row in rows):
+                rows[:] = [row for row in rows if not row["onroad"]]
+            rupee = lambda row: bool(re.search(r"₹|\brs\b|\binr\b|\blakh\b|\bcrore\b", row["value"], re.I))
+            if attribute == "Price" and any(rupee(row) for row in rows):
+                rows[:] = [row for row in rows if rupee(row)]  # a US$/£/€ price beside an Indian one is another market's
     # Figures read from prose by the fixed patterns fill attributes no labelled fact gave.
     for item, rows in comparison_specs(list(items), current).items():
         for label, row in rows.items():
@@ -1902,6 +2034,10 @@ def build_fact_table(items, sources, wanted):
             for row in rows:
                 number = _number_of(row["value"])
                 key = (row["variant"].casefold(), number if number is not None else row["value"].casefold())
+                if number:
+                    # Figures within 1% are one figure written two ways ("349.34 cc" and "349 cc"), not a disagreement.
+                    key = next((other for other in groups if other[0] == key[0] and isinstance(other[1], float)
+                                and abs(other[1] - number) <= 0.01 * max(abs(other[1]), abs(number))), key)
                 group = groups.setdefault(key, {"value": row["value"], "variant": row["variant"], "sources": [], "key": key[1]})
                 if row["source"] not in group["sources"]:
                     group["sources"].append(row["source"])
@@ -1945,6 +2081,16 @@ def build_fact_table(items, sources, wanted):
 MISSING_TEXT = "Not found in sources"
 
 
+def _lakh(value):
+    """'₹19,45,000' -> '₹19.45 lakh' and 'Rs. 26.95 Lakh' -> '₹26.95 lakh'; anything else unchanged."""
+    text = str(value)
+    plain = re.fullmatch(r"₹\s?(\d{1,2},\d{2},\d{3}|\d{6,7})(?:\.\d+)?", text.strip())
+    if plain:
+        number = float(plain.group(1).replace(",", "")) / 100000
+        return f"₹{number:.2f} lakh"
+    return re.sub(r"\b[Ll]akh\b", "lakh", text)
+
+
 def render_fact_table(items, table, wanted):
     """The comparison table as Markdown with a citation in every filled cell."""
     if not items or not wanted:
@@ -1962,6 +2108,10 @@ def render_fact_table(items, table, wanted):
             shown = cell["values"]
             if len(shown) > 1 and len({_number_of(value["value"]) or value["value"].casefold() for value in shown}) == 1:
                 shown = [dict(shown[0], variant="")]  # every variant has the same figure (5-star rating): say it once
+            if any(re.search(r"\blakh\b", value["value"], re.I) for value in shown + cell.get("others", [])):
+                # one style per cell: "₹19,45,000 / ₹26.95 Lakh" reads as "₹19.45 lakh / ₹26.95 lakh"
+                shown = [dict(value, value=_lakh(value["value"])) for value in shown]
+                cell = dict(cell, others=[dict(value, value=_lakh(value["value"])) for value in cell.get("others", [])])
             parts = [f"{value['value']}{' (' + value['variant'] + ')' if value['variant'] else ''} [{value['sources'][0]}]" for value in shown]
             text = " / ".join(parts)
             if cell["status"] == "conflict":
