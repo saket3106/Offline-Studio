@@ -22,3 +22,11 @@ test('simple LaTeX becomes readable text outside code', () => {
   assert.equal(readableMath('```tex\n\\frac{1}{2}\n```'), '```tex\n\\frac{1}{2}\n```');
   assert.equal(readableMath('`$x^2$`'), '`$x^2$`');
 });
+
+test('streaming hides raw citation IDs, holds the row being written, and closes open bold', () => {
+  assert.equal(stabilizeStreamingMarkdown('Longer battery [K07625f7f45b45b480af] vs [Kc97b80a785b7f91a]. Next [K0762'), 'Longer battery. Next');
+  assert.equal(stabilizeStreamingMarkdown('| A | B |\n|---|---|\n| Display | 6.2 in |\n| Battery |'), '| A | B |\n|---|---|\n| Display | 6.2 in |');
+  assert.equal(stabilizeStreamingMarkdown('| A | B |\n|---|---|\n| Display | 6.2 in |'), '| A | B |\n|---|---|');
+  assert.equal(stabilizeStreamingMarkdown('Choose the **OnePlus 13'), 'Choose the **OnePlus 13**');
+  assert.equal(stabilizeStreamingMarkdown('Choose the **'), 'Choose the');
+});
