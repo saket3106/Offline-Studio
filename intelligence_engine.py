@@ -1581,6 +1581,8 @@ FACT_ATTRIBUTES = (
      r"(?:₹|rs\.?|inr|\$|usd|us\$|€|£|lakh|crore)\s*" + _NUM + "|" + _NUM + r"\s*(?:lakh|crore)"),
     ("Battery", r"\bbattery(?:\s+(?:capacity|size|pack|pack\s+capacity))?\b(?!.*\b(?:life|warranty|type|chemistry|range)\b)",
      _NUM + r"\s*(?:kwh|mah|wh)\b"),
+    ("Battery life", r"\bbattery\s+(?:life|backup)\b|\b(?:video|web|usage)\s+playback\b", _NUM + r"\s*(?:hrs?|hours?|h)\b"),
+    ("Top speed", r"\b(?:top|max(?:imum)?)\s+speed\b", _NUM + r"\s*(?:km/?h|kmph|kph|mph)\b"),
     ("Battery chemistry", r"\bbattery\s+(?:type|chemistry|cell)", r"\b(?:lfp|nmc|li-?ion|lithium[- ]\w+|nca)\b"),
     ("Range", r"\b(?:driving\s+|claimed\s+|certified\s+|real[- ]world\s+|arai\s+|midc\s+|wltp\s+|epa\s+)?range\b", _NUM + r"\s*(?:km|kms|miles)\b"),
     ("DC fast charging", r"\b(?:dc|fast|rapid|quick)\b[^:]{0,25}\bcharg", _NUM + r"\s*(?:min|mins|minutes|hrs?|hours?|h)\b"),
@@ -1609,7 +1611,8 @@ FACT_ATTRIBUTES = (
 )
 _FACT_LINE = re.compile(r"^\s*([^:\n—]{2,70}?)\s*(?:—\s*(.+)|:\s*(.+))$")
 _ASKED_ATTRS = (
-    ("Display", r"\b(?:display|screen)s?\b"), ("Battery", r"\bbatter(?:y|ies)\b"), ("Main camera", r"\bcameras?\b"),
+    ("Display", r"\b(?:display|screen)s?\b"), ("Battery life", r"\bbattery\s+(?:life|backup)\b"), ("Top speed", r"\btop\s+speed\b"),
+    ("Battery", r"\bbatter(?:y|ies)\b(?!\s+(?:life|backup))"), ("Main camera", r"\bcameras?\b"),
     ("Processor", r"\b(?:processor|chip(?:set)?|soc|cpu)s?\b"), ("Price", r"\b(?:price|cost|pricing)s?\b"),
     ("Range", r"\brange\b"), ("DC fast charging", r"\bcharg\w*\b"), ("AC charging", r"\bcharg\w*\b"),
     ("Safety rating", r"\b(?:safety|ncap|crash)\b"), ("Warranty", r"\bwarranty\b"), ("Power", r"\b(?:power|performance|bhp|horsepower)\b"),
@@ -1621,7 +1624,7 @@ DOMAIN_ATTRS = {
     "ev": ("Price", "Battery", "Range", "DC fast charging", "AC charging", "Power", "Torque", "Safety rating", "Warranty", "Boot space"),
     "car": ("Price", "Engine", "Power", "Torque", "Mileage", "Transmission", "Safety rating", "Boot space", "Ground clearance"),
     "phone": ("Price", "Display", "Refresh rate", "Processor", "Battery", "Charging power", "Main camera", "RAM", "Storage", "Operating system"),
-    "laptop": ("Price", "Processor", "RAM", "Storage", "Display", "Battery", "Weight", "Operating system"),
+    "laptop": ("Price", "Processor", "RAM", "Storage", "Display", "Battery", "Battery life", "Weight", "Operating system"),
 }
 
 
@@ -1722,7 +1725,9 @@ _SPEC_TO_ATTR = {"Battery": "Battery", "Battery pack": "Battery", "Display": "Di
 def wanted_attributes(query, facts=()):
     """The table rows: what the request names, else the usual rows for the kind of product."""
     text = str(query or "")
-    asked = [name for name, pattern in _ASKED_ATTRS if re.search(pattern, text, re.I)]
+    # Rows in the order the request names them ("range, battery, top speed and price")
+    hits = [(found.start(), name) for name, pattern in _ASKED_ATTRS for found in [re.search(pattern, text, re.I)] if found]
+    asked = [name for _, name in sorted(hits, key=lambda hit: hit[0])]
     attrs = {fact["attribute"] for fact in facts}
     electric = bool(re.search(r"\b(?:ev|evs|electric)\b", text, re.I)) or any(re.search(r"kwh", f["value"], re.I) for f in facts if f["attribute"] == "Battery")
     phone = bool(re.search(r"\b(?:phones?|smartphones?|galaxy|iphone|pixel|oneplus|redmi|realme|vivo|oppo|nothing phone|motorola|poco|iqoo)\b", text, re.I))
@@ -1731,6 +1736,8 @@ def wanted_attributes(query, facts=()):
     if asked:
         # "charging" means charging time for an EV, charging power for a phone or laptop
         drop = {"Charging power"} if domain == "ev" else {"DC fast charging", "AC charging"}
+        if re.search(r"\b(?:dc|fast|rapid)\b[^.;:]{0,15}charg", text, re.I) and not re.search(r"\bac\b|\bhome charg|\bslow charg", text, re.I):
+            drop.add("AC charging")
         if domain in {"phone", "laptop"}:  # "price range" or "power user" is not a vehicle's range or power
             drop |= {"Range", "Power", "Torque", "Mileage", "Engine", "Boot space", "Safety rating"}
         return [name for name in dict.fromkeys(asked) if name not in drop]
