@@ -12,6 +12,19 @@ Real-app runs: battery_u_* = 15b (before), battery_v_* = 15c (after; heldout5 ne
 n_ctx_slot = 4096 confirmed in UserData\logs\llama-server.log on 15b (VERIFIED-REAL). Install: after the app exits, wait 8 s more or the exe copy hits WinError 32.
 Owner autonomy rule: "Ask for risky only" (DECISIONS 2026-11-13). Commits carry no Claude attribution.
 
+## STATE 2026-11-15 03:45 (backend/web session)
+Installed: Route-20261115f (prior 15d; backup pre-Route-20261115f, 687 chats). Next build: --prior Route-20261115f.
+Committed after 15f, NOT yet built: 3555cd7 (backend drops numbered citation chips; checks kept in packet) and
+6a437b6 (search speed: SearXNG kept alive by a sleeping wsl.exe keeper + warm-up at app start, engines of one search in
+parallel, DuckDuckGo paused when it hangs, Wikipedia 429 -> one 1 s retry then 60 s cooldown, packet searchTrace).
+Measured with scratchpad probe_research.py (real network, temp workspace): research 5.5-12 s vs 40-59 s on 15f.
+BLOCKER: a separate frontend-makeover session left UNCOMMITTED edits in frontend-source/src (main.jsx, product.jsx,
+workspace.jsx, design.css, mockAdapter.js, makeover.vitest.jsx). Do not build until those are committed or the owner
+decides; release_inplace.py always builds from Source. Then: build 15g, install, run battery.sh <tag> heldout5.txt
+(driver sendatt.js now clicks "New chat" directly; the first sidebar item is Assistant), fact-check, time.
+Known table issues on 15f: MG ZS EV battery cell picks other MG models (42/51.4 kWh); Creta price cell mixes a Tata
+Sierra figure; XPS 13 cells from old-generation pages.
+
 ## NEXT STEP (exact, executable)
 Search engine: local SearXNG (owner approved 2026-11-15) in WSL distro OfflineStudio-Search (SearchEngine\wsl), on
 127.0.0.1:8888, started by research_network.local_search_available() via /opt/searxng/run.sh. Setup/engine scripts in
