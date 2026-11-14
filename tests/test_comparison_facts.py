@@ -287,12 +287,12 @@ class AnswerTableTests(unittest.TestCase):
     def packet(self):
         sources = [source('Ka1234567890abcde', 'Volta EV specifications', [{'item': 'Volta EV', 'attribute': 'Battery', 'value': '45 kWh', 'variant': '', 'evidence': 'Battery capacity: 45 kWh'}]),
                    source('Kb1234567890abcde', 'Zeta EV specifications', [{'item': 'Zeta EV', 'attribute': 'Battery', 'value': '50.3 kWh', 'variant': '', 'evidence': 'Battery: 50.3 kWh'}])]
-        packet = {'query': 'Compare the battery of Volta EV vs Zeta EV', 'sources': sources, 'contextSourceIds': ['Ka1234567890abcde'], 'counts': {}}
+        packet = {'query': 'Compare the battery of Volta EV vs Zeta EV in a table', 'sources': sources, 'contextSourceIds': ['Ka1234567890abcde'], 'counts': {}}
         packet['context'] = 'evidence' + ie.fact_table_context(packet, packet['query'])
         return packet
 
     def test_model_is_told_not_to_retype_the_table(self):
-        packet = {'query': 'Compare the battery of Volta EV vs Zeta EV', 'sources': self.packet()['sources'], 'contextSourceIds': [], 'counts': {}}
+        packet = {'query': 'Compare the battery of Volta EV vs Zeta EV in a table', 'sources': self.packet()['sources'], 'contextSourceIds': [], 'counts': {}}
         packet['context'] = 'evidence' + ie.comparison_instruction(packet['query'])
         table = ie.fact_table_context(packet, packet['query'])
         packet['context'] += table
@@ -322,6 +322,64 @@ class AnswerTableTests(unittest.TestCase):
         placed = ie.place_fact_table('Opening line.\n\nMore text.', {'items': ITEMS, 'markdown': '| a | b |\n|---|---|'})
         self.assertEqual(placed, 'Opening line.\n\n| a | b |\n|---|---|\n\nMore text.')
 
+
+
+class ProseComparisonTests(unittest.TestCase):
+    """A comparison is answered in prose unless the user asks for a table (owner 2026-11-15)."""
+    QUERY = 'Compare the battery of Volta EV vs Zeta EV'
+
+    class Stub:
+        class knowledge:
+            save_run = staticmethod(lambda _: None)
+
+    def packet(self, query):
+        sources = AnswerTableTests().packet()['sources']
+        packet = {'query': query, 'sources': sources, 'contextSourceIds': ['Ka1234567890abcde'], 'counts': {}}
+        packet['context'] = 'evidence' + ie.comparison_instruction(query)
+        packet['context'] += ie.fact_table_context(packet, query)
+        return packet
+
+    def test_table_words_are_detected(self):
+        for query in ('Compare A and B in a table', 'A vs B in tabular form', 'Tabulate the specs of A and B', 'Give a comparison chart of A vs B',
+                      'Show A and B side by side'):
+            self.assertTrue(ie.table_requested(query), query)
+        for query in ('Compare A and B', 'A vs B detailed comparison', 'Compare A and B briefly', 'Which is better, A or B?', 'Explain the tablet market'):
+            self.assertFalse(ie.table_requested(query), query)
+
+    def test_format_words_are_not_part_of_item_names(self):
+        self.assertEqual(ie.comparison_items('Compare Volta EV and Zeta EV in tabular form'), ['Volta EV', 'Zeta EV'])
+        self.assertEqual(ie.comparison_items('Volta EV vs Zeta EV detailed comparison'), ['Volta EV', 'Zeta EV'])
+        self.assertEqual(ie.comparison_items('Compare Volta EV and Zeta EV briefly'), ['Volta EV', 'Zeta EV'])
+        self.assertEqual(ie.comparison_items('Give a comparison table of Volta EV vs Zeta EV'), ['Volta EV', 'Zeta EV'])
+        self.assertEqual(ie.comparison_items('Tabulate the specs of Volta EV and Zeta EV'), ['Volta EV', 'Zeta EV'])
+
+    def test_prose_request_gets_the_figures_as_lines_and_no_table(self):
+        packet = self.packet(self.QUERY)
+        self.assertIn('- Battery: Volta EV 45 kWh [Ka1234567890abcde]; Zeta EV 50.3 kWh [Kb1234567890abcde]', packet['context'])
+        self.assertNotIn('| Battery |', packet['context'])
+        self.assertIn('do NOT write a table', packet['context'])
+        self.assertFalse(packet['factTable']['placed'])
+
+    def test_prose_answer_keeps_no_table_even_if_the_model_wrote_one(self):
+        packet = self.packet(self.QUERY)
+        model = '\n'.join(['The Zeta EV has the bigger pack [Kb1234567890abcde].', '', '| Spec | Volta EV | Zeta EV |', '|---|---|---|',
+                           '| Battery | 45 kWh [Ka1234567890abcde] | 50.3 kWh [Kb1234567890abcde] |', '', '### Which to choose',
+                           'Pick the Zeta EV for range.'])
+        answer, _ = ie.IntelligenceEngine.complete(self.Stub(), packet, model)
+        self.assertNotIn('|', answer)
+        self.assertIn('- **Battery:** Volta EV: 45 kWh', answer)
+        self.assertIn('### Which to choose', answer)
+
+    def test_table_request_still_gets_the_app_table(self):
+        packet = self.packet(self.QUERY + ' in a table')
+        answer, _ = ie.IntelligenceEngine.complete(self.Stub(), packet, '\n'.join(['The Zeta EV has the bigger pack.', '', '### Key differences', '- More range.']))
+        self.assertIn('| Battery | 45 kWh', answer)
+
+    def test_unknown_aspect_comparison_is_dropped_in_prose_too(self):
+        table = '\n'.join(['| Specification | Volta EV | Zeta EV |', '|---|---|---|', '| Price | ' + ie.MISSING_TEXT + ' | ₹12 lakh [K1] |'])
+        text = ie.drop_unbacked_comparisons('The Volta EV is cheaper than the Zeta EV. Both are hatchbacks.', table)
+        self.assertNotIn('cheaper', text)
+        self.assertIn('Both are hatchbacks.', text)
 
 if __name__ == '__main__':
     unittest.main()

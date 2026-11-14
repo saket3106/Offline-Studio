@@ -41,19 +41,22 @@ class InstructionTests(unittest.TestCase):
     SOURCES = [{"id": "Kabc", "title": "Spec sheet", "url": "https://example.com/a", "excerpt": "Battery 4700 mAh.", "fetchStatus": "FETCHED"}]
 
     def test_table_requested_only_for_comparisons(self):
-        context, used = citation_context(self.SOURCES, query="compare the iPhone 16 and Pixel 9 battery")
+        context, used = citation_context(self.SOURCES, query="compare the iPhone 16 and Pixel 9 battery in a table")
         self.assertIn("Markdown table with one column per item (iPhone 16, Pixel 9)", context)
         self.assertIn("main camera is not ultrawide", context)
         self.assertEqual(used, ["Kabc"])
         plain, _ = citation_context(self.SOURCES, query="how big is the Pixel 9 battery")
         self.assertNotIn("Markdown table", plain)
         self.assertNotIn("Markdown table", citation_context(self.SOURCES)[0])
+        prose, _ = citation_context(self.SOURCES, query="compare the iPhone 16 and Pixel 9 battery")
+        self.assertIn("do NOT write a table", prose)
+        self.assertIn("### How they compare", prose)
 
 
 class EvidenceTests(unittest.TestCase):
     def test_instruction_comes_after_the_sources(self):
         context, _ = citation_context(InstructionTests.SOURCES, query="iPhone 16 vs Pixel 9 battery")
-        self.assertGreater(context.index("Markdown table"), context.index("[End of source 1]"))
+        self.assertGreater(context.index("How they compare"), context.index("[End of source 1]"))
 
     def test_spec_table_rows_survive_as_blocks(self):
         text = "Display\n6.1 inches\nBattery\n3561 mAh\nChip\nA18\n" + "A long paragraph of prose that easily exceeds forty characters."

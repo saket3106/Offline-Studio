@@ -135,7 +135,9 @@ def _named_weather_place(text):
     return '' if place.casefold() in {'today','tomorrow','now','here','the week','general'} else place
 
 
-_ITEM_END=r"(?=\s*(?:[:;,?.!(]|$)|\s+(?:specs?|specifications?|features|prices?|cost|performance|battery|batteries|display|screen|cameras?|chips?|processors?|mileage|speed|size|weight|benchmarks?|in\s+terms\s+of|on|for|by|across|regarding|side\s+by\s+side|which|and\s+(?:tell|say|explain|show)|from\s+the)\b)"
+_ITEM_END=(r"(?=\s*(?:[:;,?.!(]|$)|\s+(?:specs?|specifications?|features|prices?|cost|performance|battery|batteries|display|screen|cameras?|chips?|processors?|mileage|speed|size|weight|benchmarks?|in\s+terms\s+of|on|for|by|across|regarding|side\s+by\s+side|which|and\s+(?:tell|say|explain|show)|from\s+the|"
+         r"(?:in|as|into|with|using)\s+(?:a\s+|the\s+form\s+of\s+(?:a\s+)?)?(?:tabular|tables?|charts?|grid|detail|brief|short|points|bullets?|bullet\s+points|list)|"
+         r"briefly|in\s+brief|detailed|quick(?:ly)?|tabular(?:ly)?|(?:a\s+)?(?:detailed\s+|full\s+|quick\s+|brief\s+|complete\s+)?comparison)\b)")
 
 
 # Held-out run 20261115a: "Ola S1 Pro electric scooters" and "HDFC Bank fixed deposit interest rates" were taken as the
@@ -159,6 +161,11 @@ def comparison_items(text):
     """The 2-3 things a request compares ("compare A and B", "A vs B", "difference between A and B"), else []."""
     value=ASK_WEB.sub(' ',str(text or ''));value=re.sub(r'https?://\S+',' ',value)
     value=re.sub(r'^\W*(?:please\s+|can\s+you\s+|could\s+you\s+|and\s+|then\s+|should\s+i\s+(?:buy|get|choose|pick)\s+|which\s+is\s+better[:,]?\s+)*','',re.sub(r'\s+',' ',value).strip(),flags=re.I)
+    # "Give a comparison table of A vs B", "tabulate the specs of A and B": the format request is not part of the first item
+    value=re.sub(r'^(?:(?:give|show|make|create|draw|prepare)\s+(?:me\s+)?(?:a\s+|an\s+)?(?:detailed\s+|quick\s+|brief\s+|short\s+|full\s+)?'
+                 r'(?:spec(?:ification)?s?\s+)?(?:comparison\s+)?(?:table|chart|grid)|tabulate(?:\s+the)?(?:\s+(?:specs?|specifications|features|differences))?)'
+                 r'\s+(?:of|for|comparing|between)\s+(?:the\s+)?','compare ',value,flags=re.I)
+    value=re.sub(r'^tabulate\s+','compare ',value,flags=re.I)
     patterns=(r"\b(?:compare|comparing|comparison\s+(?:of|between))\s+(?:the\s+)?(.+?)\s+(?:and|with|to|vs\.?|versus|against)\s+(?:the\s+)?(.+?)"+_ITEM_END,
               r"\bdifferences?\s+between\s+(?:the\s+)?(.+?)\s+and\s+(?:the\s+)?(.+?)"+_ITEM_END,
               r"(?:^|\bis\s+(?:the\s+)?|\bshould\s+i\s+(?:buy|get|choose|pick)\s+(?:the\s+)?)([A-Za-z0-9][\w .+#-]*?)\s+(?:vs\.?|versus|or)\s+(?:the\s+)?(.+?)"+_ITEM_END)
@@ -534,9 +541,29 @@ def answer_shape(query):
     return ' '+' '.join(shape)
 
 
+TABLE_ASK=re.compile(r'\b(?:tables?|tabular|tabulated?|tabulate[ds]|spreadsheet|grid|matrix|side[- ]by[- ]side)\b|\b(?:in|as|into) (?:a |one )?(?:comparison )?chart\b|\bcomparison chart\b',re.I)
+
+
+def table_requested(query):
+    """True when the user asked for a table. A comparison is answered in prose otherwise, like online assistants do
+    (owner 2026-11-15: a table on every comparison read as unpolished; tables only when asked)."""
+    return bool(TABLE_ASK.search(str(query or '')))
+
+
+PROSE_COMPARISON=(' The user did not ask for a table: do NOT write a table and do not use "|" characters. Open with 2-3 sentences that answer '
+                  'the request directly (the overall difference, and which item is ahead on what). Then the Markdown heading "### How they compare" '
+                  'on its own line, with one "- **Aspect:** ..." bullet per aspect the user asked about (or the main specifications when none are named), '
+                  'giving each item\'s exact figure with its unit and citation ID and what the difference means in everyday use. Then the heading '
+                  '"### Which to choose" on its own line with 2-3 sentences on who each item suits. Take every figure from a sentence about that same '
+                  'item and that same part; never copy a figure from one item to another. When a figure is not in the sources, say so in a short '
+                  'clause; never guess it and never call the items equal on that aspect. Write in a clear, professional tone.')
+
+
 def comparison_instruction(query):
     items=comparison_items(query)
     if not items:return ''
+    if not table_requested(query):
+        return ' This request compares '+' vs '.join(items)+'.'+PROSE_COMPARISON
     return (' This request compares '+' vs '.join(items)+'. After the direct answer, give a Markdown table with one column per item ('
             +', '.join(items)+') and one row per aspect the user asked about (or the main specifications when none are named). '
             'Each cell holds the exact figure with its unit and the citation ID. Take every figure from a sentence about that same item '
@@ -956,14 +983,18 @@ class IntelligenceEngine:
     def complete(self,packet,answer):
         answer=mark_unknown_cells(answer)
         answer,packet['specCorrections']=correct_comparison_table(answer,packet.get('specFacts') or {})
-        built=(packet.get('factTable') or {}).get('markdown')
+        table=packet.get('factTable') or {}
+        built=table.get('markdown') if table.get('placed',True) else ''
+        compared=comparison_items(packet.get('query',''))
+        if compared and not table_requested(packet.get('query','')):
+            answer=table_to_bullets(answer)  # no table unless the user asked for one
         # The app-built table replaces the model's; the figure guard checks the model's own writing, not the app's cells.
         if built:answer=place_fact_table(answer,packet['factTable'],marker=FACT_TABLE_MARK)
-        if packet.get('context') and comparison_items(packet.get('query','')):  # other tables hold app-computed figures (tax slabs)
+        if packet.get('context') and compared:  # other tables hold app-computed figures (tax slabs)
             answer,unsupported=drop_unsupported_figures(answer,packet['context'])
             if unsupported:packet['specCorrections']=list(packet['specCorrections'])+[{'spec':'unsupported figure','was':value,'now':'—'} for value in unsupported]
             if built:answer=answer.replace(FACT_TABLE_MARK,built)
-            answer=drop_unbacked_comparisons(answer)
+            answer=drop_unbacked_comparisons(answer,table.get('markdown','') if not built else '')
         if built:answer=answer.replace(FACT_TABLE_MARK,built)
         if packet.get('context') and packet.get('sources'):
             answer,rates=drop_unsupported_percentages(answer,packet['context'],packet.get('query',''))
@@ -1535,14 +1566,15 @@ def mark_unknown_cells(answer):
     return "\n".join(out)
 
 
-def drop_unbacked_comparisons(answer):
+def drop_unbacked_comparisons(answer, table=""):
     """A sentence comparing an aspect whose table row is "—" for some item is removed (it has nothing to compare).
+    `table` is the app's fact table when it is not shown in the answer (prose comparisons).
 
     Held-out run 20261114z5: with the Honda City's price and mileage unknown, the answer said the City "costs roughly
     three times as much" and "offers superior mileage"."""
     text = str(answer or "")
     rows = []
-    for line in text.split("\n"):
+    for line in (text + "\n" + str(table or "")).split("\n"):
         if line.lstrip().startswith("|"):
             cells = [c.strip() for c in line.strip().strip("|").split("|")]
             if len(cells) >= 3 and any(c in {"—", "-", "–", MISSING_TEXT} for c in cells[1:]):
@@ -2179,6 +2211,11 @@ def fact_table_context(packet, query):
                 packet["contextSourceIds"].append(source["id"])
     # The model no longer re-types the table: copying ~1,500 characters of cells used up the answer length and cut the
     # key differences off (real app 20261115c, 2 of 5 answers). The app places its table after the opening.
+    packet["factTable"]["placed"] = table_requested(query)
+    if not packet["factTable"]["placed"]:
+        # Prose answer: the verified cells are context only, written as lines so the model does not copy a table.
+        return ("\nVerified figures for the compared items (the ID after each figure is its source; \"" + MISSING_TEXT + "\" means "
+                "no source gave it). Use only these figures for the compared items:\n" + fact_lines(markdown))
     instruction = comparison_instruction(query)
     if instruction and instruction in packet.get("context", ""):
         packet["context"] = packet["context"].replace(instruction, NO_TABLE_INSTRUCTION)
@@ -2194,6 +2231,44 @@ NO_TABLE_INSTRUCTION = (" This request compares items, and the app shows the use
 
 
 FACT_TABLE_MARK = "⁣FACT-TABLE⁣"
+
+
+def _table_rows(lines):
+    """Header cells and body rows of one Markdown table (the separator row skipped)."""
+    rows = [[cell.strip() for cell in line.strip().strip("|").split("|")] for line in lines]
+    rows = [row for row in rows if not all(re.fullmatch(r":?-{2,}:?", cell) or not cell for cell in row)]
+    return (rows[0], rows[1:]) if rows else ([], [])
+
+
+def fact_lines(markdown):
+    """'| Battery | 50.3 kWh [a] | 40 kWh [b] |' -> '- Battery: MG ZS EV 50.3 kWh [a]; Tata Nexon EV 40 kWh [b]'."""
+    head, body = _table_rows([line for line in str(markdown or "").split("\n") if line.lstrip().startswith("|")])
+    return "\n".join("- " + row[0] + ": " + "; ".join(f"{name} {value}" for name, value in zip(head[1:], row[1:])) for row in body if row)
+
+
+def table_to_bullets(answer):
+    """A Markdown table the user did not ask for becomes '- **Row:** Item: value; Item: value' bullets."""
+    lines = str(answer or "").split("\n")
+    out, index = [], 0
+    while index < len(lines):
+        if not lines[index].lstrip().startswith("|"):
+            out.append(lines[index])
+            index += 1
+            continue
+        end = index
+        while end < len(lines) and lines[end].lstrip().startswith("|"):
+            end += 1
+        head, body = _table_rows(lines[index:end])
+        if len(head) < 2 or not body:
+            out.extend(lines[index:end])  # not a real table
+        else:
+            for row in body:
+                label = re.sub(r"[*_`]", "", row[0]).strip()
+                values = [f"{re.sub(r'[*_`]', '', name).strip()}: {value}" for name, value in zip(head[1:], row[1:]) if value]
+                if label and values:
+                    out.append(f"- **{label}:** " + "; ".join(values))
+        index = end
+    return "\n".join(out)
 
 
 def place_fact_table(answer, fact_table, marker=None):

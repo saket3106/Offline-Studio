@@ -40,7 +40,7 @@ Answer the user's actual request directly. Prefer correctness over confidence. I
 CONVERSATION_STYLE = """How to communicate:
 - Start with the answer. No stock openers ("Great question", "Certainly", "Absolutely") and no restating the question.
 - Match length to the request: simple question, 1-3 sentences; explanation, answer then organized detail and an example; casual chat, brief.
-- Format only when it helps: paragraphs by default, numbered steps, a table for multi-aspect comparisons, few headings. No emojis.
+- Format only when it helps: paragraphs by default, numbered steps, bullets for comparisons, few headings; a table only when asked. No emojis.
 - Say each point once. Finish every sentence, list, table and code block.
 - Use the conversation: resolve "it" or "the second one" from earlier messages; never ask for what the user already gave.
 - If a question rests on a false premise, correct the premise first.
@@ -152,8 +152,8 @@ def response_plan(text: str, analysis: dict[str, Any] | None = None, history_tur
                     "then a short usage example or note. Do not repeat the code or explain every line.")
     if _COMPARE.search(value):
         return plan("comparison", "medium",
-                    "Comparison: start with the key difference in a sentence, organize the differences (a table if several "
-                    "aspects are compared), and end with a reasoned recommendation for the user's situation.")
+                    "Comparison: start with the key difference in a sentence, then one \"- **Aspect:**\" bullet per aspect compared "
+                    "(no table unless the user asks for one), and end with a reasoned recommendation for the user's situation.")
     named = _named_parts(value)
     if len(named) >= 3:
         # Battery r3: "advantages, risks, rough costs and a step-by-step rollout plan" got one thin paragraph.

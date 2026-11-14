@@ -299,7 +299,8 @@ class ComparisonBalanceTests(unittest.TestCase):
         text = spec_facts_text(specs, ["iPhone 16", "Google Pixel 9"])
         self.assertIn("No figures were read for Google Pixel 9", text)
         self.assertNotIn("No figures were read", spec_facts_text(specs, ["iPhone 16"]))
-        self.assertIn("never write that the items are the same", comparison_instruction(self.QUERY))
+        self.assertIn("never write that the items are the same", comparison_instruction(self.QUERY))  # asks for a table
+        self.assertIn("never call the items equal", comparison_instruction(self.QUERY.replace(", in a table", "")))
 
 
 class FabricationGuardTests(unittest.TestCase):
