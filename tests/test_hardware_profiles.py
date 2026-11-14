@@ -49,6 +49,15 @@ class TestHardwareProfiles(unittest.TestCase):
         self.assertLessEqual(est['threads'], 2)
         self.assertEqual(est['profile'], 'eco')
 
+    def test_gpu_held_model_keeps_its_window_when_free_ram_is_low(self):
+        # 16 GB laptop, 3.1 GB free RAM: CPU-only stays at 3072; a CUDA GPU with room gets the full 4096.
+        mem = {'total': 16 * GIB, 'available': int(3.1 * GIB), 'pagefile_available': 30 * GIB}
+        self.assertEqual(_local_memory_profile(mem, 4096, hardware_profile='balanced')['context'], 3072)
+        self.assertEqual(_local_memory_profile(mem, 4096, hardware_profile='balanced', gpu_free=4 * GIB)['context'], 4096)
+        self.assertEqual(_local_memory_profile(mem, 4096, hardware_profile='balanced', gpu_free=GIB // 2)['context'], 3072)
+        low = {'total': 16 * GIB, 'available': GIB, 'pagefile_available': 30 * GIB}
+        self.assertEqual(_local_memory_profile(low, 4096, hardware_profile='balanced', gpu_free=4 * GIB)['context'], 2048)
+
     def test_balanced_profile_parameters(self):
         mem = {'total': 32 * GIB, 'available': 20 * GIB, 'pagefile_available': 30 * GIB}
         prof = _local_memory_profile(mem, 4096, hardware_profile='balanced')

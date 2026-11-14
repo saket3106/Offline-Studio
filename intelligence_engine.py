@@ -138,6 +138,23 @@ def _named_weather_place(text):
 _ITEM_END=r"(?=\s*(?:[:;,?.!(]|$)|\s+(?:specs?|specifications?|features|prices?|cost|performance|battery|batteries|display|screen|cameras?|chips?|processors?|mileage|speed|size|weight|benchmarks?|in\s+terms\s+of|on|for|by|across|regarding|side\s+by\s+side|which|and\s+(?:tell|say|explain|show)|from\s+the)\b)"
 
 
+# Held-out run 20261115a: "Ola S1 Pro electric scooters" and "HDFC Bank fixed deposit interest rates" were taken as the
+# item names, so per-item searches found Ola Cabs and nothing about HDFC Bank.
+_ITEM_CATEGORY=re.compile(r"\s+(?:(?:electric|petrol|diesel|cng|hybrid)\s+)?(?:scooters?|bikes?|motorcycles?|cars?|suvs?|sedans?|"
+                          r"hatchbacks?|smartphones?|mobiles?|laptops?|tablets?|earbuds|headphones|smart\s?watch(?:es)?|"
+                          r"watches|tvs?|televisions?)$",re.I)
+_TOPIC=(r"(?:(?:fixed|term|recurring)\s+deposits?|fds?|savings\s+accounts?|(?:home|personal|car|education|gold)\s+loans?|"
+        r"credit\s+cards?|mutual\s+funds?)(?:\s+(?:interest\s+)?rates?)?")
+_ITEM_TOPIC=re.compile(r"\s+(?:"+_TOPIC+r"|(?:interest\s+)?rates?)$",re.I)
+
+
+def comparison_topic(text):
+    """The shared subject of a comparison of providers ("fixed deposit interest rates" in "SBI and HDFC Bank fixed
+    deposit interest rates"), so each item is searched for it rather than for "specifications"; else ''."""
+    found=re.search(r"\b("+_TOPIC+r")\b",ASK_WEB.sub(' ',str(text or '')),re.I)
+    return found.group(1) if found else ''
+
+
 def comparison_items(text):
     """The 2-3 things a request compares ("compare A and B", "A vs B", "difference between A and B"), else []."""
     value=ASK_WEB.sub(' ',str(text or ''));value=re.sub(r'https?://\S+',' ',value)
@@ -151,6 +168,7 @@ def comparison_items(text):
         if index==2 and not re.search(r'\b(?:vs\.?|versus)\b|\bshould\s+i\b|\bwhich\b|\bbetter\b',str(text or ''),re.I):continue
         first=[part for part in re.split(r'\s*,\s*',match.group(1).strip()) if part]
         items=[re.sub(r"^(?:the|a|an)\s+|\s+(?:phones?|models?)$",'',item.strip(" .'\""),flags=re.I) for item in first+[match.group(2)]]
+        items=[_ITEM_CATEGORY.sub('',_ITEM_TOPIC.sub('',item)).strip() or item for item in items]
         items=[item for item in items if item and len(item.split())<=6 and not re.fullmatch(r'(?:it|them|this|that|these|those|others?)',item,re.I)]
         if 2<=len(items)<=3 and len({item.casefold() for item in items})==len(items):return items
     return []
@@ -199,7 +217,9 @@ def deep_queries(query,base,queries):
         aspects=' '.join(asked_parts(query))
         if aspects and len(aspects.split())<=10:extra+=[(item+' '+aspects,None) for item in items]
         for item in items:
-            if not any(item in row[0] and 'specifications' in row[0] for row in queries):extra.append((item+' specifications',None))
+            topic=comparison_topic(query)
+            if topic:extra.append((item+' '+topic,None))
+            elif not any(item in row[0] and 'specifications' in row[0] for row in queries):extra.append((item+' specifications',None))
         if wants_price and country:extra+=[(item+' price in '+country,None) for item in items]  # the user's own price
         if wants_price:extra+=[(item+' launch price',None) for item in items]
         extra.append((' vs '.join(items)+' review',None))
@@ -422,7 +442,7 @@ def foreign_model(items,row):
         named=re.search(r'([A-Za-z]+)\s*(\d+[a-z]?)\s*$',item.strip())
         if not named:continue
         numbers={found.casefold() for found in re.findall(r'\b'+re.escape(named.group(1))+r'\s*(\d+[a-z]?)\b',blob,re.I)}
-        if numbers-own:return True
+        if numbers-own-{named.group(2).casefold()}:return True  # "Galaxy S25" is family "S", number "25" (20261115a lost every S25 page)
         lettered={found.casefold() for found in re.findall(r'(?i:\b'+re.escape(named.group(1))+r')\s+([A-Z]{1,3})\b',blob)}  # iPhone XR / SE
         if lettered-own-{'vs','and','or'}:return True
     return False
@@ -1045,7 +1065,11 @@ def older_model(source, year=None):
 def item_names(item):
     """An item and its name without the brand word: 'Google Pixel 9' -> {'Google Pixel 9', 'Pixel 9'}."""
     words = str(item).split()
-    return {item} | ({" ".join(words[1:])} if len(words) > 2 else set())
+    rest = words[1:]
+    # A brandless name needs a word of its own: "Realme 14 Pro" -> "14 Pro" also named every Redmi Note 14 Pro page
+    # (held-out run 20261115a read no page for either phone).
+    distinctive = [w for w in rest if re.search(r"[a-z]", w, re.I) and w.casefold() not in VARIANTS]
+    return {item} | ({" ".join(rest)} if len(words) > 2 and distinctive else set())
 
 
 _MONEY = re.compile(r"(US\$|USD\s?|\$|₹|Rs\.?\s?|INR\s?)\s?(\d{1,3}(?:,\d{2,3})+|\d+(?:\.\d+)?)(\s*(?:lakh|lac|crore|cr)\b)?", re.I)

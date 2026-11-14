@@ -942,7 +942,7 @@ def physical_memory_status():
 
 
 
-def _local_memory_profile(memory, requested_context, hardware_profile='balanced', custom_options=None):
+def _local_memory_profile(memory, requested_context, hardware_profile='balanced', custom_options=None, gpu_free=None):
 
 
 
@@ -1115,6 +1115,26 @@ def _local_memory_profile(memory, requested_context, hardware_profile='balanced'
 
 
             context, batch, threads = min(requested_context, 4096), 64, min(4, max(2, cpu_cores - 2))
+
+
+
+        # A CUDA GPU holds the model and its prompt cache, so low free system RAM need not shrink the window.
+
+
+
+        # The RAM tier gave Qwen3.5-9B on an 8 GB RTX 4060 a 3072-token window; web evidence (about 3k tokens)
+
+
+
+        # then lost its middle before the model saw it (131 cuts in intelligence.log, 2026-11-15).
+
+
+
+        if gpu_free is not None and gpu_free >= gib and available_ram >= int(1.5 * gib):
+
+
+
+            context = min(requested_context, 4096)
 
 
 
@@ -2658,6 +2678,48 @@ def _loaded_fit_target(runtime, projector=False):
 
     return value if type(value) is int else chat_fit_target_mb(projector, 0)
 
+
+
+_EVIDENCE_BLOCK = re.compile(r"(\[Source (\d+)\][^\n]*\n[^\n]*\n)(.*?)(\n\[End of source \2\])", re.S)
+
+
+def _shrink_evidence(content, target, floor=160):
+    """Shorten web-evidence blocks evenly so a prompt fits the model window without losing any source.
+
+    The old fit kept the system prompt's head and tail and cut its middle: on the 3072-token window that
+    removed whole pages (one compared item's sources), 131 times in intelligence.log (2026-11-15). Pages
+    are trimmed longest-first to a common length, each keeping its opening facts, cut at a sentence end.
+    Returns None when the blocks are already at their floor."""
+    blocks = list(_EVIDENCE_BLOCK.finditer(content))
+    need = len(content) - target
+    if not blocks or need <= 0:
+        return None
+    lengths = [len(block.group(3)) for block in blocks]
+    if sum(max(0, length - floor) for length in lengths) < max(1, need // 3):
+        return None
+    low, high = floor, max(lengths)
+    while low < high:  # the largest common cap that still removes enough
+        cap = (low + high + 1) // 2
+        if sum(max(0, length - cap) for length in lengths) >= need:
+            low = cap
+        else:
+            high = cap - 1
+    cap = low
+
+    def trim(body):
+        if len(body) <= cap:
+            return body
+        # Sentences that state a figure go first (prose is the first to drop); the kept ones stay in page order.
+        parts = [part for part in re.split(r'(?<=[.;!?])\s+|\n+', body) if part.strip()]
+        order = sorted(range(len(parts)), key=lambda i: (not re.search(r'\d', parts[i]), i))
+        keep, used = set(), 0
+        for i in order:
+            if used + len(parts[i]) + 1 <= cap:
+                keep.add(i); used += len(parts[i]) + 1
+        if not keep:
+            return body[:cap].rstrip() + ' \u2026'
+        return ' '.join(parts[i] for i in sorted(keep)) + ' \u2026'
+    return _EVIDENCE_BLOCK.sub(lambda m: m.group(1) + trim(m.group(3)) + m.group(4), content)
 
 
 class _LocalLlamaServer:
@@ -4565,6 +4627,30 @@ class _LocalLlamaServer:
 
 
                 content = working[0]["content"]
+
+
+
+                evidence = _shrink_evidence(content, int(len(content) * 0.8))
+
+
+
+                if evidence is not None:
+
+
+
+                    working[0]["content"] = evidence
+
+
+
+                    transformations.append({'kind':'evidence_shortened','original_chars':len(content),'fitted_chars':len(evidence)})
+
+
+
+                    shortened = True
+
+
+
+                    continue
 
 
 
@@ -8452,7 +8538,7 @@ class EngineManager:
 
 
 
-                profile = _local_memory_profile(memory, context, hardware_profile=hw_profile)
+                profile = _local_memory_profile(memory, context, hardware_profile=hw_profile, gpu_free=None if gpu_layers == 0 else available_cuda_memory())
 
 
 

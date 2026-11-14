@@ -509,5 +509,27 @@ class TableHygieneTests(unittest.TestCase):
 NL = chr(10)
 
 
+class ComparisonItemMatchingTests(unittest.TestCase):
+    """Products here are in no held-out battery: the matcher must hold for any product or bank."""
+
+    def test_category_and_topic_words_are_not_part_of_the_item(self):
+        from intelligence_engine import comparison_items, comparison_topic
+        self.assertEqual(comparison_items("Compare Bajaj Chetak electric scooter vs TVS iQube"), ["Bajaj Chetak", "TVS iQube"])
+        self.assertEqual(comparison_items("ICICI vs Axis Bank home loan interest rates"), ["ICICI", "Axis Bank"])
+        self.assertEqual(comparison_topic("ICICI vs Axis Bank home loan interest rates"), "home loan interest rates")
+        self.assertEqual(comparison_topic("Compare Motorola Edge 50 and Nothing Phone 3a"), "")
+
+    def test_pages_are_matched_to_their_own_model_only(self):
+        from intelligence_engine import source_item
+        items = ["Motorola Edge 50", "Nothing Phone 3a"]
+        def item(title):
+            return source_item(items, {"title": title, "url": "https://example.test/a"})
+        self.assertEqual(item("Motorola Edge 50 - Full phone specifications"), "Motorola Edge 50")
+        self.assertEqual(item("Nothing Phone (3a) review"), "Nothing Phone 3a")
+        self.assertEqual(item("Motorola Edge 60 specs"), "")
+        self.assertEqual(item("Motorola Edge 50 Pro review"), "")
+        self.assertEqual(item("Nothing Phone 3a Pro hands-on"), "")
+
+
 if __name__ == "__main__":
     unittest.main()

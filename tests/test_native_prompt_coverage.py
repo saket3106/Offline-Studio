@@ -41,6 +41,23 @@ class PromptFitTests(unittest.TestCase):
         self.assertEqual(fit['source_json_ids_after'],[])
         self.assertTrue(any(t['kind']=='system_shortened' for t in fit['transformations']))
 
+    def test_web_evidence_is_shrunk_evenly_without_losing_a_source(self):
+        # A comparison's evidence that overflows the window: every page keeps its opening facts (no middle cut).
+        blocks=''.join(f'\n[Source {n}] [K{n:02d}] {"Bajaj Chetak" if n%2 else "TVS iQube"} review\nhttps://example.test/{n} · page n/a\n'
+                       +f'Fact {n} opening figure 3.{n} kWh. '+'Further detail sentence here. '*60+f'\n[End of source {n}]\n' for n in range(1,9))
+        system='Lead instructions.'+blocks+'\nWrite the answer now [K01].'
+        runtime=self.runtime();messages=[{'role':'system','content':system},{'role':'user','content':'Compare them.'}]
+        with patch.object(runtime,'_prompt_tokens',side_effect=lambda x:sum(len(m['content']) for m in x)//3):
+            fitted,count,output,shortened=runtime._fit_messages(messages,800,lambda _:None,None)
+        content=fitted[0]['content']
+        self.assertTrue(shortened);self.assertLessEqual(count,2048-800-16)
+        for n in range(1,9):
+            self.assertIn(f'[Source {n}] [K{n:02d}]',content);self.assertIn(f'[End of source {n}]',content)
+            self.assertIn(f'opening figure 3.{n} kWh',content)
+        self.assertTrue(content.startswith('Lead instructions.'));self.assertTrue(content.endswith('Write the answer now [K01].'))
+        kinds={t['kind'] for t in runtime.last_prompt_fit['transformations']}
+        self.assertIn('evidence_shortened',kinds);self.assertNotIn('system_shortened',kinds)
+
     def test_failed_fit_does_not_leave_previous_fit_metadata(self):
         runtime=self.runtime();runtime.last_prompt_fit={'stale':True}
         with self.assertRaises(RuntimeError):runtime._fit_messages([],800,lambda _:None,None)
