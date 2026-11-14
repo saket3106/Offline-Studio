@@ -551,7 +551,7 @@ function ModelSelector({ modelHealth, currentChat, bridge, busy = false, onRefre
 
           className={`model-option-btn ${!chatModel ? 'is-active' : ''}`}
 
-          style={{display: 'flex', width: '100%', alignItems: 'center', justifyContent: 'space-between', padding: '6px 8px', borderRadius: '4px', border: 'none', background: !chatModel ? 'var(--bg-active, rgba(255,255,255,0.1))' : 'transparent', color: 'inherit', cursor: 'pointer', textAlign: 'left', marginBottom: '2px'}}
+          style={{display: 'flex', width: '100%', alignItems: 'center', justifyContent: 'space-between', padding: '6px 8px', borderRadius: '4px', border: 'none', background: !chatModel ? 'rgb(var(--bg-active))' : 'transparent', color: 'inherit', cursor: 'pointer', textAlign: 'left', marginBottom: '2px'}}
 
           onClick={() => currentChat ? handleSelectModel("") : handleNewChatWithModel("")}
 
@@ -577,7 +577,7 @@ function ModelSelector({ modelHealth, currentChat, bridge, busy = false, onRefre
 
               className={`model-option-btn ${isSelected ? 'is-active' : ''}`}
 
-              style={{display: 'flex', flex: 1, flexDirection: 'column', padding: '4px 8px', borderRadius: '4px', border: 'none', background: isSelected ? 'var(--bg-active, rgba(255,255,255,0.1))' : 'transparent', color: 'inherit', cursor: 'pointer', textAlign: 'left'}}
+              style={{display: 'flex', flex: 1, flexDirection: 'column', padding: '4px 8px', borderRadius: '4px', border: 'none', background: isSelected ? 'rgb(var(--bg-active))' : 'transparent', color: 'inherit', cursor: 'pointer', textAlign: 'left'}}
 
               onClick={() => currentChat ? handleSelectModel(m.path || m.id) : handleNewChatWithModel(m.path || m.id)}
 
@@ -6767,7 +6767,7 @@ function App() {
   }, [messages, send]);
   const composerProps = { autoRead, onAutoReadChange: setAutoRead, bridge, chatId, busy, onSend: send, attachment, setAttachment, voiceState, voicePartial, voiceEvent, voiceError, voiceMode, liveVoiceState, liveSession, onLiveControl:liveControl, onLiveVoiceToggle:toggleLiveVoiceMode, clearVoiceError: () => setVoiceError(""), onVoiceInserted: () => setVoiceEvent(null), onVoiceToggle: toggleVoiceCapture, dragActive, initialText: composerPrefill, onPrefillConsumed: () => setComposerPrefill(""), agentMode, agentInfo, onAgentModeChange: null, toolbarExtras: null };
 
-  return <PresentationContext.Provider value={presentation}><MotionConfig reducedMotion={presentation.ui_motion==="reduced"?"always":"user"}><div className="app-shell">
+  return <PresentationContext.Provider value={presentation}><MotionConfig reducedMotion={presentation.ui_motion==="reduced"?"always":"user"}><div className="app-shell"><a className="skip-link" href="#main-content" onClick={e=>{e.preventDefault();document.getElementById("main-content")?.focus();}}>Skip to content</a>
 
       <aside id="workspace-sidebar" aria-label="Workspace navigation" className={"sidebar " + (!sidebarOpen ? "sidebar-collapsed" : "")}><PanelResizeHandle variable="--sidebar-width" storageKey="sidebarWidth" min={220} max={360} side="right"/>
 
@@ -6807,7 +6807,7 @@ function App() {
 
     {sidebarOpen && <button type="button" className="sidebar-scrim" aria-label="Close navigation" onClick={() => setSidebarOpen(false)} />}
 
-    <main className="main-panel">
+    <main id="main-content" tabIndex={-1} className="main-panel">
 
       <header className="topbar">
         <div className="topbar-left">
