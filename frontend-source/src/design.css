@@ -252,3 +252,75 @@ button.auto-read-toggle:focus-visible { outline: 2px solid var(--border-focus); 
 .research-gaps { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 6px 0 2px; font-size: 12.5px; color: var(--text-muted); }
 .research-gaps button { border: 1px solid var(--border-hairline); background: transparent; color: inherit; border-radius: 999px; padding: 3px 10px; font: inherit; cursor: pointer; }
 .research-gaps button:hover { color: var(--text-primary); border-color: var(--border-focus); }
+
+/* ======================= Makeover 2026-11-15: top bar ======================= */
+/* Busy status never spills: the text truncates and the elapsed seconds stay readable beside it. */
+.telemetry-pill.is-busy { max-width: min(340px, 34vw); }
+.telemetry-pill.is-busy .telemetry-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.telemetry-pill .telemetry-elapsed { flex: none; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.telemetry-pill { font-variant-numeric: tabular-nums; }
+.telemetry-sep { width: 1px; height: 11px; background: var(--border-subtle); }
+/* Keyboard shortcuts dialog */
+.shortcuts-dialog { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(440px, calc(100vw - 32px)); max-height: calc(100vh - 64px); overflow: auto; padding: 18px 20px 14px; z-index: 1200; color: var(--text-primary); }
+.shortcuts-dialog header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+.shortcuts-dialog h2 { font-size: 16px; font-weight: 600; margin: 0; }
+.shortcut-list { margin: 0; display: grid; }
+.shortcut-list > div { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 8px 0; border-bottom: 1px solid var(--border-hairline); font-size: 13.5px; }
+.shortcut-list > div:last-child { border-bottom: 0; }
+.shortcut-list dt { color: var(--text-secondary); }
+.shortcut-list dd { margin: 0; display: flex; gap: 4px; }
+.shortcut-list kbd { min-width: 22px; padding: 2px 7px; border-radius: 6px; border: 1px solid var(--border-subtle); border-bottom-width: 2px; background: var(--bg-surface-1); font: 500 11.5px/1.5 var(--font-sans); text-align: center; color: var(--text-primary); }
+
+/* ======================= Makeover 2026-11-15: sidebar ======================= */
+/* "Recents" in quiet sentence case, like the section labels of leading chat apps. */
+.history-head { text-transform: none !important; letter-spacing: 0 !important; font-size: 12px !important; font-weight: 500; color: var(--text-muted); }
+/* A disabled row menu (while an answer runs) used to sit on top of every title; titles now always fade out
+   before the button instead of running underneath it. */
+.history-row > .history-menu-trigger:disabled { opacity: 0 !important; pointer-events: none; }
+.history-row > .history-item > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.history-row:is(:hover, :focus-within) > .history-item > span, .history-row:has(> .history-menu-trigger[data-popup-open]) > .history-item > span { -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 18px), transparent); mask-image: linear-gradient(90deg, #000 calc(100% - 18px), transparent); text-overflow: clip; }
+.history-item { transition: color var(--motion-fast) var(--ease-out); }
+.history-row { transition: background-color var(--motion-fast) var(--ease-out); }
+
+/* ======================= Makeover 2026-11-15: home + composer ======================= */
+/* One-tap starters under the composer on a new chat. */
+.home-starters { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 14px; animation: studio-rise 300ms var(--ease-out) 80ms both; }
+.home-starter { display: inline-flex; align-items: center; gap: 7px; height: 34px; padding: 0 14px; border-radius: 999px; border: 1px solid var(--border-hairline); background: transparent; color: var(--text-secondary); font: 500 13px/1 var(--font-sans); cursor: pointer; transition: background-color var(--motion-fast) var(--ease-out), color var(--motion-fast) var(--ease-out), border-color var(--motion-fast) var(--ease-out); }
+.home-starter svg { color: var(--text-muted); transition: color var(--motion-fast) var(--ease-out); }
+.home-starter:hover { background: var(--bg-surface-1); border-color: var(--border-subtle); color: var(--text-primary); }
+.home-starter:hover svg { color: var(--text-primary); }
+.home-starter:active { transform: scale(.98); }
+@media (prefers-reduced-motion: reduce) { .home-starters { animation: none; } .home-starter:active { transform: none; } }
+/* Read-aloud lives in the + menu as a checkable item; the tick sits at the row's end. */
+.attach-menu .attach-menu-check { position: relative; padding-right: 34px; }
+.attach-menu .attach-menu-tick { position: absolute; right: 10px; top: 50%; transform: translateY(-50%); color: var(--text-primary); }
+/* While it is on, the bar shows one accent speaker (polish.css .is-on) so the state is never hidden. */
+
+/* ======================= Makeover 2026-11-15: workspaces ======================= */
+/* Projects: the create screen gets room for its three templates instead of 136 px columns. */
+.project-overview-empty { max-width: 680px; width: 100%; }
+.project-overview-empty > p { margin-top: 0; }
+.project-overview-empty .templates-grid { gap: 10px; }
+.template-card { text-align: left; padding: 14px 14px 13px; border-radius: 12px; border: 1px solid var(--border-hairline); background: var(--bg-surface-1); transition: border-color var(--motion-fast) var(--ease-out), background-color var(--motion-fast) var(--ease-out); }
+.template-card:hover:not(:disabled) { border-color: var(--border-subtle); background: var(--bg-surface-2); }
+.template-card strong { font-size: 13.5px; font-weight: 600; }
+.template-card span { font-size: 12.5px; line-height: 1.45; color: var(--text-muted); }
+.templates-label { font-size: 12px; color: var(--text-muted); }
+/* Library → Documents: one centred column, a quiet segmented switch, one control height. */
+.documents-workspace { padding: 22px 32px 40px; }
+.documents-workspace > * { max-width: 980px; margin-inline: auto; }
+.documents-workspace .knowledge-workbench { display: grid !important; grid-template-columns: minmax(0, 1fr) !important; gap: 18px; }
+.documents-workspace .knowledge-source-rail, .documents-workspace .knowledge-reading-pane { min-width: 0; width: 100%; max-width: none; padding: 0; border: 0; background: transparent; }
+.documents-workspace .workspace-query { max-width: none; }
+.documents-workspace .documents-tabs { display: flex; width: fit-content; gap: 2px; padding: 3px; margin: 0 auto 4px 0; border-radius: 11px; border: 1px solid var(--border-hairline); background: var(--bg-surface-1); }
+.documents-workspace .documents-tabs { margin-left: max(0px, calc((100% - 980px) / 2)); }
+.documents-workspace .documents-tabs button { height: 30px; padding: 0 14px; border: 0 !important; border-radius: 8px; background: transparent !important; color: var(--text-muted) !important; font-weight: 500; }
+.documents-workspace .documents-tabs button[aria-pressed=true] { background: var(--bg-surface-3) !important; color: var(--text-primary) !important; }
+.documents-workspace .workspace-toolbar:not(.documents-tabs) button, .documents-workspace .workspace-toolbar input:not([type="hidden"]) { height: 34px; box-sizing: border-box; }
+.documents-workspace .workspace-toolbar .themed-select-trigger { height: 34px !important; min-height: 34px !important; box-sizing: border-box; }
+.documents-workspace .workspace-toolbar:not(.documents-tabs) button { background: transparent; border-color: var(--border-hairline); color: var(--text-secondary); transition: color var(--motion-fast) var(--ease-out), border-color var(--motion-fast) var(--ease-out), background-color var(--motion-fast) var(--ease-out); }
+.documents-workspace .workspace-toolbar:not(.documents-tabs) button:hover:not(:disabled) { color: var(--text-primary); background: var(--bg-surface-1); border-color: var(--border-subtle); }
+.documents-workspace .workspace-input { height: 36px; box-sizing: border-box; margin: 0 0 12px; }
+.documents-workspace .document-empty { border-style: dashed; border-color: var(--border-subtle); background: transparent; }
+.documents-workspace .documents-create { margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--border-hairline); }
+.documents-create-label { font-size: 12px; color: var(--text-muted); margin-right: 4px; }

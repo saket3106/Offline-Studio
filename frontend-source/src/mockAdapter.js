@@ -162,6 +162,7 @@ export function createMockAdapter({
     fileDragState: signal(),
     getSettings: (cb) => reply(cb, settings),
     getChats: (cb) => reply(cb, chats),
+    getBookmarks: (cb) => reply(cb, [{ messageId: 2, chatId: chats[0]?.id ?? 1, title: chats[0]?.title || "Mock chat", content: "A bookmarked mock answer." }]),
     currentChat: (cb) => reply(cb, current),
     getModelStatus: (cb) => reply(cb, status),
     getModelLibraryVersion: (cb) => reply(cb, "1"),

@@ -29,8 +29,9 @@ import {
 
   Plus, PowerOff, RotateCcw, Search, Settings2, ShieldCheck, SlidersHorizontal, Sparkles, Square, Sun, Trash2,
 
-  WandSparkles, X, ZoomIn, ZoomOut, Cpu, Volume2, VolumeX, Play, Pause, Pin, Bookmark, Bell, Globe, WifiOff, PanelLeftOpen, Mail, WrapText
+  WandSparkles, X, ZoomIn, ZoomOut, Cpu, Volume2, VolumeX, Play, Pause, Pin, Bookmark, Bell, Globe, WifiOff, PanelLeftOpen, Mail, WrapText,
 
+  Keyboard, PenLine, Code2
 } from "lucide-react";
 
 import "./styles.css";
@@ -45,7 +46,7 @@ import "./finish.css";
 import "./design.css";
 import { settingsMatches } from "./presentation.js";
 import {groupVersionFamilies,libraryViewState} from "./libraryView.js";
-import {WorkspaceMenu,PresentationContext,usePresentation,preferenceRequest,AppearancePreferences,ContextInspector,CommandPalette,ImageStudio,HeaderTelemetry,ToastHost,showToast} from "./product.jsx";
+import {WorkspaceMenu,PresentationContext,usePresentation,preferenceRequest,AppearancePreferences,ContextInspector,CommandPalette,ImageStudio,HeaderTelemetry,ToastHost,showToast,ShortcutsDialog} from "./product.jsx";
 import { SpeechEndpoint, acceptsSession, voiceDeadline } from "./voiceCapture.js";
 import {VoiceBar,VoiceInputMeter} from "./VoiceSession.jsx";
 import {ArtifactPane,openArtifact,canPreview} from "./ArtifactPane.jsx";
@@ -2697,100 +2698,19 @@ function ImageLibrary({ images = [], loading = false, onRefresh, bridge, onSelec
 
 
 
-function WelcomeSuggestions({ onSelectPrompt, onOpenDocuments, onOpenModels }) {
+// New-chat starters: each fills the composer with an opening the router already understands, then focuses it.
+const HOME_STARTERS = [
+  { label: "Write", Icon: PenLine, prompt: "Help me write " },
+  { label: "Summarize", Icon: FileText, prompt: "Summarize this in a few clear points:\n\n" },
+  { label: "Code", Icon: Code2, prompt: "Help me with this code:\n\n" },
+  { label: "Search the web", Icon: Globe, prompt: "Search the web: " },
+  { label: "Create image", Icon: ImagePlus, prompt: "Create an image of " },
+];
 
-  const suggestions = [
-
-    {
-
-      category: "IMAGE SYNTHESIS",
-
-      icon: <WandSparkles size={17} />,
-
-      title: "Create an image",
-
-      subtitle: "Shape visual ideas with your local FLUX engine",
-
-      action: () => onSelectPrompt("Create an image of ")
-
-    },
-
-    {
-
-      category: "DOCUMENT QA",
-
-      icon: <FileText size={17} />,
-
-      title: "Analyze a document",
-
-      subtitle: "Attach PDFs or text to ask grounded questions",
-
-      action: onOpenDocuments
-
-    },
-
-    {
-
-      category: "LOCAL RUNTIME",
-
-      icon: <Cpu size={17} />,
-
-      title: "Explore models",
-
-      subtitle: "Review active GGUF weights, context and GPU offload",
-
-      action: onOpenModels
-
-    },
-
-    {
-
-      category: "REASONING",
-
-      icon: <Layers size={17} />,
-
-      title: "Deep thinking",
-
-      subtitle: "Work through logic, code, or structured reasoning",
-
-      action: () => onSelectPrompt("Help me think through ")
-
-    }
-
-  ];
-
-
-
-  return (
-
-    <div className="welcome-suggestions-grid">
-
-      {suggestions.map((item, i) => (
-
-        <button key={i} type="button" className="welcome-suggestion-card" onClick={item.action}>
-
-          <div className="suggestion-icon">{item.icon}</div>
-
-          <div className="suggestion-text">
-
-            <span className="suggestion-category">{item.category}</span>
-
-            <strong>{item.title}</strong>
-
-            <small>{item.subtitle}</small>
-
-          </div>
-
-          <div className="suggestion-arrow"><ArrowUpRight size={14} /></div>
-
-        </button>
-
-      ))}
-
-    </div>
-
-  );
-
+function HomeStarters({ onPick }) {
+  return <div className="home-starters" role="group" aria-label="Start with">
+    {HOME_STARTERS.map(({ label, Icon, prompt }) => <button key={label} type="button" className="home-starter" onClick={() => onPick(prompt)}><Icon size={15} aria-hidden="true" />{label}</button>)}
+  </div>;
 }
 
 
@@ -4146,7 +4066,7 @@ function Composer({ autoRead = false, onAutoReadChange, bridge, chatId, busy, on
 
     onPrefillConsumed?.();
 
-    requestAnimationFrame(() => { if (input.current) { input.current.style.height = "auto"; input.current.style.height = `${Math.min(input.current.scrollHeight, 200)}px`; input.current.focus(); } });
+    requestAnimationFrame(() => { if (input.current) { input.current.style.height = "auto"; input.current.style.height = `${Math.min(input.current.scrollHeight, 200)}px`; input.current.focus(); const end = input.current.value.length; input.current.setSelectionRange?.(end, end); } });
 
   }, [initialText, onPrefillConsumed]);
 
@@ -4419,6 +4339,8 @@ function Composer({ autoRead = false, onAutoReadChange, bridge, chatId, busy, on
 
               <button role="menuitem" onClick={() => { setAttachMenuOpen(false); setText((value) => value || "Create an image of "); input.current?.focus(); }}><ImagePlus size={16} /> Create image</button>
 
+              {onAutoReadChange && <><div className="attach-menu-rule" /><button role="menuitemcheckbox" aria-checked={autoRead} className="attach-menu-check" onClick={() => { setAttachMenuOpen(false); onAutoReadChange(!autoRead); }} title="Finished answers are read aloud offline"><Volume2 size={16} /> Read answers aloud{autoRead && <Check size={15} className="attach-menu-tick" aria-hidden="true" />}</button></>}
+
             </div></>}
 
           </div>
@@ -4430,7 +4352,7 @@ function Composer({ autoRead = false, onAutoReadChange, bridge, chatId, busy, on
         </div>
 
         <div className="composer-actions">
-          {!voiceMode && onAutoReadChange && <button type="button" className={"auto-read-toggle" + (autoRead ? " is-on" : "")} aria-pressed={autoRead} onClick={() => onAutoReadChange(!autoRead)} title={autoRead ? "Auto-read on: finished answers are read aloud offline" : "Auto-read off: click to read finished answers aloud"} aria-label="Read answers aloud automatically">{autoRead ? <Volume2 size={17}/> : <VolumeX size={17}/>}</button>}
+          {!voiceMode && onAutoReadChange && autoRead && <button type="button" className="auto-read-toggle is-on" aria-pressed={true} onClick={() => onAutoReadChange(false)} title="Answers are read aloud — click to stop" aria-label="Read answers aloud automatically"><Volume2 size={17}/></button>}
           {!voiceMode && <IconButton title={voiceState === "transcribing" ? "Transcribing locally…" : voiceState === "loading" ? "Loading Whisper…" : voiceActive ? "Stop and transcribe" : "Dictate locally with Whisper"} className={voiceState === "listening" ? "voice-active" : "voice-button"} disabled={voiceMode || (busy && !voiceActive) || voiceState === "transcribing"} onClick={() => { clearVoiceError?.(); onVoiceToggle?.(); }}>{voiceState === "listening" ? <MicOff size={18} /> : <Mic size={18} />}</IconButton>}
 
 
@@ -5398,6 +5320,7 @@ function App() {
 
   const [sidebarOpen, setSidebarOpen] = useUIState("sidebarOpen",innerWidth>=1100);
   const [aboutOpen,setAboutOpen]=useState(false);
+  const [shortcutsOpen,setShortcutsOpen]=useState(false);
   useEffect(()=>{if(presentation.ui_sidebar==="collapsed")setSidebarOpen(false);},[presentation.ui_sidebar]);
   useEffect(()=>{const narrow=matchMedia("(max-width: 1099px)");const changed=()=>{if(narrow.matches)setSidebarOpen(false);};narrow.addEventListener("change",changed);changed();return()=>narrow.removeEventListener("change",changed);},[]);
   useEffect(()=>{if(agentMode&&presentation.ui_inspector==="contextual")setInspectorOpen(true)},[agentMode,presentation.ui_inspector]);
@@ -6493,6 +6416,8 @@ function App() {
 
   const cancelSelection = () => {setSelectingChats(false);setSelectedChatIds([]);setTrashMode(false);};
 
+  const openBookmarks = async () => setSavedResponses(parse(await call(bridge, "getBookmarks"), []));
+
   const openTrash = async () => {
 
     setTrashedChats(parse(await call(bridge, "getTrashedChats"), []));
@@ -6724,6 +6649,7 @@ function App() {
       if (key === "n") { event.preventDefault(); newChat(); }
 
       else if (key === "k") {event.preventDefault();setCommandOpen(true);}
+      else if (key === "/") {event.preventDefault();setShortcutsOpen(true);}
       else if (key === "f") {event.preventDefault();setSidebarOpen(true);requestAnimationFrame(()=>document.querySelector(".history-search")?.focus());}
 
       else if (key === "m" && event.shiftKey && !busy) {event.preventDefault();toggleVoiceCapture();}
@@ -6784,8 +6710,9 @@ function App() {
           <button className={"nav-item "+(["library","documents"].includes(activeView)?"selected":"")} onClick={()=>{setActiveView("library");loadLibrary(false);}} title="Library"><Images size={18}/><span>Library</span></button>
           <button className={"nav-item "+(activeView==="studio"?"selected":"")} onClick={()=>setActiveView("studio")} title="Image Studio"><WandSparkles size={18}/><span>Image Studio</span></button>
         </nav>
-        <div className="history-head"><span>{trashMode?"Recently deleted":"Recent chats"}</span><WorkspaceMenu label="Conversation management" items={[
+        <div className="history-head"><span>{trashMode?"Recently deleted":"Recents"}</span><WorkspaceMenu label="Conversation management" items={[
           {id:"select-chats",label:"Select conversations",Icon:Check,disabled:busy,run:()=>{setSelectingChats(true);setSelectedChatIds([])}},
+          {id:"bookmarks",label:"Bookmarked responses",Icon:Bookmark,run:openBookmarks},
           {id:"deleted-chats",label:"Recently deleted",Icon:Trash2,disabled:busy,run:openTrash}
         ]}/></div>
         <div className="history-search-wrap"><Search size={15}/><input aria-label="Filter chats" className="history-search" value={query} onChange={e=>setQuery(e.target.value)} placeholder="Filter chats"/></div>
@@ -6816,11 +6743,11 @@ function App() {
           {activeView!=="chat"?<span className="workspace-title">{VIEW_TITLES[activeView]}</span>:messages.length>0&&<div className="context-title" title={chats.find(c=>c.id===chatId)?.title||"Chat"}><span>{chats.find(c=>c.id===chatId)?.title||"Chat"}</span></div>}
           {activeView==="chat"&&<ModelSelector modelHealth={modelHealth} currentChat={chatId} bridge={bridge} busy={busy||voiceMode} onRefresh={refreshModelHealth} onOpenChat={loadChat} onOpenSettings={()=>openSettings("Chat")}/>}
         </div>
-        <div className="topbar-right"><HeaderTelemetry modelHealth={modelHealth} busy={busy} status={status} elapsedSeconds={elapsedSeconds} messages={messages} voiceMode={voiceMode} onResources={()=>openSettings("Model Status")} onUnload={async()=>{const r=parse(await call(bridge,"unloadModels"),{});if(!r.ok)throw new Error(r.error||"Unload failed");refreshModelHealth?.();}}/><TaskTray cards={assistantCards} runs={assistantRuns.filter(r => r.source === "chat" || r.source === "voice").slice(0, 10)} renderRun={run => <RunCard run={run} onDecide={(runId, index, allow) => call(bridge, "assistantDecide", runId, index, !!allow)} onCancel={runId => call(bridge, "assistantStop", runId)} onOpenFile={async path => { const r = parse(await call(bridge, "assistantOpenFile", path), {}); setStatus(r?.ok ? r.message : (r?.error || "Could not open that file.")); }}/>} onExecute={(id, overrides) => { setAssistantCards(cards => mergeAssistantCard(cards, {id, status: "running", error: ""})); call(bridge, "assistantExecute", id, JSON.stringify(overrides || {})); }} onCancel={async id => { const r = parse(await call(bridge, "assistantCancel", id), {}); setAssistantCards(cards => r?.card ? mergeAssistantCard(cards, r.card) : cards.filter(c => c.id !== id)); }} onDismiss={id => setAssistantCards(cards => cards.filter(c => c.id !== id))} onHideToast={id => setAssistantCards(cards => cards.map(c => c.id === id ? {...c, toastHidden: true} : c))} onSaveEmail={async data => parse(await call(bridge, "saveAssistantSettings", JSON.stringify(data)), {})} onStopRun={runId => call(bridge, "assistantStop", runId)} onDismissRun={runId => setAssistantRuns(runs => runs.filter(r => r.id !== runId))}/><IconButton title="Search commands" onClick={()=>setCommandOpen(true)}><Search size={18}/></IconButton><IconButton title={theme==="dark"?"Switch to light theme":"Switch to dark theme"} onClick={handleTheme}>{theme==="dark"?<Sun size={18}/>:<Moon size={18}/>}</IconButton><IconButton title="Workspace context" aria-expanded={inspectorOpen} onClick={()=>setInspectorOpen(v=>!v)}><SlidersHorizontal size={18}/></IconButton><WorkspaceMenu label="Workspace actions" items={[
+        <div className="topbar-right"><HeaderTelemetry compact={activeView!=="chat"} modelHealth={modelHealth} busy={busy} status={status} elapsedSeconds={elapsedSeconds} messages={messages} voiceMode={voiceMode} onResources={()=>openSettings("Model Status")} onUnload={async()=>{const r=parse(await call(bridge,"unloadModels"),{});if(!r.ok)throw new Error(r.error||"Unload failed");refreshModelHealth?.();}}/><TaskTray cards={assistantCards} runs={assistantRuns.filter(r => r.source === "chat" || r.source === "voice").slice(0, 10)} renderRun={run => <RunCard run={run} onDecide={(runId, index, allow) => call(bridge, "assistantDecide", runId, index, !!allow)} onCancel={runId => call(bridge, "assistantStop", runId)} onOpenFile={async path => { const r = parse(await call(bridge, "assistantOpenFile", path), {}); setStatus(r?.ok ? r.message : (r?.error || "Could not open that file.")); }}/>} onExecute={(id, overrides) => { setAssistantCards(cards => mergeAssistantCard(cards, {id, status: "running", error: ""})); call(bridge, "assistantExecute", id, JSON.stringify(overrides || {})); }} onCancel={async id => { const r = parse(await call(bridge, "assistantCancel", id), {}); setAssistantCards(cards => r?.card ? mergeAssistantCard(cards, r.card) : cards.filter(c => c.id !== id)); }} onDismiss={id => setAssistantCards(cards => cards.filter(c => c.id !== id))} onHideToast={id => setAssistantCards(cards => cards.map(c => c.id === id ? {...c, toastHidden: true} : c))} onSaveEmail={async data => parse(await call(bridge, "saveAssistantSettings", JSON.stringify(data)), {})} onStopRun={runId => call(bridge, "assistantStop", runId)} onDismissRun={runId => setAssistantRuns(runs => runs.filter(r => r.id !== runId))}/><IconButton title="Search commands" onClick={()=>setCommandOpen(true)}><Search size={18}/></IconButton><IconButton title={theme==="dark"?"Switch to light theme":"Switch to dark theme"} onClick={handleTheme}>{theme==="dark"?<Sun size={18}/>:<Moon size={18}/>}</IconButton><IconButton title="Workspace context" aria-expanded={inspectorOpen} onClick={()=>setInspectorOpen(v=>!v)}><SlidersHorizontal size={18}/></IconButton><WorkspaceMenu label="Workspace actions" items={[
           {id:"export-chat",label:"Export conversation",Icon:Download,hint:"Ctrl E",disabled:!chatId||!messages.length,run:exportConversation},
           {id:"appearance",label:"Appearance",Icon:Sun,run:()=>openSettings("Appearance")},
           {id:"about",label:"About Offline Studio",Icon:Info,run:()=>setAboutOpen(true)},
-          {id:"commands",label:"Commands",Icon:Search,hint:"Ctrl K",run:()=>setCommandOpen(true)}
+          {id:"shortcuts",label:"Keyboard shortcuts",Icon:Keyboard,hint:"Ctrl /",run:()=>setShortcutsOpen(true)}
         ]}/></div>
       </header>
       {["library","documents"].includes(activeView)&&<nav className="library-view-tabs" aria-label="Library views"><button aria-pressed={activeView==="library"} onClick={()=>{setActiveView("library");loadLibrary();}}>Images</button><button aria-pressed={activeView==="documents"} onClick={()=>setActiveView("documents")}>Documents</button></nav>}
@@ -6912,6 +6839,7 @@ function App() {
           )}
           {!messages.length&&(modelHealth.modelSelectionState==="missing-model"||modelHealth.loadState==="missing-model")&&<p className="chat-model-hint">Choose a compatible local model to begin. <button onClick={()=>openSettings("Model Manager")}>Choose model</button></p>}
           <Composer key={chatId||"new"} {...composerProps}/>
+          {!messages.length && !voiceMode && <HomeStarters onPick={openImagePrompt}/>}
         </div>
       </section>}</ViewBoundary>
 
@@ -6931,9 +6859,12 @@ function App() {
       {label:"Agent desk",run:()=>{if(agentInfo?.available===true){autoAgentRef.current=false;setAgentMode(true);setActiveView("chat");setInspectorOpen(true)}}},
       {label:"Workspace context",run:()=>setInspectorOpen(true)},
       {label:"Local tools & permissions",run:()=>setMcpManagerOpen(true)},
+      {label:"Bookmarked responses",keywords:"saved bookmarks",run:openBookmarks},
+      {label:"Keyboard shortcuts",hint:"Ctrl /",keywords:"keys hotkeys",run:()=>setShortcutsOpen(true)},
        ...navigationChats.filter(chat=>!chat.isDraftGroup).map(chat=>({id:"chat-"+chat.id,label:"Open chat: "+(chat.title||"New chat"),keywords:"conversation history",run:()=>loadChat(chat.id)}))
     ]}/>
     <AboutDialog open={aboutOpen} onClose={()=>setAboutOpen(false)}/>
+    <ShortcutsDialog open={shortcutsOpen} onClose={()=>setShortcutsOpen(false)}/>
     <SettingsDialog bridge={bridge} open={settingsOpen} setOpen={setSettingsOpen} theme={theme} setTheme={setTheme} busy={busy} modelHealth={modelHealth} setModelHealth={setModelHealth} initialSection={settingsSection} />
 
     {lightboxData && (

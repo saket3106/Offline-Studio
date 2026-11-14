@@ -233,6 +233,34 @@ export function AppearancePreferences({ bridge, onSaved }) {
   );
 }
 
+// Every shortcut listed here is handled in main.jsx (onShortcut) or the composer; keep the two in step.
+export const KEYBOARD_SHORTCUTS = [
+  ['New chat', 'Ctrl N'],
+  ['Search commands and chats', 'Ctrl K'],
+  ['Filter chats', 'Ctrl F'],
+  ['Show or hide the sidebar', 'Ctrl B'],
+  ['Settings', 'Ctrl ,'],
+  ['Export conversation', 'Ctrl E'],
+  ['Dictate', 'Ctrl Shift M'],
+  ['Keyboard shortcuts', 'Ctrl /'],
+  ['Send message', 'Enter'],
+  ['New line', 'Shift Enter'],
+  ['Close a menu or dialog', 'Esc'],
+];
+
+export function ShortcutsDialog({ open, onClose }) {
+  return <Dialog.Root open={open} onOpenChange={(v) => !v && onClose()}>
+    <Dialog.Portal>
+      <Dialog.Backdrop className="dialog-overlay" />
+      <Dialog.Popup className="command-dialog shortcuts-dialog">
+        <header><Dialog.Title>Keyboard shortcuts</Dialog.Title><Dialog.Close className="icon-button" aria-label="Close keyboard shortcuts"><X size={17} /></Dialog.Close></header>
+        <Dialog.Description className="sr-only">Keys that work anywhere in Offline Studio.</Dialog.Description>
+        <dl className="shortcut-list">{KEYBOARD_SHORTCUTS.map(([label, keys]) => <div key={label}><dt>{label}</dt><dd>{keys.split(' ').map((k) => <kbd key={k}>{k}</kbd>)}</dd></div>)}</dl>
+      </Dialog.Popup>
+    </Dialog.Portal>
+  </Dialog.Root>;
+}
+
 export function CommandPalette({ open, onOpenChange, actions }) {
   const [query, setQuery] = useState('');
   const [index, setIndex] = useState(0);
@@ -302,7 +330,8 @@ const studioFileUrl = path => /^(file:|data:image\/)/.test(path) ? path : 'file:
 
 // Header telemetry (replaces the bottom status strip): live status while working, context use of the
 // latest turn, measured speed and free memory, and Eject. Values appear only when the backend measured them.
-export function HeaderTelemetry({modelHealth={},busy,status,elapsedSeconds,messages=[],voiceMode,onResources,onUnload}) {
+// Pages other than chat show only the busy state and Unload: context, speed and memory describe a conversation.
+export function HeaderTelemetry({modelHealth={},busy,status,elapsedSeconds,messages=[],voiceMode,onResources,onUnload,compact=false}) {
   const [ejecting,setEjecting]=useState(false),[note,setNote]=useState('');
   const ram=measuredGiB(modelHealth.freeRamBytes),gpu=measuredGiB(modelHealth.freeGpuBytes);
   const loaded=modelHealth.runtimeLoaded ?? modelHealth.loaded;
@@ -314,12 +343,11 @@ export function HeaderTelemetry({modelHealth={},busy,status,elapsedSeconds,messa
   useEffect(()=>{if(!note)return;const id=setTimeout(()=>setNote(''),4000);return()=>clearTimeout(id)},[note]);
   const eject=async()=>{setEjecting(true);try{await onUnload?.();setNote('Models unloaded')}catch(e){setNote(String(e?.message||e))}finally{setEjecting(false)}};
   return <div className="header-telemetry" role="group" aria-label="Local runtime">
-    {busy&&<span className="telemetry-pill is-busy" role="status" title={status}><span className="telemetry-spinner" aria-hidden="true"/>{status||'Working…'}{Number.isFinite(elapsedSeconds)&&elapsedSeconds>0?` · ${elapsedSeconds}s`:''}</span>}
+    {busy&&<span className="telemetry-pill is-busy" role="status" title={status}><span className="telemetry-spinner" aria-hidden="true"/><span className="telemetry-text">{status||'Working…'}</span>{Number.isFinite(elapsedSeconds)&&elapsedSeconds>0?<span className="telemetry-elapsed">{elapsedSeconds}s</span>:null}</span>}
     {!busy&&note&&<span className="telemetry-pill" role="status">{note}</span>}
-    {share!==null&&<span className={'telemetry-pill context-meter'+(share>.85?' is-high':'')} title={`Context used by the latest turn: ${used.toLocaleString()} of ${ctx.toLocaleString()} tokens`} aria-label={`Context ${Math.round(share*100)} percent used`}><span className="context-ring" style={{'--share':share}} aria-hidden="true"/>{Math.round(share*100)}%</span>}
-    {Number.isFinite(speed)&&speed>0&&<span className="telemetry-pill" title="Generation speed of the latest answer">{speed.toFixed(1)} tok/s</span>}
-    {ram&&<button type="button" className="telemetry-pill telemetry-optional" onClick={onResources} title="Free system memory (latest reading)">RAM {ram.replace(' GiB','G')}</button>}
-    {gpu&&<button type="button" className="telemetry-pill telemetry-optional" onClick={onResources} title="Free GPU memory (latest reading)">VRAM {gpu.replace(' GiB','G')}</button>}
+    {!compact&&share!==null&&<span className={'telemetry-pill context-meter'+(share>.85?' is-high':'')} title={`Context used by the latest turn: ${used.toLocaleString()} of ${ctx.toLocaleString()} tokens`} aria-label={`Context ${Math.round(share*100)} percent used`}><span className="context-ring" style={{'--share':share}} aria-hidden="true"/>{Math.round(share*100)}%</span>}
+    {!compact&&Number.isFinite(speed)&&speed>0&&<span className="telemetry-pill" title="Generation speed of the latest answer">{speed.toFixed(1)} tok/s</span>}
+    {!compact&&(ram||gpu)&&<button type="button" className="telemetry-pill telemetry-optional" onClick={onResources} title={'Free memory (latest reading)'+(ram?` · system RAM ${ram}`:'')+(gpu?` · GPU ${gpu}`:'')+' · open Runtime status'} aria-label={'Free memory'+(ram?`: RAM ${ram}`:'')+(gpu?`, VRAM ${gpu}`:'')}>{ram&&<span>RAM {ram.replace(' GiB','G')}</span>}{ram&&gpu&&<span className="telemetry-sep" aria-hidden="true"/>}{gpu&&<span>VRAM {gpu.replace(' GiB','G')}</span>}</button>}
     {loaded&&<button type="button" className="telemetry-eject" onClick={eject} disabled={ejecting||busy||voiceMode} title={busy?'Stop the answer before unloading':voiceMode?'End Live Voice before unloading':'Unload models and free memory'} aria-label="Unload models"><PowerOff size={15}/></button>}
   </div>;
 }
