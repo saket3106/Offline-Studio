@@ -78,9 +78,9 @@ export function DocumentWorkspace({bridge,onPrompt,onAttach}){
 
   const add=async()=>{const files=parse(await call(bridge,'pickAttachment','document'),[]);index(Array.isArray(files)?files.map(f=>typeof f==='string'?f:f.path):files.path?[files.path]:[])};
 
-  return <section className="workspace-view local-workspace"><div className="workspace-heading sr-only"><h1>Documents</h1></div>
+  return <section className="workspace-view local-workspace documents-workspace"><div className="workspace-heading sr-only"><h1>Documents</h1></div>
 
-    <div className="workspace-toolbar"><button aria-pressed={tab==='documents'} onClick={()=>setTab('documents')}>Document Library</button><button aria-pressed={tab==='code'} onClick={()=>setTab('code')}>Code tools</button></div>
+    <div className="workspace-toolbar documents-tabs" role="group" aria-label="Documents view"><button aria-pressed={tab==='documents'} onClick={()=>setTab('documents')}>Document Library</button><button aria-pressed={tab==='code'} onClick={()=>setTab('code')}>Code tools</button></div>
 
     {tab==='code'?<CodeWorkspace bridge={bridge}/>:<div className="knowledge-workbench"><aside className="knowledge-source-rail">
 
@@ -96,7 +96,7 @@ export function DocumentWorkspace({bridge,onPrompt,onAttach}){
 
     {result&&<section className="workspace-answer" aria-label="Document answer"><small>{result.status} · {result.retrieval} · {(result.durationMs/1000).toFixed(2)} s</small>{result.coverage&&<p>{result.coverage.indexedPagesOrSections} indexed pages/sections · {result.modelCalls} local model calls · {result.coverage.scope}</p>}{result.answer&&<ReactMarkdown remarkPlugins={[remarkGfm]}>{result.answer}</ReactMarkdown>}{result.sourceCaveats?.length>0&&<details open><summary>Source caveats · verbatim excerpts</summary>{result.sourceCaveats.map((c,i)=><blockquote key={i}>[{c.citation}] {c.text}</blockquote>)}</details>}{result.status==='NO_DOCUMENT'&&<p>No indexed source is available in this selection.</p>}{result.matches.map((m,i)=><details key={m.chunkId}><summary><button onClick={e=>{e.preventDefault();call(bridge,'openDocumentSource',m.documentId,m.page||0)}}>[{i+1}] {m.filename}{m.page?` · physical page ${m.page}`:m.section?` · ${m.section}`:''}</button></summary><p>{m.snippet}</p><small>{m.chunkId} · offsets {m.start}–{m.end}</small></details>)}</section>}
 
-    <div className="workspace-toolbar"><button onClick={()=>onPrompt('Create a PDF about ')}>Create PDF</button><button onClick={()=>onPrompt('Create a Word document about ')}>Create Word document</button><button onClick={()=>onPrompt('Create a PowerPoint presentation about ')}>Create slides</button><button onClick={onAttach}>Attach for focused editing</button></div></div></div>}
+    <div className="workspace-toolbar documents-create" role="group" aria-label="Create a document"><span className="documents-create-label">Create</span><button onClick={()=>onPrompt('Create a PDF about ')}>Create PDF</button><button onClick={()=>onPrompt('Create a Word document about ')}>Create Word document</button><button onClick={()=>onPrompt('Create a PowerPoint presentation about ')}>Create slides</button><button onClick={onAttach}>Attach for focused editing</button></div></div></div>}
 
   </section>
 
@@ -250,6 +250,8 @@ export function ProjectWorkspace({bridge, chatId, onSelectChat}) {
     setInstructions('');
     setDetails(null);
     setSavedFeedback('');
+    // "New" lands in the name field, selected, so typing replaces the placeholder name.
+    requestAnimationFrame(() => { const field = document.querySelector('.project-title-input'); field?.focus(); field?.select?.(); });
   };
 
   const handleSaveProject = async () => {
