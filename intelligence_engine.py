@@ -201,6 +201,46 @@ def comparison_suffix(text):
 DEEP=re.compile(r"\b(?:in[- ]?depth|detail(?:ed|s)?|thorough(?:ly)?|comprehensive|everything|deep[- ]?dive|elaborate(?:ly)?|exhaustive|full (?:report|comparison|breakdown|picture|overview)|all (?:the )?(?:info|information|details|specs|facts)|complete (?:guide|overview|comparison|information))\b",re.I)
 DEEP_LIMITS={'research_max_queries':12,'research_max_pages':12,'research_timeout':120}
 
+# Reading speed (measured 2026-11-15, real app): research took 33-80 s before the first answer word because the
+# reader waited for every candidate page, the slowest included. Pages are now read 6 at a time and reading stops
+# once the best-ranked pages are in or the read budget ends; a page still loading then is skipped (more
+# candidates than needed are read, so a slow site rarely costs a source).
+READ_SECONDS=14.0
+GAP_READ_SECONDS=8.0
+GAP_MIN_SECONDS=12.0  # the gap round starts only with this much research time left
+READ_GRACE=1.5  # once enough pages are in, a better-ranked page still loading gets this long
+
+
+def read_pages(read,urls,*,enough,budget,cancel=None,workers=6):
+    """[(url, page, error)] in the order of urls. Stops waiting when the first `enough` readable pages in that
+    order are known, `READ_GRACE` after enough pages are in, or after `budget` seconds."""
+    from concurrent.futures import ThreadPoolExecutor,wait,FIRST_COMPLETED
+    urls=list(urls)
+    if not urls:return []
+    done={};end=time.monotonic()+budget;grace=None
+    def settled():
+        good=0
+        for url in urls:
+            if url not in done:return False
+            good+=done[url][1] is None
+            if good>=enough:return True
+        return True
+    pool=ThreadPoolExecutor(max_workers=max(1,min(workers,len(urls))),thread_name_prefix='research-read')
+    try:
+        futures={pool.submit(read,url):url for url in urls};pending=set(futures)
+        while pending and not settled():
+            if cancel is not None and cancel.is_set():break
+            if grace is None and sum(1 for value in done.values() if value[1] is None)>=enough:grace=time.monotonic()+READ_GRACE
+            limit=min(end,grace or end);now=time.monotonic()
+            if now>=limit:break
+            finished,pending=wait(pending,timeout=min(.25,limit-now),return_when=FIRST_COMPLETED)
+            for future in finished:
+                try:done[futures[future]]=(future.result(),None)
+                except Exception as exc:done[futures[future]]=(None,exc)
+    finally:pool.shutdown(wait=False,cancel_futures=True)
+    slow=TimeoutError(f'Page was still loading after the {budget:g} s read budget; skipped.')
+    return [(url,)+done[url] if url in done else (url,None,slow) for url in urls]
+
 
 def research_depth(query):
     """'deep' for requests that ask for detail or compare items: more searches, more pages, notes from every page.
@@ -751,6 +791,7 @@ class IntelligenceEngine:
                 if grant.query_digest!=expected:raise PermissionError('Network approval does not match this exact request.')
                 client=self.client_factory(grant,cancel,deadline=time.monotonic()+cfg['research_timeout'],max_requests=cfg['research_max_pages']*3+cfg['research_max_queries']+4+3*int(cfg.get('research_gap_pages',4))+int(cfg.get('research_gap_searches',3)))
                 urls=requested_urls(query);discovered=[];provider=None;urls_given=bool(urls)
+                started=time.monotonic();timings=packet['timings']={}  # seconds per research stage, kept with the run
                 if not urls:
                     if cfg['research_provider']=='none':raise ResearchError('No search provider configured. Open Intelligence settings, or include public source URLs for direct research.')
                     base=compact_query(query)
@@ -811,19 +852,15 @@ class IntelligenceEngine:
                 urls.sort(key=lambda value:(used_domains.get(urlsplit(value).hostname,0),0 if re.search(r'\.(?:gov|edu)(?:\.|/)|docs\.|arxiv.org',value) else 1))
                 # Measured 2026-11-08: news and shop pages often refuse automated reading (robots, 403, JS-only), which
                 # left 1-2 sources. Keep going past failures until the page budget is met, within a candidate cap.
-                # Pages are read in parallel (4 at a time), then kept in search order.
+                # Pages are read in parallel, then kept in search order.
                 from concurrent.futures import ThreadPoolExecutor
-                candidates=urls[:cfg['research_max_pages']+4]
+                candidates=urls[:cfg['research_max_pages']+4];timings['search']=round(time.monotonic()-started,1)
                 def read_page(url):
                     row=next((row for row in discovered if row['url']==url),None)
                     return provider.fetch_result(row) if provider and row else extract_page(client.fetch(url))
                 for url in candidates:event('READING',url)
-                with ThreadPoolExecutor(max_workers=4,thread_name_prefix='research-read') as pool:
-                    futures=[(url,pool.submit(read_page,url)) for url in candidates]
-                    outcomes=[]
-                    for url,future in futures:
-                        try:outcomes.append((url,future.result(),None))
-                        except Exception as exc:outcomes.append((url,None,exc))
+                outcomes=read_pages(read_page,candidates,enough=cfg['research_max_pages'],budget=float(cfg.get('research_read_seconds',READ_SECONDS)),cancel=cancel)
+                timings['read']=round(time.monotonic()-started-timings['search'],1)
                 def analyze(page):
                     packet['counts']['fetched']+=1
                     words=set(tokens(query));paragraphs=page_blocks(page['text'])
@@ -852,7 +889,9 @@ class IntelligenceEngine:
                         packet['errors'].append(url+': '+str(exc)[:400]);event('SOURCE_FAILED',str(exc))
                 # Gap round: rows of the comparison table still empty get targeted searches ("<item> <attribute> India"),
                 # bounded by research_gap_searches searches and research_gap_pages pages, and stopped by cancel.
-                if provider and len(compared)>=2 and not urls_given:
+                # It runs only while enough of the research time budget is left for a search and a page read.
+                gap_started=time.monotonic()
+                if provider and len(compared)>=2 and not urls_given and getattr(client,'deadline',gap_started+GAP_MIN_SECONDS)-gap_started>=GAP_MIN_SECONDS:
                     found=[fact for source in packet['sources'] for fact in source.get('facts') or []]
                     wanted=wanted_attributes(query,found)
                     gaps=missing_cells(compared,build_fact_table(compared,packet['sources'],wanted),wanted)
@@ -870,14 +909,15 @@ class IntelligenceEngine:
                             for row in fresh[:2]:seen.add(row['url']);picked.append(row['url'])
                         picked=picked[:int(cfg.get('research_gap_pages',4))]
                         for url in picked:event('READING',url)
-                        with ThreadPoolExecutor(max_workers=4,thread_name_prefix='research-gap') as pool:
-                            futures=[(url,pool.submit(read_page,url)) for url in picked]
-                            for url,future in futures:
-                                try:analyze(future.result());packet['gapSearch']['pagesRead']+=1;urls.append(url)
-                                except Exception as exc:
-                                    if cancel.is_set():raise InterruptedError('Research cancelled.')
-                                    packet['errors'].append(url+': '+str(exc)[:400]);event('SOURCE_FAILED',str(exc))
+                        for url,page,failure in read_pages(read_page,picked,enough=len(picked),budget=float(cfg.get('research_gap_read_seconds',GAP_READ_SECONDS)),cancel=cancel):
+                            try:
+                                if failure:raise failure
+                                analyze(page);packet['gapSearch']['pagesRead']+=1;urls.append(url)
+                            except Exception as exc:
+                                if cancel.is_set():raise InterruptedError('Research cancelled.')
+                                packet['errors'].append(url+': '+str(exc)[:400]);event('SOURCE_FAILED',str(exc))
                         packet['counts']['queries']=provider.query_count
+                timings['gap']=round(time.monotonic()-gap_started,1)
                 # Search results carry their own summaries (news descriptions, result snippets). Unread results add
                 # them as citable search-result evidence so a blocked page still informs the answer.
                 fetched={source.get('url') for source in packet['sources']}
@@ -887,6 +927,7 @@ class IntelligenceEngine:
                         packet['sources'].append({'id':'K'+hashlib.sha256((row['url']+excerpt).encode()).hexdigest()[:16],'url':row['url'],'title':row.get('title') or row['url'],
                             'excerpt':excerpt,'fetchStatus':'SEARCH_RESULT_SNIPPET','provider':row.get('provider',''),'published':row.get('published',''),'retrievedAt':time.time(),
                             'contentFingerprint':hashlib.sha256(excerpt.encode()).hexdigest(),'scope':'search result summary; page not read','license':'Not established; source attribution is not a redistribution license.'})
+                timings['research']=round(time.monotonic()-started,1)
                 packet['networkRequests']=client.requests
                 if not packet['sources']:raise ResearchError('; '.join(packet['errors']) or 'No readable sources were found. Configure a provider or supply public source URLs.')
             unique={source['id']:source for source in packet['sources']};packet['sources']=balance_by_item(comparison_items(query),subject_first(query,list(unique.values())))[:16 if depth=='deep' else 10]
@@ -1639,6 +1680,8 @@ def fact_attribute(label, value):
                 continue
             if name == "DC fast charging" and _slow_charge(value):
                 name = "AC charging"  # "Fast charging: 0-100% in 9 h with a 7.2 kW charger" is a home (AC) charge
+            elif name == "AC charging" and _fast_charge(value):
+                name = "DC fast charging"  # "Charging time: 60 Min 50 kW (0-80%)" is a DC charge (real app 20261115d)
             # "6.1 vs 6.3 inches" is a head-to-head row of other models; "₹1.09/km" is a running cost; gross and
             # payload weights are not the vehicle's weight (real app 20261115d).
             if re.search(r"\bvs\.?\b|\bversus\b", value, re.I) or name == "Price" and re.search(r"/\s*(?:km|month|kwh|charge)\b", value, re.I):
@@ -1652,6 +1695,11 @@ def fact_attribute(label, value):
 def _slow_charge(value):
     hours = re.search(r"(\d+(?:\.\d+)?)\s*(?:hrs?|hours?|h)\b", value, re.I)
     return bool(hours and float(hours.group(1)) >= 2.5) or bool(re.search(r"\bac\b|\b(?:3\.3|7\.[24]|11)\s*kw\b|wall ?box|home charg", value, re.I))
+
+
+def _fast_charge(value):
+    power = [float(kw) for kw in re.findall(r"(\d+(?:\.\d+)?)\s*kw\b", value, re.I)]
+    return not _slow_charge(value) and (bool(re.search(r"\bdc\b", value, re.I)) or any(kw >= 25 for kw in power))
 
 
 # Figures outside these ranges are another part or a page error (a 3.1-inch "display" was a cover screen,

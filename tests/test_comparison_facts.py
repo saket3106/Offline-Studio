@@ -48,6 +48,10 @@ class FactCleaningTests(unittest.TestCase):
         self.assertEqual(ie.fact_attribute('DC fast charging', '0-100%: 6 hrs, 7.2 kW charger'), 'AC charging')
         self.assertEqual(ie.fact_attribute('Fast charging', '10-80% in 40 minutes'), 'DC fast charging')
 
+    def test_fast_charge_under_a_home_charging_label_is_dc(self):
+        self.assertEqual(ie.fact_attribute('Charging time (AC)', '60 Min 50 kW (0-80%)'), 'DC fast charging')
+        self.assertEqual(ie.fact_attribute('Charging time (AC 7.2 kW)', '6 hours'), 'AC charging')
+
     def test_implausible_figures_are_not_facts(self):
         self.assertEqual(ie.fact_attribute('Display', '2.9 inches'), '')
         self.assertEqual(ie.fact_attribute('Price', '₹0'), '')

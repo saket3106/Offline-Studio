@@ -104,20 +104,22 @@ class RobotsPolicy:
 
 class SafeWebClient:
     USER_AGENT='OfflineStudioResearch/1.0 (user-directed bounded research)'
-    def __init__(self,grant,cancel=None,*,timeout=15,max_bytes=2_000_000,max_requests=18,deadline=None):
+    # robots.txt is a small file: a site that cannot serve it in 5 s is skipped rather than holding a reader.
+    ROBOTS_TIMEOUT=5
+    def __init__(self,grant,cancel=None,*,timeout=10,max_bytes=2_000_000,max_requests=18,deadline=None):
         self.grant=grant;self.cancel=cancel or threading.Event();self.timeout=max(.1,min(30,float(timeout)));self.max_bytes=min(8_000_000,max(1024,int(max_bytes)))
         self.max_requests=max_requests;self.requests=0;self.deadline=deadline or time.monotonic()+90;self.robots={}
-        self._count_lock=threading.Lock();self._robots_lock=threading.RLock()
+        self._count_lock=threading.Lock();self._robots_lock=threading.RLock();self._origin_locks={}
     def check(self):
         self.grant.require()
         if self.cancel.is_set():raise InterruptedError('Research cancelled.')
         if time.monotonic()>self.deadline:raise TimeoutError('Research time budget exhausted.')
-    def _request(self,url,headers=None,limit=None):
-        self.check()
+    def _request(self,url,headers=None,limit=None,timeout=None):
+        self.check();timeout=min(self.timeout,timeout or self.timeout)
         with self._count_lock:self.requests+=1;over=self.requests>self.max_requests
         if over:raise ResearchError('Research request budget exhausted.')
         p=urlsplit(canonical_url(url));port=p.port or (443 if p.scheme=='https' else 80)
-        connection=http.client.HTTPConnection(p.hostname,port,timeout=self.timeout);done=threading.Event();out={};active={};abandoned=threading.Event()
+        connection=http.client.HTTPConnection(p.hostname,port,timeout=timeout);done=threading.Event();out={};active={};abandoned=threading.Event()
         def execute():
             try:
                 addresses=public_addresses(p.hostname,port)
@@ -125,7 +127,7 @@ class SafeWebClient:
                 self.check()
                 # Connect to the validated IP itself. Rebinding cannot change the
                 # destination between validation and connection. TLS still checks host/SNI.
-                stream=socket.create_connection((addresses[0],port),timeout=self.timeout);active['socket']=stream
+                stream=socket.create_connection((addresses[0],port),timeout=timeout);active['socket']=stream
                 if abandoned.is_set():stream.close();return
                 if p.scheme=='https':
                     stream=ssl.create_default_context().wrap_socket(stream,server_hostname=p.hostname);active['socket']=stream
@@ -149,7 +151,7 @@ class SafeWebClient:
                 out.update(status=response.status,headers={k.lower():v for k,v in response.getheaders()},body=bytes(body),url=url)
             except BaseException as exc:out['error']=exc
             finally:done.set()
-        worker=threading.Thread(target=execute,daemon=True,name='bounded-public-web');worker.start();end=min(self.deadline,time.monotonic()+self.timeout)
+        worker=threading.Thread(target=execute,daemon=True,name='bounded-public-web');worker.start();end=min(self.deadline,time.monotonic()+timeout)
         try:
             while not done.wait(.025):
                 self.check()
@@ -181,14 +183,18 @@ class SafeWebClient:
             result['url']=current;result['sha256']=hashlib.sha256(result['body']).hexdigest();return result
         raise ResearchError('Website redirect limit exceeded.')
     def check_robots(self,url):
-        with self._robots_lock:return self._check_robots(url)
+        # One lock per site (2026-11-15): a single lock held across the robots download made parallel page
+        # readers wait on each other's slow sites. Each site's policy is still fetched once.
+        p=urlsplit(url);origin=urlunsplit((p.scheme,p.netloc,'/','',''))
+        with self._robots_lock:lock=self._origin_locks.setdefault(origin,threading.Lock())
+        with lock:return self._check_robots(url)
     def _check_robots(self,url):
         p=urlsplit(url);origin=urlunsplit((p.scheme,p.netloc,'/','',''))
         if origin not in self.robots:
             # Robots is checked with the same pinned public network boundary.
             current=urljoin(origin,'robots.txt')
             for _ in range(4):
-                response=self._request(current,limit=100_000)
+                response=self._request(current,limit=100_000,timeout=self.ROBOTS_TIMEOUT)
                 if response['status'] in {301,302,303,307,308}:
                     location=response['headers'].get('location')
                     if not location:raise ResearchError('Robots redirect omitted its destination.')
