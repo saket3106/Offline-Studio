@@ -1708,6 +1708,8 @@ def fact_attribute(label, value):
                 return ""
             if name == "Weight" and re.search(r"\b(?:gross|payload|load|carrying|towing)\b", label, re.I):
                 return ""
+            if name in {"Power", "Torque"} and re.search(r"/\s*(?:tonne|ton|kg)\b|per\s+(?:tonne|ton)\b", value, re.I):
+                return ""  # "127.5 hp/tonne" is power-to-weight, not power
             if name == "Processor" and re.search(r"\b(?:security|co-?processor|neural|npu|gpu|graphics|modem|wi-?fi|bluetooth)\b", label, re.I):
                 return ""  # Pixel's "Security chip: Titan M2" is not its processor
             if name == "Main camera" and _SECONDARY_LENS.search(label):
@@ -1720,7 +1722,8 @@ _SECONDARY_LENS = re.compile(r"\bultra[\s-]*wide|\btele(?:photo)?\b|\bperiscope\
 # Labels of figures for a model not yet sold, or a guess ("Expected Range: 230 km" on an upcoming-cars card).
 _GUESS_LABEL = re.compile(r"\b(?:expected|estimated|upcoming|tentative|rumou?red|likely)\b", re.I)
 # Laptop chips sold before 2018 (Intel 7th generation and older): a current laptop page never lists one.
-_OBSOLETE_CHIP = re.compile(r"\b[1-7](?:st|nd|rd|th)\s+gen(?:eration)?\s+intel|\bi[3579]-[2-7]\d{3}[a-z]{0,2}\b|\bpentium\b|\batom\b", re.I)
+# Written as "4th Generation Intel", "i5-4200U" or "Core i5 6th Gen 6200U" (real app 20261115h).
+_OBSOLETE_CHIP = re.compile(r"\b[1-7](?:st|nd|rd|th)\s+gen(?:eration)?\b|\bi[3579][\s-]+[2-7]\d{3}[a-z]{0,2}\b|\bpentium\b|\batom\b", re.I)
 
 
 def _secondary_camera(line, at):

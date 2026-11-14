@@ -268,6 +268,14 @@ class CameraAndChipTests(unittest.TestCase):
     def test_a_camera_list_keeps_the_main_sensor(self):
         self.assertEqual({v for a, v in self.facts('Rear camera: 50 MP + 8 MP + 2 MP') if a == 'Main camera'}, {'50 MP'})
 
+    def test_old_chips_written_other_ways_and_power_to_weight(self):
+        for chip in ['Intel Core i5 6th Gen 6200U', 'Intel Core i7-7500U', '4th Generation Intel Core i3']:
+            self.assertTrue(ie._fact('Aero Book 14', 'Processor', chip, '', '', 'Processor')['weak'], chip)
+        for chip in ['Intel Core Ultra 7 258V', 'Intel Core i7-1360P', 'AMD Ryzen 5 7530U', 'Intel Core i5 13th Gen 1335U']:
+            self.assertFalse(ie._fact('Aero Book 14', 'Processor', chip, '', '', 'Processor')['weak'], chip)
+        self.assertEqual(ie.fact_attribute('Power', '127.5hp/tonne'), '')
+        self.assertEqual(ie.fact_attribute('Power', '20.4 PS 7750 rpm'), 'Power')
+
     def test_a_page_whose_newest_year_is_old_is_stale(self):
         self.assertTrue(ie.stale_page('Copyright 2013. Launched in 2012.', year=2026))
         self.assertFalse(ie.stale_page('Updated 2026. First sold in 2019.', year=2026))
