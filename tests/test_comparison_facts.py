@@ -389,5 +389,45 @@ class ProseComparisonTests(unittest.TestCase):
         self.assertNotIn('cheaper', text)
         self.assertIn('Both are hatchbacks.', text)
 
+class VersionAndBriefTests(unittest.TestCase):
+    """Real app 15k (2026-11-15): one mileage cell listed a hybrid's and a petrol's figures as rivals, and a "briefly
+    compare" answer ran to nine headed aspects."""
+
+    @staticmethod
+    def value(text, source, variant=''):
+        return {'value': text, 'sources': [source], 'variant': variant}
+
+    def test_unlabelled_versions_become_a_cited_range(self):
+        cell = {'status': 'ok', 'values': [self.value('26.5 kmpl', 'S1'), self.value('17.2 kmpl, 18.1 kmpl', 'S2')], 'others': [self.value('17.9 kmpl', 'S3')]}
+        table = {'Arto': {'Mileage': cell}, 'Belo': {'Mileage': {'status': 'ok', 'values': [self.value('17.4 kmpl', 'S4')], 'others': []}}}
+        text = ie.render_fact_table(['Arto', 'Belo'], table, ['Mileage'])
+        self.assertIn('17.2 kmpl [S2] to 26.5 kmpl [S1] (varies by version)', text)
+        self.assertIn('17.4 kmpl [S4]', text)
+
+    def test_rupee_prices_range_in_lakh_without_rounding_up(self):
+        values = [self.value('₹11,99,900', 'S1'), self.value('₹14,01,764 to 24,98,127', 'S2')]
+        self.assertEqual(ie._version_range('Price', values), '₹11.99 lakh [S1] to ₹24.98 lakh [S2] (varies by version)')
+
+    def test_close_figures_labelled_versions_and_fixed_specs_stay_as_they_are(self):
+        self.assertEqual(ie._version_range('Mileage', [self.value('17.4 km/l', 'S1'), self.value('18.6 km/l', 'S2')]), '')
+        self.assertEqual(ie._version_range('Engine', [self.value('1497 cc', 'S1'), self.value('1197 cc', 'S2')]), '')
+        self.assertEqual(ie._version_range('Battery', [self.value('30 kWh', 'S1', 'Medium Range'), self.value('45 kWh', 'S2', 'Long Range')]), '')
+        self.assertEqual(ie._version_range('Price', [self.value('$799', 'S1'), self.value('$999', 'S2')]), '')
+
+    def test_a_brief_comparison_is_short_and_a_detailed_one_is_not(self):
+        brief = ie.comparison_instruction('Briefly compare the Arto 5 and the Belo 7')
+        self.assertIn('under about 120 words', brief)
+        self.assertNotIn('### How they compare', brief)
+        self.assertNotIn('Format: brief', ie.answer_shape('Briefly compare the Arto 5 and the Belo 7'))
+        detailed = ie.comparison_instruction('Give a detailed comparison of the Arto 5 and the Belo 7')
+        self.assertIn('### How they compare', detailed)
+        self.assertIn('Format: brief', ie.answer_shape('Give me a brief summary of the Arto 5 launch'))
+
+    def test_every_comparison_keeps_figures_to_one_version(self):
+        for query in ('Briefly compare the Arto 5 and the Belo 7', 'Compare the Arto 5 and the Belo 7',
+                      'Compare the Arto 5 and the Belo 7 in a table'):
+            self.assertIn('never give a larger sibling model', ie.comparison_instruction(query))
+
+
 if __name__ == '__main__':
     unittest.main()

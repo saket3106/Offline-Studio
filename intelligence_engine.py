@@ -548,7 +548,9 @@ def answer_shape(query):
         shape.append('Format: answer in one sentence.')
     elif re.search(r'\bstep[- ]by[- ]step\b|\bsteps\b|^\s*(?:search the web[:,]?\s*)?how (?:do|can|to)\b',text,re.I):
         shape.append('Format: a one-sentence answer, then numbered steps ("1. "), then any fees, documents or time limits the sources give.')
-    elif re.search(r'\b(?:brief(?:ly)?|short|quick|summari[sz]e|summary|tl;?dr|in a nutshell)\b',text,re.I) and not DEEP.search(text):
+    elif brief_requested(text) and comparison_items(text) and not table_requested(text):
+        pass  # the brief comparison instruction sets the length
+    elif brief_requested(text):
         shape.append('Format: brief: 4-6 sentences or bullets covering the most important points, the biggest first.')
     shape.append('Answer exactly what the user asked; every figure must be about that exact subject (for example electric cars, '
                  'not all cars). If the sources do not cover what was asked, answer from your general knowledge and say in one '
@@ -573,12 +575,32 @@ PROSE_COMPARISON=(' The user did not ask for a table: do NOT write a table and d
                   'item and that same part; never copy a figure from one item to another. When a figure is not in the sources, say so in a short '
                   'clause; never guess it and never call the items equal on that aspect. Write in a clear, professional tone.')
 
+# A "briefly compare" answer was nine headed aspects long (real app 15k, 2026-11-15); online assistants answer such a
+# request in a short paragraph and a few bullets.
+BRIEF_COMPARISON=(' The user asked for a brief comparison and did not ask for a table: do NOT write a table, headings or "|" characters. '
+                  'Keep the whole answer under about 120 words: 1-2 sentences that answer directly (the overall difference), then at most '
+                  '4 "- **Aspect:** ..." bullets for the biggest differences only, each with both items\' exact figures, units and citation IDs, '
+                  'then one sentence on which to choose. Take every figure from a sentence about that same item and that same part; never copy '
+                  'a figure from one item to another; when a figure is not in the sources, leave that aspect out rather than guess it.')
+
+# Figures belong to one version of a product: a 128 GB price is not the 256 GB price, a Plus screen is not the base
+# model's, a hybrid's mileage is not the petrol's (battery_k 2026-11-15 mixed all three).
+VERSION_RULE=(' Give the standard version\'s figures (the base model with its base storage or trim) unless the user names a version; '
+              'when a figure differs by version, say which version it belongs to (for example petrol vs hybrid, 128 GB vs 256 GB), and '
+              'never give a larger sibling model\'s figure (Plus, Pro, Max, Ultra) as this item\'s. When the context gives a range '
+              '"varies by version", keep it a range.')
+
+
+def brief_requested(query):
+    text=str(query or '')
+    return bool(re.search(r'\b(?:brief(?:ly)?|short|quick(?:ly)?|summari[sz]e|summary|tl;?dr|in a nutshell)\b',text,re.I)) and not DEEP.search(text)
+
 
 def comparison_instruction(query):
     items=comparison_items(query)
     if not items:return ''
     if not table_requested(query):
-        return ' This request compares '+' vs '.join(items)+'.'+PROSE_COMPARISON
+        return ' This request compares '+' vs '.join(items)+'.'+(BRIEF_COMPARISON if brief_requested(query) else PROSE_COMPARISON)+VERSION_RULE
     return (' This request compares '+' vs '.join(items)+'. After the direct answer, give a Markdown table with one column per item ('
             +', '.join(items)+') and one row per aspect the user asked about (or the main specifications when none are named). '
             'Each cell holds the exact figure with its unit and the citation ID. Take every figure from a sentence about that same item '
@@ -588,7 +610,7 @@ def comparison_instruction(query):
             'The opening sentence, key differences and recommendation use only the figures in the table: never add a claim about an aspect '
             'the table does not show (for example charging speed or screen resolution when those rows are absent).After the table, write the Markdown heading "### Key differences" on its own line, then 3-5 "- " bullets '
             'that explain what each difference means in everyday use (figures and citations included); then the heading "### Which to choose" on its own line, '
-            'then 2-3 sentences on who each item suits. Write in a clear, professional tone.')
+            'then 2-3 sentences on who each item suits. Write in a clear, professional tone.'+VERSION_RULE)
 
 
 def source_subject(items,title):
@@ -2143,6 +2165,46 @@ def _lakh(value):
     return re.sub(r"\b[Ll]akh\b", "lakh", text)
 
 
+# Specifications that differ between a product's versions (fuel type, trim, storage, battery pack).
+VERSIONED_ATTRS = {"Price", "Mileage", "Range", "Power", "Torque", "Battery", "Storage", "RAM", "DC fast charging", "AC charging"}
+
+
+def _figures(value):
+    """Every figure a value states, in base units for money ("₹14,01,764 to 24,98,127" gives two)."""
+    found = []
+    for match in re.finditer(r"\d[\d,]*(?:\.\d+)?", str(value)):
+        number = float(match.group(0).replace(",", ""))
+        tail = str(value)[match.end():match.end() + 12].casefold()
+        if re.match(r"\s*(?:lakh|lac)\b", tail):
+            number *= 100000
+        elif re.match(r"\s*(?:crore|cr)\b", tail):
+            number *= 10000000
+        found.append(number)
+    return found
+
+
+def _version_range(attribute, values):
+    """'17.77 kmpl [a] to 27.26 kmpl [b] (varies by version)' when unlabelled figures for a versioned specification spread
+    more than 10%: such pages list every version's figure without naming it (real app 15k: "27.26 kmpl / 17.77 kmpl,
+    17.97 kmpl, 27.26 kmpl" for the Honda City, whose hybrid gives 27.26 and petrol about 17.8). '' otherwise."""
+    if attribute not in VERSIONED_ATTRS or len(values) < 2 or any(value.get("variant") for value in values):
+        return ""
+    points = [(number, value) for value in values for number in _figures(value["value"]) if number > 0]
+    if len(points) < 2:
+        return ""
+    low, high = min(points, key=lambda point: point[0]), max(points, key=lambda point: point[0])
+    if high[0] <= low[0] * 1.10:
+        return ""
+    money = attribute == "Price" and any(re.search(r"₹|\brs\b|\binr\b|\blakh\b|\bcrore\b", value["value"], re.I) for value in values)
+    if attribute == "Price" and not money:
+        return ""  # another currency's prices are not reshaped
+    named = re.match(r"\D*\d[\d,]*(?:\.\d+)?\s*([^\d,/;()–-]*)", low[1]["value"])
+    unit = re.sub(r"\s*\bto\b\s*$", "", named.group(1)).strip() if named and not money else ""
+    # ₹11,99,900 is "₹11.99 lakh", as listings write it, not a rounded-up ₹12.00 lakh
+    show = (lambda number: f"₹{int(number / 1000) / 100:.2f} lakh") if money else (lambda number: f"{number:g}{' ' + unit if unit else ''}")
+    return f"{show(low[0])} [{low[1]['sources'][0]}] to {show(high[0])} [{high[1]['sources'][0]}] (varies by version)"
+
+
 def render_fact_table(items, table, wanted):
     """The comparison table as Markdown with a citation in every filled cell."""
     if not items or not wanted:
@@ -2164,6 +2226,10 @@ def render_fact_table(items, table, wanted):
                 # one style per cell: "₹19,45,000 / ₹26.95 Lakh" reads as "₹19.45 lakh / ₹26.95 lakh"
                 shown = [dict(value, value=_lakh(value["value"])) for value in shown]
                 cell = dict(cell, others=[dict(value, value=_lakh(value["value"])) for value in cell.get("others", [])])
+            spread = _version_range(attribute, shown + cell.get("others", []))
+            if spread:
+                cells.append(spread.replace("|", "/"))
+                continue
             parts = [f"{value['value']}{' (' + value['variant'] + ')' if value['variant'] else ''} [{value['sources'][0]}]" for value in shown]
             text = " / ".join(parts)
             if cell["status"] == "conflict":
