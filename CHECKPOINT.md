@@ -3,17 +3,32 @@
 ## MISSION / CURRENT PHASE
 User mission: Offline Studio works smartly and professionally like online AI apps, Codex/Claude Code agents and local
 assistants (Jarvis/Alexa): unlimited local use, Live Voice, PC control, premium minimal UI. In-place install authorized.
-Phase: Project Elevation (owner brief 2026-11-14): professional documents, daily tasks, chat feedback, grounded facts.
-Route-20261115m installed (see STATE). Data in UserData.
-Next build: --prior Route-20261115m. Launch exe is "Application\Offline Studio.exe" (not llama-server.exe).
+Phase: Intelligence overhaul (owner brief 2026-11-15 "MASTER INTELLIGENCE ENGINEERING OVERHAUL"; report in
+ENGINEERING_REPORT_INTELLIGENCE.md). Route-20261115t installed (see STATE). Data in UserData.
+Next build: --prior Route-20261115t. Launch exe is "Application\Offline Studio.exe" (not llama-server.exe).
 15c = a33c11f extractor (tables/JSON-LD/PDF), c3211dc streaming, d7f93d6 + 5554c05 app-built comparison table
 (intelligence_engine page_facts/build_fact_table/fact_table_context/place_fact_table, gap round GAP_SEARCH).
 Real-app runs: battery_u_* = 15b (before), battery_v_* = 15c (after; heldout5 new comparisons, 1b, 4).
 n_ctx_slot = 4096 confirmed in UserData\logs\llama-server.log on 15b (VERIFIED-REAL). Install: after the app exits, wait 8 s more or the exe copy hits WinError 32.
 Owner autonomy rule: "Ask for risky only" (DECISIONS 2026-11-13). Commits carry no Claude attribution.
 
-## STATE 2026-11-15 (single session, late)
-Installed: Route-20261115m (prior 15l; backup pre-Route-20261115m, 716 chats). Next build: --prior Route-20261115m.
+## STATE 2026-11-15 (intelligence overhaul, end of session)
+Installed: Route-20261115t (prior 15s; backup pre-Route-20261115t, 799 chats). Next build: --prior Route-20261115t.
+Commits: 5f617a2 (capability registry tool_registry.CAPABILITY_FEATURES/capability_context/CAPABILITY_ANSWER,
+is_app_capability_question; memory_intent pronoun follow-up only after a history request), 5a14445 (history_plain_answer,
+Memory.context_fast standing preferences + content-word overlap, pc_control find_files skips chat searches, brief
+comparison plan, greeting guidance), b0875a1 (exact-message / "what did I say" history intent, find-chat list, dedupe,
+memory_plain_answer metric hides footer, app how-to regex, strip_self_introduction, concept comparisons local, fact_lines
+drop missing, 3+ close figures -> range), 6e200a0 (spoken arithmetic in math_engine, history_direct_answer no-model path
+in ChatWorker before resolve_deterministic_task), 96dd9de (currency "in Indian rupees", one-line "which is heavier" direct
+plan, app_feature/app_overview plans), 6f314fb (whole-word topic match, "what did I say" not-found), ec7c809 (no
+"registry" wording). Real-app batteries (scratchpad scen_o..scen_t, scen.sh + set_*.txt) VERIFIED-REAL on 15s/15t:
+capabilities overview, single-feature yes/no, find-chat list, no-decision answer, greetings, continuity, 87 math, live
+currency (ECB rate), RAM vs storage local. Full suite 2052 (1 RAM-pressure flake test_model_runtime, passes alone).
+Open: riddle "which is heavier" takes ~25-70 s (deep reasoning); capability intro mentions "playing music"; no-decision
+answer can list weakly related "closest" chats; web brief comparison wrote an EMI bullet and "₹89,900.00"; scenario C
+(saved preference in a new chat) only unit-tested (avoids writing fake memories to real data); model switching (I) and
+offline mode (J) not run in the real app.
 15m = 62bd171: brief comparisons get BRIEF_COMPARISON (<~120 words, <=4 bullets, no headings); VERSION_RULE on every
 comparison; render_fact_table shows unlabelled versioned figures spreading >10% as "low [id] to high [id] (varies by
 version)" (_version_range). battery_m (15m, set_j) VERIFIED-REAL: brief = 84 words / 4 bullets; City mileage
