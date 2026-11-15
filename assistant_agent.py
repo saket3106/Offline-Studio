@@ -17,6 +17,8 @@ import uuid
 
 import assistant_actions as aa
 import pc_control as pc
+from tool_registry import (AssistantActionAdapter, CapabilityDispatcher, CapabilityRegistry, ExecutionContext,
+                           model_content)
 
 ASSISTANT_TOOLS = {"power_mode": "confirm", "email": "confirm"}
 
@@ -28,6 +30,14 @@ class AssistantAgent:
         self.runs: dict[str, dict] = {}
         self.decisions: dict[tuple, threading.Event] = {}
         self.lock = threading.RLock()
+        # Shared capability contract: every action runs through the same validated dispatcher as chat tools.
+        self.capabilities = CapabilityRegistry.build(agent=False, specialists=False, assistant_control=control)
+        adapter = AssistantActionAdapter(control, self._host_call)
+        for spec in self.capabilities.specs("assistant"):
+            self.capabilities.attach(spec.id, adapter)
+        self.dispatcher = CapabilityDispatcher(self.capabilities)
+        self.traces: list[dict] = []
+        self._local = threading.local()
 
     # ------------------------------------------------------------------ helpers
     def risk(self, tool: str) -> str:
@@ -183,6 +193,7 @@ class AssistantAgent:
                 run["reply"] = run["reply"] or "I didn't find a PC action in that. Try “open Spotify”, “volume 30” or “find my resume”."
                 self._publish(run); return
             run["status"] = "running"; self._publish(run)
+            context = self._context(run["steps"], run.get("source", "assistant"))
             for index, step in enumerate(run["steps"]):
                 if run["status"] == "cancelled":
                     break
@@ -202,7 +213,7 @@ class AssistantAgent:
                 step["status"] = "running"; self._publish(run)
                 started = time.perf_counter()
                 try:
-                    result = self._execute(step)
+                    result = self._dispatch(step, context, approved=step.get("decision") == "allow")
                     step.update(status="done", message=result.get("message", "Done."), ms=round((time.perf_counter() - started) * 1000))
                     if result.get("files"): step["files"] = result["files"]
                     if result.get("card"): step["card"] = result["card"]
@@ -220,6 +231,33 @@ class AssistantAgent:
             run.update(status="error", error=str(exc)[:300], reply="Sorry, that didn't work.")
         run["totalMs"] = round((time.time() - run["startedAt"]) * 1000)
         self._publish(run)
+
+    def _context(self, steps, source):
+        """Per-run execution context: the catalog is the planned steps; the user's own command authorizes them."""
+        names = {s["tool"] for s in steps}
+        ids = frozenset(spec.id for spec in self.capabilities.specs("assistant") if spec.name in names)
+        return ExecutionContext("assistant", ids, turn_id=source, user_requested=ids, trace=self.traces)
+
+    def _dispatch(self, step, context, approved=False) -> dict:
+        spec = self.capabilities.find("assistant", step["tool"])
+        if approved and spec is not None:
+            context.approve(spec.id, self.dispatcher_arguments(spec, step["args"]))
+        self._local.request = step.get("request")
+        result = self.dispatcher.execute(step["tool"], step["args"], context)
+        del self.traces[:-200]
+        if result["status"] not in ("success", "partial"):
+            raise RuntimeError(model_content(result).removeprefix("Error: ").removeprefix("Error executing tool '%s': " % step["tool"]))
+        data = dict(result["structured_data"])
+        data.setdefault("message", result["content"] or "Done.")
+        data["executionId"] = result["execution_id"]
+        return data
+
+    def dispatcher_arguments(self, spec, args):
+        normalized, _ = self.capabilities.adapter(spec.id).validate(spec, dict(args or {}))
+        return normalized if normalized is not None else dict(args or {})
+
+    def _host_call(self, tool, args):
+        return self._execute({"tool": tool, "args": args, "request": getattr(self._local, "request", None)})
 
     def _execute(self, step) -> dict:
         tool, args = step["tool"], step["args"]
@@ -279,7 +317,8 @@ class AssistantAgent:
         if self.risk(tool) != "low":
             return {"ok": False, "error": "That action needs confirmation; ask for it in the command box."}
         try:
-            result = self.control.run(tool, args or {})
+            step = {"tool": tool, "args": dict(args or {})}
+            result = self._dispatch(step, self._context([step], "button"))
             self._audit(tool, args, "low", "done", result.get("message", ""), source="button")
             return result
         except Exception as exc:

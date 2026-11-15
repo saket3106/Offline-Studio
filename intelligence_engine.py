@@ -134,6 +134,15 @@ def festival_date(text):
 _MONTH_NAMES=('january','february','march','april','may','june','july','august','september','october','november','december')
 
 
+_INSTRUCTION_ECHO=re.compile(r',?\s*\(?(?:according to|based on|per|as stated by) the (?:most[- ]supported|most[- ]cited|first[- ]listed) (?:source|date|one)s?\)?(?=[\s.,;:]|$)'
+                             r'|\s*\((?:the )?most[- ]supported(?: one| date| source)?\)',re.I)
+
+
+def strip_instruction_echo(answer):
+    """Remove evidence-packet wording the model sometimes repeats ("according to the most supported source")."""
+    return _INSTRUCTION_ECHO.sub('',str(answer or ''))
+
+
 def festival_date_context(query,sources,today=None):
     """The dates sources state for the asked festival and year, as a context line.
 
@@ -162,8 +171,9 @@ def festival_date_context(query,sources,today=None):
     if not votes:return ''
     ranked=sorted(votes.items(),key=lambda kv:-len(kv[1]))
     found='; '.join(f"{d.day} {d.strftime('%B %Y')} ({d.strftime('%A')}) "+' '.join('['+str(i)+']' for i in sorted(ids))+f" — {len(ids)} source(s)" for d,ids in ranked[:3])
-    return ('\nDATES STATED BY SOURCES for '+name[0].title()+' '+str(year)+': '+found+'. Answer with the date the sources '
-            'state for '+str(year)+' (the most-supported one) and cite it; ignore dates for other years, other calendars and moon-phase charts.')
+    return ('\nDATES STATED BY SOURCES for '+name[0].title()+' '+str(year)+': '+found+'. The first date listed is the one most '
+            'sources agree on: state it plainly for '+str(year)+' and cite it, without mentioning source counts or this note; '
+            'ignore dates for other years, other calendars and moon-phase charts.')
 
 
 SPEC_ASK=re.compile(r"\b(?:specs?|specifications?|prices?|pricing|costs?|on-road|ex-showroom|mileage|kmpl|range|battery|cameras?|display|screen|"
@@ -1078,6 +1088,7 @@ class IntelligenceEngine:
     def complete(self,packet,answer):
         # Listing pages store "₹89,900.00"; Indian prices are written without paise (real app 15p).
         answer=re.sub(r'((?:₹|\bRs\.?|\bINR)\s?\d[\d,]*)\.00(?!\d)',r'\1',str(answer or ''))
+        answer=strip_instruction_echo(answer)
         answer=mark_unknown_cells(answer)
         answer,packet['specCorrections']=correct_comparison_table(answer,packet.get('specFacts') or {})
         table=packet.get('factTable') or {}

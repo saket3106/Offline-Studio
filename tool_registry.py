@@ -982,6 +982,11 @@ class CapabilityRegistry:
         return rows
 
 
+class RequiredTools(list):
+    """Tool allowlist for one model request that must call one of these tools (runtime tool_choice="required")."""
+    required = True
+
+
 def envelope(capability_id, status, content="", *, execution_id=None, structured=None, artifacts=(), sources=(),
              warnings=(), error=None, verification=None, duration_ms=None):
     """The one result shape every dispatched capability returns. Failures stay failures."""
@@ -1093,22 +1098,23 @@ def agent_result_envelope(tool, value, duration_ms=None):
 
 
 class AssistantActionAdapter:
-    """Assistant actions through PCControl; 'confirm' tools need exact-argument approval before they run."""
+    """Assistant actions through PCControl (or the assistant host for power/email/music); 'confirm' tools need
+    exact-argument approval before they run."""
 
-    def __init__(self, control):
+    def __init__(self, control, call=None):
         self.control = control
+        self.call = call  # optional host function (name, arguments) -> result, defaults to PCControl.run
 
     def validate(self, spec, arguments):
-        if not isinstance(arguments, dict) or any(not isinstance(v, (str, int, float)) or isinstance(v, bool)
+        if not isinstance(arguments, dict) or any(isinstance(v, bool) or not isinstance(v, (str, int, float))
                                                   for v in arguments.values()):
             return None, "Error: Action arguments must be simple values."
-        unknown = set(arguments) - set(spec.input_schema.get("properties", {}))
-        if unknown:
-            return None, "Error: Unexpected action argument: " + ", ".join(sorted(unknown))
-        return dict(arguments), None
+        # Keys the action does not declare are dropped, never passed to the PC (planner output can carry extras).
+        known = set(spec.input_schema.get("properties", {}))
+        return {k: v for k, v in arguments.items() if k in known}, None
 
     def execute(self, spec, arguments, context):
-        return self.control.run(spec.name, arguments)
+        return self.call(spec.name, arguments) if self.call else self.control.run(spec.name, arguments)
 
     def normalize(self, spec, raw):
         data = raw if isinstance(raw, dict) else {"message": str(raw)}

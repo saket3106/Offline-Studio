@@ -330,3 +330,78 @@ class ChatWiringTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class AssistantDispatcherTests(unittest.TestCase):
+    """The Assistant run loop executes every step through the shared dispatcher (fake PC, nothing is launched)."""
+
+    def make(self):
+        import test_assistant_agent as helpers
+        self.case = helpers.AgentRuns("test_low_risk_runs_immediately")
+        agent = self.case.make()
+        return agent
+
+    def test_low_risk_step_is_dispatched_and_traced(self):
+        agent = self.make()
+        run = self.case.wait(agent, agent.start("volume up")["id"], ("done",))
+        self.assertEqual(run["steps"][0]["status"], "done")
+        self.assertEqual([(e["capability_id"], e["status"]) for e in agent.traces], [("assistant.volume", "success")])
+        self.assertNotIn("up", repr([e["argument_keys"] for e in agent.traces if e["argument_keys"] != ["change"]]))
+
+    def test_confirm_step_runs_only_after_allow_with_exact_approval(self):
+        agent = self.make()
+        run = self.case.wait(agent, agent.start("I feel like playing spotify")["id"], ("awaiting",))
+        self.assertEqual(agent.traces, [])
+        self.assertEqual(self.case.power.applied, [])
+        agent.decide(run["id"], 0, True)
+        self.case.wait(agent, run["id"], ("done",))
+        self.assertEqual(self.case.power.applied, ["gaming"])
+        self.assertEqual(agent.traces[0]["capability_id"], "assistant.power_mode")
+        self.assertEqual(agent.traces[0]["status"], "success")
+
+    def test_confirm_tool_without_allow_is_refused_by_the_broker(self):
+        agent = self.make()
+        step = {"tool": "power_mode", "args": {"mode": "gaming"}}
+        with self.assertRaises(RuntimeError) as raised:
+            agent._dispatch(step, agent._context([step], "test"))
+        self.assertIn("approval", str(raised.exception))
+        self.assertEqual(self.case.power.applied, [])
+        self.assertEqual(agent.traces[-1]["status"], "approval_required")
+
+    def test_quick_buttons_go_through_the_dispatcher(self):
+        agent = self.make()
+        self.assertTrue(agent.quick("volume", {"change": "up", "junk": "dropped"}).get("executionId"))
+        self.assertEqual(agent.traces[-1]["capability_id"], "assistant.volume")
+        self.assertFalse(agent.quick("lock_pc").get("ok", True))
+
+
+class ToolUseAndSpeedTests(unittest.TestCase):
+    def test_word_problems_and_explicit_tool_requests(self):
+        from intelligence import numeric_word_problem, requested_tools
+        self.assertTrue(numeric_word_problem("A pump moves 18 litres a minute. How long for 540 litres?"))
+        for text in ("Which is heavier, 2 kg of iron or 2 kg of wool?", "What is the weather in Pune today at 5 pm?",
+                     "Write an essay of 300 words about 2 rivers", "Explain why 0.1 + 0.2 is not 0.3"):
+            self.assertFalse(numeric_word_problem(text), text)
+        self.assertEqual(requested_tools("Use the calculator to work out 5*6"), {"calculator"})
+        self.assertEqual(requested_tools("Using Python, write a sorting script"), set())
+        self.assertEqual(requested_tools("use the python runner tool on this"), {"python_runner"})
+
+    def test_required_tool_choice_reaches_the_runtime_payload(self):
+        from tool_registry import RequiredTools
+        self.assertTrue(getattr(RequiredTools(["calculator"]), "required", False))
+        self.assertFalse(getattr(["calculator"], "required", False))
+        with open(os.path.join(SOURCE, "integrated_runtime.py"), encoding="utf-8") as handle:
+            runtime = handle.read()
+        self.assertEqual(runtime.count('"required" if getattr(allowed_tools, "required", False) else "auto"'), 2)
+        self.assertIn('payload["tool_choice"] = "auto"; diagnostics["tool_choice_fallback"] = True', runtime)
+        with open(os.path.join(SOURCE, "app.py"), encoding="utf-8") as handle:
+            app = handle.read()
+        self.assertIn("allowed=RequiredTools(allowed)", app)
+        self.assertIn("analysis['calculator_first']=True", app)
+
+    def test_instruction_echo_is_removed(self):
+        from intelligence_engine import strip_instruction_echo
+        self.assertEqual(strip_instruction_echo("Holi falls on 22 March 2027, according to the most supported source [K2]."),
+                         "Holi falls on 22 March 2027 [K2].")
+        self.assertEqual(strip_instruction_echo("It is on 8 November (the most-supported one) [K1]."), "It is on 8 November [K1].")
+        self.assertEqual(strip_instruction_echo("Well supported sources agree."), "Well supported sources agree.")

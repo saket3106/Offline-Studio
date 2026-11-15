@@ -4878,7 +4878,7 @@ class _LocalLlamaServer:
 
 
 
-                payload["tool_choice"] = "auto"
+                payload["tool_choice"] = "required" if getattr(allowed_tools, "required", False) else "auto"
 
 
 
@@ -4990,30 +4990,19 @@ class _LocalLlamaServer:
 
 
 
-                    connection.request("POST", "/v1/chat/completions", body=body, headers={
-
-
-
-                        "Content-Type": "application/json", "Authorization": "Bearer " + self.api_key,
-
-
-
-                    })
-
-
-
+                    headers = {"Content-Type": "application/json", "Authorization": "Bearer " + self.api_key}
+                    connection.request("POST", "/v1/chat/completions", body=body, headers=headers)
                     response = connection.getresponse()
-
-
-
+                    if response.status == 400 and payload.get("tool_choice") == "required":
+                        # A runtime without forced tool choice: ask again with "auto" instead of failing the turn.
+                        response.read(); connection.close(); payload["tool_choice"] = "auto"; diagnostics["tool_choice_fallback"] = True
+                        connection = http.client.HTTPConnection("127.0.0.1", self.port, timeout=900); state["connection"] = connection
+                        if connection_callback:
+                            connection_callback(connection)
+                        connection.request("POST", "/v1/chat/completions", body=json.dumps(payload, ensure_ascii=False).encode("utf-8"), headers=headers)
+                        response = connection.getresponse()
                     if response.status < 200 or response.status >= 300:
-
-
-
                         events.put(("error", response.read().decode("utf-8", "replace")[-1800:] or f"HTTP {response.status}"))
-
-
-
                         return
 
 
@@ -7178,7 +7167,7 @@ class _LMStudioRuntime:
 
 
 
-            payload["tool_choice"] = "auto"
+            payload["tool_choice"] = "required" if getattr(allowed_tools, "required", False) else "auto"
 
 
 

@@ -1208,6 +1208,36 @@ _PERCENT_ADD = r"gst|tax|vat|tip|service\s+charge|markup|mark-up|surcharge|commi
 _PERCENT_SUB = r"discount|off|reduction|decrease|cut|tds|deduction"
 
 
+_WP_NUMBER = re.compile(r"(?<![\w.])\d[\d,]*(?:\.\d+)?")
+_WP_ASK = re.compile(r"\b(?:how (?:long|much|many|far|fast|old|often)|what (?:is|was|are|were|will)|after how|find|calculate|work out)\b", re.I)
+_WP_EXCLUDE = re.compile(r"```|\b(?:latest|today|tonight|current(?:ly)?|news|weather|stock|share price|exchange rate|code|python|function|"
+                         r"write|essay|which|why|explain|prove|riddle|trick)\b", re.I)
+_TOOL_ALIASES = {"calculator": "calculator", "calc": "calculator", "python": "python_runner", "python runner": "python_runner",
+                 "date": "datetime", "datetime": "datetime", "date time": "datetime", "clock": "datetime",
+                 "system info": "system_info", "system information": "system_info", "file search": "file_search",
+                 "memory search": "memory_search", "document search": "document_search"}
+_TOOL_ASK = re.compile(r"\b(?:use|using)\s+(?:the\s+|a\s+|your\s+)?(" +
+                       "|".join(sorted(map(re.escape, _TOOL_ALIASES), key=len, reverse=True)) + r")(\s+tool)?\b", re.I)
+
+
+def numeric_word_problem(text: str) -> bool:
+    """A short arithmetic word problem (two or more numbers and a quantity question) that the calculator can carry:
+    "A tank fills at 12 litres per minute. How long for 450 litres?". Comparisons, explanations, riddles and anything
+    time-sensitive or code-related stay with the normal reasoning path."""
+    t = str(text or "")
+    if not t.strip() or len(t) > 500 or _WP_EXCLUDE.search(t):
+        return False
+    return len(_WP_NUMBER.findall(t)) >= 2 and bool(_WP_ASK.search(t))
+
+
+def requested_tools(text: str) -> set:
+    """Tool names the user explicitly asked for ("use the calculator tool", "with the python runner")."""
+    # "use the calculator" is explicit; other names need the word "tool" ("use the python tool"), so "using Python,
+    # write a script" stays a normal coding request.
+    return {_TOOL_ALIASES[m.group(1).lower()] for m in _TOOL_ASK.finditer(str(text or ""))
+            if m.group(2) or _TOOL_ALIASES[m.group(1).lower()] == "calculator"}
+
+
 def percent_facts(text: str) -> str:
     """Percentages of amounts the message names, computed rather than estimated.
 

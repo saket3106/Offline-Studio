@@ -314,7 +314,7 @@ from grounding import FactualGroundingState, localize_unsupported_task_responses
 
 
 
-from intelligence import (calendar_facts, earlier_turns_digest, percent_facts, finance_facts, analyze_request, build_correction_messages, build_task_correction_messages, build_system_prompt,
+from intelligence import (calendar_facts, earlier_turns_digest, percent_facts, finance_facts, numeric_word_problem, requested_tools, analyze_request, build_correction_messages, build_task_correction_messages, build_system_prompt,
 
 
 
@@ -351,7 +351,7 @@ from validators import (self_correction_loop, build_multi_task_result, merge_num
 
 
 
-from tool_registry import ToolRegistry,CapabilityRegistry,CapabilityDispatcher,ExecutionContext,model_content,legacy_status
+from tool_registry import ToolRegistry,CapabilityRegistry,CapabilityDispatcher,ExecutionContext,RequiredTools,model_content,legacy_status
 
 
 
@@ -7153,6 +7153,8 @@ class ChatWorker(CancelableWorker):
 
 
                 relevant_tools=[name for name in (relevant_tools or []) if name!='memory_search']
+            forced_tools=requested_tools(prompt_text)|({'calculator'} if self.analysis.get('calculator_first') else set())
+            if forced_tools:relevant_tools=list(dict.fromkeys((relevant_tools or [])+sorted(forced_tools)))
             if isinstance(relevant_tools,list):
                 # Policy-filtered discovery: the model is only offered capabilities that are registered, available now
                 # and allowed in chat; why the others were left out goes to diagnostics.
@@ -7245,6 +7247,9 @@ class ChatWorker(CancelableWorker):
 
 
                     allowed=relevant_tools if tool_override is None else tool_override
+                    if workflow.rounds==0 and allowed and set(allowed)&forced_tools and not any(t.get('tool') in forced_tools and t.get('status')=='succeeded' for t in tool_executions):
+                        # The user asked for a tool, or the numbers need the calculator: the first request must call one.
+                        allowed=RequiredTools(allowed)
 
 
 
@@ -16268,6 +16273,10 @@ class App(QMainWindow):
         computed=' '.join(part for part in (percent_facts(text),finance_facts(text)) if part)
         if computed and profile['mode']=='deep' and cfg.get('reasoning_mode','auto') not in ('deep','standard') and not analysis.get('multi_task') and len(text)<300:
             profile={'mode':'quick','effort':'low'}
+        # Arithmetic word problems: the calculator carries the numbers and the model writes a short visible setup
+        # instead of ~2000 hidden thinking tokens (54 s for a two-step speed problem, measured on 15y).
+        elif profile['mode']=='deep' and cfg.get('reasoning_mode','auto')=='auto' and not analysis.get('multi_task') and numeric_word_problem(text):
+            profile={'mode':'standard','effort':'medium'};analysis['calculator_first']=True
         # Web research supplies the evidence: hidden thinking only burns the 4k context (2400 tokens, 62 s, then a
         # discarded answer and a 7 s recovery from shortened evidence; measured on 20261114n). Answer directly.
         # Only fetched web pages count: saved-knowledge notes come with every message (no sources) and switched
