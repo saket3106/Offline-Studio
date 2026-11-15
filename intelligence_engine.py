@@ -111,7 +111,24 @@ def needs_web(text,mode):
     if NO_WEB.search(text):return False
     if mode=='web':return True
     return bool(ASK_WEB.search(text) or requested_urls(text) or weather_place(text) or LIVE_DATA.search(text) or currency_pair(text)
-                or product_comparison(text))
+                or product_comparison(text) or festival_date(text))
+
+
+# Festivals whose date moves with the lunar or church calendar; fixed days (Christmas, Republic Day) are computed.
+_MOVABLE_FESTIVAL=re.compile(r"\b(?:diwali|deepavali|dhanteras|bhai\s*dooj|govardhan|holi|holika|eid(?:[\s-]+(?:ul|al)[\s-]+(?:fitr|adha|zuha))?|bakri\s*eid|"
+    r"bakrid|ramadan|ramzan|muharram|raksha\s*bandhan|rakhi|ganesh\s+chaturthi|navratri|dussehra|dasara|vijayadashami|durga\s+puja|"
+    r"janmashtami|maha\s*shivratri|shivratri|karva\s*chauth|karwa\s*chauth|chhath|onam|ugadi|gudi\s+padwa|baisakhi|vaisakhi|"
+    r"ram\s+navami|hanuman\s+jayanti|guru\s+nanak\s+jayanti|guru\s+purnima|buddha\s+purnima|mahavir\s+jayanti|easter|good\s+friday|"
+    r"chinese\s+new\s+year|lunar\s+new\s+year|hanukkah|(?:bank|public|national)\s+holidays?)\b",re.I)
+_DATE_ASK=re.compile(r"\b(?:when(?:'s| is| will| does| do| are)|date|dates|what day|which day|day of the week|falls? on|how many days)\b",re.I)
+
+
+def festival_date(text):
+    """"When is Diwali this year?", "date of Eid 2027": a movable festival's date is looked up on the web.
+
+    Owner decision 2026-11-15: answered from memory, "Diwali this year" came back as 1 November 2026 (real app 15v)."""
+    value=str(text or '')
+    return bool(len(value)<=160 and _MOVABLE_FESTIVAL.search(value) and _DATE_ASK.search(value))
 
 
 SPEC_ASK=re.compile(r"\b(?:specs?|specifications?|prices?|pricing|costs?|on-road|ex-showroom|mileage|kmpl|range|battery|cameras?|display|screen|"

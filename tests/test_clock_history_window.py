@@ -2,6 +2,7 @@ import datetime
 import unittest
 
 from conversation_memory import history_window, history_window_answer, memory_intent
+from intelligence_engine import needs_web
 from intelligence import calendar_answer, clock_answer, resolve_deterministic_task, response_plan
 
 NOW = datetime.datetime(2026, 11, 15, 13, 5)
@@ -100,6 +101,20 @@ class ShoppingPlanTests(unittest.TestCase):
         for question in ("which number is below 10: 4 or 12", "Write a function that returns items under 1000",
                          "I have a budget of 5000, plan a trip to Lakeview"):
             self.assertNotEqual(response_plan(question)["kind"], "shopping", question)
+
+
+class FestivalDateTests(unittest.TestCase):
+    def test_movable_festival_dates_search_the_web_in_automatic_mode(self):
+        # Owner decision 2026-11-15: lunar festival dates are looked up, not recalled.
+        for question in ("What is the date of Diwali this year?", "When is Holi in 2027?",
+                         "How many days until Raksha Bandhan?", "when are the bank holidays in December"):
+            self.assertTrue(needs_web(question, "hybrid"), question)
+            self.assertFalse(needs_web(question, "offline"), question)
+
+    def test_other_festival_questions_stay_local(self):
+        for question in ("Why do we celebrate Diwali?", "write a Diwali greeting for my team", "What is Easter about?",
+                         "Which day of the week is Christmas this year?"):
+            self.assertFalse(needs_web(question, "hybrid"), question)
 
 
 if __name__ == "__main__":

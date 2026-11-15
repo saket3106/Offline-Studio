@@ -313,3 +313,5 @@ snapshot shape and never produces audio.
 ## 2026-11-14 — Dark theme is pure black
 - The Project Elevation brief asks for #000000. Canvas #000000, sidebar #0A0A0A, cards #111111, raised #171717,
   borders #1E1E1E. This replaces the 2026-11-08 #050505 spec. The light theme stays off-white.
+
+- 2026-11-15 (owner): Automatic mode searches the web for dates of movable festivals and public/bank holidays (Diwali, Holi, Eid, Easter…; intelligence_engine.festival_date). Fixed-date days (Christmas, Republic Day) are computed locally. Offline mode never searches.
