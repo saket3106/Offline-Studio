@@ -70,7 +70,8 @@ def currency_pair(text):
     """('USD','INR','250') for "convert 250 US dollars to Indian rupees", else None. One named currency converts to
     the user's own currency; a dollar named before "Australian/Canadian/Singapore dollar" keeps the specific one."""
     value=str(text or '')
-    if not re.search(r'\b(?:convert|exchange|conversion|rate|how\s+much\s+is|worth|in\s+(?:rupees|inr|dollars|usd|euros?))\b',value,re.I):return None
+    # "250 US dollars in Indian rupees" was missed (answered from a stale built-in rate, real app 15q).
+    if not re.search(r'\b(?:convert|exchange|conversion|rate|how\s+much\s+is|worth|(?:in|to|into)\s+(?:[a-z]+\s+)?(?:rupees?|inr|dollars?|usd|euros?|pounds?|yen|dirhams?|yuan|riyals?|francs?))\b',value,re.I):return None
     found=[]
     for match in re.finditer(r'(?<![A-Za-z])(?:'+'|'.join('(?P<%s>%s)'%(code,words) for code,words in _CURRENCY_WORDS)+r')(?![A-Za-z])',value,re.I):
         code=match.lastgroup

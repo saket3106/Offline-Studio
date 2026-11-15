@@ -169,6 +169,18 @@ class RoutingRegressionTests(unittest.TestCase):
         self.assertEqual(extract_and_evaluate_math('What is 15% of 850?')['result'], 127.5)
         self.assertIsNone(extract_and_evaluate_math('I have 3 apples and 2 over there'))
 
+    def test_a_currency_named_with_its_country_is_a_live_conversion(self):
+        import intelligence_engine as ie
+        self.assertEqual(ie.currency_pair('What is 250 US dollars in Indian rupees?'), ('USD', 'INR', '250'))
+        self.assertIsNone(ie.currency_pair('I paid 500 rupees for lunch'))
+
+    def test_one_line_questions_and_app_features_get_short_answers(self):
+        from intelligence import response_plan
+        self.assertEqual(response_plan('Which is heavier, a kilogram of feathers or a kilogram of steel?')['kind'], 'direct')
+        self.assertEqual(response_plan('Compare TCP and UDP')['kind'], 'comparison')
+        self.assertEqual(response_plan('How do I turn on read aloud in Offline Studio?')['kind'], 'app_feature')
+        self.assertEqual(response_plan('what are this offline studio app capabilities list all of them')['kind'], 'app_overview')
+
     def test_a_greeting_reply_drops_the_self_introduction(self):
         from intelligence import strip_self_introduction
         self.assertEqual(strip_self_introduction('Hello. I am Offline Studio, your local AI assistant. How can I help you today?'),

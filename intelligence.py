@@ -118,6 +118,15 @@ def response_plan(text: str, analysis: dict[str, Any] | None = None, history_tur
 
     if analysis.get("multi_task"):
         return plan("multi_part", "structured", "")  # the multi-task contract already fixes the shape
+    from tool_registry import is_app_capability_question
+    if is_app_capability_question(value):
+        # "How do I turn on read aloud in Offline Studio?" got the explanation layout, and the extra length was filled
+        # with invented controls (real app 15q). One feature: a short answer from the registry; overview: by area.
+        if re.search(r"\b(?:capabilit\w*|features|functionalit\w*|abilities|everything|what (?:all |else )?can you do|what does)\b", value, re.I):
+            return plan("app_overview", "structured", "")  # CAPABILITY_ANSWER fixes the shape
+        return plan("app_feature", "short",
+                    "Question about one Offline Studio feature: answer in one to three sentences using only the registry's "
+                    "description and its Where: text. Do not describe buttons, menus or steps the registry does not name.")
     if history_turns and _PUSHBACK.search(value) and words <= 30:
         return plan("correction", "short",
                     "The user is questioning your earlier answer. Re-check the fact. Say the user is right only if their claim "
@@ -162,6 +171,11 @@ def response_plan(text: str, analysis: dict[str, Any] | None = None, history_tur
                     "Planning request: build a practical plan from the user's own items and times, in time order (a short "
                     "schedule list or table with times), fit the remaining items into sensible free slots, and state any "
                     "assumption in one short line. No code.")
+    if (words <= 16 and re.search(r"\bwhich (?:one )?(?:is|was|weighs|has) (?:the )?\w+(?:er|est)\b|\bwhich (?:is|was) (?:more|less)\b", value, re.I)
+            and not _TABLE.search(value) and not re.search(r"\b(?:compare|comparison|pros and cons|vs\.?|versus)\b", value, re.I)):
+        # "Which is heavier, a kilogram of feathers or a kilogram of steel?" got aspect bullets and a recommendation
+        # "for your situation" (real app 15q). A one-line question gets a direct answer with its reason.
+        return plan("direct", "short", "Direct question: answer it in one to three sentences with the reason. No bullets, headings or recommendation.")
     if _COMPARE.search(value) and not _CODE.search(value):
         # "Briefly compare Python and JavaScript for a beginner" is classified as coding and used to get a stray
         # print("Hello, World!") block (real app 15n); a comparison is a comparison unless code is asked for.
