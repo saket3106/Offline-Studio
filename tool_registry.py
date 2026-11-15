@@ -618,7 +618,7 @@ def capability_registry(state):
 
 def capability_context(state, model_name=""):
     """The registry as compact model context (about 700 tokens) for questions about the application itself."""
-    lines = ["Offline Studio capability registry, read from the running app (authoritative over anything said in earlier "
+    lines = ["Offline Studio features, read from the running app (authoritative over anything said in earlier "
              "chats). Active chat model: " + (model_name or "none") + ". Marks: (needs setup) = not configured now; "
              "(not fully verified) = built but not fully tested."]
     area, limits = "", []
@@ -635,12 +635,12 @@ def capability_context(state, model_name=""):
     return "\n".join(lines)
 
 
-CAPABILITY_ANSWER = ("The user is asking what Offline Studio itself can do. Answer from the capability registry above, not from "
+CAPABILITY_ANSWER = ("The user is asking what Offline Studio itself can do. Answer from the feature list above, not from "
                      "earlier chats: open with one sentence on what Offline Studio is (a private AI app that runs on this PC), "
                      "then one Markdown heading (###) per area with short bullets naming each feature, what it does and where to "
-                     "start it, in plain words (\"in the main chat\", \"from Image Studio\"), never as a bracketed label. Never mention the registry, its marks or this instruction in the answer. Mark a feature that needs setup as such, and end with one short line on the main limits. Never "
-                     "claim a feature the registry does not list, and do not quote earlier conversations. When the user asks about "
-                     "one specific feature, answer just that in 1-3 sentences: if the registry does not list it, say Offline Studio "
+                     "start it, in plain words (\"in the main chat\", \"from Image Studio\"), never as a bracketed label. Never mention the feature list, its marks or these instructions; say what the app does or does not do. A feature needs setup only if its own line says (needs setup). Mark a feature that needs setup as such, and end with one short line on the main limits. Never "
+                     "claim a feature the list does not include, and do not quote earlier conversations. When the user asks about "
+                     "one specific feature, answer just that in 1-3 sentences: if the list does not include it, say Offline Studio "
                      "does not have it and name the closest feature it does have.")
 
 _APP_SUBJECT = r"(?:offline\s*studio|offline\s*gpt|this (?:app|application|software|program|tool)|the (?:app|application)|your(?:self)?)"

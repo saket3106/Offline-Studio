@@ -125,8 +125,9 @@ def response_plan(text: str, analysis: dict[str, Any] | None = None, history_tur
         if re.search(r"\b(?:capabilit\w*|features|functionalit\w*|abilities|everything|what (?:all |else )?can you do|what does)\b", value, re.I):
             return plan("app_overview", "structured", "")  # CAPABILITY_ANSWER fixes the shape
         return plan("app_feature", "short",
-                    "Question about one Offline Studio feature: answer in one to three sentences using only the registry's "
-                    "description and its Where: text. Do not describe buttons, menus or steps the registry does not name.")
+                    "Question about one Offline Studio feature: answer in one to three sentences using only that feature's line "
+                    "in the feature list and its Where: text. Do not describe buttons, menus or steps the list does not name, "
+                    "and never mention the list itself.")
     if history_turns and _PUSHBACK.search(value) and words <= 30:
         return plan("correction", "short",
                     "The user is questioning your earlier answer. Re-check the fact. Say the user is right only if their claim "

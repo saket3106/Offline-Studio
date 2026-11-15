@@ -44,7 +44,8 @@ class CapabilityRegistryTests(unittest.TestCase):
 
     def test_the_answer_instruction_forbids_quoting_old_chats(self):
         self.assertIn('not from earlier chats', tr.CAPABILITY_ANSWER)
-        self.assertIn('Never claim a feature the registry does not list', tr.CAPABILITY_ANSWER)
+        self.assertIn('Never claim a feature the list does not include', tr.CAPABILITY_ANSWER)
+        self.assertNotIn('registry', tr.CAPABILITY_ANSWER + tr.capability_context({}))
 
 
 class HistoryFollowUpTests(unittest.TestCase):
