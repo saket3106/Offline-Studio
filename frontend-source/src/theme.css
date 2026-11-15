@@ -1,0 +1,191 @@
+/* Offline Studio — reading-first theme layer (2026-11-15). Loaded last, so it is the single source of truth for
+   colour, type and the chat surfaces. Inspired by the calm, editorial feel of leading assistant apps (warm neutrals,
+   a book-like serif for answers, a roomy two-row composer); every value here is our own.
+
+   Fonts: Inter (bundled, OFL) for the interface; Sitka (ships with Windows) for answers and the greeting, with
+   Iowan Old Style / Palatino / Georgia as fallbacks. Nothing is downloaded. */
+
+:root, :root[data-theme] {
+  --font-serif: "Sitka Text", "Iowan Old Style", "Palatino Linotype", "Book Antiqua", Georgia, serif;
+  --font-display: "Sitka Heading", "Sitka Text", "Iowan Old Style", "Palatino Linotype", Georgia, serif;
+  --font-response: var(--font-serif);
+  --response-size: calc(var(--reading-size, 15px) + 1.5px);
+  --radius-card: 14px;
+  --radius-composer: 22px;
+  --ease-out: cubic-bezier(.22, .8, .24, 1);
+}
+:root[data-response-font="sans"] { --font-response: var(--font-sans); --response-size: calc(var(--reading-size, 15px) + .5px); }
+
+/* ---------- Dark: pure black canvas, warm raised surfaces (owner brief 2026-11-14: #000000, never graphite) */
+:root:not([data-theme="light"]):not([data-theme="high-contrast"]) {
+  --bg-canvas: #000000 !important; --bg-sidebar: #0C0C0B !important;
+  --bg-surface-1: #141413 !important; --bg-surface-2: #1D1C1A !important; --bg-surface-3: #282724 !important;
+  --canvas: 0 0 0 !important; --bg-app: 0 0 0 !important; --sidebar: 12 12 11 !important;
+  --panel: 20 20 19 !important; --panel-raised: 29 28 26 !important; --composer: 20 20 19 !important;
+  --text-primary: #EEEDE7 !important; --foreground: 238 237 231 !important;
+  --text-secondary: #C3C1B8 !important; --text-muted: #8F8D85 !important; --muted: 143 141 133 !important;
+  --border-hairline: #22211F !important; --border-subtle: #34332F !important; --border-control: #4A4843 !important;
+  --line: 34 33 31 !important;
+  --accent: 217 119 87 !important; --accent-hover: 228 140 110 !important;
+  --accent-soft: rgba(217, 119, 87, .22) !important;
+  --border-focus: #D97757 !important; --composer-focus-border: 217 119 87 !important;
+  --btn-primary-bg: #EEEDE7 !important; --btn-primary-fg: #141413 !important; --accent-primary-hover: #D9D7CF !important;
+  --code-bg: 14 14 13 !important; --code-header-bg: 24 24 22 !important;
+  --shadow-composer: 0 1px 2px rgba(0, 0, 0, .5), 0 10px 30px -18px rgba(0, 0, 0, .9);
+  --send-bg: #D97757; --send-fg: #FFFFFF;
+}
+
+/* ---------- Light: warm paper */
+:root[data-theme="light"] {
+  --bg-canvas: #FAF9F5 !important; --bg-sidebar: #F3F1EA !important;
+  --bg-surface-1: #FFFFFF !important; --bg-surface-2: #F0EEE6 !important; --bg-surface-3: #E7E4DA !important;
+  --canvas: 250 249 245 !important; --bg-app: 250 249 245 !important; --sidebar: 243 241 234 !important;
+  --panel: 255 255 255 !important; --panel-raised: 240 238 230 !important; --composer: 255 255 255 !important;
+  --text-primary: #1F1E1C !important; --foreground: 31 30 28 !important;
+  --text-secondary: #46443F !important; --text-muted: #77756D !important; --muted: 119 117 109 !important;
+  --border-hairline: #E6E3D9 !important; --border-subtle: #D8D5CA !important; --border-control: #B9B6AB !important;
+  --line: 230 227 217 !important;
+  --accent: 196 99 66 !important; --accent-hover: 176 84 52 !important;
+  --accent-soft: rgba(196, 99, 66, .16) !important;
+  --border-focus: #C46342 !important; --composer-focus-border: 196 99 66 !important;
+  --btn-primary-bg: #1F1E1C !important; --btn-primary-fg: #FAF9F5 !important; --accent-primary-hover: #3A3935 !important;
+  --code-bg: 246 244 238 !important; --code-header-bg: 238 236 228 !important;
+  --shadow-composer: 0 1px 2px rgba(60, 50, 30, .06), 0 10px 30px -16px rgba(60, 50, 30, .22);
+  --send-bg: #C46342; --send-fg: #FFFFFF;
+}
+body, .app-shell, .main-panel { background: var(--bg-canvas) !important; color: var(--text-primary); }
+::selection { background: var(--accent-soft); }
+
+/* ---------- Top bar: no rule under it; the canvas runs to the top like a page */
+.topbar { background: var(--bg-canvas) !important; border-bottom-color: transparent !important; }
+.topbar .model-chip { border-radius: 10px; font-weight: 500; }
+.topbar .model-chip:hover { background: var(--bg-surface-2); }
+
+/* ---------- Sidebar */
+.sidebar { background: var(--bg-sidebar) !important; border-right: 1px solid var(--border-hairline) !important; }
+.brand-title-clean { font-family: var(--font-display); font-size: 18px; font-weight: 500; letter-spacing: -.01em; display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; }
+.brand-title-clean .studio-mark { width: 17px; height: 17px; flex: none; color: rgb(var(--accent)); }
+.new-chat-button { border: 0 !important; background: transparent !important; color: var(--text-primary) !important; font-weight: 500; border-radius: 10px !important; }
+.new-chat-button > svg:first-child { box-sizing: content-box; width: 14px; height: 14px; padding: 4px; border-radius: 999px; background: rgb(var(--accent)); color: #fff; }
+.new-chat-button:hover { background: var(--bg-surface-2) !important; }
+.new-chat-button .shortcut { opacity: 0; transition: opacity var(--motion-fast) var(--ease-out); }
+.new-chat-button:hover .shortcut, .new-chat-button:focus-visible .shortcut { opacity: 1; }
+.side-primary .nav-item { color: var(--text-secondary); }
+.side-primary .nav-item:hover { background: var(--bg-surface-2); color: var(--text-primary); }
+.side-primary .nav-item.selected, .side-primary .nav-item[aria-current="page"] { background: var(--bg-surface-3) !important; color: var(--text-primary); }
+.history-row { border-radius: 9px; }
+.history-row:hover { background: var(--bg-surface-2); }
+.history-row.active { background: var(--bg-surface-3) !important; }
+.history-row.active > .history-item { color: var(--text-primary); font-weight: 500; }
+.history-item { color: var(--text-secondary); font-size: 13.5px; }
+
+/* ---------- Home: a greeting set like a book title, the composer, then starters */
+.chat-greeting {
+  display: flex; align-items: center; justify-content: center; gap: 14px;
+  font-family: var(--font-display) !important; font-weight: 400 !important;
+  font-size: clamp(34px, 3.6vw, 46px) !important; line-height: 1.12; letter-spacing: -.015em !important;
+  color: var(--text-primary); margin: 0 0 10px !important;
+}
+.chat-greeting .studio-mark { width: .82em; height: .82em; flex: none; color: rgb(var(--accent)); }
+.chat-editorial-subtitle { font-size: 14.5px; color: var(--text-muted); margin: 0 0 26px; text-align: center; }
+.home-starter { border-radius: 10px !important; background: transparent; border-color: var(--border-subtle) !important; color: var(--text-secondary); }
+.home-starter:hover { background: var(--bg-surface-2) !important; }
+
+/* ---------- Composer: one roomy card — the message on top, tools and send in the row beneath */
+.composer-wrap > .composer-shell {
+  flex-direction: column !important; align-items: stretch !important; gap: 0 !important;
+  min-height: 0; padding: 12px 10px 9px 12px !important;
+  border-radius: var(--radius-composer) !important; border: 1px solid var(--border-subtle) !important;
+  background: var(--bg-surface-1) !important; box-shadow: var(--shadow-composer) !important;
+}
+.composer-wrap > .composer-shell:focus-within { border-color: color-mix(in srgb, rgb(var(--accent)) 45%, var(--border-subtle)) !important; box-shadow: 0 0 0 3px var(--accent-soft), var(--shadow-composer) !important; }
+.composer-wrap > .composer-shell > textarea {
+  order: 0 !important; flex: none !important; width: 100% !important; min-height: 48px; max-height: 260px;
+  padding: 4px 6px 8px !important; font-size: 15.5px !important; line-height: 1.55 !important;
+}
+.composer-wrap > .composer-shell > .composer-toolbar { order: 1; display: flex !important; align-items: center; justify-content: space-between; gap: 6px; }
+.composer-wrap > .composer-shell .composer-tools, .composer-wrap > .composer-shell .composer-actions { min-height: 36px; gap: 4px; }
+.composer-wrap > .composer-shell .icon-button { width: 34px !important; height: 34px !important; border-radius: 10px !important; color: var(--text-muted); }
+.composer-wrap > .composer-shell .icon-button:hover { background: var(--bg-surface-2); color: var(--text-primary); }
+.composer-wrap > .composer-shell .composer-tools .attach-menu-wrap > .icon-button { border: 1px solid var(--border-subtle); }
+.composer-wrap > .composer-shell .voice-entry { height: 34px !important; border-radius: 10px !important; }
+.composer-wrap > .composer-shell .agent-mode-toggle { height: 32px !important; border-radius: 10px !important; }
+.composer-wrap > .composer-shell .send-button {
+  width: 34px !important; height: 34px !important; border-radius: 10px !important; border: 0 !important;
+  background: var(--send-bg) !important; color: var(--send-fg) !important; box-shadow: none !important;
+  transition: background-color var(--motion-fast) var(--ease-out), opacity var(--motion-fast) var(--ease-out), transform var(--motion-fast) var(--ease-out);
+}
+.composer-wrap > .composer-shell .send-button:hover:not(:disabled) { background: rgb(var(--accent-hover)) !important; transform: none; }
+.composer-wrap > .composer-shell .send-button:disabled { opacity: .38 !important; }
+.composer-wrap > .composer-shell .send-button.stop-button { background: var(--btn-primary-bg) !important; color: var(--btn-primary-fg) !important; }
+.composer-wrap > .composer-shell .send-button svg { color: inherit; }
+
+/* ---------- Conversation */
+.conversation-inner .user-message .user-bubble {
+  font-size: 15px; line-height: 1.6; padding: 10px 16px !important; border-radius: 18px !important;
+  background: var(--bg-surface-2) !important; border: 0 !important; color: var(--text-primary);
+  max-width: min(80%, 640px) !important;
+}
+.conversation-inner .assistant-markdown {
+  font-family: var(--font-response); font-size: var(--response-size) !important; line-height: 1.68 !important;
+  color: var(--text-primary); font-feature-settings: "kern", "liga", "onum" 0;
+  -webkit-font-smoothing: antialiased;
+}
+.assistant-markdown p { margin: 0 0 .9em; }
+.assistant-markdown > :last-child { margin-bottom: 0; }
+.assistant-markdown :is(h1, h2, h3, h4) {
+  font-family: var(--font-sans); color: var(--text-primary); font-weight: 600; letter-spacing: -.012em; line-height: 1.3;
+  margin: 1.45em 0 .55em;
+}
+.assistant-markdown > :is(h1, h2, h3, h4):first-child { margin-top: 0; }
+.assistant-markdown h1 { font-size: 1.32em; }
+.assistant-markdown h2 { font-size: 1.18em; }
+.assistant-markdown h3 { font-size: 1.04em; }
+.assistant-markdown h4 { font-size: .96em; color: var(--text-secondary); }
+.assistant-markdown :is(ul, ol) { margin: .2em 0 1em; padding-left: 1.45em; }
+.assistant-markdown li { margin: .32em 0; padding-left: .2em; }
+.assistant-markdown li > :is(ul, ol) { margin: .25em 0 .3em; }
+.assistant-markdown li::marker { color: var(--text-muted); }
+.assistant-markdown ol > li::marker { font-family: var(--font-sans); font-size: .9em; font-variant-numeric: tabular-nums; }
+.assistant-markdown strong { font-weight: 650; color: var(--text-primary); }
+.assistant-markdown a { color: rgb(var(--accent)); text-decoration: underline; text-decoration-color: color-mix(in srgb, rgb(var(--accent)) 40%, transparent); text-underline-offset: 3px; }
+.assistant-markdown a:hover { text-decoration-color: currentColor; }
+.assistant-markdown blockquote { margin: 1em 0; padding: .1em 0 .1em 1em; border-left: 3px solid var(--border-subtle); color: var(--text-secondary); }
+.assistant-markdown hr { border: 0; border-top: 1px solid var(--border-hairline); margin: 1.6em 0; }
+.assistant-markdown :not(pre) > code {
+  font-family: var(--font-mono); font-size: .84em; padding: .12em .38em; border-radius: 6px;
+  background: var(--bg-surface-2); border: 1px solid var(--border-hairline); color: var(--text-primary);
+}
+.assistant-markdown .table-scroll { margin: 1.1em 0 1.2em; border: 1px solid var(--border-hairline); border-radius: 12px; overflow: auto; }
+.assistant-markdown table { font-family: var(--font-sans); font-size: .86em; border-collapse: collapse; width: 100%; margin: 0 !important; border: 0 !important; }
+.assistant-markdown th { background: var(--bg-surface-1); font-weight: 600; text-transform: none !important; letter-spacing: 0 !important; font-size: 1em !important; color: var(--text-primary) !important; text-align: left; }
+.assistant-markdown :is(th, td) { padding: 9px 12px !important; border: 0 !important; border-bottom: 1px solid var(--border-hairline) !important; }
+.assistant-markdown tr:last-child td { border-bottom: 0 !important; }
+.assistant-markdown .code-block { margin: 1em 0 1.2em; border-radius: 12px; border: 1px solid var(--border-hairline); overflow: hidden; font-family: var(--font-sans); }
+.assistant-markdown .code-block-header { background: rgb(var(--code-header-bg)); border-bottom: 1px solid var(--border-hairline); }
+.assistant-markdown .code-block pre { background: rgb(var(--code-bg)); font-size: 13px; line-height: 1.6; }
+
+/* Message actions: quiet until the reply is hovered, except under the latest reply */
+.message-actions button { color: var(--text-muted); border-radius: 8px; }
+.message-actions button:hover { color: var(--text-primary); background: var(--bg-surface-2); }
+.conversation-inner .assistant-message:not(:last-child) .message-actions { opacity: 0; transition: opacity var(--motion-fast) var(--ease-out); }
+.conversation-inner .assistant-message:not(:last-child):is(:hover, :focus-within) .message-actions { opacity: 1; }
+
+/* Edit and resend */
+.message-edit { margin-left: auto; width: min(100%, 640px); display: grid; gap: 8px; padding: 10px; border-radius: 18px; background: var(--bg-surface-1); border: 1px solid color-mix(in srgb, rgb(var(--accent)) 45%, var(--border-subtle)); box-shadow: 0 0 0 3px var(--accent-soft); }
+.message-edit textarea { width: 100%; box-sizing: border-box; resize: vertical; min-height: 52px; max-height: 320px; padding: 6px 8px; border: 0; outline: 0; background: transparent; color: var(--text-primary); font: 15px/1.6 var(--font-sans); }
+.message-edit-actions { display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
+.message-edit-actions span { margin-right: auto; padding-left: 6px; font-size: 12px; color: var(--text-muted); }
+.message-edit-actions button { height: 32px; padding: 0 14px; border-radius: 10px; font-size: 13px; font-weight: 500; }
+
+/* ---------- Buttons and focus: one accent, used sparingly */
+.primary-button { background: var(--btn-primary-bg); color: var(--btn-primary-fg); border-color: transparent; }
+.primary-button:hover:not(:disabled) { background: var(--accent-primary-hover); }
+:where(button, [role="button"], a, input, textarea, select, summary):focus-visible { outline-color: rgb(var(--accent)) !important; }
+
+/* ---------- Dialogs and settings headings share the display face */
+.settings-dialog .settings-content h2, .workspace-heading h1, .main-panel h1:not(.chat-greeting) { font-family: var(--font-display); font-weight: 500 !important; letter-spacing: -.01em !important; }
+
+@media (prefers-reduced-motion: reduce) {
+  .new-chat-button .shortcut, .conversation-inner .assistant-message:not(:last-child) .message-actions, .composer-wrap > .composer-shell .send-button { transition: none; }
+}

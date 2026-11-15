@@ -68,7 +68,8 @@ export const PRESENTATION_DEFAULTS = {
   ui_inspector: 'contextual',
   ui_motion: 'system',
   ui_message_details: 'minimal',
-  ui_code_wrap: false
+  ui_code_wrap: false,
+  ui_response_font: 'serif'
 };
 
 export function applyPresentationToDOM(preferences = PRESENTATION_DEFAULTS) {
@@ -84,7 +85,7 @@ export function applyPresentationToDOM(preferences = PRESENTATION_DEFAULTS) {
     try { localStorage.setItem('offline-gpt-theme', preferences.theme); } catch {}
   }
   applyLocalDisplay();
-  for (const key of ['accent', 'density', 'motion', 'message_details', 'code_wrap']) {
+  for (const key of ['accent', 'density', 'motion', 'message_details', 'code_wrap', 'response_font']) {
     const camelKey = key.replace(/_([a-z])/g, (_, v) => v.toUpperCase());
     r.dataset[camelKey] = String(preferences['ui_' + key] ?? PRESENTATION_DEFAULTS['ui_' + key]);
   }
@@ -131,8 +132,8 @@ export function usePresentation(bridge) {
 }
 
 const PREFS = [
-  ['theme', 'Color theme', 'A quiet charcoal or bright reading canvas.', [['dark', 'Dark'], ['light', 'Light']]],
-  ['ui_accent', 'Accent', 'One quiet accent for selected controls.', [['neutral', 'Blue focus accent']]],
+  ['theme', 'Color theme', 'A pure black or warm paper canvas.', [['dark', 'Dark'], ['light', 'Light']]],
+  ['ui_response_font', 'Response font', 'Serif reads like a book; sans matches the interface.', [['serif', 'Serif'], ['sans', 'Sans']]],
   ['ui_density', 'Interface density', 'Spacing for controls and workspace rows.', [['comfortable', 'Comfortable'], ['compact', 'Compact']]],
   ['ui_sidebar', 'Navigation on startup', 'Your next desktop session starts with this layout.', [['expanded', 'Expanded'], ['collapsed', 'Collapsed']]],
   ['ui_inspector', 'Context behavior', 'Show Agent context automatically or open it yourself.', [['contextual', 'Contextual'], ['manual', 'Manual']]],
@@ -231,6 +232,12 @@ export function AppearancePreferences({ bridge, onSaved }) {
       {error && <p role="alert" className="settings-feedback is-error">{error}</p>}
     </section>
   );
+}
+
+// Home greeting by local time of day.
+export function timeGreeting(date = new Date()) {
+  const hour = date.getHours();
+  return hour >= 5 && hour < 12 ? "Good morning" : hour >= 12 && hour < 17 ? "Good afternoon" : hour >= 17 && hour < 22 ? "Good evening" : "Hello, night owl";
 }
 
 // Every shortcut listed here is handled in main.jsx (onShortcut) or the composer; keep the two in step.

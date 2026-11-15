@@ -62,7 +62,7 @@ try:
     click('.sidebar-settings-btn');check('settings_dialog_open',wait('!!document.querySelector(".settings-dialog")'))
     check('settings_has_fields',wait('!!document.querySelector(".setting-field")'))
     shot('settings-models-chat')
-    for label in ['Model Manager','Runtime status','Voice input','Read aloud','Memory','Model paths','Compute & memory','Image generation','Enhancement','Backup & recovery','Appearance']:
+    for label in ['Model Manager','Voice input','Read aloud','Memory','Compute & memory','Image generation','Enhancement','Backup & recovery','Appearance']:
         check('settings_navigation_'+label,button(label,'document.querySelector(".settings-nav")') and wait('document.querySelector(".settings-page-heading h2")?.textContent==='+json.dumps(label)))
     shot('settings-appearance')
     check('settings_fields_fit',js('const e=document.querySelector(".settings-content");return e.scrollWidth<=e.clientWidth+1'))

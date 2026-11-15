@@ -1,8 +1,8 @@
 """Strict presentation preferences; never mutate inference settings or load models."""
 DEFAULTS = {"theme":"dark", "ui_accent":"neutral", "ui_density":"comfortable", "ui_chat_font_size":15, "ui_content_width":860,
- "ui_sidebar":"expanded", "ui_inspector":"contextual", "ui_motion":"system", "ui_message_details":"minimal", "ui_code_wrap":False}
+ "ui_sidebar":"expanded", "ui_inspector":"contextual", "ui_motion":"system", "ui_message_details":"minimal", "ui_code_wrap":False, "ui_response_font":"serif"}
 CHOICES = {"theme":("dark","light"), "ui_accent":("neutral","blue","sage"), "ui_density":("comfortable","compact"), "ui_sidebar":("expanded","collapsed"),
- "ui_inspector":("contextual","manual"), "ui_motion":("system","reduced"), "ui_message_details":("minimal","detailed")}
+ "ui_inspector":("contextual","manual"), "ui_motion":("system","reduced"), "ui_message_details":("minimal","detailed"), "ui_response_font":("serif","sans")}
 RANGES = {"ui_chat_font_size":(13,20), "ui_content_width":(640,1120)}
 def validate(values):
  if type(values) is not dict or not values or set(values)-set(DEFAULTS): raise ValueError("Unknown or empty appearance preference object")

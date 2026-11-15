@@ -44,9 +44,10 @@ import "./polish.css";
 import "./studio.css";
 import "./finish.css";
 import "./design.css";
+import "./theme.css";
 import { settingsMatches } from "./presentation.js";
 import {groupVersionFamilies,libraryViewState} from "./libraryView.js";
-import {WorkspaceMenu,PresentationContext,usePresentation,preferenceRequest,AppearancePreferences,ContextInspector,CommandPalette,ImageStudio,HeaderTelemetry,ToastHost,showToast,ShortcutsDialog} from "./product.jsx";
+import {WorkspaceMenu,PresentationContext,usePresentation,preferenceRequest,AppearancePreferences,ContextInspector,CommandPalette,ImageStudio,HeaderTelemetry,ToastHost,showToast,ShortcutsDialog,timeGreeting} from "./product.jsx";
 import { SpeechEndpoint, acceptsSession, voiceDeadline } from "./voiceCapture.js";
 import {VoiceBar,VoiceInputMeter} from "./VoiceSession.jsx";
 import {ArtifactPane,openArtifact,canPreview} from "./ArtifactPane.jsx";
@@ -173,11 +174,14 @@ async function saveSettingsConfirmed(bridge, values) {
 
 
 
+// Runtime status and model paths live on the Models page (2026-11-15: five model sections were one too many);
+// their old ids still open it.
+const SETTINGS_MERGED = { "Model Status": "Model Manager", "Local Models": "Model Manager" };
 const SETTINGS_SECTIONS = [
 
   ["Chat", "Models & chat", Cpu, "Choose your local engine and shape how it responds."],
 
-  ["Model Manager", "Models", Layers, "Import local model references and review compatibility."],
+  ["Model Manager", "Models", Layers, "Your local models, their files and their runtime status."],
 
   ["Model Status", "Runtime status", Activity, "Read the actual state of your models and local resources."],
 
@@ -3192,7 +3196,11 @@ const AssistantMarkdown = React.memo(function AssistantMarkdown({ content, bridg
 // The answer went to the web (queries or fetched pages), not only to saved Knowledge.
 const searchedWeb = (packet) => Boolean(packet && (packet.counts?.queries || packet.counts?.fetched));
 
-const Message = React.memo(function Message({ message: sourceMessage, bridge, voiceMode = false, onOpenLightbox, elapsedSeconds, renderClock, canRegenerate, onPrefillPrompt, onRedo = null }) {
+// The app's own mark: a ring (this computer) holding a point of light (your model). Original artwork.
+function StudioMark() {
+  return <svg className="studio-mark" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="8.6" fill="none" stroke="currentColor" strokeWidth="2.6"/><circle cx="15.4" cy="8.6" r="3.1" fill="currentColor"/></svg>;
+}
+const Message = React.memo(function Message({ message: sourceMessage, bridge, voiceMode = false, onOpenLightbox, elapsedSeconds, renderClock, canRegenerate, onPrefillPrompt, onRedo = null, onEdit = null }) {
 
   const [responseVersion, setResponseVersion] = useState(-1);
 
@@ -3212,7 +3220,10 @@ const Message = React.memo(function Message({ message: sourceMessage, bridge, vo
 
   const [showRaw, setShowRaw] = useState(false);
 
-  const [userShowRaw, setUserShowRaw] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const [editText, setEditText] = useState("");
+  useEffect(() => { if (!onEdit) setEditing(false); }, [onEdit]);
+  const submitEdit = () => { const value = editText.trim(); if (!value || value === String(message.content || "").trim()) { setEditing(false); return; } setEditing(false); onEdit?.(value); };
 
   const [userCopied, setUserCopied] = useState(false);
 
@@ -3422,23 +3433,16 @@ const Message = React.memo(function Message({ message: sourceMessage, bridge, vo
     <div className="message-content">
       {assistant&&(message.intelligence||message.metrics?.intelligence)&&<ResearchPanel packet={message.intelligence||message.metrics?.intelligence} bridge={bridge} onPrefill={onPrefillPrompt}/>}
 
-      {user && <div className="message-bubble user-bubble">
-
-        {message.content && (
-
-          userShowRaw
-
-            ? <pre className="raw-response-text user-raw-text">{message.content}</pre>
-
-            : <UserMessageRenderer content={message.content} bridge={bridge} />
-
-        )}
-
+      {user && editing && <div className="message-edit">
+        <textarea aria-label="Edit message" autoFocus value={editText} rows={Math.min(10, Math.max(2, editText.split("\n").length))} onChange={(e) => setEditText(e.target.value)} onKeyDown={(e) => { if (e.key === "Escape") { e.preventDefault(); setEditing(false); } else if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); submitEdit(); } }} />
+        <div className="message-edit-actions"><span>The answer below is replaced; the earlier one stays as a version.</span><button type="button" className="secondary-button" onClick={() => setEditing(false)}>Cancel</button><button type="button" className="primary-button" disabled={!editText.trim()} onClick={submitEdit}>Send</button></div>
+      </div>}
+      {user && !editing && <div className="message-bubble user-bubble">
+        {message.content && <UserMessageRenderer content={message.content} bridge={bridge} />}
         {attachedFiles.map((path) => <MessageAttachment key={path.path || path} value={path} bridge={bridge} />)}
-
       </div>}
 
-      {user && message.content && <div className="message-actions user-message-actions">
+      {user && message.content && !editing && <div className="message-actions user-message-actions">
 
         <button onClick={handleUserCopy} title={userCopied ? "Copied!" : "Copy message"}>
 
@@ -3446,11 +3450,7 @@ const Message = React.memo(function Message({ message: sourceMessage, bridge, vo
 
         </button>
 
-        <button className="action-text-button" onClick={() => setUserShowRaw(!userShowRaw)} title={userShowRaw ? "Show formatted message" : "Show raw message"}>
-
-          <span>{userShowRaw ? "Formatted" : "Raw"}</span>
-
-        </button>
+        {onEdit && <button type="button" onClick={() => { setEditText(String(message.content || "")); setEditing(true); }} title="Edit message" aria-label="Edit message"><Pencil size={14} /></button>}
 
       </div>}
 
@@ -4779,7 +4779,7 @@ const SettingsDialog = memo(function SettingsDialog({ bridge, open, setOpen, the
 
     let active = true;
 
-    setActiveSection(SETTINGS_SECTIONS.some(([id]) => id === initialSection) ? initialSection : "Chat");
+    setActiveSection(SETTINGS_MERGED[initialSection] || (SETTINGS_SECTIONS.some(([id]) => id === initialSection) ? initialSection : "Chat"));
 
     setLoadingSettings(true); setSettingsAvailable(false); setSettingsError(""); setSettingsNotice(""); setSaved(false);
 
@@ -5027,7 +5027,7 @@ const SettingsDialog = memo(function SettingsDialog({ bridge, open, setOpen, the
 
           <nav className="settings-nav" aria-label="Settings sections"><label className="settings-search"><Search size={14}/><input aria-label="Search settings" value={settingsSearch} onChange={e=>setSettingsSearch(e.target.value)} placeholder="Find a setting…"/></label>
 
-            {[["Models & performance", ["Chat","Model Manager","Model Status","Local Models","Compute & RAM"]], ["Voice & memory",["Voice Input","Read Aloud","Memory"]], ["Creation",["Image Generation","Enhancement"]], ["Accounts & privacy",["Email","Internet"]], ["Application & data",["Appearance","Backup & Diagnostics"]]].filter(([,keys])=>keys.some(key=>settingsMatches(SETTINGS_SECTIONS.find(row=>row[0]===key),settingsSearch))).map(([group,keys])=><div className="settings-nav-group" role="group" aria-label={group} key={group}><span className="settings-nav-group-label">{group}</span>{keys.filter(key=>{const row=SETTINGS_SECTIONS.find(r=>r[0]===key);return settingsMatches(row,settingsSearch)}).map(key=>{const [section,label,Icon]=SETTINGS_SECTIONS.find(row=>row[0]===key);return <button key={section} className={activeSection === section ? "active" : ""} aria-current={activeSection === section ? "page" : undefined} aria-controls="settings-page" onClick={() => setActiveSection(section)}><Icon size={16}/><span>{label}</span></button>;})}</div>)}
+            {[["Models & performance", ["Chat","Model Manager","Compute & RAM"]], ["Voice & memory",["Voice Input","Read Aloud","Memory"]], ["Creation",["Image Generation","Enhancement"]], ["Accounts & privacy",["Email","Internet"]], ["Application & data",["Appearance","Backup & Diagnostics"]]].filter(([,keys])=>keys.some(key=>settingsMatches(SETTINGS_SECTIONS.find(row=>row[0]===key),settingsSearch))).map(([group,keys])=><div className="settings-nav-group" role="group" aria-label={group} key={group}><span className="settings-nav-group-label">{group}</span>{keys.filter(key=>{const row=SETTINGS_SECTIONS.find(r=>r[0]===key);return settingsMatches(row,settingsSearch)}).map(key=>{const [section,label,Icon]=SETTINGS_SECTIONS.find(row=>row[0]===key);return <button key={section} className={activeSection === section ? "active" : ""} aria-current={activeSection === section ? "page" : undefined} aria-controls="settings-page" onClick={() => setActiveSection(section)}><Icon size={16}/><span>{label}</span></button>;})}</div>)}
 
             {!SETTINGS_SECTIONS.some(row=>settingsMatches(row,settingsSearch))&&<p className="settings-no-results" role="status">No matching section. Try “voice”, “models” or “appearance”.</p>}
           </nav>
@@ -5068,7 +5068,6 @@ const SettingsDialog = memo(function SettingsDialog({ bridge, open, setOpen, the
 
             </section>}
 
-            {activeSection === "Model Status" && <ModelStatusSection modelHealth={modelHealth} busy={busy} bridge={bridge} />}
 
             {activeSection === "Model Manager" && <ModelManager bridge={bridge} busy={busy} onHealth={setModelHealth} onSelection={value=>setSettings(old=>({...old,chat_backend:value.chat_backend,gpt_oss_gguf:value.gpt_oss_gguf,chat_model:value.chat_model}))} />}
 
@@ -5136,9 +5135,8 @@ const SettingsDialog = memo(function SettingsDialog({ bridge, open, setOpen, the
 
             </section>}
 
-            {activeSection === "Local Models" && <section className="settings-section"><div className="section-kicker"><Activity size={15} /> Model files</div>
+            {activeSection === "Model Manager" && <section className="settings-section" id="settings-model-files"><div className="section-kicker"><Activity size={15} /> Model files</div>
 
-              {field("Chat model file (GGUF)", "gpt_oss_gguf", { browseKind: "file" })}
 
               {field("Qwen3-VL model file", "vision_model", { browseKind: "file", hint: "The built-in vision engine reads images and scanned PDF pages from this local GGUF." })}
 
@@ -5156,6 +5154,7 @@ const SettingsDialog = memo(function SettingsDialog({ bridge, open, setOpen, the
 
             </section>}
 
+            {activeSection === "Model Manager" && <ModelStatusSection modelHealth={modelHealth} busy={busy} bridge={bridge} />}
             {activeSection === "Compute & RAM" && <section className="settings-section"><div className="section-kicker"><Activity size={15} /> Image compute</div>
 
               {field("Compute backend", "flux_backend", { options: BACKEND_OPTIONS, hint: "Automatic selects an available accelerator. NVIDIA CUDA uses your RTX 4060 when selected." })}
@@ -6692,13 +6691,25 @@ function App() {
     const clean = question.replace(/^(?:please\s+)?(?:search\s+(?:the\s+)?(?:web|internet|online)|google)(?:\s+(?:about|for|on))?\s*:?\s*/i, "").replace(/\s*\(answer from what you know, without the web\)$/i, "");
     send(withWeb ? "Search the web: " + clean : clean + " (answer from what you know, without the web)", []);
   }, [messages, send]);
+  // Edit and resend the latest question (like online assistants): the question is rewritten in place and the answer
+  // below it is regenerated; the earlier answer stays reachable as a response version.
+  const editLatest = useCallback(async (text) => {
+    const target = messages[messages.length - 2];
+    if (!target || target.role !== "user") return;
+    setMessages(list => list.map(m => m.id === target.id ? { ...m, content: text } : m));
+    const result = parse(await call(bridge, "editLastMessage", text), {});
+    if (!result.ok) {
+      setMessages(list => list.map(m => m.id === target.id ? { ...m, content: target.content } : m));
+      setStatus(result.error || "This message could not be edited.");
+    }
+  }, [messages, bridge]);
   const composerProps = { autoRead, onAutoReadChange: setAutoRead, bridge, chatId, busy, onSend: send, attachment, setAttachment, voiceState, voicePartial, voiceEvent, voiceError, voiceMode, liveVoiceState, liveSession, onLiveControl:liveControl, onLiveVoiceToggle:toggleLiveVoiceMode, clearVoiceError: () => setVoiceError(""), onVoiceInserted: () => setVoiceEvent(null), onVoiceToggle: toggleVoiceCapture, dragActive, initialText: composerPrefill, onPrefillConsumed: () => setComposerPrefill(""), agentMode, agentInfo, onAgentModeChange: null, toolbarExtras: null };
 
   return <PresentationContext.Provider value={presentation}><MotionConfig reducedMotion={presentation.ui_motion==="reduced"?"always":"user"}><div className="app-shell"><a className="skip-link" href="#main-content" onClick={e=>{e.preventDefault();document.getElementById("main-content")?.focus();}}>Skip to content</a>
 
       <aside id="workspace-sidebar" aria-label="Workspace navigation" className={"sidebar " + (!sidebarOpen ? "sidebar-collapsed" : "")}><PanelResizeHandle variable="--sidebar-width" storageKey="sidebarWidth" min={220} max={360} side="right"/>
 
-        <div className="brand-row"><div className="brand-leading">{!sidebarOpen && <button className="brand-emblem" type="button" title="Expand sidebar" aria-label="Expand sidebar" aria-expanded={sidebarOpen} aria-controls="workspace-sidebar" onClick={() => setSidebarOpen(true)}><PanelLeftOpen size={17} /></button>}<span className="brand-title-clean">Offline Studio</span></div><IconButton className="sidebar-close" title="Collapse sidebar" aria-expanded={sidebarOpen} aria-controls="workspace-sidebar" onClick={() => setSidebarOpen(false)}><PanelLeftClose size={17} /></IconButton></div>
+        <div className="brand-row"><div className="brand-leading">{!sidebarOpen && <button className="brand-emblem" type="button" title="Expand sidebar" aria-label="Expand sidebar" aria-expanded={sidebarOpen} aria-controls="workspace-sidebar" onClick={() => setSidebarOpen(true)}><PanelLeftOpen size={17} /></button>}<span className="brand-title-clean"><StudioMark />Offline Studio</span></div><IconButton className="sidebar-close" title="Collapse sidebar" aria-expanded={sidebarOpen} aria-controls="workspace-sidebar" onClick={() => setSidebarOpen(false)}><PanelLeftClose size={17} /></IconButton></div>
 
         <button className="new-chat-button" onClick={newChat} title="New chat" aria-keyshortcuts="Control+N Meta+N"><Plus size={16} /><span>New chat</span><span className="shortcut">Ctrl N</span></button>
 
@@ -6821,7 +6832,7 @@ function App() {
 
         <div className="conversation-scroll"><div ref={scrollViewport} onScroll={(event) => { const el = event.currentTarget; const dist = el.scrollHeight - el.scrollTop - el.clientHeight; keepAtBottom.current = dist < 120; setShowScrollBottom(dist > 200); }} className="conversation-viewport"><div className="conversation-inner">
 
-          {messages.map((message) => <Message key={message.id} message={message} bridge={bridge} onOpenLightbox={handleOpenLightbox} canRegenerate={!busy && message === messages[messages.length-1]} onRedo={!busy && !agentMode && message.role === "assistant" && message === messages[messages.length-1] ? redoLatest : null} renderClock={message === messages[messages.length-1] ? renderClock.current : null} elapsedSeconds={message.status ? elapsedSeconds : 0} onPrefillPrompt={openImagePrompt} />)}
+          {messages.map((message, index) => <Message key={message.id} message={message} bridge={bridge} onEdit={!busy && !voiceMode && message.role === "user" && index === messages.length-2 && messages[messages.length-1]?.role === "assistant" && !messages[messages.length-1]?.streaming ? editLatest : null} onOpenLightbox={handleOpenLightbox} canRegenerate={!busy && message === messages[messages.length-1]} onRedo={!busy && !agentMode && message.role === "assistant" && message === messages[messages.length-1] ? redoLatest : null} renderClock={message === messages[messages.length-1] ? renderClock.current : null} elapsedSeconds={message.status ? elapsedSeconds : 0} onPrefillPrompt={openImagePrompt} />)}
 
           {busy && !messages.some((m) => m.status || (m.streaming && String(m.content || "").trim())) && <div className="thinking"><span /><span /><span /><small>{status} · Worked for {formatDuration(elapsedSeconds)}</small></div>}
 
@@ -6833,7 +6844,7 @@ function App() {
         <div className="chat-composer-slot">
           {!messages.length && (
             <>
-              <h1 className="chat-greeting">What’s on your mind?</h1>
+              <h1 className="chat-greeting"><StudioMark />{timeGreeting()}</h1>
               <p className="chat-editorial-subtitle">Your ideas, your models. Everything stays on this computer.</p>
             </>
           )}

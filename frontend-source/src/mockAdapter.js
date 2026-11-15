@@ -58,6 +58,7 @@ export function createMockAdapter({
     theme: "dark",
     ui_density: "comfortable",
     ui_chat_font_size: 15,
+    ui_response_font: "serif",
     ui_content_width: 860,
     ui_sidebar: "expanded",
     ui_motion: "system",
@@ -236,6 +237,7 @@ export function createMockAdapter({
         }
       }, 30);
     },
+    editLastMessage: (text, cb) => reply(cb, String(text || "").trim() ? { ok: true } : { ok: false, error: "The message is empty." }),
     stop: () => {
       clearInterval(timer);
       event.emit(encode({ type: "busy", value: false }));
