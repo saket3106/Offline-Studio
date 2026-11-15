@@ -398,6 +398,9 @@ class ToolUseAndSpeedTests(unittest.TestCase):
             app = handle.read()
         self.assertIn("allowed=RequiredTools(allowed)", app)
         self.assertIn("analysis['calculator_first']=True", app)
+        self.assertIn("profile['mode'] in ('deep','standard')", app)
+        self.assertIn("round_messages,progress=stream_progress", app)
+        self.assertIn("tool now, before writing any answer", app)
 
     def test_instruction_echo_is_removed(self):
         from intelligence_engine import strip_instruction_echo

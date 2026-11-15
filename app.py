@@ -7371,12 +7371,19 @@ class ChatWorker(CancelableWorker):
 
 
 
+                        round_messages=active_messages
+                        if isinstance(allowed,RequiredTools):
+                            # Runtimes that do not enforce tool_choice=required still get an explicit instruction for this round.
+                            tool_note='Call the '+' or '.join(sorted(set(allowed)&forced_tools))+' tool now, before writing any answer, with the whole computation in its arguments. Do not work the numbers out in the reply; answer briefly after the tool result.'
+                            round_messages=[dict(item) for item in active_messages]
+                            if round_messages and round_messages[0].get('role')=='system' and isinstance(round_messages[0].get('content'),str):round_messages[0]['content']+='\n\n'+tool_note
+                            else:round_messages=[{'role':'system','content':tool_note}]+round_messages
                         print(f"[INFERENCE] Round {tool_rounds+1} | Messages: {len(active_messages)} | Allowed tools: {allowed}")
                         generated=self.engine.chat_completion(
 
 
 
-                            active_messages,progress=stream_progress,on_token=on_tok,
+                            round_messages,progress=stream_progress,on_token=on_tok,
 
 
 
@@ -16275,7 +16282,7 @@ class App(QMainWindow):
             profile={'mode':'quick','effort':'low'}
         # Arithmetic word problems: the calculator carries the numbers and the model writes a short visible setup
         # instead of ~2000 hidden thinking tokens (54 s for a two-step speed problem, measured on 15y).
-        elif profile['mode']=='deep' and cfg.get('reasoning_mode','auto')=='auto' and not analysis.get('multi_task') and numeric_word_problem(text):
+        elif profile['mode'] in ('deep','standard') and cfg.get('reasoning_mode','auto')=='auto' and not analysis.get('multi_task') and numeric_word_problem(text):
             profile={'mode':'standard','effort':'medium'};analysis['calculator_first']=True
         # Web research supplies the evidence: hidden thinking only burns the 4k context (2400 tokens, 62 s, then a
         # discarded answer and a 7 s recovery from shortened evidence; measured on 20261114n). Answer directly.
