@@ -4,8 +4,8 @@
 User mission: Offline Studio works smartly and professionally like online AI apps, Codex/Claude Code agents and local
 assistants (Jarvis/Alexa): unlimited local use, Live Voice, PC control, premium minimal UI. In-place install authorized.
 Phase: Project Elevation (owner brief 2026-11-14): professional documents, daily tasks, chat feedback, grounded facts.
-Route-20261115l installed (see STATE). Data in UserData.
-Next build: --prior Route-20261115l. Launch exe is "Application\Offline Studio.exe" (not llama-server.exe).
+Route-20261115m installed (see STATE). Data in UserData.
+Next build: --prior Route-20261115m. Launch exe is "Application\Offline Studio.exe" (not llama-server.exe).
 15c = a33c11f extractor (tables/JSON-LD/PDF), c3211dc streaming, d7f93d6 + 5554c05 app-built comparison table
 (intelligence_engine page_facts/build_fact_table/fact_table_context/place_fact_table, gap round GAP_SEARCH).
 Real-app runs: battery_u_* = 15b (before), battery_v_* = 15c (after; heldout5 new comparisons, 1b, 4).
@@ -13,7 +13,14 @@ n_ctx_slot = 4096 confirmed in UserData\logs\llama-server.log on 15b (VERIFIED-R
 Owner autonomy rule: "Ask for risky only" (DECISIONS 2026-11-13). Commits carry no Claude attribution.
 
 ## STATE 2026-11-15 (single session, late)
-Installed: Route-20261115l (prior 15k; backup pre-Route-20261115l, 715 chats). Next build: --prior Route-20261115l.
+Installed: Route-20261115m (prior 15l; backup pre-Route-20261115m, 716 chats). Next build: --prior Route-20261115m.
+15m = 62bd171: brief comparisons get BRIEF_COMPARISON (<~120 words, <=4 bullets, no headings); VERSION_RULE on every
+comparison; render_fact_table shows unlabelled versioned figures spreading >10% as "low [id] to high [id] (varies by
+version)" (_version_range). battery_m (15m, set_j) VERIFIED-REAL: brief = 84 words / 4 bullets; City mileage
+"17.8 to 27.26 kmpl (varies by version)", prices as lakh ranges; detailed + table phone answers correct.
+Correction to battery_k note: iPhone 16 Rs 89,900 is source-backed (apple.com structured data, Amazon M.R.P.; Amazon
+selling price Rs 79,990 parsed as a column label). Small open items: brief answer still wrote a "Not found" bullet
+instead of leaving it out; "1 table value not found" note shows on prose answers; Verna mileage lists 3 close figures.
 15k = b3b1ddc (zero-source run keeps the model's table) + b6b83e1 (owner approved: product spec/price comparisons
 auto-search, needs_web -> product_comparison). 15l = 8894501 monochrome interface (owner brief: no colours, dark warm
 neutrals, no logo mark, Inter everywhere, answers at chat text size regular weight, single-line composer that grows for
