@@ -1,7 +1,7 @@
 import {createDesktopAdapter,desktopCall} from "./dataAccess.js";
 import {chatRunReply,collapseDraftChats,formatModelName,linkCitations,shouldShowSources,usedMemorySources,memorySourceLabel,protectDunders,readableMath,stabilizeStreamingMarkdown} from "./uiLogic.js";
 import {useUIState,useVirtualGrid,applyLocalDisplay,readUI,writeUI} from "./uiState.js";
-import {ResponseDrawer,DiagnosticValue,SourceChip,LocalDisplayPreferences,ThemeSegment,PanelResizeHandle,AboutDialog,VirtualChatList} from "./upgrade.jsx";
+import {ResponseDrawer,DiagnosticValue,SourceChip,ThemeSegment,PanelResizeHandle,AboutDialog,VirtualChatList} from "./upgrade.jsx";
 import React, { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import { createRoot } from "react-dom/client";
@@ -3196,10 +3196,6 @@ const AssistantMarkdown = React.memo(function AssistantMarkdown({ content, bridg
 // The answer went to the web (queries or fetched pages), not only to saved Knowledge.
 const searchedWeb = (packet) => Boolean(packet && (packet.counts?.queries || packet.counts?.fetched));
 
-// The app's own mark: a ring (this computer) holding a point of light (your model). Original artwork.
-function StudioMark() {
-  return <svg className="studio-mark" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="8.6" fill="none" stroke="currentColor" strokeWidth="2.6"/><circle cx="15.4" cy="8.6" r="3.1" fill="currentColor"/></svg>;
-}
 const Message = React.memo(function Message({ message: sourceMessage, bridge, voiceMode = false, onOpenLightbox, elapsedSeconds, renderClock, canRegenerate, onPrefillPrompt, onRedo = null, onEdit = null }) {
 
   const [responseVersion, setResponseVersion] = useState(-1);
@@ -3934,6 +3930,18 @@ function composerKeyAction(event) {
 
 
 
+
+// Width of the composer text in its own font (null where canvas is unavailable, as in tests).
+let composerCanvas=null;
+function composerTextWidth(text,style){
+  try{
+    composerCanvas=composerCanvas||document.createElement('canvas');
+    const ctx=composerCanvas.getContext('2d');if(!ctx)return null;
+    ctx.font=style.font||`${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+    return ctx.measureText(String(text||'')).width;
+  }catch{return null;}
+}
+
 function Composer({ autoRead = false, onAutoReadChange, bridge, chatId, busy, onSend, attachment, setAttachment, voiceState, voicePartial, voiceEvent, voiceError, clearVoiceError, onVoiceInserted, onVoiceToggle, dragActive = false, className = "", initialText = "", onPrefillConsumed, agentMode = false, agentInfo, onAgentModeChange, voiceMode = false, liveVoiceState = "idle", onLiveVoiceToggle, liveSession = {state:"idle"}, onLiveControl, toolbarExtras = null }) {
 
   const submitting = useRef(false);
@@ -3988,12 +3996,15 @@ function Composer({ autoRead = false, onAutoReadChange, bridge, chatId, busy, on
     const style=getComputedStyle(field),line=parseFloat(style.lineHeight)||24;
     const padding=parseFloat(style.paddingTop)+parseFloat(style.paddingBottom);
     const cap=Math.max(line*2,Math.min(line*7,innerHeight*.28));
-    // A one-line textarea establishes the compact layout first. Multiline
-    // switches columns without replacing the input or disturbing its undo stack.
-    
+    // One line (tools, text, send) until the text needs more room: a line break, or text wider than the
+    // single-line field. Measured against the single-line width in both layouts, so it never flips back and forth.
+    const shell=field.parentElement,stacked=shell?.classList.contains('is-expanded');
+    const side=stacked?(shell.querySelector('.composer-tools')?.offsetWidth||0)+(shell.querySelector('.composer-actions')?.offsetWidth||0)+8:0;
+    const room=field.clientWidth-parseFloat(style.paddingLeft)-parseFloat(style.paddingRight)-side;
+    const width=composerTextWidth(field.value,style);
     field.style.height='0px';
-    const height=field.value?Math.min(field.scrollHeight,cap):Math.max(parseFloat(style.minHeight)||44,line+padding);
-    const multiline=field.scrollHeight>line*1.7+padding;
+    const multiline=field.value.includes("\n")||(width===null?field.scrollHeight>line*1.7+padding:width>room-2);
+    const height=field.value?Math.min(field.scrollHeight,cap):Math.max(parseFloat(style.minHeight)||40,line+padding);
     field.style.height=height+'px';field.style.overflowY=field.scrollHeight>cap?'auto':'hidden';
     setExpanded(multiline);
   },[]);
@@ -4311,7 +4322,7 @@ function Composer({ autoRead = false, onAutoReadChange, bridge, chatId, busy, on
 
   return <div className={`composer-wrap ${className}`}>
 
-    <div className={`composer-shell ${expanded?"is-expanded":"is-compact"}`}>
+    <div className={`composer-shell ${expanded?"is-expanded":"is-compact"}${attachment.length?" has-attachments":""}`}>
 
       {dragActive && <div className="drop-overlay"><span><Plus size={17} /> Drop files to attach</span></div>}
 
@@ -5193,7 +5204,7 @@ const SettingsDialog = memo(function SettingsDialog({ bridge, open, setOpen, the
 
             {activeSection === "Backup & Diagnostics" && <RecoverySettings bridge={bridge} settings={settings} update={update} busy={busy}/>}
 
-            {activeSection === "Appearance" && <><ThemeSegment onTheme={r=>{setTheme(r);writeTheme(r);themeAtOpen.current=r;preferenceRequest(bridge,"saveAppearancePreferences",JSON.stringify({theme:r})).catch(()=>{});}}/><AppearancePreferences bridge={bridge} onSaved={p=>{setSettings(v=>({...v,...p}));if(settingsSavedSnapshot.current!==null){try{settingsSavedSnapshot.current=JSON.stringify({...JSON.parse(settingsSavedSnapshot.current),...p});}catch{}}if(["dark","light"].includes(p.theme)&&readUI("themeMode",null)!=="auto"){writeUI("themeMode",p.theme);window.dispatchEvent(new Event("offline-studio-display"));}setTheme(p.theme);writeTheme(p.theme);themeAtOpen.current=p.theme;}}/><LocalDisplayPreferences/></>}
+            {activeSection === "Appearance" && <><AppearancePreferences bridge={bridge} themeControl={<ThemeSegment bare onTheme={r=>{setTheme(r);writeTheme(r);themeAtOpen.current=r;preferenceRequest(bridge,"saveAppearancePreferences",JSON.stringify({theme:r})).catch(()=>{});}}/>} onSaved={p=>{setSettings(v=>({...v,...p}));if(settingsSavedSnapshot.current!==null){try{settingsSavedSnapshot.current=JSON.stringify({...JSON.parse(settingsSavedSnapshot.current),...p});}catch{}}if(["dark","light"].includes(p.theme)&&readUI("themeMode",null)!=="auto"){writeUI("themeMode",p.theme);window.dispatchEvent(new Event("offline-studio-display"));}setTheme(p.theme);writeTheme(p.theme);themeAtOpen.current=p.theme;}}/></>}
 
             </fieldset>
 
@@ -6709,7 +6720,7 @@ function App() {
 
       <aside id="workspace-sidebar" aria-label="Workspace navigation" className={"sidebar " + (!sidebarOpen ? "sidebar-collapsed" : "")}><PanelResizeHandle variable="--sidebar-width" storageKey="sidebarWidth" min={220} max={360} side="right"/>
 
-        <div className="brand-row"><div className="brand-leading">{!sidebarOpen && <button className="brand-emblem" type="button" title="Expand sidebar" aria-label="Expand sidebar" aria-expanded={sidebarOpen} aria-controls="workspace-sidebar" onClick={() => setSidebarOpen(true)}><PanelLeftOpen size={17} /></button>}<span className="brand-title-clean"><StudioMark />Offline Studio</span></div><IconButton className="sidebar-close" title="Collapse sidebar" aria-expanded={sidebarOpen} aria-controls="workspace-sidebar" onClick={() => setSidebarOpen(false)}><PanelLeftClose size={17} /></IconButton></div>
+        <div className="brand-row"><div className="brand-leading">{!sidebarOpen && <button className="brand-emblem" type="button" title="Expand sidebar" aria-label="Expand sidebar" aria-expanded={sidebarOpen} aria-controls="workspace-sidebar" onClick={() => setSidebarOpen(true)}><PanelLeftOpen size={17} /></button>}<span className="brand-title-clean">Offline Studio</span></div><IconButton className="sidebar-close" title="Collapse sidebar" aria-expanded={sidebarOpen} aria-controls="workspace-sidebar" onClick={() => setSidebarOpen(false)}><PanelLeftClose size={17} /></IconButton></div>
 
         <button className="new-chat-button" onClick={newChat} title="New chat" aria-keyshortcuts="Control+N Meta+N"><Plus size={16} /><span>New chat</span><span className="shortcut">Ctrl N</span></button>
 
@@ -6844,7 +6855,7 @@ function App() {
         <div className="chat-composer-slot">
           {!messages.length && (
             <>
-              <h1 className="chat-greeting"><StudioMark />{timeGreeting()}</h1>
+              <h1 className="chat-greeting">{timeGreeting()}</h1>
               <p className="chat-editorial-subtitle">Your ideas, your models. Everything stays on this computer.</p>
             </>
           )}

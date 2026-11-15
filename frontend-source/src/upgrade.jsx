@@ -13,7 +13,7 @@ import notices from "./frontendNotices.json";
 
 // One Dark / Light / System control at the top of Appearance. The choice is local; the resolved
 // dark/light is also saved through the desktop (window frame colour).
-export function ThemeSegment({ onTheme }) {
+export function ThemeSegment({ onTheme, bare = false }) {
   const [mode, setMode] = useState(() => readUI("themeMode", document.documentElement.dataset.theme || "dark"));
   useEffect(() => {
     const sync = () => setMode(readUI("themeMode", document.documentElement.dataset.theme || "dark"));
@@ -28,9 +28,9 @@ export function ThemeSegment({ onTheme }) {
     onTheme?.(document.documentElement.dataset.theme === "light" ? "light" : "dark");
   };
   return (
-    <div className="theme-segment-row">
-        <span id="theme-segment-label">Theme</span>
-        <div className="theme-segment" role="radiogroup" aria-labelledby="theme-segment-label"
+    <div className={bare ? "theme-segment-row is-bare" : "theme-segment-row"}>
+        {!bare && <span id="theme-segment-label">Theme</span>}
+        <div className="theme-segment" role="radiogroup" aria-label="Theme"
           onKeyDown={(e) => {
             const order = ["dark", "light", "auto"], at = Math.max(0, order.indexOf(mode));
             const step = e.key === "ArrowRight" || e.key === "ArrowDown" ? 1 : e.key === "ArrowLeft" || e.key === "ArrowUp" ? -1 : 0;

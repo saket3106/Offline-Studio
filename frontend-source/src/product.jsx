@@ -1,7 +1,6 @@
 import {commandMatches,commandActionKey,usedMemorySources,formatModelName} from "./uiLogic.js";
-import {applyLocalDisplay,useUIState} from "./uiState.js";
+import {applyLocalDisplay,readUI,useUIState,writeUI} from "./uiState.js";
 import {PanelResizeHandle} from "./upgrade.jsx";
-import {SelectField} from "./controls.jsx";
 import {DETAIL_LEVELS} from "./Intelligence.jsx";
 import React, { useState, useEffect, useLayoutEffect, useRef, useMemo } from 'react';
 import { Dialog } from '@base-ui/react/dialog';
@@ -68,8 +67,7 @@ export const PRESENTATION_DEFAULTS = {
   ui_inspector: 'contextual',
   ui_motion: 'system',
   ui_message_details: 'minimal',
-  ui_code_wrap: false,
-  ui_response_font: 'serif'
+  ui_code_wrap: false
 };
 
 export function applyPresentationToDOM(preferences = PRESENTATION_DEFAULTS) {
@@ -85,7 +83,7 @@ export function applyPresentationToDOM(preferences = PRESENTATION_DEFAULTS) {
     try { localStorage.setItem('offline-gpt-theme', preferences.theme); } catch {}
   }
   applyLocalDisplay();
-  for (const key of ['accent', 'density', 'motion', 'message_details', 'code_wrap', 'response_font']) {
+  for (const key of ['accent', 'density', 'motion', 'message_details', 'code_wrap']) {
     const camelKey = key.replace(/_([a-z])/g, (_, v) => v.toUpperCase());
     r.dataset[camelKey] = String(preferences['ui_' + key] ?? PRESENTATION_DEFAULTS['ui_' + key]);
   }
@@ -131,22 +129,30 @@ export function usePresentation(bridge) {
   return preferences;
 }
 
-const PREFS = [
-  ['theme', 'Color theme', 'A pure black or warm paper canvas.', [['dark', 'Dark'], ['light', 'Light']]],
-  ['ui_response_font', 'Response font', 'Serif reads like a book; sans matches the interface.', [['serif', 'Serif'], ['sans', 'Sans']]],
-  ['ui_density', 'Interface density', 'Spacing for controls and workspace rows.', [['comfortable', 'Comfortable'], ['compact', 'Compact']]],
-  ['ui_sidebar', 'Navigation on startup', 'Your next desktop session starts with this layout.', [['expanded', 'Expanded'], ['collapsed', 'Collapsed']]],
-  ['ui_inspector', 'Context behavior', 'Show Agent context automatically or open it yourself.', [['contextual', 'Contextual'], ['manual', 'Manual']]],
-  ['ui_motion', 'Motion', 'Reduced motion removes nonessential transitions.', [['system', 'Follow system'], ['reduced', 'Reduced']]],
-  ['ui_message_details', 'Response statistics', 'Show token and speed details when the runtime supplies them.', [['minimal', 'Quiet'], ['detailed', 'Detailed']]]
-];
+// One row per setting: what it is on the left, a single control on the right.
+function PrefRow({ label, hint, children }) {
+  return <div className="pref-row"><div className="pref-text"><span className="pref-label">{label}</span>{hint && <small>{hint}</small>}</div><div className="pref-control">{children}</div></div>;
+}
+function PrefSegment({ label, value, options, onChange }) {
+  return <div className="pref-segment" role="radiogroup" aria-label={label}>
+    {options.map(([v, text]) => <button key={v} type="button" role="radio" aria-checked={value === v} className={value === v ? 'is-active' : ''} onClick={() => onChange(v)}>{text}</button>)}
+  </div>;
+}
+function PrefSwitch({ label, checked, onChange }) {
+  return <button type="button" role="switch" aria-label={label} aria-checked={!!checked} className={`pref-switch${checked ? ' is-on' : ''}`} onClick={() => onChange(!checked)}><span /></button>;
+}
+function PrefSlider({ label, value, min, max, step, unit, onChange }) {
+  return <span className="pref-slider"><input aria-label={label} type="range" min={min} max={max} step={step} value={value} onChange={e => onChange(Number(e.target.value))} /><output>{value}{unit}</output></span>;
+}
 
-export function AppearancePreferences({ bridge, onSaved }) {
+export function AppearancePreferences({ bridge, onSaved, themeControl = null }) {
   const [draft, setDraft] = useState(PRESENTATION_DEFAULTS);
   const [saved, setSaved] = useState(null);
-  const [status, setStatus] = useState('Reading appearance…');
+  const [status, setStatus] = useState('');
   const [error, setError] = useState('');
   const [pending, setPending] = useState(true);
+  const [zoom, setZoom] = useState(() => readUI('zoom', 1));
+  const [developer, setDeveloper] = useState(() => readUI('developer', false));
   const alive = useRef(true);
   const savedRef = useRef(null);
 
@@ -157,7 +163,7 @@ export function AppearancePreferences({ bridge, onSaved }) {
       .then(p => {
         if (alive.current && p) {
           const merged = { ...PRESENTATION_DEFAULTS, ...p };
-          setDraft(merged); setSaved(merged); savedRef.current = merged; setStatus('Applied preferences');
+          setDraft(merged); setSaved(merged); savedRef.current = merged;
         }
       })
       .catch(e => alive.current && setError(e.message))
@@ -173,8 +179,10 @@ export function AppearancePreferences({ bridge, onSaved }) {
       if (alive.current && p) {
         const merged = { ...PRESENTATION_DEFAULTS, ...p };
         setDraft(merged); setSaved(merged); savedRef.current = merged; applyPresentationToDOM(merged); onSaved?.(merged);
-        setStatus(reset ? 'Appearance reset.' : 'Saved automatically.');
-        if (!reset) showToast('Appearance saved');
+        if (reset) {
+          writeUI('zoom', 1); writeUI('developer', false); setZoom(1); setDeveloper(false); applyLocalDisplay();
+          setStatus('Appearance reset.');
+        } else setStatus('Saved.');
       }
     } catch (e) { if (alive.current) setError(e.message); }
     finally { if (alive.current) setPending(false); }
@@ -187,9 +195,11 @@ export function AppearancePreferences({ bridge, onSaved }) {
       return next;
     });
   };
+  // Zoom and developer details are saved on this computer only.
+  const local = (k, v, set) => { writeUI(k, v); set(v); applyLocalDisplay(); };
 
   const dirty = saved ? JSON.stringify(saved) !== JSON.stringify(draft) : false;
-  // Auto-save shortly after the last change (theme has its own control below).
+  // Auto-save shortly after the last change (theme saves itself).
   const applyRef = useRef(apply); applyRef.current = apply;
   useEffect(() => {
     if (!dirty || pending) return;
@@ -198,37 +208,41 @@ export function AppearancePreferences({ bridge, onSaved }) {
   }, [draft, dirty, pending]);
 
   return (
-    <section className="appearance-workbench" aria-label="Workspace appearance">
-      <p className="workspace-note">Changes apply without reloading your model.</p>
-      <fieldset disabled={!saved}>
-        <div className="preference-grid">
-          {PREFS.filter(([key]) => key !== 'theme').map(([key, label, hint, options]) => (
-            <label className="preference-field" key={key}>
-              <strong>{label}</strong>
-              <small>{hint}</small>
-              <SelectField aria-label={label} value={draft[key]} onChange={e => update(key, e.target.value)}>
-                {options.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
-              </SelectField>
-            </label>
-          ))}
-        </div>
-        <label className="preference-range">
-          <span><strong>Chat text size</strong><output>{draft.ui_chat_font_size} px</output></span>
-          <input aria-label="Chat text size" type="range" min="13" max="20" step="1" value={draft.ui_chat_font_size} onChange={e => update('ui_chat_font_size', Number(e.target.value))} />
-        </label>
-        <label className="preference-range">
-          <span><strong>Reading width</strong><output>{draft.ui_content_width} px</output></span>
-          <input aria-label="Reading width" type="range" min="640" max="1120" step="10" value={draft.ui_content_width} onChange={e => update('ui_content_width', Number(e.target.value))} />
-        </label>
-        <label className="preference-check">
-          <input type="checkbox" checked={!!draft.ui_code_wrap} onChange={e => update('ui_code_wrap', e.target.checked)} />
-          <span>Wrap long code lines by default</span>
-        </label>
+    <section className="appearance-workbench" aria-label="Appearance">
+      <fieldset disabled={!saved} className="pref-list">
+        <h3 className="pref-group">Display</h3>
+        {themeControl && <PrefRow label="Theme">{themeControl}</PrefRow>}
+        <PrefRow label="Zoom" hint="Size of the whole interface.">
+          <PrefSlider label="Zoom" value={Math.round(zoom * 100)} min={80} max={150} step={5} unit="%" onChange={v => local('zoom', v / 100, setZoom)} />
+        </PrefRow>
+        <PrefRow label="Density" hint="Spacing between controls and rows.">
+          <PrefSegment label="Density" value={draft.ui_density} options={[['comfortable', 'Comfortable'], ['compact', 'Compact']]} onChange={v => update('ui_density', v)} />
+        </PrefRow>
+        <PrefRow label="Reduce motion" hint="Turn off nonessential animation.">
+          <PrefSwitch label="Reduce motion" checked={draft.ui_motion === 'reduced'} onChange={on => update('ui_motion', on ? 'reduced' : 'system')} />
+        </PrefRow>
+
+        <h3 className="pref-group">Chat</h3>
+        <PrefRow label="Text size" hint="Messages and answers.">
+          <PrefSlider label="Text size" value={draft.ui_chat_font_size} min={13} max={20} step={1} unit=" px" onChange={v => update('ui_chat_font_size', v)} />
+        </PrefRow>
+        <PrefRow label="Message width" hint="How wide the conversation can grow.">
+          <PrefSlider label="Message width" value={draft.ui_content_width} min={640} max={1120} step={20} unit=" px" onChange={v => update('ui_content_width', v)} />
+        </PrefRow>
+        <PrefRow label="Wrap long code lines">
+          <PrefSwitch label="Wrap long code lines" checked={!!draft.ui_code_wrap} onChange={on => update('ui_code_wrap', on)} />
+        </PrefRow>
+        <PrefRow label="Response statistics" hint="Tokens and speed under each answer.">
+          <PrefSwitch label="Response statistics" checked={draft.ui_message_details === 'detailed'} onChange={on => update('ui_message_details', on ? 'detailed' : 'minimal')} />
+        </PrefRow>
+        <PrefRow label="Developer details" hint="Technical measurements in Details.">
+          <PrefSwitch label="Developer details" checked={!!developer} onChange={on => local('developer', on, setDeveloper)} />
+        </PrefRow>
       </fieldset>
-      <div className="preference-actions">
-        <button type="button" className="secondary-button" disabled={pending || !saved} onClick={() => apply(true)}>Reset appearance</button>
+      <div className="pref-footer">
+        <span role="status">{dirty || pending ? 'Saving…' : status}</span>
+        <button type="button" className="secondary-button" disabled={pending || !saved} onClick={() => apply(true)}>Reset to defaults</button>
       </div>
-      <p role="status" className="workspace-note">{dirty || pending ? 'Saving…' : status || 'Changes save automatically.'}</p>
       {error && <p role="alert" className="settings-feedback is-error">{error}</p>}
     </section>
   );
