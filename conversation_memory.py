@@ -563,6 +563,49 @@ def history_evidence_fallback(sources,reference=''):
     if omitted:parts.append(str(len(omitted))+' more matching message'+('s were' if len(omitted)!=1 else ' was')+' not displayed. Ask about a narrower topic or period to see them.')
     return '\n\n'.join(parts)
 
+_QUOTE_ASK=re.compile(r'\b(?:quote|quotes|quoted|exact (?:words|messages?|wording)|original messages?|show (?:me )?(?:the )?(?:messages?|sources?|evidence|records?)|evidence|sources?|verbatim|word for word|cite\w*|citations?|originals?)\b',re.I)
+_LEDGER_ASK=re.compile(r'\b(?:improvements?|changes?|changed|timings?|benchmarks?|milestones?|progress|summar\w*|timeline|chronolog\w*|recap|fixed|built|implemented)\b',re.I)
+_DECISION_ASK=re.compile(r'\b(?:decid\w*|decision|chose|chosen|choose|agree\w*|settle\w*|pick(?:ed)?|went with|plan(?:ned)?)\b',re.I)
+_GENERIC_TERMS=frozenset('decide decided decision did we our what which about discuss discussed conversation conversations chat chats earlier previous before find show tell talked said remember'.split())
+
+
+def history_plain_answer(question,sources):
+    """A plain answer when the model's recap of earlier chats could not be checked.
+
+    Replaces the wall of quoted fragments (owner report 2026-11-15: "what did we decide about X" listed nine quotes about
+    cats, sequences and SQLite). Quotes are shown only when the user asks for them (None is returned then). A decision
+    is never inferred from the assistant's own earlier explanations."""
+    # Change, timing and progress recaps have their own evidence ledger; quotes are shown when asked for.
+    if _QUOTE_ASK.search(str(question or '')) or _LEDGER_ASK.search(str(question or '')):return None
+    topic=[t for t in retrieval_terms(question) if t not in _GENERIC_TERMS and len(t)>2]
+    def about(source):
+        blob=(str(source.get('title',''))+' '+str(source.get('excerpt',''))).lower()
+        return sum(1 for t in topic if t in blob)
+    related=[s for s in sources if s.get('id') and about(s)>=max(1,min(2,len(topic)))]
+    user_said=[s for s in related if s.get('evidenceKind') in {'USER_STATEMENT','USER_ERROR_REPORT'}]
+    chats={}
+    for source in sorted(related,key=lambda s:-about(s)):
+        chats.setdefault(source.get('chatId'),source)
+    closest=list(chats.values())[:3]
+    def chat_line(source):
+        title=str(source.get('title') or 'Untitled chat').strip()[:80]
+        return '- **'+title+'** ('+readable_history_date(source.get('date'))+') '+_history_citation(source)
+    subject=' '.join(w for w in re.findall(r"[\w'-]+",str(question)) if w.lower() in topic)[:80] or 'that'
+    if _DECISION_ASK.search(str(question)) and not user_said:
+        text='I couldn’t find a decision about '+subject+' in your earlier chats.'
+        if closest:
+            return text+' The closest chats only contain my general explanations, not a choice you made:\n\n'+'\n'.join(chat_line(s) for s in closest)+'\n\nIf you decided something, say “Remember that …” and I’ll keep it; or ask me to show the exact messages.'
+        return text+' If you decided something, say “Remember that …” and I’ll keep it.'
+    if not closest:
+        return None if sources else 'I couldn’t find anything about '+subject+' in your earlier chats. Try a different name for the topic or a rough date.'
+    lines=[]
+    for source in (user_said or closest)[:4]:
+        quote,_=_history_quote(source.get('excerpt',''),160)
+        speaker='You said' if source in user_said else 'I said'
+        lines.append('- '+readable_history_date(source.get('date'))+', in **'+str(source.get('title') or 'a chat').strip()[:60]+'**: '+speaker+' “'+quote+'” '+_history_citation(source))
+    return 'Here is what came up about '+subject+' in your earlier chats:\n\n'+'\n'.join(lines)+'\n\nAsk me to show the exact messages if you want more.'
+
+
 def history_has_support(text,sources):
     anchors=memory_anchors(text)
     related={s['chatId'] for s in sources if not anchors or all(normalize_anchor(a) in normalize_anchor(s.get('excerpt','')+' '+s.get('title','')) for a in anchors)}

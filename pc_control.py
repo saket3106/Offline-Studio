@@ -568,5 +568,7 @@ def quick_command(text: str) -> list[dict] | None:
     if re.fullmatch(r"(?:what(?:'s| is)\s+(?:my\s+)?(?:battery|system status|pc status)|battery(?:\s+level)?|system status|how(?:'s| is)\s+my\s+(?:pc|computer|battery)|is\s+my\s+(?:laptop|pc|computer)\s+charging(?:\s+right)?(?:\s+now)?)", t):
         return [{"tool": "system_status", "args": {}}]
     m = re.fullmatch(r"(?:find|search for|look for|where is)\s+(?:my\s+|the\s+)?(?:file\s+(?:called\s+|named\s+)?)?(.+?)(?:\s+file)?", t)
-    if m and len(m.group(1)) >= 2: return [{"tool": "find_files", "args": {"query": m.group(1)}}]
+    # "find the conversation where we discussed X" is a history search, not a file name (real app 15n).
+    if m and len(m.group(1)) >= 2 and not re.search(r"\b(?:conversations?|chats?|messages?|discuss\w*|talked|we|our|said|told)\b", m.group(1)):
+        return [{"tool": "find_files", "args": {"query": m.group(1)}}]
     return None

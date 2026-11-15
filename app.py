@@ -3582,54 +3582,25 @@ class Memory:
 
 
 
+    # Standing preferences ("I prefer short answers", "call me Sam") apply to every chat; other saved facts only when the
+    # question shares a content word with them. Overlap used to count "the", "what" and "is", so almost every message
+    # carried unrelated memories while a preference was included only by chance (2026-11-15).
+    PREFERENCE=re.compile(r"\b(?:prefer\w*|always|never|don'?t|do not|call me|my name|address me|i like|i dislike|i hate|i love|style|tone|format|language|answers?|replies|reply|respond\w*|explain\w*|units?|metric|currency|vegetarian|vegan|allerg\w*)\b",re.I)
+    STOP=frozenset('a an the is are was were be been am i me my mine you your it its this that these those to of in on at for with and or but not no do does did can could would should will shall may might what which who whom how why when where there here about from by as into than then so if also just very please tell give show make remember'.split())
     def context_fast(self,query,k=4):
-
-
-
         rows=self.store.all_memories()
-
-
-
         if not rows:return ''
-
-
-
-        terms=set(re.findall(r'\w+',query.lower()))
-
-
-
-        scored=[]
-
-
-
+        def words(text):return {w for w in re.findall(r'[a-z0-9]+',str(text).lower()) if len(w)>2 and w not in self.STOP}
+        terms=words(query)
+        standing,related=[],[]
         for _,text,cat,blob in rows:
-
-
-
-            words=set(re.findall(r'\w+',text.lower()))
-
-
-
-            score=len(terms & words)/(len(terms) or 1)
-
-
-
-            scored.append((score,text,cat))
-
-
-
-        scored.sort(reverse=True)
-
-
-
-        return '\n'.join(f'- [{c}] {t}' for score,t,c in scored[:k] if score>0)
-
-
-
-
-
-
-
+            body=re.sub(r'^(?:please\s+)?remember\s+(?:that\s+)?','',str(text),flags=re.I)
+            overlap=len(terms & words(body))
+            if self.PREFERENCE.search(body):standing.append((overlap,body,cat))
+            elif overlap:related.append((overlap,body,cat))
+        related.sort(key=lambda row:-row[0])
+        chosen=standing[:k]+related[:max(0,k-len(standing[:k]))]
+        return '\n'.join(f'- [{c}] {t}' for _,t,c in chosen)
     def relevant(self,query,k=6):
 
 
@@ -8353,6 +8324,10 @@ class ChatWorker(CancelableWorker):
 
 
 
+                # A plain answer unless quotes were asked for (owner 2026-11-15: fragments read as a broken answer).
+                from conversation_memory import history_plain_answer
+                plain=history_plain_answer(raw_user,self.analysis.get('memory_sources',[]))
+                if plain:return calculator_evidence(plain,tool_executions)
                 return calculator_evidence(history_claim_evidence_view(self.analysis.get('memory_sources',[]),workflow.reference,ledger),tool_executions)
 
 

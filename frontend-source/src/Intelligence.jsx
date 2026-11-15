@@ -28,7 +28,8 @@ export function researchSummary(packet){
 // A follow-up request for the comparison-table values no source gave (app-built table, 2026-11-15).
 export function missingValuesPrompt(packet){
   const table=packet?.factTable,missing=table?.missing||[];
-  if(!missing.length||!(table.items||[]).length)return '';
+  // A prose answer has no table, so "table values not found" would refer to nothing (real app 15m).
+  if(table?.placed===false||!missing.length||!(table.items||[]).length)return '';
   const attributes=[...new Set(missing.map(row=>String(row.attribute||'').toLowerCase()).filter(Boolean))];
   if(!attributes.length)return '';
   const items=table.items.filter(item=>missing.some(row=>row.item===item));

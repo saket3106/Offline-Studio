@@ -66,5 +66,71 @@ class HistoryFollowUpTests(unittest.TestCase):
         self.assertFalse(cm.memory_intent('Tell me everything about Offline Studio')['retrieve'])
 
 
+class PlainHistoryAnswerTests(unittest.TestCase):
+    """Scenario E: an unverifiable recap of old chats becomes a plain answer, not a wall of quoted fragments."""
+
+    def source(self, i, text, kind='ASSISTANT_CLAIM_UNVERIFIED', title='Pantry Tracker storage'):
+        return {'id': f'M{i}', 'chatId': i, 'title': title, 'excerpt': text, 'evidenceKind': kind, 'date': '2026-11-01'}
+
+    def test_assistant_explanations_are_not_reported_as_a_decision(self):
+        sources = [self.source(1, 'Pantry Tracker could use SQLite or a JSON file for storage.'),
+                   self.source(2, 'Cats are independent animals.', title='Pets')]
+        answer = cm.history_plain_answer('What did we decide about Pantry Tracker storage?', sources)
+        self.assertTrue(answer.startswith('I couldn’t find a decision about'))
+        self.assertIn('Pantry Tracker storage', answer)
+        self.assertNotIn('Cats', answer)
+
+    def test_quotes_and_change_recaps_keep_their_own_views(self):
+        sources = [self.source(1, 'You chose SQLite.', kind='USER_STATEMENT')]
+        self.assertIsNone(cm.history_plain_answer('Show me the exact messages about Pantry Tracker storage', sources))
+        self.assertIsNone(cm.history_plain_answer('Summarize our Pantry Tracker improvements', sources))
+
+
+class LongTermMemorySelectionTests(unittest.TestCase):
+    """Scenario C: a standing preference reaches every new chat; unrelated saved facts do not ride along."""
+
+    def memory(self, *texts):
+        from app import Memory
+        store = type('Store', (), {'all_memories': lambda self: [(i, text, 'user instruction', None) for i, text in enumerate(texts)]})()
+        return Memory(store)
+
+    def test_a_standing_preference_applies_to_an_unrelated_question(self):
+        memory = self.memory('Remember that I prefer short answers with metric units', 'Remember that my sister Asha lives in Pune')
+        context = memory.context_fast('How far is the Moon?')
+        self.assertIn('I prefer short answers with metric units', context)
+        self.assertNotIn('Asha', context)
+
+    def test_a_fact_comes_back_when_the_question_is_about_it(self):
+        memory = self.memory('Remember that my sister Asha lives in Pune')
+        self.assertIn('Asha lives in Pune', memory.context_fast('What is the weather like where Asha lives?'))
+
+    def test_stop_words_alone_do_not_select_a_memory(self):
+        memory = self.memory('Remember that the car service is on the 5th')
+        self.assertEqual(memory.context_fast('What is the capital of France?'), '')
+
+
+class RoutingRegressionTests(unittest.TestCase):
+    """Real-app scenario battery on Route-20261115n."""
+
+    def test_finding_a_conversation_is_not_a_file_search(self):
+        import pc_control
+        self.assertIsNone(pc_control.quick_command('find the conversation where we discussed the pantry tracker app'))
+        self.assertIsNone(pc_control.quick_command('find the chat about my resume'))
+        self.assertEqual(pc_control.quick_command('find my resume')[0]['tool'], 'find_files')
+
+    def test_a_brief_language_comparison_is_a_short_comparison_not_code(self):
+        from intelligence import response_plan
+        plan = response_plan('Briefly compare Python and JavaScript for a beginner.', {'category': 'coding'})
+        self.assertEqual((plan['kind'], plan['detail']), ('comparison', 'short'))
+        self.assertIn('no code', plan['guidance'])
+        self.assertEqual(response_plan('write a python function to compare two lists', {'category': 'coding'})['kind'], 'code')
+
+    def test_a_greeting_does_not_invite_a_feature_list(self):
+        from intelligence import response_plan
+        plan = response_plan('hi')
+        self.assertEqual(plan['kind'], 'casual')
+        self.assertIn('Do not introduce yourself', plan['guidance'])
+
+
 if __name__ == '__main__':
     unittest.main()

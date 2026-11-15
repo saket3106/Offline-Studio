@@ -18,5 +18,6 @@ describe('Intelligence integration',()=>{
   expect(missingValuesPrompt(packet)).toBe('Search the web and compare Volta EV and Zeta EV: warranty and safety rating.');
   render(<ResearchPanel bridge={bridge()} packet={packet} onPrefill={prefill}/>);expect(screen.getByText('3 table values were not found in the pages read.')).toBeTruthy();
   fireEvent.click(screen.getByRole('button',{name:'Search again for them'}));expect(prefill).toHaveBeenCalledWith('Search the web and compare Volta EV and Zeta EV: warranty and safety rating.');
-  expect(missingValuesPrompt({factTable:{items:['A','B'],missing:[]}})).toBe('');});
+  expect(missingValuesPrompt({factTable:{items:['A','B'],missing:[]}})).toBe('');
+  expect(missingValuesPrompt({factTable:{...packet.factTable,placed:false}})).toBe('');});
 });
