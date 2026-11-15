@@ -4,8 +4,8 @@
 User mission: Offline Studio works smartly and professionally like online AI apps, Codex/Claude Code agents and local
 assistants (Jarvis/Alexa): unlimited local use, Live Voice, PC control, premium minimal UI. In-place install authorized.
 Phase: Project Elevation (owner brief 2026-11-14): professional documents, daily tasks, chat feedback, grounded facts.
-Route-20261115c installed (prior 15b; backup pre-Route-20261115c verified, 654 chats). Data in UserData.
-Next build: --prior Route-20261115c. Launch exe is "Application\Offline Studio.exe" (not llama-server.exe).
+Route-20261115l installed (see STATE). Data in UserData.
+Next build: --prior Route-20261115l. Launch exe is "Application\Offline Studio.exe" (not llama-server.exe).
 15c = a33c11f extractor (tables/JSON-LD/PDF), c3211dc streaming, d7f93d6 + 5554c05 app-built comparison table
 (intelligence_engine page_facts/build_fact_table/fact_table_context/place_fact_table, gap round GAP_SEARCH).
 Real-app runs: battery_u_* = 15b (before), battery_v_* = 15c (after; heldout5 new comparisons, 1b, 4).
@@ -13,16 +13,17 @@ n_ctx_slot = 4096 confirmed in UserData\logs\llama-server.log on 15b (VERIFIED-R
 Owner autonomy rule: "Ask for risky only" (DECISIONS 2026-11-13). Commits carry no Claude attribution.
 
 ## STATE 2026-11-15 (single session, late)
-Installed: Route-20261115j (prior 15i; backup pre-Route-20261115j, 707 chats). Next build: --prior Route-20261115j.
-15j = fb83be8 (tables only when asked; prose comparison otherwise), f8201dd (Edit latest message, editLastMessage slot),
-fb25de0 (theme.css authoritative layer: black/warm paper, clay accent, Sitka serif responses + Sans option,
-two-row composer, greeting mark; Model Status + Local Models merged into Model Manager).
-Committed AFTER 15j, not yet built: b3b1ddc (a run with zero sources no longer blanks the model's table cells).
-Real-app battery_j (set_j.txt) on 15j, hybrid mode, no web search (needs_web only on explicit ask): prose/brief
-answers correct in format but memory facts wrong (iPhone 16 "120Hz", Pixel 9 "6.46-inch", City "turbo 20 Nm",
-Verna "3-star"); table answers all "—" (fixed by b3b1ddc). Edit flow + light theme VERIFIED-REAL on 15j.
-OPEN OWNER DECISION: auto web search for product spec/price comparisons in hybrid mode (tests currently fix
-"search only when asked").
+Installed: Route-20261115l (prior 15k; backup pre-Route-20261115l, 715 chats). Next build: --prior Route-20261115l.
+15k = b3b1ddc (zero-source run keeps the model's table) + b6b83e1 (owner approved: product spec/price comparisons
+auto-search, needs_web -> product_comparison). 15l = 8894501 monochrome interface (owner brief: no colours, dark warm
+neutrals, no logo mark, Inter everywhere, answers at chat text size regular weight, single-line composer that grows for
+long text / newline / attachments, Appearance = Display + Chat rows; Response font, Navigation on startup, Context
+behavior removed). VERIFIED-REAL on 15l: composer 53px -> 127 (long) / 107 (newline) -> 53; answer and user text follow
+Text size; Appearance rows; dark + light screenshots (scratchpad shots/real_l_*). Backend suite 2019 OK.
+battery_k (15k, auto-search) fact-check: detailed + table iPhone 16 vs Pixel 9 correct; Honda/Verna engine + Verna
+5-star correct. OPEN: "briefly compare" answers are not brief (9 aspects) and had errors (iPhone 16 Rs 89,900 - 128GB
+launch was Rs 79,900; a 6.7-inch option = the Plus; Pixel 9 45W charging - it is 27W); City mileage cell mixes the
+27.26 kmpl hybrid with ~17.8 petrol (variant mixing).
 Remaining table issues seen in probes: laptop "Battery life" rarely found; some prices show two listings without labels.
 
 ## NEXT STEP (exact, executable)
