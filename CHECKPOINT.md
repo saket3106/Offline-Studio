@@ -12,6 +12,19 @@ Real-app runs: battery_u_* = 15b (before), battery_v_* = 15c (after; heldout5 ne
 n_ctx_slot = 4096 confirmed in UserData\logs\llama-server.log on 15b (VERIFIED-REAL). Install: after the app exits, wait 8 s more or the exe copy hits WinError 32.
 Owner autonomy rule: "Ask for risky only" (DECISIONS 2026-11-13). Commits carry no Claude attribution.
 
+## STATE 2026-11-15 final (15aa, tool use + speed + Assistant dispatcher)
+Installed: Route-20261115aa (exe e66b0bc4..., backup pre-Route-20261115aa, 887 chats, db ok). Next build: --prior Route-20261115aa.
+Commits 735c5b3 (intelligence.numeric_word_problem/requested_tools; app.py calculator_first + RequiredTools ->
+tool_choice=required with HTTP-400 fallback to auto in integrated_runtime; strip_instruction_echo; festival note wording;
+assistant_agent _run/quick via CapabilityDispatcher + AssistantActionAdapter, Allow binds exact-argument approval),
+88d1c70 (calculator_first also for 'standard' profile; explicit system tool_note on required rounds because bundled
+llama-server does not enforce tool_choice=required). Suite 2099 OK.
+VERIFIED-REAL scen_waa (word_aa.txt = 15 old + 4 regression + 5 new held-out): 24/24 correct; 20/20 word problems made
+exactly one dispatcher calculator call (resultStatus success); 9-13 s each (15y baseline 31-75 s, 15z up to 95 s);
+one self_correction_loop retry (#24 ratio, 38 s). No leak phrases seen. Minor: simple-interest quick-path answer added an
+unasked compound-interest sentence. Open: specialists (image/vision/voice/research/documents) still status-only in the
+registry; Agent still validates/executes on its own (envelope only); performance baseline not measured.
+
 ## STATE 2026-11-15 final (15y, orchestration)
 Installed: Route-20261115y (exe 4018c2bd..., manifest 52e65974...; backup pre-Route-20261115y, 844 chats). Next build: --prior Route-20261115y.
 Owner override 2026-11-15: update the installed app in place instead of a separate release candidate.
