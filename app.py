@@ -16352,7 +16352,9 @@ class App(QMainWindow):
 
 
 
-        if re.search(r'\b(?:capabilit\w*|can you|what can|able to)\b',text,re.I):
+        from tool_registry import is_app_capability_question,capability_context,CAPABILITY_ANSWER
+        app_question=is_app_capability_question(text)
+        if app_question or re.search(r'\b(?:capabilit\w*|what can you|are you able to)\b',text,re.I):
 
 
 
@@ -16369,7 +16371,19 @@ class App(QMainWindow):
 
 
 
-            system+='\nApplication capability configuration (availability, not a guarantee of a successful operation): '+json.dumps(capabilities)
+            if app_question:
+                # Questions about the app itself are answered from the capability registry built from this running
+                # configuration, never from quotes of earlier chats (owner report 2026-11-15).
+                try:
+                    from intelligence_host import host as intelligence_host
+                    web_mode=intelligence_host(self).engine().config.get('intelligence_mode','hybrid')!='offline'
+                except Exception:web_mode=False
+                state={'chat_model_loaded':capabilities['chat_model_loaded'] or bool(active_model),'web_allowed':web_mode,'memory_enabled':capabilities['local_conversation_memory_enabled'],
+                       'image_generation':capabilities['local_image_generation_configured'],'vision':capabilities['local_vision_configured'],'speech_input':capabilities['local_speech_transcription_configured'],
+                       'read_aloud':capabilities['kokoro_read_aloud_configured'],'email_configured':bool(cfg.get('assistant_email'))}
+                system+='\n'+capability_context(state,capabilities['active_chat_model'])+'\n'+CAPABILITY_ANSWER
+            else:
+                system+='\nApplication capability configuration (availability, not a guarantee of a successful operation): '+json.dumps(capabilities)
             system+='\nDescribe both your text-model abilities and the configured Offline Studio workflows. Image generation, vision, transcription and read-aloud are separate local engines available through the app. Do not deny an enabled app workflow merely because it is not a chat tool. Do not claim you invoked it without an operation result. Explain which workspace or control starts it. The per-request model identity above supersedes older model claims in chat history.'
 
 

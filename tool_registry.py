@@ -559,3 +559,103 @@ class ToolRegistry:
             return tool.execute(**normalized)
         except Exception as exc:
             return f"Error executing tool '{name}': {exc}"
+
+
+# ---------------------------------------------------------------------------
+# Application capability registry (owner brief 2026-11-15: "what are this app's capabilities" was answered with
+# fragments of old chats). One record per user-facing feature; status comes from the running configuration and
+# installed files the host passes in, verification from real-app test records, never from chat history.
+# ---------------------------------------------------------------------------
+
+VERIFIED = "verified in real-app testing"
+NOT_FULLY_VERIFIED = "implemented, not fully verified"
+
+# (area, feature, what it does, where it starts, state key or None when always present, verification, limitation)
+CAPABILITY_FEATURES = (
+    ("Chat", "Local chat with the loaded model", "Answers questions, explains, writes and reasons with the local GGUF model; nothing leaves the PC in Strict Offline mode.",
+     "the main chat", "chat_model_loaded", VERIFIED, "Reasoning depth is that of the loaded local model; the chat window holds about 4,096 tokens."),
+    ("Chat", "Writing and studying help", "Essays, emails, summaries, exam-style answers, translations and rewriting.", "the main chat", "chat_model_loaded", VERIFIED, ""),
+    ("Chat", "Code help", "Writes, explains and debugs code with formatted code blocks.", "the main chat", "chat_model_loaded", VERIFIED, ""),
+    ("Chat", "Calculations and dates", "Exact arithmetic, unit and date maths through built-in calculators, with step-by-step thinking for multi-step problems.", "the main chat", None, VERIFIED, ""),
+    ("Chat", "Edit and regenerate answers", "Edit your latest message, regenerate an answer, copy, bookmark or read it aloud.", "the buttons under each message", None, VERIFIED, ""),
+    ("Web research", "Cited web answers", "Searches the web for current facts, prices and news, reads the pages and answers with numbered sources; product comparisons search automatically in Smart Hybrid mode.",
+     "the chat in Smart Hybrid or Web mode (Settings > Internet)", "web_allowed", VERIFIED, "Needs an internet connection; Strict Offline never connects. Facts are only as good as the pages found."),
+    ("Web research", "Comparison tables", "Builds side-by-side comparison tables from the pages it read when you ask for a table.", "ask for a comparison in a table", "web_allowed", VERIFIED, "Some cells stay empty when no page states the figure."),
+    ("Memory", "Memory across chats", "Remembers stable facts and preferences you share, and recalls what was discussed in earlier chats when you ask about them.",
+     "automatic; manage it in Settings > Memory", "memory_enabled", VERIFIED, "Earlier chats are searched only when you ask about them."),
+    ("Documents and knowledge", "Document questions", "Reads attached PDF, Word, Excel, PowerPoint, CSV, HTML and text files and answers from them with citations.",
+     "attach a file with + in the chat", None, NOT_FULLY_VERIFIED, "Very long documents are searched in parts rather than read whole."),
+    ("Documents and knowledge", "Knowledge library", "Indexes folders and saved research so answers can cite your own files.", "Knowledge in the sidebar", None, NOT_FULLY_VERIFIED, ""),
+    ("Documents and knowledge", "Projects", "Groups chats with shared notes and files.", "Projects in the sidebar", None, NOT_FULLY_VERIFIED, ""),
+    ("Images", "Image generation", "Creates images from text locally (FLUX), up to 4K with upscaling.", "Image Studio, or ask in the chat", "image_generation", VERIFIED, "A 4K image takes about a minute on this PC."),
+    ("Images", "Image editing and enhancement", "Edits an image from instructions and upscales or enhances photos.", "Image Studio", "image_generation", NOT_FULLY_VERIFIED, ""),
+    ("Images", "Image understanding", "Describes and answers questions about attached images with the local vision model.", "attach an image in the chat", "vision", NOT_FULLY_VERIFIED, ""),
+    ("Voice", "Voice input", "Dictation and spoken questions with local speech recognition.", "the microphone button", "speech_input", VERIFIED, ""),
+    ("Voice", "Read aloud and Live voice", "Reads answers aloud with a local voice and holds a hands-free spoken conversation.", "the speaker button, or the Live voice button", "read_aloud", VERIFIED, ""),
+    ("PC assistant", "Apps, timers and reminders", "Opens installed apps and games, sets timers and reminders, and switches power or game mode.", "ask in the chat", None, VERIFIED, ""),
+    ("PC assistant", "Messages", "Drafts and sends email from your configured account and opens WhatsApp messages for you to send.", "ask in the chat; set up email in Settings > Email", "email_configured", NOT_FULLY_VERIFIED, "Sending always shows the message for approval first."),
+    ("Agent", "Assistant workspace", "Works on files in a folder you authorize: reads, edits and builds code, runs approved commands and reports what changed.",
+     "Assistant in the sidebar", None, NOT_FULLY_VERIFIED, "Only inside the authorized folder; risky commands ask first; multi-file repairs are less reliable with small models."),
+    ("Models", "Model manager", "Lists local GGUF models, switches the chat model and shows RAM and VRAM use.", "the model menu at the top, or Settings > Models", None, VERIFIED, "No model downloads from inside the app."),
+    ("Privacy and data", "Local storage and backups", "Keeps chats, images and settings on this PC, with scheduled backups and export.", "Settings > Backup & Diagnostics", None, NOT_FULLY_VERIFIED, ""),
+    ("Settings", "Appearance", "Dark, light or system theme, zoom, density, text size and message width.", "Settings > Appearance", None, VERIFIED, ""),
+)
+
+
+def capability_registry(state):
+    """[{area, feature, description, start, status, verification, limitation}] for the running app.
+
+    state maps the keys above to booleans observed by the host (configured files, settings); a feature whose key is
+    False is 'needs setup', never presented as working."""
+    rows = []
+    for area, feature, description, start, key, verification, limitation in CAPABILITY_FEATURES:
+        ready = True if key is None else bool(state.get(key))
+        rows.append({"area": area, "feature": feature, "description": description, "start": start,
+                     "status": "available" if ready else "needs setup", "verification": verification if ready else "not available now",
+                     "limitation": limitation})
+    return rows
+
+
+def capability_context(state, model_name=""):
+    """The registry as compact model context (about 700 tokens) for questions about the application itself."""
+    lines = ["Offline Studio capability registry, read from the running app (authoritative over anything said in earlier "
+             "chats). Active chat model: " + (model_name or "none") + ". Marks: (needs setup) = not configured now; "
+             "(not fully verified) = built but not fully tested."]
+    area, limits = "", []
+    for row in capability_registry(state):
+        if row["area"] != area:
+            area = row["area"]
+            lines.append(area + ":")
+        mark = " (needs setup)" if row["status"] != "available" else " (not fully verified)" if row["verification"] == NOT_FULLY_VERIFIED else ""
+        lines.append(f"- {row['feature']}{mark}: {row['description']} [{row['start']}]")
+        if row["limitation"]:
+            limits.append(row["limitation"])
+    lines.append("Limits: " + " ".join(limits))
+    return "\n".join(lines)
+
+
+CAPABILITY_ANSWER = ("The user is asking what Offline Studio itself can do. Answer from the capability registry above, not from "
+                     "earlier chats: open with one sentence on what Offline Studio is (a private AI app that runs on this PC), "
+                     "then one Markdown heading (###) per area with short bullets naming each feature, what it does and where to "
+                     "start it. Mark a feature that needs setup as such, and end with one short line on the main limits. Never "
+                     "claim a feature the registry does not list, and do not quote earlier conversations. When the user asks about "
+                     "one specific feature, answer just that in 1-3 sentences: if the registry does not list it, say Offline Studio "
+                     "does not have it and name the closest feature it does have.")
+
+_APP_SUBJECT = r"(?:offline\s*studio|offline\s*gpt|this (?:app|application|software|program|tool)|the (?:app|application)|your(?:self)?)"
+APP_CAPABILITY_QUESTION = re.compile(
+    r"\b(?:capabilit\w*|features?|functionalit\w*|abilities)\b.{0,60}\b" + _APP_SUBJECT + r"\b|"
+    r"\b" + _APP_SUBJECT + r"\b.{0,40}\b(?:capabilit\w*|features|functionalit\w*|abilities)\b|"
+    r"\bwhat (?:all |else |exactly )?(?:can|could) (?:you|this app|this application|offline\s*studio|it) do\b|"
+    r"\b(?:what are|list) (?:all )?(?:of )?your (?:capabilit\w*|features|abilities|skills|functions)\b|"
+    r"\bwhat (?:are|is) (?:you|offline\s*studio|this app) (?:capable of|able to do|good at)\b|"
+    r"\bwhat does (?:offline\s*studio|this app|this application) do\b|"
+    r"\b(?:does|can|could|will) (?:offline\s*studio|offline\s*gpt|this app|this application|the app) [a-z]+\b|"
+    r"\bis there (?:a|an|any) \w+(?: \w+)? (?:feature|option|setting|mode) in (?:offline\s*studio|this app|the app)\b|"
+    r"\b(?:tell me|explain) (?:everything )?about (?:offline\s*studio|this app|this application)\b", re.I)
+
+
+def is_app_capability_question(text):
+    """True for questions about what this application can do ("what are this offline studio app capabilities"),
+    not for requests that merely start with "can you"."""
+    return bool(APP_CAPABILITY_QUESTION.search(str(text or "")))

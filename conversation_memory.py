@@ -61,10 +61,16 @@ def memory_intent(text,recent=()):
     explicit=explicit or bool(re.search(r'\b(?:what|which|everything|summarize|summary|chronological)\b.{0,100}\b(?:we|our)\b.{0,60}\b(?:done|develop|improv|fix|decid|discuss|work)',value))
     explicit=explicit or bool(re.search(r'\b(?:earliest|previous|available|past|our|all)\b.{0,50}\b(?:conversations?|chats?)\b',value)) or bool(re.search(r'\b(?:conversations?|chats?)\b.{0,80}\b(?:chronolog\w*|timeline|history)\b',value))
     explicit=explicit or bool(re.search(r'\b(?:what|which|summarize|find)\b.{0,100}\b(?:this|current|our) project\b',value)) or bool(re.search(r'\b(?:we|our)\b.{0,60}\b(?:performed|benchmarks?|measured|chose|selected|changed)\b',value))
+    # "Find the conversation where we discussed X", "which chat did we talk about Y in"
+    explicit=explicit or bool(re.search(r'\b(?:find|show|open|locate|which|what)\b.{0,30}\b(?:conversations?|chats?)\b.{0,60}\b(?:we|i|you)\b.{0,30}\b(?:discuss\w*|talk\w*|decid\w*|mention\w*|ask\w*|said|wrote)\b',value))
     follow=bool(re.search(r'\b(?:it|that|this|they|those|what did we try|did that)\b',value)) and len(value)<160
     previous_users=[str(m.get('content','')) for m in recent if m.get('role')=='user'][-3:]
     last_user=' '.join(previous_users)
-    explicit=explicit or (follow and bool(re.search(r'\b(?:previous|history|earlier|we|our|tested|bottleneck)\b',last_user,re.I)))
+    # A pronoun continues a history search only when the previous request was itself one. "we" or "our" anywhere in an
+    # earlier message made "what are this offline studio app capabilities" a history search (owner report 2026-11-15:
+    # the answer was ten quoted fragments of old chats instead of a capabilities overview).
+    previous_was_history=bool(previous_users) and bool(memory_intent(previous_users[-1]).get('retrieve'))
+    explicit=explicit or (follow and previous_was_history)
     timeline=explicit and bool(re.search(r'\b(?:chronolog\w*|timeline|recap|overview|earliest|beginning|entire|everything|all previous|all.*conversations|timings.*changed)',value))
     query=text
     anaphoric=bool(re.match(r'^(?:and\s+)?(?:which of (?:those|these)|which (?:solution|approach) was faster|what was the previous result|compare the first (?:test|result) with the latest|continue (?:the )?(?:task|work) (?:that was )?left unfinished|what (?:did|have) we (?:try|do)|did (?:it|that|this|they)|was (?:it|that)|how (?:did|does) (?:it|that)|what (?:about|happened)|why (?:did|was) (?:it|that))\b',value))
@@ -88,7 +94,8 @@ def memory_intent(text,recent=()):
     # past chat loaded 3.2k tokens of other chats' evidence (5.2 s first token, real app 2026-11-13). Plural or
     # past-time wording ("our chats", "our previous conversation", "last week") still searches history.
     past=r'\b(?:previous\w*|earlier|past|prior|old\w*|other|all|histor\w*|remember|recall|yesterday|before|ago|last (?:time|week|month|year|night|session))\b'
-    if not current_only and re.search(r'\b(?:our|the) (?:chat|conversation)\b(?!s)',value) and not re.search(past,value):
+    finding=bool(re.search(r'\b(?:find|show|open|locate|which)\b.{0,30}\b(?:chat|conversation)\b\s*(?:where|in which|when|that|about)\b',value))
+    if not current_only and not finding and re.search(r'\b(?:our|the) (?:chat|conversation)\b(?!s)',value) and not re.search(past,value):
         current_only=True;explicit=False;timeline=False
     generative=bool(re.match(r'^(?:please\s+)?(?:write|design|create|generate|implement|debug|refactor)\b',value) or re.search(r'\band\s+(?:then\s+)?(?:write|design|create|generate|implement|debug|refactor)\b',value))
     overview=explicit and not timeline and not generative and bool(re.search(r'\b(?:summarize|summary|overview|recap)\b',value)) and bool(re.search(r'\b(?:improvements?|development|changes|work)\b',value))
