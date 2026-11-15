@@ -1866,54 +1866,10 @@ def _local_tool_schemas(allowed_tools=None):
 
 
 
-        from tool_registry import ToolRegistry
-
-
-
-        _CACHED_LOCAL_TOOL_SCHEMAS = [
-
-
-
-            {
-
-
-
-                "type": "function",
-
-
-
-                "function": {
-
-
-
-                    "name": item["name"],
-
-
-
-                    "description": item["description"],
-
-
-
-                    "parameters": item["parameters"],
-
-
-
-                },
-
-
-
-            }
-
-
-
-            for item in ToolRegistry().describe_tools()
-
-
-
-        ]
-
-
-
+        from tool_registry import CapabilityRegistry, ToolRegistry
+        # One contract: the schemas the model sees come from the unified capability registry.
+        _CACHED_LOCAL_TOOL_SCHEMAS = CapabilityRegistry.build(
+            ToolRegistry(), agent=False, assistant=False, specialists=False).model_tool_schemas("chat")
     if allowed_tools is None:
 
 

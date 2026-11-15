@@ -662,3 +662,579 @@ def is_app_capability_question(text):
     """True for questions about what this application can do ("what are this offline studio app capabilities"),
     not for requests that merely start with "can you"."""
     return bool(APP_CAPABILITY_QUESTION.search(str(text or "")))
+
+
+# ---------------------------------------------------------------------------
+# Unified capability registry and shared dispatcher (orchestration brief 2026-11-15).
+#
+# One host-owned description of every capability the app has, built from the three existing catalogs instead of a
+# fourth list: chat tools (ToolRegistry above), Agent Mode tools (agent_mcp.capability_catalog) and Assistant actions
+# (pc_control.PCControl tools + assistant_agent.ASSISTANT_TOOLS), plus specialist pipelines that run through their own
+# workers (image, vision, voice, research, documents). The model only sees a request-specific catalog that passed
+# availability and policy checks, and every call it makes is validated against that exact catalog, authorized,
+# executed through the capability's existing implementation and returned as one result envelope.
+# ---------------------------------------------------------------------------
+
+import dataclasses as _dataclasses
+import hashlib as _hashlib
+import threading as _threading
+import time as _time
+import uuid as _uuid
+
+RESULT_STATUSES = ("success", "partial", "approval_required", "denied", "unavailable", "invalid_arguments", "timeout",
+                   "cancelled", "failed", "verification_failed")
+PERMISSIONS = ("none", "read", "mutate", "execute", "external")  # none = pure computation on the given arguments
+RISKS = ("low", "medium", "high")
+MODES = ("chat", "agent", "assistant", "specialist")
+APPROVALS = ("none", "user_request", "exact_arguments")
+_CAPABILITY_ID = re.compile(r"^(?:chat|agent|assistant|specialist)\.[a-z][a-z0-9_]*$")
+
+
+@_dataclasses.dataclass(frozen=True)
+class CapabilitySpec:
+    id: str                      # "chat.calculator", "agent.read_local_file", "assistant.open_app", "specialist.image_generation"
+    name: str                    # the name the mode's protocol uses ("calculator", "read_local_file")
+    mode: str                    # which execution host runs it
+    category: str
+    description: str
+    input_schema: dict
+    backend: str                 # the existing implementation that does the work
+    permission: str = "read"
+    risk: str = "low"
+    approval: str = "none"       # user_request: runs only when the user's request asked for it; exact_arguments: per-call approval
+    output_schema: dict = _dataclasses.field(default_factory=lambda: {"type": "string"})
+    resource: str = "low; CPU only"
+    timeout_seconds: float = 5.0
+    cancellable: bool = True
+    thread_safe: bool = False    # may run on a worker thread so a deadline can return control to the model
+    requires: str | None = None  # availability key the host fills from the running configuration
+    chat_discoverable: bool = False
+    verification: str = "result returned by the implementation"
+    limitation: str = ""
+
+
+def spec_problems(spec):
+    """Metadata contract for one capability; [] when valid."""
+    problems = []
+    if not _CAPABILITY_ID.match(spec.id or ""):
+        problems.append("id must look like '<mode>.<snake_name>'")
+    elif spec.id.split(".", 1)[0] != spec.mode:
+        problems.append("id prefix must equal mode")
+    if spec.mode not in MODES:
+        problems.append("unknown mode")
+    if not spec.name or not spec.category or len(spec.description or "") < 10 or not spec.backend:
+        problems.append("name, category, backend and a description are required")
+    schema = spec.input_schema
+    if not isinstance(schema, dict) or schema.get("type") != "object" or not isinstance(schema.get("properties", {}), dict):
+        problems.append("input schema must be an object schema")
+    elif not set(schema.get("required", [])) <= set(schema.get("properties", {})):
+        problems.append("required fields must be declared properties")
+    if spec.permission not in PERMISSIONS:
+        problems.append("unknown permission")
+    if spec.risk not in RISKS:
+        problems.append("unknown risk")
+    if spec.approval not in APPROVALS:
+        problems.append("unknown approval")
+    if not 0 < float(spec.timeout_seconds) <= 900:
+        problems.append("timeout must be within (0, 900] seconds")
+    if spec.permission in ("mutate", "execute", "external") and spec.approval == "none":
+        problems.append("a mutating, executing or external capability needs an approval rule")
+    if spec.chat_discoverable and (spec.mode != "chat" or spec.permission in ("execute", "external")):
+        problems.append("only chat-mode capabilities without code execution or external effects can be offered to chat")
+    return problems
+
+
+_CHAT_PROFILE = {
+    # name: (category, permission, backend, timeout, thread_safe, requires)
+    "calculator": ("computation", "none", "math_engine.safe_eval_expression", 5, True, None),
+    "datetime": ("computation", "none", "local clock", 5, True, None),
+    "system_info": ("system", "read", "platform and GPU queries", 15, True, None),
+    "file_search": ("files", "read", "FileSearchTool (allowed root only, traversal-protected)", 15, True, None),
+    "python_runner": ("computation", "none", "code_engine.SafeCodeRunner (syntax check; execution disabled)", 10, True, None),
+    "memory_search": ("memory", "read", "conversation_memory.ConversationMemory.search", 30, False, "memory_search"),
+    "document_search": ("documents", "read", "workspace document index (rag)", 30, False, "workspace"),
+    "reminder_create": ("assistant", "mutate", "ConversationMemory.reminder (local notification record)", 5, False, "reminder_allowed"),
+}
+
+
+def _chat_spec(item):
+    name = item["name"]
+    category, permission, backend, timeout, thread_safe, requires = _CHAT_PROFILE.get(
+        name, ("tool", "read", "ToolRegistry", 5, False, None))
+    return CapabilitySpec(
+        id="chat." + name, name=name, mode="chat", category=category, description=item["description"],
+        input_schema=item["parameters"], backend=backend, permission=permission,
+        approval="user_request" if permission == "mutate" else "none", timeout_seconds=timeout,
+        thread_safe=thread_safe, requires=requires, chat_discoverable=True,
+        limitation="Python source is syntax-checked, never executed" if name == "python_runner" else "")
+
+
+def _agent_category(name):
+    if name in {"inspect_image", "search_images"}:
+        return "vision"
+    if name in {"extract_pdf_text", "read_docx", "inspect_csv", "read_attachment"}:
+        return "documents"
+    if "research" in name or "knowledge" in name:
+        return "research"
+    if "database" in name:
+        return "data"
+    if "code" in name or "python" in name or name == "run_command":
+        return "code"
+    if "file" in name or "workspace" in name or "directory" in name:
+        return "files"
+    return "agent"
+
+
+def _agent_specs():
+    try:
+        import agent_mcp as am
+    except Exception:  # Agent Mode dependencies missing: its tools are simply not registered
+        return []
+    specs = []
+    for name, entry in am.capability_catalog({"visionAvailable": True}).items():
+        execute = name in am.EXECUTION_TOOLS or name == "run_command"
+        write = name in am.WRITE_TOOLS or name == "save_research"
+        external = name == "research_web"
+        permission = "execute" if execute else "mutate" if write else "external" if external else "read"
+        fields = am.TOOL_FIELDS.get(name) or {}
+        description = (name.replace("_", " ").capitalize() + " (Agent Mode). Arguments: "
+                       + (", ".join(f"{k} ({v})" for k, v in fields.items()) or "none") + ".")
+        specs.append(CapabilitySpec(
+            id="agent." + name, name=name, mode="agent", category=_agent_category(name), description=description,
+            input_schema=entry["inputSchema"], output_schema=entry["outputSchema"],
+            backend=("agent host specialist" if name in am.HOST_TOOLS else "agent_mcp.WorkspaceTools") + " via AgentTask loop",
+            permission=permission, risk="high" if execute else "medium" if write or external else "low",
+            approval="exact_arguments" if name in am.APPROVAL_TOOLS or execute
+            else "user_request" if permission != "read" else "none",
+            timeout_seconds=600 if execute else 90, resource=str(entry.get("resourceClass") or "low"),
+            requires="vision" if _agent_category(name) == "vision" else "agent_workspace",
+            verification="agent completion checks; source identity (sha256) where the tool returns one",
+            limitation="Runs with your Windows account permissions; NOT a security sandbox." if execute else ""))
+    return specs
+
+
+def _assistant_specs(control=None):
+    try:
+        import pc_control
+        from assistant_agent import ASSISTANT_TOOLS
+        control = control or pc_control.PCControl()
+    except Exception:
+        return []
+    entries = [(t.name, t.risk, t.summary, t.params) for t in control.tools.values()]
+    entries += [("power_mode", ASSISTANT_TOOLS["power_mode"], "Switch the Windows power plan", {"mode": "gaming | normal | saver"}),
+                ("email", ASSISTANT_TOOLS["email"], "Write an email (opens a draft to review)", {"request": "what to write and to whom"})]
+    specs = []
+    for name, risk, summary, params in entries:
+        confirm = risk != "low"
+        reads = not confirm and bool(re.match(r"(?:read|list|find|get|check)_", str(name)))
+        specs.append(CapabilitySpec(
+            id="assistant." + re.sub(r"[^a-z0-9_]", "_", str(name).lower()), name=name, mode="assistant",
+            category="pc control",
+            description=summary if len(summary) >= 10 else summary + " (PC assistant action)",
+            input_schema={"type": "object", "properties": {k: {"type": "string", "description": str(v)} for k, v in (params or {}).items()},
+                          "additionalProperties": False},
+            output_schema={"type": "object"}, backend="pc_control.PCControl" if name in control.tools else "assistant_agent host",
+            permission="external" if confirm else "read" if reads else "mutate", risk="medium" if confirm else "low",
+            approval="exact_arguments" if confirm else "none" if reads else "user_request", timeout_seconds=30,
+            verification="action result reported by Windows; external effects are not independently verified"))
+    return specs
+
+
+# Specialist pipelines keep their own workers, resource leases and UI. They are registered so discovery, status and the
+# capability answer come from one place; the dispatcher refuses them truthfully instead of pretending to run them.
+SPECIALIST_SPECS = (
+    CapabilitySpec("specialist.image_generation", "image_generation", "specialist", "images",
+                   "Create or edit an image from text with the local FLUX pipeline.",
+                   {"type": "object", "properties": {"prompt": {"type": "string"}}, "required": ["prompt"]},
+                   "image_pipeline (stable-diffusion.cpp FLUX.2 Klein) via image worker", permission="mutate",
+                   approval="user_request", resource="GPU; exclusive lease (chat model handed off)", timeout_seconds=900,
+                   requires="image_generation", verification="output file exists with final dimensions"),
+    CapabilitySpec("specialist.vision", "vision", "specialist", "vision",
+                   "Answer questions about an attached image with the local vision model and projector.",
+                   {"type": "object", "properties": {"question": {"type": "string"}}},
+                   "integrated_runtime vision completion", resource="GPU; vision model + projector lease",
+                   timeout_seconds=300, requires="vision", limitation="Needs a compatible vision model and projector pair."),
+    CapabilitySpec("specialist.voice", "voice", "specialist", "voice",
+                   "Speech input (Whisper) and spoken replies (Kokoro), including Live voice conversation.",
+                   {"type": "object", "properties": {}}, "live_voice / voice_runtime", resource="microphone + CPU/GPU",
+                   timeout_seconds=120, requires="speech_input"),
+    CapabilitySpec("specialist.web_research", "web_research", "specialist", "research",
+                   "Search the web, read pages and answer with numbered sources.",
+                   {"type": "object", "properties": {"query": {"type": "string"}}, "required": ["query"]},
+                   "intelligence_engine.IntelligenceEngine.research + research_network", permission="external",
+                   approval="user_request", resource="network; bounded pages", timeout_seconds=180,
+                   requires="web_allowed", verification="citations validated against fetched sources"),
+    CapabilitySpec("specialist.document_reading", "document_reading", "specialist", "documents",
+                   "Read attached PDF, Word, Excel, PowerPoint, CSV, HTML and text files and answer from them.",
+                   {"type": "object", "properties": {"path": {"type": "string"}}},
+                   "document_tools + rag_engine (BM25 retrieval)", timeout_seconds=120,
+                   limitation="Lexical (BM25) retrieval; long documents are searched in parts."),
+)
+
+
+@_dataclasses.dataclass
+class Discovery:
+    exposed: list
+    excluded: dict
+
+    @property
+    def names(self):
+        return [spec.name for spec in self.exposed]
+
+    @property
+    def ids(self):
+        return frozenset(spec.id for spec in self.exposed)
+
+
+class CapabilityRegistry:
+    """Authoritative capability metadata; adapters connect an id to its existing implementation."""
+
+    def __init__(self, specs, adapters=None):
+        self._specs = {}
+        for spec in specs:
+            problems = spec_problems(spec)
+            if problems:
+                raise ValueError(f"Invalid capability {spec.id!r}: " + "; ".join(problems))
+            if spec.id in self._specs:
+                raise ValueError(f"Duplicate capability {spec.id!r}")
+            self._specs[spec.id] = spec
+        self._adapters = {}
+        for capability_id, adapter in (adapters or {}).items():
+            self.attach(capability_id, adapter)
+
+    @classmethod
+    def build(cls, chat_registry=None, agent=True, assistant=True, specialists=True, assistant_control=None):
+        chat_registry = chat_registry or ToolRegistry()
+        specs = [_chat_spec(item) for item in chat_registry.describe_tools()]
+        chat_adapter = ChatToolAdapter(chat_registry)
+        adapters = {spec.id: chat_adapter for spec in specs}
+        if agent:
+            specs += _agent_specs()
+        if assistant:
+            specs += _assistant_specs(assistant_control)
+        if specialists:
+            specs += list(SPECIALIST_SPECS)
+        return cls(specs, adapters)
+
+    def specs(self, mode=None):
+        return [spec for spec in self._specs.values() if mode is None or spec.mode == mode]
+
+    def get(self, capability_id):
+        return self._specs.get(capability_id)
+
+    def find(self, mode, name):
+        return self._specs.get(f"{mode}." + str(name or ""))
+
+    def adapter(self, capability_id):
+        return self._adapters.get(capability_id)
+
+    def attach(self, capability_id, adapter):
+        if capability_id not in self._specs:
+            raise KeyError(capability_id)
+        if self._specs[capability_id].mode == "specialist":
+            raise ValueError("specialist pipelines run in their own workflow")
+        self._adapters[capability_id] = adapter
+
+    @staticmethod
+    def availability(spec, state):
+        if spec.requires and not (state or {}).get(spec.requires):
+            return False, f"unavailable: {spec.requires.replace('_', ' ')} is not ready in this session"
+        return True, ""
+
+    def discover(self, mode, state=None, wanted=None, structured_tools=True):
+        """Policy-filtered, request-specific catalog for one execution host.
+
+        wanted: names the request needs (from routing), or None for every discoverable capability of the mode.
+        Returns the specs the model may see and, for every other capability of the mode, why it was left out."""
+        exposed, excluded = [], {}
+        wanted = None if wanted is None else set(wanted)
+        for spec in self.specs(mode):
+            ok, reason = self.availability(spec, state)
+            if wanted is not None and spec.name not in wanted:
+                excluded[spec.id] = "not relevant to this request"
+            elif mode == "chat" and not spec.chat_discoverable:
+                excluded[spec.id] = "not offered to ordinary chat"
+            elif not ok:
+                excluded[spec.id] = reason
+            elif not structured_tools:
+                excluded[spec.id] = "the active model cannot make structured tool calls"
+            elif spec.id not in self._adapters:
+                excluded[spec.id] = "runs in its own workflow, not as a model tool call"
+            else:
+                exposed.append(spec)
+        return Discovery(exposed, excluded)
+
+    def model_tool_schemas(self, mode="chat", names=None):
+        """OpenAI-style function schemas for the model, from the registry (the runtime advertises exactly these)."""
+        names = None if names is None else set(names)
+        return [{"type": "function", "function": {"name": spec.name, "description": spec.description,
+                                                  "parameters": spec.input_schema}}
+                for spec in self.specs(mode) if (names is None or spec.name in names) and spec.id in self._adapters]
+
+    def summary(self, state=None):
+        """Status rows for the capability answer / UI: what exists, how it runs and whether it is ready now."""
+        rows = []
+        for spec in self._specs.values():
+            ok, reason = self.availability(spec, state)
+            rows.append({"id": spec.id, "category": spec.category, "permission": spec.permission, "risk": spec.risk,
+                         "approval": spec.approval, "model_callable": spec.id in self._adapters,
+                         "available": ok, "reason": reason, "limitation": spec.limitation})
+        return rows
+
+
+def envelope(capability_id, status, content="", *, execution_id=None, structured=None, artifacts=(), sources=(),
+             warnings=(), error=None, verification=None, duration_ms=None):
+    """The one result shape every dispatched capability returns. Failures stay failures."""
+    if status not in RESULT_STATUSES:
+        raise ValueError("unknown result status " + repr(status))
+    if status not in ("success", "partial") and error is None:
+        error = {"code": status.upper(), "message": str(content or status)}
+    return {"execution_id": execution_id or _uuid.uuid4().hex, "capability_id": capability_id, "status": status,
+            "content": str(content or ""), "structured_data": dict(structured or {}), "artifacts": list(artifacts),
+            "sources": list(sources), "warnings": list(warnings), "error": error,
+            "verification": dict(verification or {}), "duration_ms": duration_ms}
+
+
+def model_content(result):
+    """What the model reads back: the tool output, or an explicit 'Error: ...' line for anything but success/partial."""
+    if result["status"] in ("success", "partial"):
+        return result["content"]
+    message = result["content"] or (result.get("error") or {}).get("message") or result["status"]
+    return message if str(message).startswith("Error") else "Error: " + str(message)
+
+
+def legacy_status(result):
+    """The 'succeeded'/'failed' value existing metrics, UI and validators read."""
+    return "succeeded" if result["status"] in ("success", "partial") else "failed"
+
+
+class ChatToolAdapter:
+    """Wraps the existing chat ToolRegistry: same validation, normalization and tool code."""
+
+    _UNAVAILABLE = re.compile(r"\b(?:unavailable|not available|no authorized)\b", re.I)
+    _DENIED = re.compile(r"\bnot authorized\b", re.I)
+    _INVALID = re.compile(r"^Error: (?:Missing required|Unexpected tool argument|Argument '|Tool arguments must|Invalid)", re.I)
+
+    def __init__(self, registry):
+        self.registry = registry
+
+    def validate(self, spec, arguments):
+        error = self.registry.validate_tool_call(spec.name, arguments)
+        if error:
+            return None, error
+        return self.registry.normalize_arguments(spec.name, arguments), None
+
+    def execute(self, spec, arguments, context):
+        return self.registry.execute_tool_call(spec.name, arguments)
+
+    def normalize(self, spec, raw):
+        text = str(raw)
+        if text.startswith("Error"):
+            status = ("invalid_arguments" if self._INVALID.match(text) else "denied" if self._DENIED.search(text)
+                      else "unavailable" if self._UNAVAILABLE.search(text) else "failed")
+            return {"status": status, "content": text, "error": {"code": status.upper(), "message": text}}
+        structured, sources, status = {}, [], "success"
+        if spec.name in ("memory_search", "document_search"):
+            try:
+                parsed = json.loads(text)
+                structured = parsed if isinstance(parsed, dict) else {"items": parsed}
+            except ValueError:
+                structured = {}
+            for item in structured.get("sources") or structured.get("matches") or structured.get("results") or []:
+                if isinstance(item, dict):
+                    sources.append({k: item[k] for k in ("id", "date", "evidenceKind", "source", "page", "path", "title") if k in item})
+            if structured.get("coverageComplete") is False:
+                status = "partial"
+        return {"status": status, "content": text, "structured": structured, "sources": sources,
+                "warnings": ["coverage incomplete: more matching records exist"] if status == "partial" else []}
+
+
+class AgentToolAdapter:
+    """Agent Mode tools: the existing agent_mcp contract validation; execution delegates to the caller's
+    WorkspaceTools/host (the AgentTask loop keeps its approvals, journal and completion checks)."""
+
+    def __init__(self, call):
+        self.call = call
+
+    def validate(self, spec, arguments):
+        import agent_mcp as am
+        try:
+            return am.validate_arguments(spec.name, arguments), None
+        except am.ToolContractError as exc:
+            return None, f"Error: {getattr(exc, 'detail', exc)}"
+        except (TypeError, ValueError) as exc:
+            return None, f"Error: {exc}"
+
+    def execute(self, spec, arguments, context):
+        return self.call(spec.name, arguments)
+
+    def normalize(self, spec, raw):
+        data = raw if isinstance(raw, dict) else {"result": raw}
+        failed = bool(data.get("error")) or data.get("ok") is False
+        return {"status": "failed" if failed else "success", "content": json.dumps(data, ensure_ascii=False, default=str)[:12000],
+                "structured": data,
+                "error": {"code": "BACKEND_FAILURE", "message": str(data.get("error") or "failed")} if failed else None,
+                "artifacts": [data[k] for k in ("path", "destination") if isinstance(data.get(k), str)]}
+
+
+class AssistantActionAdapter:
+    """Assistant actions through PCControl; 'confirm' tools need exact-argument approval before they run."""
+
+    def __init__(self, control):
+        self.control = control
+
+    def validate(self, spec, arguments):
+        if not isinstance(arguments, dict) or any(not isinstance(v, (str, int, float)) or isinstance(v, bool)
+                                                  for v in arguments.values()):
+            return None, "Error: Action arguments must be simple values."
+        unknown = set(arguments) - set(spec.input_schema.get("properties", {}))
+        if unknown:
+            return None, "Error: Unexpected action argument: " + ", ".join(sorted(unknown))
+        return dict(arguments), None
+
+    def execute(self, spec, arguments, context):
+        return self.control.run(spec.name, arguments)
+
+    def normalize(self, spec, raw):
+        data = raw if isinstance(raw, dict) else {"message": str(raw)}
+        ok = data.get("ok", True) is not False
+        return {"status": "success" if ok else "failed", "content": str(data.get("message") or ""), "structured": data,
+                "error": None if ok else {"code": "BACKEND_FAILURE", "message": str(data.get("message") or "failed")}}
+
+
+def argument_digest(capability_id, arguments):
+    return _hashlib.sha256(json.dumps({"id": capability_id, "arguments": arguments}, sort_keys=True,
+                                      ensure_ascii=False, default=str).encode()).hexdigest()
+
+
+@_dataclasses.dataclass
+class ExecutionContext:
+    """Per-turn execution state the host owns; the model never sets any of it."""
+    mode: str
+    catalog: frozenset                       # capability ids exposed to the model for this request
+    state: dict = _dataclasses.field(default_factory=dict)
+    turn_id: str = ""
+    cancel: object = None                    # threading.Event-like
+    deadline: float | None = None            # time.monotonic() value for the whole workflow
+    user_requested: frozenset = frozenset()  # capability ids the user's own request asked for (user_request approval)
+    approvals: dict = _dataclasses.field(default_factory=dict)  # argument digest -> expiry (monotonic)
+    trace: list = _dataclasses.field(default_factory=list)
+
+    def approve(self, capability_id, arguments, seconds=90, clock=_time.monotonic):
+        """Host-side approval of one exact call (from the UI's confirmation, never from model output)."""
+        self.approvals[argument_digest(capability_id, arguments)] = clock() + max(1, min(300, seconds))
+
+
+class PermissionBroker:
+    """Shared policy decision in front of every capability. Subsystem guards (workspace paths, agent approval tickets,
+    PCControl validation, research URL policy) still run inside each implementation."""
+
+    def __init__(self, clock=_time.monotonic):
+        self.clock = clock
+
+    def decide(self, spec, arguments, context):
+        if context.mode == "chat" and spec.permission in ("execute", "external"):
+            return "denied", "Code execution and external actions are not available to ordinary chat."
+        if spec.mode != context.mode:
+            return "denied", f"{spec.id} belongs to {spec.mode} mode."
+        if spec.approval == "user_request" and spec.id not in context.user_requested and spec.requires is None:
+            return "approval_required", "This action runs only when you ask for it."
+        if spec.approval == "exact_arguments":
+            digest = argument_digest(spec.id, arguments)
+            expiry = context.approvals.get(digest)
+            if expiry is None:
+                return "approval_required", "Waiting for your approval of this exact action."
+            context.approvals.pop(digest, None)  # one use
+            if self.clock() > expiry:
+                return "approval_required", "The earlier approval expired; approve the action again."
+        return "allow", ""
+
+
+class CapabilityDispatcher:
+    """The one validated execution boundary: catalog -> availability -> cancel/deadline -> validate -> authorize ->
+    execute -> normalize -> trace."""
+
+    def __init__(self, registry, broker=None, clock=_time.monotonic):
+        self.registry = registry
+        self.broker = broker or PermissionBroker(clock)
+        self.clock = clock
+
+    def execute(self, name, arguments, context, capability_id=None):
+        spec = self.registry.get(capability_id) if capability_id else self.registry.find(context.mode, name)
+        cid = spec.id if spec else f"{context.mode}.{name}"
+        started = self.clock()
+        result = self._run(spec, cid, arguments, context, started)
+        result["duration_ms"] = round((self.clock() - started) * 1000, 2)
+        args = arguments if isinstance(arguments, dict) else {}
+        context.trace.append({"execution_id": result["execution_id"], "turn_id": context.turn_id, "capability_id": cid,
+                              "mode": context.mode, "status": result["status"], "duration_ms": result["duration_ms"],
+                              "argument_keys": sorted(map(str, args)),  # values stay out of the trace (privacy)
+                              "error_code": (result.get("error") or {}).get("code")})
+        return result
+
+    def _run(self, spec, cid, arguments, context, started):
+        if spec is None:
+            return envelope(cid, "invalid_arguments", f"Error: Tool '{cid.split('.', 1)[-1]}' is not recognized or permitted.",
+                            error={"code": "UNKNOWN_CAPABILITY", "message": "not registered"})
+        if spec.mode != context.mode:
+            return envelope(cid, "denied", f"Error: {spec.id} belongs to {spec.mode} mode, not {context.mode}.",
+                            error={"code": "WRONG_MODE", "message": "capability belongs to another execution host"})
+        if spec.id not in context.catalog:
+            return envelope(cid, "denied", f"Error: Tool '{spec.name}' was not offered for this request.",
+                            error={"code": "NOT_IN_CATALOG", "message": "not offered for this request"})
+        ok, reason = self.registry.availability(spec, context.state)
+        if not ok:
+            return envelope(cid, "unavailable", "Error: " + reason)
+        adapter = self.registry.adapter(spec.id)
+        if adapter is None:
+            return envelope(cid, "unavailable", f"Error: {spec.name} runs in its own workflow, not as a tool call.")
+        if context.cancel is not None and context.cancel.is_set():
+            return envelope(cid, "cancelled", "Error: Cancelled before execution.")
+        remaining = None if context.deadline is None else context.deadline - started
+        if remaining is not None and remaining <= 0:
+            return envelope(cid, "timeout", "Error: The tool budget for this request is used up.")
+        normalized, invalid = adapter.validate(spec, arguments)
+        if invalid:
+            return envelope(cid, "invalid_arguments", invalid, error={"code": "INVALID_ARGUMENTS", "message": invalid})
+        decision, why = self.broker.decide(spec, normalized, context)
+        if decision != "allow":
+            return envelope(cid, decision, "Error: " + why,
+                            structured={"argument_digest": argument_digest(spec.id, normalized)}
+                            if decision == "approval_required" else None)
+        limit = spec.timeout_seconds if remaining is None else min(spec.timeout_seconds, remaining)
+        try:
+            raw, timed_out = self._call(adapter, spec, normalized, context, limit)
+        except Exception as exc:  # the implementation raised: a failure, never a success-looking string
+            return envelope(cid, "failed", f"Error executing tool '{spec.name}': {exc}",
+                            error={"code": "BACKEND_FAILURE", "message": f"{type(exc).__name__}: {exc}"})
+        if timed_out:
+            return envelope(cid, "timeout", f"Error: {spec.name} did not finish within {limit:.0f} s.")
+        if context.cancel is not None and context.cancel.is_set():
+            return envelope(cid, "cancelled", "Error: Cancelled while the tool was running; its result was discarded.")
+        shaped = adapter.normalize(spec, raw)
+        return envelope(cid, shaped["status"], shaped.get("content", ""), structured=shaped.get("structured"),
+                        artifacts=shaped.get("artifacts") or (), sources=shaped.get("sources") or (),
+                        warnings=shaped.get("warnings") or (), error=shaped.get("error"),
+                        verification={"method": spec.verification})
+
+    @staticmethod
+    def _call(adapter, spec, arguments, context, limit):
+        if not spec.thread_safe:
+            # Database-backed and mutating tools run on the calling thread (shared SQLite connection, no abandoned
+            # writes); the deadline is checked before they start and the duration is recorded.
+            return adapter.execute(spec, arguments, context), False
+        box = {}
+
+        def work():
+            try:
+                box["value"] = adapter.execute(spec, arguments, context)
+            except BaseException as exc:  # re-raised on the calling thread
+                box["error"] = exc
+        worker = _threading.Thread(target=work, daemon=True, name="capability-" + spec.name)
+        worker.start()
+        worker.join(max(0.01, limit))
+        if worker.is_alive():
+            return None, True
+        if "error" in box:
+            raise box["error"]
+        return box.get("value"), False

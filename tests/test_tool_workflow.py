@@ -2,7 +2,7 @@ import json
 import threading
 import unittest
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 from intelligence import analyze_request
 from integrated_runtime import ToolCallCompletion
@@ -55,11 +55,12 @@ class ToolWorkflowTests(unittest.TestCase):
         self.assertEqual(engine.requests[-1][1]['allowed_tools'],[])
         self.assertIn('two competing workers',engine.requests[-1][0][0]['content'])
 
-    def run_worker(self, engine, tools=('calculator',), prompt='Verify a computation with a local tool.', retries=0):
+    def run_worker(self, engine, tools=('calculator',), prompt='Verify a computation with a local tool.', retries=0, recall=None):
         from app import ChatWorker
         analysis=analyze_request(prompt)
         analysis.update(agent_tools=list(tools),max_retries=retries,reasoning_effort='high')
         worker=ChatWorker('local',[{'role':'user','content':prompt}],engine,analysis)
+        if recall is not None:worker.recall=recall
         done,failed,metrics=[],[],[]
         worker.done.connect(done.append);worker.failed.connect(failed.append);worker.metrics.connect(metrics.append)
         worker.run()
@@ -78,7 +79,8 @@ class ToolWorkflowTests(unittest.TestCase):
     def test_duplicate_search_runs_once_and_preserves_result(self):
         engine=ScriptedEngine([call('memory_search',query='Sampling LATENCY?'),call('memory_search',query='latency sampling'), 'Measured result [M3].'])
         with patch('tool_registry.ToolRegistry.execute_tool_call',return_value='{"sources":[{"id":"M3","excerpt":"176.3 seconds"}]}') as execute:
-            _,done,failed,metrics=self.run_worker(engine,('memory_search',))
+            # memory_search is only offered when local memory is attached (capability availability).
+            _,done,failed,metrics=self.run_worker(engine,('memory_search',),recall=MagicMock())
         self.assertFalse(failed);self.assertEqual(execute.call_count,1)
         self.assertIn('M3',done[0]);self.assertEqual(metrics[-1]['tool_workflow']['duplicate_requests'],1)
         self.assertEqual(engine.requests[-1][1]['allowed_tools'],[])

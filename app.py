@@ -351,7 +351,7 @@ from validators import (self_correction_loop, build_multi_task_result, merge_num
 
 
 
-from tool_registry import ToolRegistry
+from tool_registry import ToolRegistry,CapabilityRegistry,CapabilityDispatcher,ExecutionContext,model_content,legacy_status
 
 
 
@@ -7075,6 +7075,13 @@ class ChatWorker(CancelableWorker):
 
 
             tool_registry=ToolRegistry(memory_search if recall else None,document_search if getattr(self,'workspace',None) else None,recall.reminder if recall and reminder_allowed else None)
+            # Unified capability contract: the registry is built from this turn's chat ToolRegistry, every model call
+            # goes through the shared dispatcher (catalog, availability, validation, permission, timeout, trace).
+            capability_registry=CapabilityRegistry.build(tool_registry,agent=False,assistant=False,specialists=False)
+            capability_state={'memory_search':bool(recall),'workspace':bool(getattr(self,'workspace',None)),'reminder_allowed':bool(recall and reminder_allowed)}
+            capability_dispatcher=CapabilityDispatcher(capability_registry)
+            capability_context=ExecutionContext('chat',frozenset(),state=capability_state,turn_id=workflow.reference,cancel=self.cancel_event)
+            self.analysis['orchestration_trace']=capability_context.trace
 
 
 
@@ -7146,6 +7153,12 @@ class ChatWorker(CancelableWorker):
 
 
                 relevant_tools=[name for name in (relevant_tools or []) if name!='memory_search']
+            if isinstance(relevant_tools,list):
+                # Policy-filtered discovery: the model is only offered capabilities that are registered, available now
+                # and allowed in chat; why the others were left out goes to diagnostics.
+                capability_discovery=capability_registry.discover('chat',capability_state,relevant_tools)
+                self.analysis['capability_excluded']={cid:why for cid,why in capability_discovery.excluded.items() if why!='not relevant to this request'}
+                relevant_tools=[name for name in relevant_tools if name in capability_discovery.names]
 
 
 
@@ -7607,6 +7620,7 @@ class ChatWorker(CancelableWorker):
                                         raise RuntimeError('Rejected complete native tool batch: unavailable tool '+name)
                                     invalid=tool_registry.validate_tool_call(name,call.get('arguments'))
                                     if invalid:raise RuntimeError('Rejected complete native tool batch: '+invalid)
+                                capability_context.catalog=capability_registry.discover('chat',capability_state,allowed).ids
                                 workflow.rounds += 1
                             tool_rounds = workflow.rounds
                             assistant_calls = []
@@ -7632,16 +7646,19 @@ class ChatWorker(CancelableWorker):
                                 cache_key = equivalent_key(name, arguments)
                                 cache_hit = cache_key in tool_cache and name in READ_ONLY
                                 print(f"[EXECUTION] Tool: {name} | Arguments: {arguments}")
-                                result = tool_cache[cache_key] if cache_hit else tool_registry.execute_tool_call(name, arguments)
+                                capability_result = None if cache_hit else capability_dispatcher.execute(name, arguments, capability_context)
+                                result = tool_cache[cache_key] if cache_hit else model_content(capability_result)
                                 duration_ms = round((time.perf_counter() - tool_started) * 1000, 2)
                                 print(f"[EXECUTION] Tool: {name} finished in {duration_ms}ms -> Result: {str(result)[:100]}")
                                 workflow.record_tool(name, arguments, result, cache_hit, duration_ms)
                                 self._debug_task_trace('TOOL_RESULT', tool=name, result_text=result)
                                 execution = {
                                     'task_id': None, 'tool': name, 'cacheHit': cache_hit,
-                                    'status': 'failed' if str(result).startswith('Error') else 'succeeded',
+                                    'status': legacy_status(capability_result) if capability_result else ('failed' if str(result).startswith('Error') else 'succeeded'),
                                     'duration_ms': duration_ms,
                                 }
+                                if capability_result:
+                                    execution.update(executionId=capability_result['execution_id'], capabilityId=capability_result['capability_id'], resultStatus=capability_result['status'])
                                 if name == 'calculator':
                                     execution.update(calculatorExpression=arguments.get('expression', ''), calculatorResult=str(result))
                                 tool_executions.append(execution)
@@ -9733,6 +9750,8 @@ class ChatWorker(CancelableWorker):
 
 
                 'tools': tool_executions,
+                'orchestration_trace': list(self.analysis.get('orchestration_trace') or []),
+                'capability_excluded': dict(self.analysis.get('capability_excluded') or {}),
 
 
 
