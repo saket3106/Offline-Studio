@@ -375,6 +375,14 @@ class ProseComparisonTests(unittest.TestCase):
         answer, _ = ie.IntelligenceEngine.complete(self.Stub(), packet, '\n'.join(['The Zeta EV has the bigger pack.', '', '### Key differences', '- More range.']))
         self.assertIn('| Battery | 45 kWh', answer)
 
+    def test_a_run_without_sources_keeps_the_model_table(self):
+        # Real app 20261115j: local-only run (notes header, no sources) turned every figure into "—".
+        packet = {'query': 'Compare Volta EV and Zeta EV in a table', 'context': '[Verified Search Context] saved notes header',
+                  'sources': [], 'specFacts': {}, 'specCorrections': [], 'counts': {}, 'errors': []}
+        model = '\n'.join(['| Spec | Volta EV | Zeta EV |', '|---|---|---|', '| Battery | 45 kWh | 50.3 kWh |'])
+        answer, _ = ie.IntelligenceEngine.complete(self.Stub(), packet, model)
+        self.assertIn('| Battery | 45 kWh | 50.3 kWh |', answer)
+
     def test_unknown_aspect_comparison_is_dropped_in_prose_too(self):
         table = '\n'.join(['| Specification | Volta EV | Zeta EV |', '|---|---|---|', '| Price | ' + ie.MISSING_TEXT + ' | ₹12 lakh [K1] |'])
         text = ie.drop_unbacked_comparisons('The Volta EV is cheaper than the Zeta EV. Both are hatchbacks.', table)

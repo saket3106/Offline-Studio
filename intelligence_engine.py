@@ -990,7 +990,9 @@ class IntelligenceEngine:
             answer=table_to_bullets(answer)  # no table unless the user asked for one
         # The app-built table replaces the model's; the figure guard checks the model's own writing, not the app's cells.
         if built:answer=place_fact_table(answer,packet['factTable'],marker=FACT_TABLE_MARK)
-        if packet.get('context') and compared:  # other tables hold app-computed figures (tax slabs)
+        # Only real sources can back or refute a figure: a run that found none (saved-notes header only) must not
+        # blank the model's table (real app 20261115j: every cell of an iPhone 16 vs Pixel 9 table became "—").
+        if packet.get('context') and packet.get('sources') and compared:  # other tables hold app-computed figures (tax slabs)
             answer,unsupported=drop_unsupported_figures(answer,packet['context'])
             if unsupported:packet['specCorrections']=list(packet['specCorrections'])+[{'spec':'unsupported figure','was':value,'now':'—'} for value in unsupported]
             if built:answer=answer.replace(FACT_TABLE_MARK,built)
