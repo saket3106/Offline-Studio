@@ -63,6 +63,10 @@ def memory_intent(text,recent=()):
     explicit=explicit or bool(re.search(r'\b(?:what|which|summarize|find)\b.{0,100}\b(?:this|current|our) project\b',value)) or bool(re.search(r'\b(?:we|our)\b.{0,60}\b(?:performed|benchmarks?|measured|chose|selected|changed)\b',value))
     # "Find the conversation where we discussed X", "which chat did we talk about Y in"
     explicit=explicit or bool(re.search(r'\b(?:find|show|open|locate|which|what)\b.{0,30}\b(?:conversations?|chats?)\b.{0,60}\b(?:we|i|you)\b.{0,30}\b(?:discuss\w*|talk\w*|decid\w*|mention\w*|ask\w*|said|wrote)\b',value))
+    # "Show me the exact messages where we talked about the sidebar", "what did I say about my resume" (real app 15o
+    # answered "I don't have access to your chat history").
+    explicit=explicit or bool(re.search(r'\b(?:messages?|quotes?|exact words|wording)\b.{0,40}\b(?:we|i|you)\b.{0,20}\b(?:talked|discussed|said|mentioned|decided|wrote|asked)\b',value))
+    explicit=explicit or bool(re.search(r'\bwhat did (?:i|we|you) (?:say|said|tell|write|mention|ask)\b.{0,20}\babout\b',value))
     follow=bool(re.search(r'\b(?:it|that|this|they|those|what did we try|did that)\b',value)) and len(value)<160
     previous_users=[str(m.get('content','')) for m in recent if m.get('role')=='user'][-3:]
     last_user=' '.join(previous_users)
@@ -566,7 +570,7 @@ def history_evidence_fallback(sources,reference=''):
 _QUOTE_ASK=re.compile(r'\b(?:quote|quotes|quoted|exact (?:words|messages?|wording)|original messages?|show (?:me )?(?:the )?(?:messages?|sources?|evidence|records?)|evidence|sources?|verbatim|word for word|cite\w*|citations?|originals?)\b',re.I)
 _LEDGER_ASK=re.compile(r'\b(?:improvements?|changes?|changed|timings?|benchmarks?|milestones?|progress|summar\w*|timeline|chronolog\w*|recap|fixed|built|implemented)\b',re.I)
 _DECISION_ASK=re.compile(r'\b(?:decid\w*|decision|chose|chosen|choose|agree\w*|settle\w*|pick(?:ed)?|went with|plan(?:ned)?)\b',re.I)
-_GENERIC_TERMS=frozenset('decide decided decision did we our what which about discuss discussed conversation conversations chat chats earlier previous before find show tell talked said remember'.split())
+_GENERIC_TERMS=frozenset('decide decided decision did we our what which about discuss discussed conversation conversations chat chats earlier previous before find show tell talked said remember where when exact message messages locate open'.split())
 
 
 def history_plain_answer(question,sources):
@@ -598,11 +602,19 @@ def history_plain_answer(question,sources):
         return text+' If you decided something, say “Remember that …” and I’ll keep it.'
     if not closest:
         return None if sources else 'I couldn’t find anything about '+subject+' in your earlier chats. Try a different name for the topic or a rough date.'
-    lines=[]
-    for source in (user_said or closest)[:4]:
+    if re.search(r'\b(?:find|which|locate|open|where)\b.{0,40}\b(?:chats?|conversations?)\b',str(question),re.I):
+        # "Find the conversation where we discussed X" wants the chats, not the same opening line quoted once per chat.
+        found=list(chats.values())[:5]
+        head='I found '+('this chat' if len(found)==1 else str(len(found))+' chats')+' about '+subject+':'
+        return head+'\n\n'+'\n'.join(chat_line(s) for s in found)+'\n\nOpen one from the sidebar, or ask me what was decided in it.'
+    lines,seen=[],set()
+    for source in (user_said or closest):
         quote,_=_history_quote(source.get('excerpt',''),160)
+        if quote.casefold() in seen:continue  # one chat repeated in four forks said the same thing once
+        seen.add(quote.casefold())
         speaker='You said' if source in user_said else 'I said'
         lines.append('- '+readable_history_date(source.get('date'))+', in **'+str(source.get('title') or 'a chat').strip()[:60]+'**: '+speaker+' “'+quote+'” '+_history_citation(source))
+        if len(lines)==4:break
     return 'Here is what came up about '+subject+' in your earlier chats:\n\n'+'\n'.join(lines)+'\n\nAsk me to show the exact messages if you want more.'
 
 

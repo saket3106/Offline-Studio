@@ -581,8 +581,8 @@ CAPABILITY_FEATURES = (
     ("Web research", "Cited web answers", "Searches the web for current facts, prices and news, reads the pages and answers with numbered sources; product comparisons search automatically in Smart Hybrid mode.",
      "the chat in Smart Hybrid or Web mode (Settings > Internet)", "web_allowed", VERIFIED, "Needs an internet connection; Strict Offline never connects. Facts are only as good as the pages found."),
     ("Web research", "Comparison tables", "Builds side-by-side comparison tables from the pages it read when you ask for a table.", "ask for a comparison in a table", "web_allowed", VERIFIED, "Some cells stay empty when no page states the figure."),
-    ("Memory", "Memory across chats", "Remembers stable facts and preferences you share, and recalls what was discussed in earlier chats when you ask about them.",
-     "automatic; manage it in Settings > Memory", "memory_enabled", VERIFIED, "Earlier chats are searched only when you ask about them."),
+    ("Memory", "Memory across chats", "Keeps facts and preferences you save by saying \"Remember that ...\" (or add in Settings > Memory); saved preferences apply to every new chat, other saved facts only when a question is about them. Earlier chats are searched when you ask about them (\"what did we decide about ...\", \"find the chat where ...\").",
+     "say \"Remember that ...\"; review or delete in Settings > Memory", "memory_enabled", VERIFIED, "Earlier chats are searched only when you ask about them."),
     ("Documents and knowledge", "Document questions", "Reads attached PDF, Word, Excel, PowerPoint, CSV, HTML and text files and answers from them with citations.",
      "attach a file with + in the chat", None, NOT_FULLY_VERIFIED, "Very long documents are searched in parts rather than read whole."),
     ("Documents and knowledge", "Knowledge library", "Indexes folders and saved research so answers can cite your own files.", "Knowledge in the sidebar", None, NOT_FULLY_VERIFIED, ""),
@@ -652,6 +652,7 @@ APP_CAPABILITY_QUESTION = re.compile(
     r"\bwhat does (?:offline\s*studio|this app|this application) do\b|"
     r"\b(?:does|can|could|will) (?:offline\s*studio|offline\s*gpt|this app|this application|the app) [a-z]+\b|"
     r"\bis there (?:a|an|any) \w+(?: \w+)? (?:feature|option|setting|mode) in (?:offline\s*studio|this app|the app)\b|"
+    r"\bhow (?:does|do|can|could|to)\b[\w -]{0,60}?\b(?:in|on|with|inside) (?:offline\s*studio|this app|this application|the app)\b|"
     r"\b(?:tell me|explain) (?:everything )?about (?:offline\s*studio|this app|this application)\b", re.I)
 
 

@@ -7672,6 +7672,9 @@ class ChatWorker(CancelableWorker):
 
 
                              or strip_meta_labels(engine_visible_text(self.engine,streamed_text)).strip())
+                    if visible and self.analysis.get('compact_conversation'):
+                        from intelligence import strip_self_introduction
+                        visible=strip_self_introduction(visible)
                     if visible:
                         print(f"[FINAL_RESPONSE] Generated final answer ({len(visible)} chars) after {tool_rounds} tool round(s)")
 
@@ -8327,7 +8330,9 @@ class ChatWorker(CancelableWorker):
                 # A plain answer unless quotes were asked for (owner 2026-11-15: fragments read as a broken answer).
                 from conversation_memory import history_plain_answer
                 plain=history_plain_answer(raw_user,self.analysis.get('memory_sources',[]))
-                if plain:return calculator_evidence(plain,tool_executions)
+                if plain:
+                    self.analysis['memory_plain_answer']=True  # built from checked records: no "details not met" footer
+                    return calculator_evidence(plain,tool_executions)
                 return calculator_evidence(history_claim_evidence_view(self.analysis.get('memory_sources',[]),workflow.reference,ledger),tool_executions)
 
 
@@ -9726,6 +9731,7 @@ class ChatWorker(CancelableWorker):
                 'word_target':__import__('validators').word_target_status(visible_total,(self.analysis.get('constraints') or {}).get('word_count_target')),
                 'continuation_attempts':int(self.analysis.get('continuation_attempts',0)),
                 'validation_status': 'unsupported' if self.analysis.get('memory_answer_status')=='unsupported' else 'passed' if not failures else 'partial',
+                'memory_plain_answer': bool(self.analysis.get('memory_plain_answer')),
 
 
 

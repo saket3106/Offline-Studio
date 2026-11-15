@@ -124,7 +124,11 @@ def product_comparison(text):
     iPhone 16, a 6.46-inch Pixel 9, a 3-star Verna), so these comparisons search the web like online assistants do.
     Concept comparisons ("TCP vs UDP", "Python, Go and Rust") stay local."""
     items=comparison_items(text)
-    return bool(items) and (any(re.search(r'\d',item) for item in items) or bool(SPEC_ASK.search(str(text))))
+    if not items:return False
+    # "the difference between RAM and storage" compares concepts: a spec word that is itself an item asks for no specs.
+    rest=str(text)
+    for item in sorted(items,key=len,reverse=True):rest=re.sub(re.escape(item),' ',rest,flags=re.I)
+    return any(re.search(r'\d',item) for item in items) or bool(SPEC_ASK.search(rest))
 
 
 def weather_place(text):
@@ -2193,7 +2197,8 @@ def _version_range(attribute, values):
     if len(points) < 2:
         return ""
     low, high = min(points, key=lambda point: point[0]), max(points, key=lambda point: point[0])
-    if high[0] <= low[0] * 1.10:
+    # Three or more close figures are versions too ("20.6 / 19.6 / 18.6 kmpl" crowded the Verna cell, real app 15m).
+    if high[0] == low[0] or (high[0] <= low[0] * 1.10 and len({number for number, _ in points}) < 3):
         return ""
     money = attribute == "Price" and any(re.search(r"₹|\brs\b|\binr\b|\blakh\b|\bcrore\b", value["value"], re.I) for value in values)
     if attribute == "Price" and not money:
@@ -2297,8 +2302,8 @@ def fact_table_context(packet, query):
     packet["factTable"]["placed"] = table_requested(query)
     if not packet["factTable"]["placed"]:
         # Prose answer: the verified cells are context only, written as lines so the model does not copy a table.
-        return ("\nVerified figures for the compared items (the ID after each figure is its source; \"" + MISSING_TEXT + "\" means "
-                "no source gave it). Use only these figures for the compared items:\n" + fact_lines(markdown))
+        return ("\nVerified figures for the compared items (the ID after each figure is its source; an aspect or item not listed "
+                "had no source, so leave it out and do not mention it). Use only these figures for the compared items:\n" + fact_lines(markdown))
     instruction = comparison_instruction(query)
     if instruction and instruction in packet.get("context", ""):
         packet["context"] = packet["context"].replace(instruction, NO_TABLE_INSTRUCTION)
@@ -2326,7 +2331,13 @@ def _table_rows(lines):
 def fact_lines(markdown):
     """'| Battery | 50.3 kWh [a] | 40 kWh [b] |' -> '- Battery: MG ZS EV 50.3 kWh [a]; Tata Nexon EV 40 kWh [b]'."""
     head, body = _table_rows([line for line in str(markdown or "").split("\n") if line.lstrip().startswith("|")])
-    return "\n".join("- " + row[0] + ": " + "; ".join(f"{name} {value}" for name, value in zip(head[1:], row[1:])) for row in body if row)
+    # Missing cells are left out: a prose answer used to echo them as "Not found" bullets (real app 15m).
+    lines = []
+    for row in body:
+        known = [f"{name} {value}" for name, value in zip(head[1:], row[1:]) if value.strip() not in {"", MISSING_TEXT, "—", "-", "–"}]
+        if row and known:
+            lines.append("- " + row[0] + ": " + "; ".join(known))
+    return "\n".join(lines)
 
 
 def table_to_bullets(answer):

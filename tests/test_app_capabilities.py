@@ -80,6 +80,15 @@ class PlainHistoryAnswerTests(unittest.TestCase):
         self.assertIn('Pantry Tracker storage', answer)
         self.assertNotIn('Cats', answer)
 
+    def test_finding_a_conversation_lists_each_chat_once(self):
+        line = 'I am building a Flask app called Pantry Tracker.'
+        sources = [self.source(i, line, kind='USER_STATEMENT', title=f'Pantry Tracker {i}') for i in (1, 2, 3)]
+        answer = cm.history_plain_answer('Find the conversation where we discussed the Pantry Tracker app.', sources)
+        self.assertTrue(answer.startswith('I found 3 chats about Pantry Tracker'), answer)
+        self.assertNotIn('where', answer.split(':')[0])
+        recap = cm.history_plain_answer('What did I say about Pantry Tracker?', sources)
+        self.assertEqual(recap.count(line), 1)
+
     def test_quotes_and_change_recaps_keep_their_own_views(self):
         sources = [self.source(1, 'You chose SQLite.', kind='USER_STATEMENT')]
         self.assertIsNone(cm.history_plain_answer('Show me the exact messages about Pantry Tracker storage', sources))
@@ -124,6 +133,28 @@ class RoutingRegressionTests(unittest.TestCase):
         self.assertEqual((plan['kind'], plan['detail']), ('comparison', 'short'))
         self.assertIn('no code', plan['guidance'])
         self.assertEqual(response_plan('write a python function to compare two lists', {'category': 'coding'})['kind'], 'code')
+
+    def test_asking_for_earlier_messages_searches_history(self):
+        for text in ('Show me the exact messages where we talked about the sidebar.', 'What did I say about my resume?'):
+            self.assertTrue(cm.memory_intent(text)['retrieve'], text)
+        self.assertFalse(cm.memory_intent('show me messages in python')['retrieve'])
+
+    def test_how_a_feature_works_in_the_app_uses_the_registry(self):
+        for text in ('How does long-term memory work in this app?', 'How do I turn on read aloud in Offline Studio?'):
+            self.assertTrue(tr.is_app_capability_question(text), text)
+        for text in ('how does a car engine work', 'how do I add a column in excel'):
+            self.assertFalse(tr.is_app_capability_question(text), text)
+
+    def test_a_concept_comparison_does_not_search_the_web(self):
+        import intelligence_engine as ie
+        self.assertFalse(ie.product_comparison('Briefly, what is the difference between RAM and storage?'))
+        self.assertTrue(ie.product_comparison('Compare the Arto 5 and Belo 7 storage and price'))
+
+    def test_a_greeting_reply_drops_the_self_introduction(self):
+        from intelligence import strip_self_introduction
+        self.assertEqual(strip_self_introduction('Hello. I am Offline Studio, your local AI assistant. How can I help you today?'),
+                         'Hello! How can I help you today?')
+        self.assertEqual(strip_self_introduction('Hey there! What can I do for you?'), 'Hey there! What can I do for you?')
 
     def test_a_greeting_does_not_invite_a_feature_list(self):
         from intelligence import response_plan

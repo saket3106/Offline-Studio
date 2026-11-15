@@ -49,6 +49,22 @@ CONVERSATION_STYLE = """How to communicate:
 - Offer a next step only when it is genuinely useful, in one short sentence."""
 
 
+# "Hello. I am Offline Studio, your local AI assistant." in reply to "hi" (real app 15n and 15o): the small model
+# introduces itself despite the prompt. Removed after generation for standalone greetings only.
+_SELF_INTRO = re.compile(r"\s*\bI(?:'m|\u2019m| am) (?:Offline Studio|your (?:local|private|personal)\b[^.!?\n]*?assistant)[^.!?\n]*[.!?]", re.I)
+
+
+def strip_self_introduction(text: str) -> str:
+    value = str(text or "")
+    cleaned = _SELF_INTRO.sub("", value).strip()
+    if not cleaned:
+        return value
+    cleaned = re.sub(r"^(hi|hello|hey)(?: there)?\.(?=\s|$)", lambda m: m.group(0)[:-1] + "!", cleaned, flags=re.I)
+    if re.fullmatch(r"(?:hi|hello|hey)(?: there)?!?", cleaned, re.I):
+        cleaned = cleaned.rstrip("!") + "! How can I help?"
+    return cleaned
+
+
 _GREETING = re.compile(r"^\s*(?:hi|hey|hello|yo|good (?:morning|afternoon|evening)|thanks?(?: you)?|thank you|ok(?:ay)?|cool|nice|lol|haha)\b", re.I)
 _PUSHBACK = re.compile(r"^\s*(?:no|nope|wrong|not quite|actually|incorrect)\b[,.!]?\s+(?!problem|worries|thanks)|\b(?:i thought|are you sure|that'?s (?:wrong|not right|incorrect)|you(?:'re| are) wrong|actually,? (?:it|the|i)|no,? it(?:'s| is)|isn'?t it|wasn'?t it)\b", re.I)
 _REFERENCE = re.compile(r"\b(?:it|that|this|those|these|them|the (?:first|second|third|last|previous|earlier|above) (?:one|step|tip|point|option|method|answer|part)|the (?:previous|earlier|same|above)|you (?:said|mentioned|suggested)|more detail|elaborate|go on|continue)\b", re.I)

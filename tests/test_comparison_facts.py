@@ -429,5 +429,18 @@ class VersionAndBriefTests(unittest.TestCase):
             self.assertIn('never give a larger sibling model', ie.comparison_instruction(query))
 
 
+class ProseFactLineTests(unittest.TestCase):
+    def test_missing_figures_are_left_out_of_prose_context(self):
+        lines = ie.fact_lines('| Aspect | Arto 5 | Belo 7 |\n|---|---|---|\n| Price | ₹10,000 [a] | ' + ie.MISSING_TEXT + ' |\n'
+                              '| Range | ' + ie.MISSING_TEXT + ' | ' + ie.MISSING_TEXT + ' |')
+        self.assertEqual(lines, '- Price: Arto 5 ₹10,000 [a]')
+
+    def test_three_close_unlabelled_figures_become_one_range(self):
+        values = [{'value': '20.6 kmpl', 'variant': '', 'sources': ['a']}, {'value': '19.6 kmpl', 'variant': '', 'sources': ['b']},
+                  {'value': '18.6 kmpl', 'variant': '', 'sources': ['c']}]
+        self.assertEqual(ie._version_range('Mileage', values), '18.6 kmpl [c] to 20.6 kmpl [a] (varies by version)')
+        self.assertEqual(ie._version_range('Mileage', values[:2]), '')
+
+
 if __name__ == '__main__':
     unittest.main()
