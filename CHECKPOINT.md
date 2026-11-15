@@ -4,13 +4,21 @@
 User mission: Offline Studio works smartly and professionally like online AI apps, Codex/Claude Code agents and local
 assistants (Jarvis/Alexa): unlimited local use, Live Voice, PC control, premium minimal UI. In-place install authorized.
 Phase: Intelligence overhaul (owner brief 2026-11-15 "MASTER INTELLIGENCE ENGINEERING OVERHAUL"; report in
-ENGINEERING_REPORT_INTELLIGENCE.md). Route-20261115v installed (see STATE). Data in UserData.
-Next build: --prior Route-20261115v. Launch exe is "Application\Offline Studio.exe" (not llama-server.exe).
+ENGINEERING_REPORT_INTELLIGENCE.md). Route-20261115x installed (see STATE). Data in UserData.
+Next build: --prior Route-20261115x. Launch exe is "Application\Offline Studio.exe" (not llama-server.exe).
 15c = a33c11f extractor (tables/JSON-LD/PDF), c3211dc streaming, d7f93d6 + 5554c05 app-built comparison table
 (intelligence_engine page_facts/build_fact_table/fact_table_context/place_fact_table, gap round GAP_SEARCH).
 Real-app runs: battery_u_* = 15b (before), battery_v_* = 15c (after; heldout5 new comparisons, 1b, 4).
 n_ctx_slot = 4096 confirmed in UserData\logs\llama-server.log on 15b (VERIFIED-REAL). Install: after the app exits, wait 8 s more or the exe copy hits WinError 32.
 Owner autonomy rule: "Ask for risky only" (DECISIONS 2026-11-13). Commits carry no Claude attribution.
+
+## STATE 2026-11-15 latest (15w, 15x)
+Installed: Route-20261115x (backup pre-Route-20261115x, 842 chats). Next build: --prior Route-20261115x.
+Owner decision (DECISIONS.md): Automatic mode web-searches movable festival / bank-holiday dates. Commits 113fe4d
+(intelligence_engine.festival_date in needs_web), 273ed8d (festival_date_context: dates sources state for the asked
+year, with ids, added to research context). Suite 2065 OK. VERIFIED-REAL (scen_x, scen_y): Diwali 2026 = Sunday
+8 November (was 1 Nov from memory, then 14 Nov before 273ed8d); Holi 2027 answered from a cited source.
+Small open item: the Holi answer echoed "according to the most supported source" (instruction wording leak).
 
 ## STATE 2026-11-15 late (15u, 15v)
 Installed: Route-20261115v (prior 15u; backup pre-Route-20261115v, 832 chats). Next build: --prior Route-20261115v.

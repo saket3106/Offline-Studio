@@ -1,6 +1,6 @@
 # Offline Studio — Intelligence Overhaul Engineering Report
 
-Date: 2026-11-15 · Installed release: Route-20261115v · Prior releases this round: 15n → 15v
+Date: 2026-11-15 · Installed release: Route-20261115x · Prior releases this round: 15n → 15x
 Scope: owner brief "MASTER INTELLIGENCE ENGINEERING OVERHAUL" and the report that a new chat asking
 "what are this offline studio app capabilities list all of them" was answered with ten quoted fragments of old chats.
 
@@ -33,6 +33,7 @@ PARTIALLY IMPLEMENTED · NOT IMPLEMENTED.
 | Graceful retrieval failure (K) | IMPLEMENTED AND VERIFIED | "What did I say about my resume?" → "I couldn't find anything about resume…" (whole-word match) |
 | Date, weekday and day-count questions | IMPLEMENTED AND VERIFIED | 15v: today's date, the time, "Christmas this year" (Friday), days until 26 Jan 2027 (72, Tuesday), 15 Aug 1947 (Friday) computed in 5 s; was a wrong model guess |
 | Chats by date ("what did we talk about yesterday") | IMPLEMENTED AND VERIFIED | 15v: lists that day's chats grouped by topic from the records; a day with none says so; was "we haven't talked" with no search |
+| Festival dates (owner decision: web search) | IMPLEMENTED AND VERIFIED | 15x: "Diwali this year" searched the web and answered Sunday, 8 November 2026 with a citation (was 1 November from memory) |
 | Model switching (I) | NOT IMPLEMENTED (not tested) | Prompts are model-agnostic; no real-app switch test this round |
 | Offline mode (J) | NOT IMPLEMENTED (not tested) | Not run in the real app this round |
 | Structured memory schema with confidence/supersession | NOT IMPLEMENTED | Existing `memories` table kept; no destructive migration |
@@ -51,16 +52,15 @@ PARTIALLY IMPLEMENTED · NOT IMPLEMENTED.
 
 ## Release gates
 
-- Backend suite: 2062 tests, all pass (15v).
+- Backend suite: 2065 tests, all pass (15x).
 - Frontend: vitest 62 pass, npm test 55 pass, production build OK.
-- Packaging compatibility: PASS for every release 15n–15v.
-- Backups before each install with DB check "ok" (latest pre-Route-20261115v, 832 chats).
+- Packaging compatibility: PASS for every release 15n–15x.
+- Backups before each install with DB check "ok" (latest pre-Route-20261115x, 842 chats).
 
 ## Known remaining issues
 
 - Logic riddles take 25–70 s because they get deep reasoning.
-- Dates of lunar-calendar festivals come from the model's memory: "Diwali this year" was answered 1 November 2026
-  (believed to be 8 November). Automatic mode does not search the web for this by owner rule; Always-search mode does.
+- A festival-date answer once echoed "according to the most supported source" (prompt wording); cosmetic.
 - Budget buying advice is general knowledge (specs, example series) with a note that prices change and an offer to
   search the web; it is not live pricing in Automatic mode.
 - Fixed since 15t: capabilities intro now says what the app is; "no decision" lists only chats about the whole topic;
