@@ -50,6 +50,39 @@ def retrieval_terms(query):
         if set(concept).intersection(original):expanded.extend(concept)
     return list(dict.fromkeys(expanded))[:48]
 
+_WINDOW_WORDS={'two':2,'three':3,'four':4,'five':5,'six':6,'seven':7}
+
+
+def history_window(text,now=None):
+    """(start, end, label) in epoch seconds for "yesterday", "today", "3 days ago", "this/last week", "this/last month".
+
+    Real app 15t: "What did we talk about yesterday?" was answered "we haven't talked" without any history search."""
+    value=str(text or '').lower();now=now or datetime.datetime.now()
+    day=now.replace(hour=0,minute=0,second=0,microsecond=0);delta=datetime.timedelta
+    def label(start):return start.strftime('%A')+', '+str(start.day)+' '+start.strftime('%B')
+    m=re.search(r'\b(?:(yesterday|last night)|(today|this morning|earlier today|tonight)|(\d+|two|three|four|five|six|seven) days ago|(this|last|past) week|(this|last|past) month)\b',value)
+    if not m:return None
+    if m[1]:start=day-delta(days=1);return (start.timestamp(),day.timestamp(),'yesterday ('+label(start)+')')
+    if m[2]:return (day.timestamp(),now.timestamp(),'today')
+    if m[3]:
+        n=int(m[3]) if m[3].isdigit() else _WINDOW_WORDS[m[3]]
+        if not 1<=n<=60:return None
+        start=day-delta(days=n);return (start.timestamp(),(start+delta(days=1)).timestamp(),label(start))
+    if m[4]:
+        monday=day-delta(days=day.weekday())
+        if m[4]=='this':return (monday.timestamp(),now.timestamp(),'this week')
+        if m[4]=='last':return ((monday-delta(days=7)).timestamp(),monday.timestamp(),'last week')
+        return ((day-delta(days=7)).timestamp(),now.timestamp(),'the past week')
+    first=day.replace(day=1)
+    if m[5]=='this':return (first.timestamp(),now.timestamp(),'this month')
+    if m[5]=='last':
+        prev=(first-delta(days=1)).replace(day=1);return (prev.timestamp(),first.timestamp(),prev.strftime('%B'))
+    return ((day-delta(days=30)).timestamp(),now.timestamp(),'the past month')
+
+
+_WINDOW_ASK=re.compile(r'\b(?:what (?:did|have) (?:(?:we|i) (?:talk|chat|discuss|do|work|ask)|you (?:and i )?(?:talk|chat|discuss|tell|say))\w*|(?:chats?|conversations?)\b)',re.I)
+
+
 def memory_intent(text,recent=()):
     """Evidence requests vs ordinary questions; model may also call memory_search."""
     value=str(text or '').lower()
@@ -67,6 +100,8 @@ def memory_intent(text,recent=()):
     # answered "I don't have access to your chat history").
     explicit=explicit or bool(re.search(r'\b(?:messages?|quotes?|exact words|wording)\b.{0,40}\b(?:we|i|you)\b.{0,20}\b(?:talked|discussed|said|mentioned|decided|wrote|asked)\b',value))
     explicit=explicit or bool(re.search(r'\bwhat did (?:i|we|you) (?:say|said|tell|write|mention|ask)\b.{0,20}\babout\b',value))
+    window=history_window(value) if _WINDOW_ASK.search(value) and re.search(r'\b(?:we|i|my|our|me|us|you)\b',value) else None
+    explicit=explicit or bool(window)
     follow=bool(re.search(r'\b(?:it|that|this|they|those|what did we try|did that)\b',value)) and len(value)<160
     previous_users=[str(m.get('content','')) for m in recent if m.get('role')=='user'][-3:]
     last_user=' '.join(previous_users)
@@ -103,7 +138,8 @@ def memory_intent(text,recent=()):
         current_only=True;explicit=False;timeline=False
     generative=bool(re.match(r'^(?:please\s+)?(?:write|design|create|generate|implement|debug|refactor)\b',value) or re.search(r'\band\s+(?:then\s+)?(?:write|design|create|generate|implement|debug|refactor)\b',value))
     overview=explicit and not timeline and not generative and bool(re.search(r'\b(?:summarize|summary|overview|recap)\b',value)) and bool(re.search(r'\b(?:improvements?|development|changes|work)\b',value))
-    return {'retrieve':explicit,'historyOnly':explicit and not generative,'timeline':timeline,'overview':overview,'followup':explicit and anaphoric and not generative,'query':query,'currentOnly':current_only}
+    if not explicit:window=None
+    return {'window':window,'retrieve':explicit,'historyOnly':explicit and not generative,'timeline':timeline,'overview':overview,'followup':explicit and anaphoric and not generative,'query':query,'currentOnly':current_only}
 
 def source_url(cid,mid):return 'offlinegpt://chat/'+str(cid)+'?message='+str(mid)
 
@@ -570,7 +606,30 @@ def history_evidence_fallback(sources,reference=''):
 _QUOTE_ASK=re.compile(r'\b(?:quote|quotes|quoted|exact (?:words|messages?|wording)|original messages?|show (?:me )?(?:the )?(?:messages?|sources?|evidence|records?)|evidence|sources?|verbatim|word for word|cite\w*|citations?|originals?)\b',re.I)
 _LEDGER_ASK=re.compile(r'\b(?:improvements?|changes?|changed|timings?|benchmarks?|milestones?|progress|summar\w*|timeline|chronolog\w*|recap|fixed|built|implemented)\b',re.I)
 _DECISION_ASK=re.compile(r'\b(?:decid\w*|decision|chose|chosen|choose|agree\w*|settle\w*|pick(?:ed)?|went with|plan(?:ned)?)\b',re.I)
-_GENERIC_TERMS=frozenset('decide decided decision did we our what which about discuss discussed conversation conversations chat chats earlier previous before find show tell talked said remember where when exact message messages locate open say says tell mention mentioned write wrote'.split())
+_GENERIC_TERMS=frozenset('decide decided decision did we our what which about discuss discussed conversation conversations chat chats earlier previous before find show tell talked said remember where when exact message messages locate open say says tell mention mentioned write wrote talk talking chat chatted ask asked yesterday today morning night tonight week month days ago last this past'.split())
+
+
+def history_topic(question):
+    return [t for t in retrieval_terms(question) if t not in _GENERIC_TERMS and len(t)>2]
+
+
+def history_window_answer(question,sources):
+    """"What did we talk about yesterday?": the chats of that day from the records (title, first request)."""
+    window=history_window(question)
+    if not window or history_topic(question):return None
+    chats={}
+    for source in sorted(sources,key=lambda s:s.get('created') or 0):
+        if source.get('role')=='user' and source.get('chatId') not in chats:chats[source.get('chatId')]=source
+    if not chats:return 'I don’t see any chats from '+window[2]+'.'
+    found=list(chats.values())
+    lines=[]
+    for source in found[:8]:
+        title=str(source.get('title') or 'Untitled chat').strip()[:80]
+        quote,_=_history_quote(source.get('excerpt',''),90)
+        lines.append('- **'+title+'**'+(' — you asked “'+quote+'”' if quote and quote.casefold()!=title.casefold() else '')+' '+_history_citation(source))
+    more=' (the first 8 are below)' if len(found)>8 else ''
+    head=('That was one chat' if len(found)==1 else 'We had '+str(len(found))+' chats')+' '+window[2]+more+':'
+    return head+'\n\n'+'\n'.join(lines)+'\n\nAsk me about any of them for details.'
 
 
 def history_plain_answer(question,sources,direct=False):
@@ -598,6 +657,9 @@ def history_plain_answer(question,sources,direct=False):
     subject=' '.join(w for w in re.findall(r"[\w'-]+",str(question)) if w.lower() in topic)[:80] or 'that'
     if _DECISION_ASK.search(str(question)) and not user_said:
         text='I couldn’t find a decision about '+subject+' in your earlier chats.'
+        # Only chats about the whole topic are worth naming: "Hello! How are you today" shared two words with
+        # "standalone inference architecture" and was listed as a closest chat (real app 15s).
+        closest=[s for s in closest if about(s)>=len(topic)]
         if closest:
             return text+' The closest chats only contain my general explanations, not a choice you made:\n\n'+'\n'.join(chat_line(s) for s in closest)+'\n\nIf you decided something, say “Remember that …” and I’ll keep it; or ask me to show the exact messages.'
         return text+' If you decided something, say “Remember that …” and I’ll keep it.'
@@ -627,6 +689,8 @@ def history_direct_answer(question,sources):
 
     None for anything else (a decision the user did state, quotes, change recaps, summaries), which the model writes."""
     value=str(question or '')
+    by_date=history_window_answer(value,sources) if memory_intent(value).get('window') else None
+    if by_date:return by_date
     find,decision=bool(_FIND_CHAT.search(value)),bool(_DECISION_ASK.search(value))
     said=bool(re.search(r'\bwhat did (?:i|we|you) (?:say|tell|write|mention)\b',value,re.I))
     if not (find or decision or said) or _QUOTE_ASK.search(value) or _LEDGER_ASK.search(value):return None
@@ -762,7 +826,7 @@ class ConversationMemory:
         if rebuild:
             with self.lock,self.con:self.con.execute("INSERT INTO history_fts(history_fts) VALUES('rebuild')")
         return {'indexed':updated,'unchanged':unchanged,'durationMs':round((time.perf_counter()-started)*1000,2)}
-    def search(self,query='',limit=12,chat_id='',project_id='',timeline=False,offset=0,cancel=None,exclude_message_id=None,primary_only=False,neighbors=False,required_anchors=(),facts_only=False,source_ids=None):
+    def search(self,query='',limit=12,chat_id='',project_id='',timeline=False,offset=0,cancel=None,exclude_message_id=None,primary_only=False,neighbors=False,required_anchors=(),facts_only=False,source_ids=None,since=None,until=None):
         started=time.perf_counter()
         if not self.enabled():return {'status':'DISABLED','sources':[],'total':0,'durationMs':0}
         indexed=self.sync(cancel);words=terms(query) if timeline or source_ids is not None else retrieval_terms(query);limit=max(1,min(500,int(limit)));offset=max(0,int(offset))
@@ -770,6 +834,8 @@ class ConversationMemory:
         if chat_id:filters.append('h.chat_id=?');args.append(chat_id)
         if project_id:filters.append('h.chat_id IN (SELECT chat_id FROM assistant_project_chats WHERE project_id=?)');args.append(project_id)
         if exclude_message_id is not None:filters.append('h.message_id<>?');args.append(int(exclude_message_id))
+        if since is not None:filters.append('h.created>=?');args.append(float(since))
+        if until is not None:filters.append('h.created<?');args.append(float(until))
         if source_ids is not None:
             ids=list(dict.fromkeys(int(mid) for mid in source_ids))[:32]
             if not ids:return {'status':'NO_MATCH','sources':[],'total':0,'durationMs':round((time.perf_counter()-started)*1000,2)}
@@ -998,8 +1064,12 @@ def prepare_memory(recall,engine,text,cid,recent,cancel,progress=lambda s:None):
     last_id=row[0] if row else None
     fact_query=not intent['timeline'] and not bool(re.search(r'\bwhat.*(?:ask|request)\b',text,re.I))
     scope=dict(chat_id=cid if intent.get('currentOnly') or not intent['retrieve'] else '',project_id=project.get('id','') if intent['retrieve'] else '',cancel=cancel,exclude_message_id=last_id,primary_only=True,required_anchors=memory_anchors(text) if single else ())
+    if intent.get('window'):scope.update(since=intent['window'][0],until=intent['window'][1])
     packet=None
-    if single and intent.get('followup') and not re.search(r'\b(?:search more|other conversations|entire|earliest|all previous)\b',text,re.I):
+    if intent.get('window') and not history_topic(text):
+        # "What did we talk about yesterday?": every chat of that day, oldest first, without a model summary.
+        packet=recall.search('',limit=200,timeline=True,**scope)
+    if packet is None and single and intent.get('followup') and not re.search(r'\b(?:search more|other conversations|entire|earliest|all previous)\b',text,re.I):
         previous=next((metrics_dict(m.get('metrics')) for m in reversed(list(recent)) if m.get('role')=='assistant'),{})
         ids=[int(s['messageId']) for s in previous.get('memory_sources',[]) if isinstance(s.get('messageId'),int)]
         if ids:

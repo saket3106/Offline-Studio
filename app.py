@@ -6344,7 +6344,7 @@ class ChatWorker(CancelableWorker):
 
 
                 resolved=None
-                if self.analysis.get('memory_request') and self.analysis.get('memory_sources'):
+                if self.analysis.get('memory_request') and (self.analysis.get('memory_sources') or self.analysis.get('memory_window')):
                     # "Find the conversation where we discussed X" lists the chats; "what did we decide about X" with no
                     # decision of the user's on record says so. Both come straight from the records: the model's version
                     # was a long chronology full of "Evidence 2" labels (real app 15p).
@@ -16156,6 +16156,7 @@ class App(QMainWindow):
 
 
             analysis['memory_sources']=memory_packet.get('sources',[])
+            analysis['memory_window']=bool(memory_packet.get('intent',{}).get('window'))
 
 
 

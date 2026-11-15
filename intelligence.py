@@ -549,6 +549,40 @@ def local_calculation(text: str) -> str:
     return eval_res["summary"] if eval_res else ""
 
 
+_ASK_DATE = re.compile(r"\b(?:today'?s date|date (?:today|is it)|what(?:'s| is) the date|which date|current date|what date)\b", re.I)
+_ASK_DAY = re.compile(r"\b(?:what|which) day(?: of the week)?(?: is it| is today| today)?\b|\bday of the week\b", re.I)
+_ASK_TIME = re.compile(r"\b(?:what time is it|what(?:'s| is) the time|current time|time (?:is it|now|right now))\b", re.I)
+_CLOCK_FILLER = set("what whats is it s the and today now right please tell me can you could current currently of week "
+                    "hey hi so exactly also which day date time show give know do i a an".split())
+
+
+def clock_answer(prompt: str, now: "Any" = None) -> str:
+    """'Today is Sunday, 15 November 2026.' for a question that only asks today's date, day or the time.
+
+    Real app 15t: "What is today's date and what day of the week is it?" was answered "Monday, November 17" without
+    the datetime tool, although the prompt held the date. The clock answers these exactly; anything more (days until a
+    date, another city's time) still goes to the model, which gets the date in its prompt."""
+    import datetime as _dt
+    value = str(prompt or "").strip()
+    if not value or len(value) > 90 or re.search(r"\d", value):
+        return ""
+    date, day, time_ = bool(_ASK_DATE.search(value)), bool(_ASK_DAY.search(value)), bool(_ASK_TIME.search(value))
+    if not (date or day or time_):
+        return ""
+    rest = _ASK_TIME.sub(" ", _ASK_DAY.sub(" ", _ASK_DATE.sub(" ", value)))
+    if any(word not in _CLOCK_FILLER for word in re.findall(r"[a-z]+", rest.lower())):
+        return ""
+    date = date or bool(re.search(r"\b(?:date|day)\b", rest, re.I))
+    time_ = time_ or bool(re.search(r"\btime\b", rest, re.I))
+    now = now or _dt.datetime.now()
+    parts = []
+    if date or day:
+        parts.append(f"Today is {now.strftime('%A')}, {now.day} {now.strftime('%B %Y')}.")
+    if time_:
+        parts.append(f"It's {now.strftime('%I:%M %p').lstrip('0')}.")
+    return " ".join(parts)
+
+
 def resolve_deterministic_task(task: dict[str, Any], document_text: str | None = None,
                                source_name: str = "document", document_metadata: dict | None = None) -> dict[str, Any] | None:
     """Return only results the local runtime can prove without model generation."""
@@ -566,6 +600,9 @@ def resolve_deterministic_task(task: dict[str, Any], document_text: str | None =
     if task.get("factual_grounding_state") == "UNSUPPORTED":
         return {"answer": "I can't verify that claim from the information available.",
                 "tool": None, "status": "scoped_refusal"}
+    clock = clock_answer(prompt)
+    if clock:
+        return {"answer": clock, "tool": "datetime", "status": "succeeded"}
     if route == "CALCULATOR":
         # Guard: an aggregate prompt containing multiple questions or non-math tasks
         # must never be answered as a single calculator calculation.

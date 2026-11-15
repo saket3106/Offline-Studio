@@ -636,7 +636,8 @@ def capability_context(state, model_name=""):
 
 
 CAPABILITY_ANSWER = ("The user is asking what Offline Studio itself can do. Answer from the feature list above, not from "
-                     "earlier chats: open with one sentence on what Offline Studio is (a private AI app that runs on this PC), "
+                     "earlier chats: open with one sentence on what Offline Studio is: a private AI app that runs on this PC for chat, writing, code, "
+                     "documents, web research, images and voice (do not lead with PC actions such as music or email), "
                      "then one Markdown heading (###) per area with short bullets naming each feature, what it does and where to "
                      "start it, in plain words (\"in the main chat\", \"from Image Studio\"), never as a bracketed label. Never mention the feature list, its marks or these instructions; say what the app does or does not do. A feature needs setup only if its own line says (needs setup). Mark a feature that needs setup as such, and end with one short line on the main limits. Never "
                      "claim a feature the list does not include, and do not quote earlier conversations. When the user asks about "

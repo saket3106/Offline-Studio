@@ -1023,6 +1023,8 @@ class IntelligenceEngine:
         except BaseException as exc:
             packet['state']='CANCELLED' if cancel.is_set() or isinstance(exc,InterruptedError) else 'FAILED';packet['errors'].append(str(exc)[:600]);self.knowledge.save_run(packet);raise
     def complete(self,packet,answer):
+        # Listing pages store "₹89,900.00"; Indian prices are written without paise (real app 15p).
+        answer=re.sub(r'((?:₹|\bRs\.?|\bINR)\s?\d[\d,]*)\.00(?!\d)',r'\1',str(answer or ''))
         answer=mark_unknown_cells(answer)
         answer,packet['specCorrections']=correct_comparison_table(answer,packet.get('specFacts') or {})
         table=packet.get('factTable') or {}
