@@ -75,6 +75,8 @@ _CODE = re.compile(r"\b(?:write|create|implement|build|give me|show me|generate)
 _EXPLAIN = re.compile(r"\b(?:explain|how (?:does|do|is|are|can|to)|why (?:does|do|is|are)|what (?:is|are) the (?:difference|purpose|role)|walk me through|teach me|describe|overview of|architecture|in depth|in detail)\b", re.I)
 _CREATIVE = re.compile(r"\b(?:poem|story|song|lyrics|haiku|limerick|joke|caption|slogan|tagline|toast|speech)\b", re.I)
 _SUMMARY = re.compile(r"^\W*(?:please\s+)?(?:summari[sz]e|sum\s+up|give\s+(?:me\s+)?(?:a\s+)?(?:short\s+|brief\s+|quick\s+)?summary|tl;?dr)\b", re.I)
+_SHOPPING = re.compile(r"\b(?:best|recommend\w*|suggest\w*|good|which|top|buy|should i get|worth buying)\b", re.I)
+_BUDGET_ASK = re.compile(r"\b(?:under|below|within|less than|up ?to|around|budget(?: of)?|max(?:imum)?)\s*(?:(?:₹|rs\.?\s*|inr\s*|\$|usd\s*)\d[\d,]*|\d[\d,.]*\s*(?:k|lakhs?|rupees|rs|inr|dollars)\b|\d{1,3}(?:,\d{2,3})+|\d{4,})", re.I)
 _LIST = re.compile(r"\b(?:write|make|create|give|prepare|draw\s+up)\s+(?:me\s+)?(?:a|an|my)\s+(?:\w+\s+){0,3}?(?:shopping|grocery|packing|to-?do|check|reading|bucket|task)\s?lists?\b|\bchecklist\b", re.I)
 _WRITING = re.compile(r"\b(?:draft|write|compose|prepare|rewrite|reword|proofread)\b.{0,50}?\b(?:e-?mail|mail|letter|message|note|reply|response|post|caption|bio|cover letter|application|announcement|invitation|resume|cv|essay|article|blog|proposal|statement|review|description|complaint|request|notice|memo|newsletter|tweet|apology|thank-you note)s?\b", re.I | re.S)
 _PLANNING = re.compile(r"\b(?:plan|schedule|organi[sz]e|timetable|itinerary|agenda)\s+(?:out\s+)?(?:my|a|the|our|for)\b.{0,40}?\b(?:day|days|week|weekend|month|trip|tasks?|study|studies|morning|evening|workouts?|meals?|diet|holiday|vacation|visit|exams?|routine)\b|\b(?:daily|weekly|study|workout|meal)\s+(?:plan|schedule|routine|timetable)\b", re.I | re.S)
@@ -156,6 +158,14 @@ def response_plan(text: str, analysis: dict[str, Any] | None = None, history_tur
         return plan("summary", "short",
                     "Summary request: give only the summary, faithful to the given text and in the length asked. Do not add "
                     "sections, examples, key-detail lists or takeaways unless the user asks for them.")
+    if _SHOPPING.search(value) and _BUDGET_ASK.search(value) and not _CODE.search(value):
+        # "Recommend a good laptop for coding under ₹60,000" got one model named from memory as if it were current
+        # (real app 15u). Without a web search the model cannot know today's models or prices.
+        return plan("shopping", "medium",
+                    "Buying advice from general knowledge: first say in one line what specs matter for the user's purpose and "
+                    "budget, then suggest two or three example models or series as \"- **Name:** why\" bullets. Say plainly that "
+                    "models and prices change, so they should check current prices, and offer to search the web for today's "
+                    "options. Do not state exact current prices or claim a model is in stock.")
     if _LIST.search(value) and not _CODE.search(value):
         return plan("list", "medium",
                     "List request: give a bulleted list grouped under a few short headings, with quantities sized to the "
@@ -583,6 +593,84 @@ def clock_answer(prompt: str, now: "Any" = None) -> str:
     return " ".join(parts)
 
 
+_MONTH_NUMBER = {m: i for i, m in enumerate(("january february march april may june july august september october november "
+                                        "december").split(), 1)}
+_MONTH_RE = r"(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)"
+# Fixed-date days only; festivals that move with the lunar calendar (Diwali, Holi, Eid) are left to the model.
+_FIXED_DAYS = {"christmas": (12, 25, "Christmas Day"), "new year": (1, 1, "New Year's Day"),
+               "republic day": (1, 26, "Republic Day"), "gandhi jayanti": (10, 2, "Gandhi Jayanti"),
+               "halloween": (10, 31, "Halloween"), "valentine": (2, 14, "Valentine's Day")}
+
+
+def _month_number(name: str) -> int:
+    return next(i for full, i in _MONTH_NUMBER.items() if full.startswith(name.lower()[:3]))
+
+
+def calendar_answer(prompt: str, now: "Any" = None) -> str:
+    """The weekday of a date, or the days left until it, for one explicit date or fixed holiday.
+
+    Real app 15u: "Which day of the week is Christmas this year?" was answered "Wednesday" (25 December 2026 is a
+    Friday). Weekdays and day counts are arithmetic, so they are computed."""
+    import datetime as _dt
+    value = str(prompt or "").strip()
+    low = value.lower()
+    if not value or len(value) > 120:
+        return ""
+    weekday_ask = bool(re.search(r"\b(?:what|which) day\b|\bday of the week\b|\bfalls? on\b|\bwhat weekday\b", low))
+    until_ask = bool(re.search(r"\bhow many (?:more )?days\b.{0,20}\b(?:until|till|to|before|left|for)\b|\bdays (?:left|remaining) (?:until|till|to|for)\b", low))
+    if not (weekday_ask or until_ask) or re.search(r"\b(?:between|since|ago|after|from|hours?|\d+\s+(?:weeks?|months?))\b", low):
+        return ""
+    now = now or _dt.datetime.now()
+    today = now.date()
+    matches = list(re.finditer(r"\b(\d{1,2})(?:st|nd|rd|th)?(?:\s+of)?\s+" + _MONTH_RE + r"\b(?:,?\s+(\d{4}))?"
+                               r"|\b" + _MONTH_RE + r"\s+(\d{1,2})(?:st|nd|rd|th)?\b(?:,?\s+(\d{4}))?", low))
+    holidays = [key for key in _FIXED_DAYS if re.search(r"\b" + key + r"(?:'?s)?(?: day| eve)?\b", low)]
+    if len(matches) + len(holidays) != 1 or re.search(r"\beve\b", low):
+        return ""
+    year_word = re.search(r"\b(this|next|last) year\b", low)
+    if matches:
+        m = matches[0]
+        day, month, year = (m[1], m[2], m[3]) if m[1] else (m[5], m[4], m[6])
+        name = ""
+        try:
+            day, month = int(day), _month_number(month)
+        except (StopIteration, ValueError):
+            return ""
+    else:
+        month, day, name = _FIXED_DAYS[holidays[0]]
+        year = None
+        if re.search(r"\b\d{4}\b", low):
+            year = re.search(r"\b(\d{4})\b", low)[1]
+    if year:
+        year = int(year)
+    elif year_word:
+        year = today.year + {"this": 0, "next": 1, "last": -1}[year_word[1]]
+    elif re.search(r"\b(?:was|did)\b", low):
+        return ""
+    else:
+        year = today.year if (month, day) >= (today.month, today.day) else today.year + 1
+    try:
+        date = _dt.date(year, month, day)
+    except ValueError:
+        return ""
+    label = (name + " " + str(year) + " (" + str(day) + " " + date.strftime("%B") + ")") if name else \
+        (str(day) + " " + date.strftime("%B %Y"))
+    weekday = date.strftime("%A")
+    left = (date - today).days
+    if until_ask:
+        if left < 0:
+            return label + " was " + str(-left) + " days ago, on a " + weekday + "."
+        if left == 0:
+            return label + " is today, a " + weekday + "."
+        return "There " + ("is 1 day" if left == 1 else "are " + str(left) + " days") + " left until " + label + \
+            ", which is a " + weekday + "."
+    if left < 0:
+        return label + " was a " + weekday + "."
+    if left == 0:
+        return label + " is today, a " + weekday + "."
+    return label + " falls on a " + weekday + (" (in " + str(left) + " days)." if left <= 400 else ".")
+
+
 def resolve_deterministic_task(task: dict[str, Any], document_text: str | None = None,
                                source_name: str = "document", document_metadata: dict | None = None) -> dict[str, Any] | None:
     """Return only results the local runtime can prove without model generation."""
@@ -600,7 +688,7 @@ def resolve_deterministic_task(task: dict[str, Any], document_text: str | None =
     if task.get("factual_grounding_state") == "UNSUPPORTED":
         return {"answer": "I can't verify that claim from the information available.",
                 "tool": None, "status": "scoped_refusal"}
-    clock = clock_answer(prompt)
+    clock = clock_answer(prompt) or calendar_answer(prompt)
     if clock:
         return {"answer": clock, "tool": "datetime", "status": "succeeded"}
     if route == "CALCULATOR":

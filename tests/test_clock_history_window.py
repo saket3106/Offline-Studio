@@ -2,7 +2,7 @@ import datetime
 import unittest
 
 from conversation_memory import history_window, history_window_answer, memory_intent
-from intelligence import clock_answer, resolve_deterministic_task
+from intelligence import calendar_answer, clock_answer, resolve_deterministic_task, response_plan
 
 NOW = datetime.datetime(2026, 11, 15, 13, 5)
 
@@ -65,6 +65,41 @@ class HistoryWindowTests(unittest.TestCase):
         self.assertIn("Plan a trip to Lakeview", answer)
         self.assertTrue(history_window_answer("What did we talk about yesterday?", []).startswith("I don’t see any chats"))
         self.assertIsNone(history_window_answer("what did we talk about yesterday about gardening", sources))
+
+
+class CalendarAnswerTests(unittest.TestCase):
+    def test_weekdays_and_day_counts_are_computed(self):
+        self.assertEqual(calendar_answer("Which day of the week is Christmas this year?", NOW),
+                         "Christmas Day 2026 (25 December) falls on a Friday (in 40 days).")
+        self.assertEqual(calendar_answer("How many days are left until 26 January 2027?", NOW),
+                         "There are 72 days left until 26 January 2027, which is a Tuesday.")
+        self.assertEqual(calendar_answer("What day was 15 August 1947?", NOW), "15 August 1947 was a Friday.")
+        self.assertEqual(calendar_answer("What day of the week was Christmas 1999?", NOW),
+                         "Christmas Day 1999 (25 December) was a Saturday.")
+        self.assertIn("Friday", calendar_answer("how many days till new year", NOW))
+
+    def test_moving_festivals_ranges_and_invalid_dates_go_to_the_model(self):
+        for question in ("What day of the week is Diwali?", "how many days between 1 March and 10 April",
+                         "tell me what day 31 February 2027 is", "Which day is Christmas Eve?",
+                         "How many weeks until Christmas?", "what day of the week is it"):
+            self.assertEqual(calendar_answer(question, NOW), "", question)
+
+    def test_window_answer_groups_repeated_titles(self):
+        sources = [{"role": "user", "chatId": c, "title": "Phone compare", "excerpt": "Compare phones", "created": i,
+                    "id": "M%d" % i, "messageId": i, "url": "x"} for i, c in enumerate("abc", 1)]
+        answer = history_window_answer("What did we talk about yesterday?", sources)
+        self.assertEqual(answer.count("**Phone compare**"), 1)
+        self.assertIn("(3 chats)", answer)
+
+
+class ShoppingPlanTests(unittest.TestCase):
+    def test_budget_buying_advice_hedges_current_models_and_prices(self):
+        for question in ("Recommend a good laptop for coding under ₹60,000", "best phone under 25,000"):
+            plan = response_plan(question)
+            self.assertEqual(plan["kind"], "shopping", question)
+        for question in ("which number is below 10: 4 or 12", "Write a function that returns items under 1000",
+                         "I have a budget of 5000, plan a trip to Lakeview"):
+            self.assertNotEqual(response_plan(question)["kind"], "shopping", question)
 
 
 if __name__ == "__main__":

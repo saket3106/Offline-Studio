@@ -622,12 +622,17 @@ def history_window_answer(question,sources):
         if source.get('role')=='user' and source.get('chatId') not in chats:chats[source.get('chatId')]=source
     if not chats:return 'I don’t see any chats from '+window[2]+'.'
     found=list(chats.values())
+    # Chats with the same title (retries, forks) share one line: real app 15u listed "iPhone 16 vs Pixel 9" four times.
+    groups={}
+    for source in found:groups.setdefault(re.sub(r'\W+',' ',str(source.get('title') or '')).strip().casefold(),[]).append(source)
     lines=[]
-    for source in found[:8]:
+    for same in list(groups.values())[:8]:
+        source=same[0]
         title=str(source.get('title') or 'Untitled chat').strip()[:80]
         quote,_=_history_quote(source.get('excerpt',''),90)
-        lines.append('- **'+title+'**'+(' — you asked “'+quote+'”' if quote and quote.casefold()!=title.casefold() else '')+' '+_history_citation(source))
-    more=' (the first 8 are below)' if len(found)>8 else ''
+        count=' ('+str(len(same))+' chats)' if len(same)>1 else ''
+        lines.append('- **'+title+'**'+count+(' — you asked “'+quote+'”' if quote and quote.casefold()!=title.casefold() else '')+' '+_history_citation(source))
+    more=' (the first 8 topics are below)' if len(groups)>8 else ''
     head=('That was one chat' if len(found)==1 else 'We had '+str(len(found))+' chats')+' '+window[2]+more+':'
     return head+'\n\n'+'\n'.join(lines)+'\n\nAsk me about any of them for details.'
 
