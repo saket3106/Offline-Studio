@@ -2,7 +2,7 @@ import datetime
 import unittest
 
 from conversation_memory import history_window, history_window_answer, memory_intent
-from intelligence_engine import needs_web
+from intelligence_engine import festival_date_context, needs_web
 from intelligence import calendar_answer, clock_answer, resolve_deterministic_task, response_plan
 
 NOW = datetime.datetime(2026, 11, 15, 13, 5)
@@ -110,6 +110,15 @@ class FestivalDateTests(unittest.TestCase):
                          "How many days until Raksha Bandhan?", "when are the bank holidays in December"):
             self.assertTrue(needs_web(question, "hybrid"), question)
             self.assertFalse(needs_web(question, "offline"), question)
+
+    def test_dates_stated_for_the_asked_year_are_put_before_the_model(self):
+        sources = [{"id": "K1", "title": "Diwali 2026 falls on November 8, a lucky date", "excerpt": ""},
+                   {"id": "K2", "title": "Diwali 2024 date: October 31 or November 1?", "excerpt": "New Moon on November 9"},
+                   {"id": "K3", "title": "Calendar", "excerpt": "Diwali 2026: 8th November, Sunday."}]
+        line = festival_date_context("What is the date of Diwali this year?", sources, datetime.date(2026, 11, 15))
+        self.assertIn("8 November 2026 (Sunday) [K1] [K3]", line)
+        self.assertNotIn("November 1", line.split("Answer")[0])
+        self.assertEqual(festival_date_context("When is Holi in 2027?", sources, datetime.date(2026, 11, 15)), "")
 
     def test_other_festival_questions_stay_local(self):
         for question in ("Why do we celebrate Diwali?", "write a Diwali greeting for my team", "What is Easter about?",

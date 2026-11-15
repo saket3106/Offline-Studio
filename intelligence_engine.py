@@ -131,6 +131,41 @@ def festival_date(text):
     return bool(len(value)<=160 and _MOVABLE_FESTIVAL.search(value) and _DATE_ASK.search(value))
 
 
+_MONTH_NAMES=('january','february','march','april','may','june','july','august','september','october','november','december')
+
+
+def festival_date_context(query,sources,today=None):
+    """The dates sources state for the asked festival and year, as a context line.
+
+    Real app 15w: the sources said "Diwali 2026 falls on November 8" and the model wrote November 14 (a Jain-calendar
+    page and a moon-phase chart were in the same evidence)."""
+    import datetime as _dt
+    today=today or _dt.date.today()
+    low=str(query).lower();name=_MOVABLE_FESTIVAL.search(low)
+    if not name:return ''
+    year=re.search(r'\b(20\d\d)\b',low)
+    year=int(year[1]) if year else today.year+(1 if re.search(r'\bnext year\b',low) else 0)
+    festival=re.escape(name[0]).replace(r'\ ',r'\s+')
+    month=r'(january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec)\.?'
+    patterns=[re.compile(festival+r'\W{1,3}'+str(year)+r'\b[^.\n]{0,50}?\b'+month+r'\s+(\d{1,2})\b',re.I),
+              re.compile(festival+r'\W{1,3}'+str(year)+r'\b[^.\n]{0,50}?\b(\d{1,2})(?:st|nd|rd|th)?\s+'+month,re.I)]
+    votes={}
+    for source in sources:
+        text=' '.join(str(source.get(k) or '') for k in ('title','excerpt'))
+        for i,pattern in enumerate(patterns):
+            for m in pattern.finditer(text):
+                mon,day=(m[1],m[2]) if i==0 else (m[2],m[1])
+                number=next((n for n,full in enumerate(_MONTH_NAMES,1) if full.startswith(mon.lower()[:3])),0)
+                try:date=_dt.date(year,number,int(day))
+                except ValueError:continue
+                votes.setdefault(date,set()).add(source.get('id'))
+    if not votes:return ''
+    ranked=sorted(votes.items(),key=lambda kv:-len(kv[1]))
+    found='; '.join(f"{d.day} {d.strftime('%B %Y')} ({d.strftime('%A')}) "+' '.join('['+str(i)+']' for i in sorted(ids))+f" — {len(ids)} source(s)" for d,ids in ranked[:3])
+    return ('\nDATES STATED BY SOURCES for '+name[0].title()+' '+str(year)+': '+found+'. Answer with the date the sources '
+            'state for '+str(year)+' (the most-supported one) and cite it; ignore dates for other years, other calendars and moon-phase charts.')
+
+
 SPEC_ASK=re.compile(r"\b(?:specs?|specifications?|prices?|pricing|costs?|on-road|ex-showroom|mileage|kmpl|range|battery|cameras?|display|screen|"
     r"processor|chip(?:set)?|cpu|gpu|ram|storage|weight|engine|horsepower|bhp|torque|top speed|safety rating|ncap|charging|refresh rate)\b",re.I)
 
@@ -1034,6 +1069,7 @@ class IntelligenceEngine:
             table_text=fact_table_context(packet,query)
             if table_text:packet['context']+=table_text
             elif packet['specFacts']:packet['context']+=spec_facts_text(packet['specFacts'],comparison_items(query))
+            if festival_date(query):packet['context']+=festival_date_context(query,packet['sources'])
             if packet['potentialConflicts']:packet['context']+='\nPotential conflicting measurements; do not silently choose a value. Check entity/variant/date and attribute each source: '+json.dumps(packet['potentialConflicts'])[:600]
             packet['state']='READY_FOR_SYNTHESIS';event('READY_FOR_SYNTHESIS','Evidence ready for the existing local model')
             self.knowledge.save_run(packet);return packet
