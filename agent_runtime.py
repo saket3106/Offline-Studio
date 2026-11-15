@@ -19,6 +19,7 @@ import logging
 from pathlib import Path
 from decimal import Decimal,InvalidOperation
 from agent_mcp import MCPClientManager, TOOL_FIELDS, TOOL_OPTIONAL, WRITE_TOOLS, APPROVAL_TOOLS, EXECUTION_TOOLS, HOST_TOOLS, WorkspaceTools, validate_arguments, ToolContractError, command_risk, run_workspace_command, strip_root_cd
+from tool_registry import agent_result_envelope
 # Owner decision 2026-11-13 ("Ask for risky only"): recoverable edits inside the authorized folder and the
 # snapshot test runner proceed without a prompt; deletes, renames and risky commands still ask.
 AUTO_APPROVED_TOOLS={'apply_code_patch','edit_local_file','write_local_file','patch_local_file','create_workspace_directory','run_python_tests'}
@@ -1407,6 +1408,8 @@ class AgentRuntime:
                             'observationCoverage':'bounded' if value.get('omitted') is True else 'complete',
                             'output': value
                         }
+                        shared=agent_result_envelope(tool,value,duration_ms)
+                        trace_rec.update(execution_id=shared['execution_id'],capability_id=shared['capability_id'],result_status=shared['status'])
                         self.traces.append(trace_rec)
                         observation={'tool':tool,'operationId':identity,'args':dict(args),'result':value,'trace':trace_rec};observations.append(observation)
                         self.emit('PROCESSING_RESULT','Received '+tool,tool,failed='error' in value,observationBounded=value.get('omitted') is True)

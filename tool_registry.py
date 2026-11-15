@@ -1070,11 +1070,26 @@ class AgentToolAdapter:
 
     def normalize(self, spec, raw):
         data = raw if isinstance(raw, dict) else {"result": raw}
-        failed = bool(data.get("error")) or data.get("ok") is False
-        return {"status": "failed" if failed else "success", "content": json.dumps(data, ensure_ascii=False, default=str)[:12000],
+        failed = "error" in data or data.get("ok") is False  # the Agent loop treats any 'error' key as a failure
+        message = str(data.get("error") or "failed")
+        status = "success"
+        if failed:
+            status = ("denied" if message.startswith("You declined") or "not authorized" in message.lower()
+                      else "cancelled" if message.lower().startswith("cancel") else "failed")
+        return {"status": status, "content": json.dumps(data, ensure_ascii=False, default=str)[:12000],
                 "structured": data,
-                "error": {"code": "BACKEND_FAILURE", "message": str(data.get("error") or "failed")} if failed else None,
+                "error": {"code": "BACKEND_FAILURE" if status == "failed" else status.upper(), "message": message} if failed else None,
                 "artifacts": [data[k] for k in ("path", "destination") if isinstance(data.get(k), str)]}
+
+
+def agent_result_envelope(tool, value, duration_ms=None):
+    """Compatibility adapter at the Agent result boundary: the AgentTask loop keeps its own planner, approval
+    tickets, journal and execution, and records each outcome in the shared envelope shape (no content copy)."""
+    spec = CapabilitySpec("agent." + (tool if _CAPABILITY_ID.match("agent." + str(tool)) else "unregistered"), str(tool),
+                          "agent", "agent", "Agent Mode tool result record.", {"type": "object", "properties": {}}, "AgentTask")
+    shaped = AgentToolAdapter(None).normalize(spec, value)
+    return envelope(spec.id, shaped["status"], "", error=shaped["error"], artifacts=shaped["artifacts"],
+                    duration_ms=duration_ms, verification={"method": "agent completion checks"})
 
 
 class AssistantActionAdapter:

@@ -291,6 +291,24 @@ class AgentAdapterTests(unittest.TestCase):
         self.assertEqual(CapabilityDispatcher(registry).execute("read_local_file", fields, ctx)["status"], "failed")
 
 
+class AgentResultBoundaryTests(unittest.TestCase):
+    def test_agent_outcomes_map_to_shared_statuses(self):
+        from tool_registry import agent_result_envelope
+        self.assertEqual(agent_result_envelope("read_local_file", {"content": "x"}, 3.0)["status"], "success")
+        self.assertEqual(agent_result_envelope("read_local_file", {"error": "", "completed": False})["status"], "failed")
+        self.assertEqual(agent_result_envelope("write_local_file", {"error": "You declined this step, so it was not run."})["status"], "denied")
+        self.assertEqual(agent_result_envelope("write_local_file", {"ok": True, "path": "a.txt"})["artifacts"], ["a.txt"])
+        record = agent_result_envelope("Bad Tool!", {"result": 1})
+        self.assertEqual(record["capability_id"], "agent.unregistered")
+        self.assertEqual(record["content"], "")  # the boundary record never copies file contents
+
+    def test_agent_loop_records_the_shared_envelope(self):
+        with open(os.path.join(SOURCE, "agent_runtime.py"), encoding="utf-8") as handle:
+            text = handle.read()
+        self.assertIn("shared=agent_result_envelope(tool,value,duration_ms)", text)
+        self.assertIn("result_status=shared['status']", text)
+
+
 class ChatWiringTests(unittest.TestCase):
     """Source-level checks that the chat loop uses the shared dispatcher (the live path is exercised in the app)."""
 
