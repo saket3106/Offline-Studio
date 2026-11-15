@@ -23976,6 +23976,78 @@ class DesktopBridge(QObject):
 
 
 
+    def editLastMessage(self, text):
+
+
+
+        # Edit and resend (like online assistants): the last question is rewritten in place and answered again;
+
+
+
+        # the earlier answer stays as a response version, exactly as Regenerate keeps it.
+
+
+
+        text=str(text or '').strip()
+
+
+
+        if not text:return json.dumps({'ok':False,'error':'The message is empty.'})
+
+
+
+        if self.backend.busy or not self.backend.current:return json.dumps({'ok':False,'error':'Wait for the current answer to finish.'})
+
+
+
+        store=self.backend.store
+
+
+
+        with store.lock:
+
+
+
+            rows=store.con.execute('SELECT id,role,content,attachment FROM messages WHERE chat_id=? ORDER BY id',
+
+
+
+                                   (self.backend.current,)).fetchall()
+
+
+
+            if len(rows)<2 or rows[-1][1]!='assistant' or rows[-2][1]!='user':
+
+
+
+                return json.dumps({'ok':False,'error':'Only the latest message can be edited.'})
+
+
+
+            store.con.execute('UPDATE messages SET content=? WHERE id=? AND chat_id=?',(text,rows[-2][0],self.backend.current))
+
+
+
+            store.con.commit()
+
+
+
+        paths=attachment_paths(rows[-2][3])
+
+
+
+        self.backend.send(text,json.dumps(paths,ensure_ascii=False),replay_response=rows[-1][0])
+
+
+
+        return json.dumps({'ok':True})
+
+
+
+    @Slot(str, result=str)
+
+
+
     def exportResponsePdf(self, content):
 
 
