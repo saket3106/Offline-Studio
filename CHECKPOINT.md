@@ -4,15 +4,30 @@
 User mission: Offline Studio works smartly and professionally like online AI apps, Codex/Claude Code agents and local
 assistants (Jarvis/Alexa): unlimited local use, Live Voice, PC control, premium minimal UI. In-place install authorized.
 Phase: Intelligence overhaul (owner brief 2026-11-15 "MASTER INTELLIGENCE ENGINEERING OVERHAUL"; report in
-ENGINEERING_REPORT_INTELLIGENCE.md). Route-20261115t installed (see STATE). Data in UserData.
-Next build: --prior Route-20261115t. Launch exe is "Application\Offline Studio.exe" (not llama-server.exe).
+ENGINEERING_REPORT_INTELLIGENCE.md). Route-20261115v installed (see STATE). Data in UserData.
+Next build: --prior Route-20261115v. Launch exe is "Application\Offline Studio.exe" (not llama-server.exe).
 15c = a33c11f extractor (tables/JSON-LD/PDF), c3211dc streaming, d7f93d6 + 5554c05 app-built comparison table
 (intelligence_engine page_facts/build_fact_table/fact_table_context/place_fact_table, gap round GAP_SEARCH).
 Real-app runs: battery_u_* = 15b (before), battery_v_* = 15c (after; heldout5 new comparisons, 1b, 4).
 n_ctx_slot = 4096 confirmed in UserData\logs\llama-server.log on 15b (VERIFIED-REAL). Install: after the app exits, wait 8 s more or the exe copy hits WinError 32.
 Owner autonomy rule: "Ask for risky only" (DECISIONS 2026-11-13). Commits carry no Claude attribution.
 
-## STATE 2026-11-15 (intelligence overhaul, end of session)
+## STATE 2026-11-15 late (15u, 15v)
+Installed: Route-20261115v (prior 15u; backup pre-Route-20261115v, 832 chats). Next build: --prior Route-20261115v.
+Commits: adddbd1 (intelligence.clock_answer: pure date/day/time asks answered from the clock in
+resolve_deterministic_task; conversation_memory.history_window/history_window_answer + search(since,until):
+"what did we talk about yesterday / N days ago / last week" lists that window's chats, app.py memory_window lets the
+direct path run with zero sources; capability intro "private AI app…"; no-decision closest only whole-topic chats;
+research answers drop ".00" on rupee prices), ad0cc6e (intelligence.calendar_answer: weekday / days-until for one
+explicit date or fixed holiday; repeated chat titles grouped; "shopping" response plan for budget buying advice).
+Rejected: auto web search for budget shopping (conflicts with owner rule 2026-11-09 in test_web_provider
+test_fresh_and_hybrid_routing: "top 5 phones under 30000" stays local in Automatic). Full suite 2062 OK.
+Real app VERIFIED-REAL (scratchpad scen_v, scen_w): date, time, Christmas = Friday, 26 Jan 2027 = 72 days Tuesday,
+15 Aug 1947 = Friday, yesterday's chats grouped, "3 days ago" none, laptop advice hedged with web offer, all 5 s
+except model answers. Open: Diwali 2026 date answered from model memory as 1 November (believed 8 November) — lunar
+festival dates need web or a maintained calendar; riddle latency; items listed in the 15t STATE below.
+
+## STATE 2026-11-15 (intelligence overhaul, 15t)
 Installed: Route-20261115t (prior 15s; backup pre-Route-20261115t, 799 chats). Next build: --prior Route-20261115t.
 Commits: 5f617a2 (capability registry tool_registry.CAPABILITY_FEATURES/capability_context/CAPABILITY_ANSWER,
 is_app_capability_question; memory_intent pronoun follow-up only after a history request), 5a14445 (history_plain_answer,

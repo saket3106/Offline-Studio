@@ -1,6 +1,6 @@
 # Offline Studio — Intelligence Overhaul Engineering Report
 
-Date: 2026-11-15 · Installed release: Route-20261115t · Prior releases this round: 15n → 15t
+Date: 2026-11-15 · Installed release: Route-20261115v · Prior releases this round: 15n → 15v
 Scope: owner brief "MASTER INTELLIGENCE ENGINEERING OVERHAUL" and the report that a new chat asking
 "what are this offline studio app capabilities list all of them" was answered with ten quoted fragments of old chats.
 
@@ -31,6 +31,8 @@ PARTIALLY IMPLEMENTED · NOT IMPLEMENTED.
 | Adaptive depth / natural formatting (L) | IMPLEMENTED AND VERIFIED | Greetings plain ("Hello! How can I help you today?"), riddles direct, brief comparisons short, explanations structured |
 | Deterministic validation, no second LLM call | IMPLEMENTED AND VERIFIED | Self-introduction strip, history direct answers, calculator are deterministic |
 | Graceful retrieval failure (K) | IMPLEMENTED AND VERIFIED | "What did I say about my resume?" → "I couldn't find anything about resume…" (whole-word match) |
+| Date, weekday and day-count questions | IMPLEMENTED AND VERIFIED | 15v: today's date, the time, "Christmas this year" (Friday), days until 26 Jan 2027 (72, Tuesday), 15 Aug 1947 (Friday) computed in 5 s; was a wrong model guess |
+| Chats by date ("what did we talk about yesterday") | IMPLEMENTED AND VERIFIED | 15v: lists that day's chats grouped by topic from the records; a day with none says so; was "we haven't talked" with no search |
 | Model switching (I) | NOT IMPLEMENTED (not tested) | Prompts are model-agnostic; no real-app switch test this round |
 | Offline mode (J) | NOT IMPLEMENTED (not tested) | Not run in the real app this round |
 | Structured memory schema with confidence/supersession | NOT IMPLEMENTED | Existing `memories` table kept; no destructive migration |
@@ -49,14 +51,17 @@ PARTIALLY IMPLEMENTED · NOT IMPLEMENTED.
 
 ## Release gates
 
-- Backend suite: 2052 tests, all pass except one RAM-pressure flake (`test_model_runtime`) that passes when run alone.
+- Backend suite: 2062 tests, all pass (15v).
 - Frontend: vitest 62 pass, npm test 55 pass, production build OK.
-- Packaging compatibility: PASS for every release 15n–15t.
-- Backups before each install with DB check "ok" (latest pre-Route-20261115t, 799 chats).
+- Packaging compatibility: PASS for every release 15n–15v.
+- Backups before each install with DB check "ok" (latest pre-Route-20261115v, 832 chats).
 
 ## Known remaining issues
 
 - Logic riddles take 25–70 s because they get deep reasoning.
-- The capabilities intro sentence still mentions "playing music, managing email" (real features, but a narrow intro).
-- A "no decision found" answer can list weakly related chats as "closest".
-- A web brief comparison once added a wrong EMI bullet and wrote "₹89,900.00".
+- Dates of lunar-calendar festivals come from the model's memory: "Diwali this year" was answered 1 November 2026
+  (believed to be 8 November). Automatic mode does not search the web for this by owner rule; Always-search mode does.
+- Budget buying advice is general knowledge (specs, example series) with a note that prices change and an offer to
+  search the web; it is not live pricing in Automatic mode.
+- Fixed since 15t: capabilities intro now says what the app is; "no decision" lists only chats about the whole topic;
+  rupee prices drop ".00".
