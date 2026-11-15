@@ -12,12 +12,17 @@ Real-app runs: battery_u_* = 15b (before), battery_v_* = 15c (after; heldout5 ne
 n_ctx_slot = 4096 confirmed in UserData\logs\llama-server.log on 15b (VERIFIED-REAL). Install: after the app exits, wait 8 s more or the exe copy hits WinError 32.
 Owner autonomy rule: "Ask for risky only" (DECISIONS 2026-11-13). Commits carry no Claude attribution.
 
-## STATE 2026-11-15 05:30 (single session)
-Installed: Route-20261115i (prior 15h; backup pre-Route-20261115i, 706 chats; adds old-chip spellings + power-to-weight). Next build: --prior Route-20261115i.
-15h adds 2c60451 (comparison-table accuracy: rival models/strips, guesses, stale pages, on-road and foreign prices,
-secondary lenses, figure-only cells, 1% agreement). 15g had the speed work, no citation chips and the frontend makeover
-(532d8ed, b5584b2; audit items left: C16 Settings model sections, P17 Assistant orb).
-Real-app timing on 15g: web comparisons 26-34 s (66-75 s on 15f). Real-app battery for 15h: battery_h (set_h.txt).
+## STATE 2026-11-15 (single session, late)
+Installed: Route-20261115j (prior 15i; backup pre-Route-20261115j, 707 chats). Next build: --prior Route-20261115j.
+15j = fb83be8 (tables only when asked; prose comparison otherwise), f8201dd (Edit latest message, editLastMessage slot),
+fb25de0 (theme.css authoritative layer: black/warm paper, clay accent, Sitka serif responses + Sans option,
+two-row composer, greeting mark; Model Status + Local Models merged into Model Manager).
+Committed AFTER 15j, not yet built: b3b1ddc (a run with zero sources no longer blanks the model's table cells).
+Real-app battery_j (set_j.txt) on 15j, hybrid mode, no web search (needs_web only on explicit ask): prose/brief
+answers correct in format but memory facts wrong (iPhone 16 "120Hz", Pixel 9 "6.46-inch", City "turbo 20 Nm",
+Verna "3-star"); table answers all "—" (fixed by b3b1ddc). Edit flow + light theme VERIFIED-REAL on 15j.
+OPEN OWNER DECISION: auto web search for product spec/price comparisons in hybrid mode (tests currently fix
+"search only when asked").
 Remaining table issues seen in probes: laptop "Battery life" rarely found; some prices show two listings without labels.
 
 ## NEXT STEP (exact, executable)
