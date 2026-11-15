@@ -627,7 +627,8 @@ def capability_context(state, model_name=""):
             area = row["area"]
             lines.append(area + ":")
         mark = " (needs setup)" if row["status"] != "available" else " (not fully verified)" if row["verification"] == NOT_FULLY_VERIFIED else ""
-        lines.append(f"- {row['feature']}{mark}: {row['description']} [{row['start']}]")
+        # Plain words, not "[the main chat]": the model copied the brackets as "[Start here]" (real app 15p).
+        lines.append(f"- {row['feature']}{mark}: {row['description']} Where: {row['start']}.")
         if row["limitation"]:
             limits.append(row["limitation"])
     lines.append("Limits: " + " ".join(limits))
@@ -637,7 +638,7 @@ def capability_context(state, model_name=""):
 CAPABILITY_ANSWER = ("The user is asking what Offline Studio itself can do. Answer from the capability registry above, not from "
                      "earlier chats: open with one sentence on what Offline Studio is (a private AI app that runs on this PC), "
                      "then one Markdown heading (###) per area with short bullets naming each feature, what it does and where to "
-                     "start it. Mark a feature that needs setup as such, and end with one short line on the main limits. Never "
+                     "start it, in plain words (\"in the main chat\", \"from Image Studio\"), never as a bracketed label. Mark a feature that needs setup as such, and end with one short line on the main limits. Never "
                      "claim a feature the registry does not list, and do not quote earlier conversations. When the user asks about "
                      "one specific feature, answer just that in 1-3 sentences: if the registry does not list it, say Offline Studio "
                      "does not have it and name the closest feature it does have.")

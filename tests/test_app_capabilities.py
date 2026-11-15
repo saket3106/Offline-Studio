@@ -38,7 +38,8 @@ class CapabilityRegistryTests(unittest.TestCase):
         for area in ('Chat:', 'Web research:', 'Memory:', 'Documents and knowledge:', 'Images:', 'Voice:', 'PC assistant:', 'Agent:', 'Models:'):
             self.assertIn(area, context)
         self.assertNotIn(' (needs setup):', context)
-        self.assertIn('[Image Studio', context)
+        self.assertIn('Where: Image Studio', context)
+        self.assertNotIn('[', context)
         self.assertLess(len(context), 5200)  # fits beside a 4,096-token chat window
 
     def test_the_answer_instruction_forbids_quoting_old_chats(self):
@@ -88,6 +89,15 @@ class PlainHistoryAnswerTests(unittest.TestCase):
         self.assertNotIn('where', answer.split(':')[0])
         recap = cm.history_plain_answer('What did I say about Pantry Tracker?', sources)
         self.assertEqual(recap.count(line), 1)
+
+    def test_direct_answers_only_for_finding_chats_and_missing_decisions(self):
+        assistant_only = [self.source(1, 'Pantry Tracker storage could use SQLite or JSON.')]
+        self.assertTrue(cm.history_direct_answer('What did we decide about Pantry Tracker storage?', assistant_only)
+                        .startswith('I couldn’t find a decision'))
+        stated = [self.source(1, 'For Pantry Tracker storage I chose SQLite.', kind='USER_STATEMENT')]
+        self.assertIsNone(cm.history_direct_answer('What did we decide about Pantry Tracker storage?', stated))
+        self.assertTrue(cm.history_direct_answer('Find the chat where we discussed Pantry Tracker storage', stated).startswith('I found'))
+        self.assertIsNone(cm.history_direct_answer('What did we discuss about Pantry Tracker storage?', stated))
 
     def test_quotes_and_change_recaps_keep_their_own_views(self):
         sources = [self.source(1, 'You chose SQLite.', kind='USER_STATEMENT')]
@@ -149,6 +159,15 @@ class RoutingRegressionTests(unittest.TestCase):
         import intelligence_engine as ie
         self.assertFalse(ie.product_comparison('Briefly, what is the difference between RAM and storage?'))
         self.assertTrue(ie.product_comparison('Compare the Arto 5 and Belo 7 storage and price'))
+
+    def test_spoken_arithmetic_is_evaluated_whole(self):
+        from math_engine import extract_and_evaluate_math
+        result = extract_and_evaluate_math('What is the square root of 1764 plus 15% of 300?')
+        self.assertEqual(result['result'], 87)
+        self.assertEqual(result['summary'], 'Calculation: √1764 + 15% of 300 = 87')
+        self.assertEqual(extract_and_evaluate_math('what is 12 times 8 minus 6')['result'], 90)
+        self.assertEqual(extract_and_evaluate_math('What is 15% of 850?')['result'], 127.5)
+        self.assertIsNone(extract_and_evaluate_math('I have 3 apples and 2 over there'))
 
     def test_a_greeting_reply_drops_the_self_introduction(self):
         from intelligence import strip_self_introduction

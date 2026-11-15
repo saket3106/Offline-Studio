@@ -448,6 +448,9 @@ def extract_and_evaluate_math(text: str) -> dict[str, Any] | None:
     )
     if not is_multi_param:
         pct_match = re.search(r"(\d+(?:\.\d+)?)\s*(?:%|percent)\s+(?:of|\*)\s+(\d[\d,]*(?:\.\d+)?)", text, re.I)
+        # One expression with more numbers ("square root of 1764 plus 15% of 300") is evaluated whole below.
+        if pct_match and re.search(r"\d", text[:pct_match.start()] + text[pct_match.end():]):
+            pct_match = None
         if pct_match:
             pct = float(pct_match.group(1))
             base = float(pct_match.group(2).replace(",", ""))
@@ -472,7 +475,7 @@ def extract_and_evaluate_math(text: str) -> dict[str, Any] | None:
                 "expression": expr,
                 "result": val_out,
                 "expected_number": val_out,
-                "summary": f"Calculation: {expr} = {val_out}",
+                "summary": f"Calculation: {_readable_expr(expr)} = {val_out}",
             }
         except Exception:
             pass
@@ -480,25 +483,42 @@ def extract_and_evaluate_math(text: str) -> dict[str, Any] | None:
     return None
 
 
+def _readable_expr(expr: str) -> str:
+    """'sqrt(1764) + (15/100*300)' -> '√1764 + 15% of 300', as the user wrote it."""
+    shown = re.sub(r"\((\d+(?:\.\d+)?)/100\*(\d+(?:\.\d+)?)\)", r"\1% of \2", expr)
+    shown = re.sub(r"sqrt\((\d+(?:\.\d+)?)\)", r"√\1", shown)
+    shown = re.sub(r"\((\d+(?:\.\d+)?)\*\*2\)", r"\1²", shown)
+    return re.sub(r"\((\d+(?:\.\d+)?)\*\*3\)", r"\1³", shown)
+
+
 def _extract_arithmetic_expr(text: str) -> str:
     cleaned = text.strip().replace(",", "")
     cleaned = re.sub(r"\b(?:what(?:'s| is)|calculate|compute|solve|equals?|answer)\b", "", cleaned, flags=re.I)
     cleaned = cleaned.replace("×", "*").replace("÷", "/").replace("−", "-").replace("^", "**")
     cleaned = re.sub(r"(?<=\d)\s*[xX]\s*(?=\d)", " * ", cleaned)
+    # Spoken operators: "square root of 1764 plus 15% of 300" -> "sqrt(1764) + (15/100*300)" (real app 15p answered
+    # only "15% of 300 = 45").
+    number = r"(\d+(?:\.\d+)?)"
+    cleaned = re.sub(r"\b(?:the\s+)?square\s+root\s+of\s+" + number, r"sqrt(\1)", cleaned, flags=re.I)
+    cleaned = re.sub(number + r"\s*(?:%|percent)\s+of\s+" + number, r"(\1/100*\2)", cleaned, flags=re.I)
+    cleaned = re.sub(number + r"\s+squared\b", r"(\1**2)", cleaned, flags=re.I)
+    cleaned = re.sub(number + r"\s+cubed\b", r"(\1**3)", cleaned, flags=re.I)
+    for words, symbol in ((r"plus|added\s+to", "+"), (r"minus", "-"), (r"times|multiplied\s+by", "*"), (r"divided\s+by", "/")):
+        cleaned = re.sub(r"(?<=[\d)])\s+(?:" + words + r")\s+(?=[\d(s])", " " + symbol + " ", cleaned, flags=re.I)
 
     # Extract the whole contiguous expression, including grouped operands.
     # Never salvage an inner multiplication from an incomplete parenthesized
     # expression and report that fragment as the complete calculation.
-    match = re.search(r"(?<![\w.])([+\-(\d][\d\s.+*/%()\-]*(?:\d|\)))", cleaned)
+    match = re.search(r"(?<![\w.])((?:sqrt\(|[+\-(\d])(?:sqrt\(|[\d\s.+*/%()\-])*(?:\d|\)))", cleaned)
     if not match:
         return ""
     expr = match.group(1).strip()
-    if len(expr)>100 or not re.search(r'[+*/%\-]',expr):return ''
+    if len(expr)>100 or not re.search(r'[+*/%\-]|sqrt\(',expr):return ''
     # "FY 2025-26", "2024-2025", "12-05-2026": a year range or a date, not a subtraction.
     if re.fullmatch(r'(?:19|20)\d\d\s*-\s*(?:\d\d|(?:19|20)\d\d)|\d{1,4}\s*-\s*\d{1,2}\s*-\s*\d{1,4}',expr):return ''
     try:
         tree=ast.parse(expr,mode='eval')
-        if not any(isinstance(n,ast.BinOp) for n in ast.walk(tree)):return ''
+        if not any(isinstance(n,(ast.BinOp,ast.Call)) for n in ast.walk(tree)):return ''
     except (SyntaxError,ValueError):return ''
     return expr
 

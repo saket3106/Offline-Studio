@@ -6343,7 +6343,17 @@ class ChatWorker(CancelableWorker):
 
 
 
-                resolved=resolve_deterministic_task(single,source_text,source_name,self.analysis.get('document_metadata'))
+                resolved=None
+                if self.analysis.get('memory_request') and self.analysis.get('memory_sources'):
+                    # "Find the conversation where we discussed X" lists the chats; "what did we decide about X" with no
+                    # decision of the user's on record says so. Both come straight from the records: the model's version
+                    # was a long chronology full of "Evidence 2" labels (real app 15p).
+                    from conversation_memory import history_direct_answer
+                    direct=history_direct_answer(self.analysis.get('prompt',''),self.analysis['memory_sources'])
+                    if direct:
+                        resolved={'answer':direct,'tool':'memory_search','status':'succeeded'}
+                        self.analysis['memory_plain_answer']=True
+                resolved=resolved or resolve_deterministic_task(single,source_text,source_name,self.analysis.get('document_metadata'))
 
 
 

@@ -618,6 +618,22 @@ def history_plain_answer(question,sources):
     return 'Here is what came up about '+subject+' in your earlier chats:\n\n'+'\n'.join(lines)+'\n\nAsk me to show the exact messages if you want more.'
 
 
+_FIND_CHAT=re.compile(r'\b(?:find|which|locate|open)\b.{0,40}\b(?:chats?|conversations?)\b',re.I)
+
+
+def history_direct_answer(question,sources):
+    """The answer for history requests that need no model: finding a chat, or a decision the records do not contain.
+
+    None for anything else (a decision the user did state, quotes, change recaps, summaries), which the model writes."""
+    value=str(question or '')
+    find,decision=bool(_FIND_CHAT.search(value)),bool(_DECISION_ASK.search(value))
+    if not (find or decision) or _QUOTE_ASK.search(value) or _LEDGER_ASK.search(value):return None
+    answer=history_plain_answer(value,sources) or ''
+    if find and answer.startswith('I found'):return answer
+    if decision and answer.startswith('I couldn’t find a decision'):return answer
+    return None
+
+
 def history_has_support(text,sources):
     anchors=memory_anchors(text)
     related={s['chatId'] for s in sources if not anchors or all(normalize_anchor(a) in normalize_anchor(s.get('excerpt','')+' '+s.get('title','')) for a in anchors)}
