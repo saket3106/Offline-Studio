@@ -72,6 +72,18 @@ class WebRouteTests(unittest.TestCase):
                      'iphone 17 price (answer from what you know, without the web)'):
             self.assertFalse(needs_web(text, 'hybrid'), text)
 
+    def test_product_comparisons_search_the_web(self):
+        # Owner decision 2026-11-15: memory-only answers invented specs, so product comparisons search.
+        for text in ('Compare the iPhone 16 and Google Pixel 9: display, chip, battery and cameras.',
+                     'Briefly compare the iPhone 16 and Pixel 9.', 'Galaxy S24 vs Pixel 8',
+                     'Give a detailed comparison of the Honda City and Hyundai Verna in a table: engine, mileage, safety and price in India.',
+                     'Honda City vs Hyundai Verna price'):
+            self.assertTrue(needs_web(text, 'hybrid'), text)
+        for text in ('what is the difference between TCP and UDP', 'compare Python, Go and Rust performance', 'tea or coffee',
+                     'iPhone 16 vs Pixel 9 from what you know', 'Compare the iPhone 16 and Pixel 9 without the web'):
+            self.assertFalse(needs_web(text, 'hybrid'), text)
+        self.assertFalse(needs_web('iPhone 16 vs Pixel 9', 'offline'))
+
     def test_timeless_questions_stay_offline(self):
         self.assertFalse(needs_web('explain recursion', 'hybrid'))
 

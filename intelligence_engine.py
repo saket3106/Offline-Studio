@@ -33,7 +33,7 @@ BEST_PRODUCTS=re.compile(r'\b(?:best|top(?: \d+)?|recommended)\b.{0,50}\b(?:mode
 
 
 NO_WEB=re.compile(r"\b(?:don'?t|do\s+not|without|no)\s+(?:search(?:ing)?|googl(?:e|ing)|look(?:ing)?\s+(?:it\s+)?up|(?:using\s+|use\s+)?(?:the\s+)?(?:web|internet))\b|\bfrom\s+what\s+you\s+(?:already\s+)?know\b|\boffline\s+only\b",re.I)
-# Owner rule (2026-11-09): the web is used only when the message asks for it. Everything else, including
+# Owner rule (2026-11-09, widened 2026-11-15 to product spec/price comparisons): the web is used only when the message asks for it. Everything else, including
 # emails, essays, code and image prompts, is answered locally and fast.
 ASK_WEB=re.compile(r"""
     \b(?:search|research|browse|check|look\s+up|find|gather|collect|get|fetch|take|use|bring|pull)\b[^.?!\n]{0,40}?
@@ -109,7 +109,22 @@ def needs_web(text,mode):
     if mode=='offline':return False
     if NO_WEB.search(text):return False
     if mode=='web':return True
-    return bool(ASK_WEB.search(text) or requested_urls(text) or weather_place(text) or LIVE_DATA.search(text) or currency_pair(text))
+    return bool(ASK_WEB.search(text) or requested_urls(text) or weather_place(text) or LIVE_DATA.search(text) or currency_pair(text)
+                or product_comparison(text))
+
+
+SPEC_ASK=re.compile(r"\b(?:specs?|specifications?|prices?|pricing|costs?|on-road|ex-showroom|mileage|kmpl|range|battery|cameras?|display|screen|"
+    r"processor|chip(?:set)?|cpu|gpu|ram|storage|weight|engine|horsepower|bhp|torque|top speed|safety rating|ncap|charging|refresh rate)\b",re.I)
+
+
+def product_comparison(text):
+    """A comparison of named products asking for specs or prices, or naming model numbers ("iPhone 16 vs Pixel 9").
+
+    Owner decision 2026-11-15 (real app 20261115j): answered from memory, the local model invented specs (a 120Hz
+    iPhone 16, a 6.46-inch Pixel 9, a 3-star Verna), so these comparisons search the web like online assistants do.
+    Concept comparisons ("TCP vs UDP", "Python, Go and Rust") stay local."""
+    items=comparison_items(text)
+    return bool(items) and (any(re.search(r'\d',item) for item in items) or bool(SPEC_ASK.search(str(text))))
 
 
 def weather_place(text):
