@@ -4,13 +4,23 @@
 User mission: Offline Studio works smartly and professionally like online AI apps, Codex/Claude Code agents and local
 assistants (Jarvis/Alexa): unlimited local use, Live Voice, PC control, premium minimal UI. In-place install authorized.
 Phase: Intelligence overhaul (owner brief 2026-11-15 "MASTER INTELLIGENCE ENGINEERING OVERHAUL"; report in
-ENGINEERING_REPORT_INTELLIGENCE.md). Route-20261115x installed (see STATE). Data in UserData.
-Next build: --prior Route-20261115x. Launch exe is "Application\Offline Studio.exe" (not llama-server.exe).
+ENGINEERING_REPORT_INTELLIGENCE.md). Route-20261115y installed (see STATE). Data in UserData.
+Next build: --prior Route-20261115y. Launch exe is "Application\Offline Studio.exe" (not llama-server.exe).
 15c = a33c11f extractor (tables/JSON-LD/PDF), c3211dc streaming, d7f93d6 + 5554c05 app-built comparison table
 (intelligence_engine page_facts/build_fact_table/fact_table_context/place_fact_table, gap round GAP_SEARCH).
 Real-app runs: battery_u_* = 15b (before), battery_v_* = 15c (after; heldout5 new comparisons, 1b, 4).
 n_ctx_slot = 4096 confirmed in UserData\logs\llama-server.log on 15b (VERIFIED-REAL). Install: after the app exits, wait 8 s more or the exe copy hits WinError 32.
 Owner autonomy rule: "Ask for risky only" (DECISIONS 2026-11-13). Commits carry no Claude attribution.
+
+## STATE 2026-11-15 final (15y, orchestration)
+Installed: Route-20261115y (exe 4018c2bd..., manifest 52e65974...; backup pre-Route-20261115y, 844 chats). Next build: --prior Route-20261115y.
+Owner override 2026-11-15: update the installed app in place instead of a separate release candidate.
+Commits f3644bc (tool_registry CapabilityRegistry/discover/envelope/PermissionBroker/CapabilityDispatcher + adapters;
+app.py chat tool calls via dispatcher; metrics orchestration_trace, capability_excluded; _local_tool_schemas from registry),
+d656c09 (agent_result_envelope in agent trace). Suite 2092 OK. Real-app 14 prompts all correct (scen_y, scen_y2).
+Finding: zero native model tool calls in 14 live turns (fast paths answer) -> dispatcher path live but unobserved in real app.
+Open: Assistant cards + specialists not on dispatcher; 'Some requested details may not be fully met.' leak; train word
+problem 57 s. Report: Documentation/OfflineStudioAudit/FINAL_STATUS_REPORT_2026-11-15.md.
 
 ## STATE 2026-11-15 latest (15w, 15x)
 Installed: Route-20261115x (backup pre-Route-20261115x, 842 chats). Next build: --prior Route-20261115x.
