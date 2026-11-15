@@ -99,6 +99,11 @@ class PlainHistoryAnswerTests(unittest.TestCase):
         self.assertTrue(cm.history_direct_answer('Find the chat where we discussed Pantry Tracker storage', stated).startswith('I found'))
         self.assertIsNone(cm.history_direct_answer('What did we discuss about Pantry Tracker storage?', stated))
 
+    def test_a_topic_word_must_match_a_whole_word(self):
+        sources = [self.source(1, 'Shall I continue resuming the story about Ignis?', title='Story')]
+        self.assertTrue(cm.history_direct_answer('What did I say about my resume?', sources)
+                        .startswith('I couldn’t find anything about resume'))
+
     def test_quotes_and_change_recaps_keep_their_own_views(self):
         sources = [self.source(1, 'You chose SQLite.', kind='USER_STATEMENT')]
         self.assertIsNone(cm.history_plain_answer('Show me the exact messages about Pantry Tracker storage', sources))

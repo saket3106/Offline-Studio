@@ -570,10 +570,10 @@ def history_evidence_fallback(sources,reference=''):
 _QUOTE_ASK=re.compile(r'\b(?:quote|quotes|quoted|exact (?:words|messages?|wording)|original messages?|show (?:me )?(?:the )?(?:messages?|sources?|evidence|records?)|evidence|sources?|verbatim|word for word|cite\w*|citations?|originals?)\b',re.I)
 _LEDGER_ASK=re.compile(r'\b(?:improvements?|changes?|changed|timings?|benchmarks?|milestones?|progress|summar\w*|timeline|chronolog\w*|recap|fixed|built|implemented)\b',re.I)
 _DECISION_ASK=re.compile(r'\b(?:decid\w*|decision|chose|chosen|choose|agree\w*|settle\w*|pick(?:ed)?|went with|plan(?:ned)?)\b',re.I)
-_GENERIC_TERMS=frozenset('decide decided decision did we our what which about discuss discussed conversation conversations chat chats earlier previous before find show tell talked said remember where when exact message messages locate open'.split())
+_GENERIC_TERMS=frozenset('decide decided decision did we our what which about discuss discussed conversation conversations chat chats earlier previous before find show tell talked said remember where when exact message messages locate open say says tell mention mentioned write wrote'.split())
 
 
-def history_plain_answer(question,sources):
+def history_plain_answer(question,sources,direct=False):
     """A plain answer when the model's recap of earlier chats could not be checked.
 
     Replaces the wall of quoted fragments (owner report 2026-11-15: "what did we decide about X" listed nine quotes about
@@ -584,7 +584,8 @@ def history_plain_answer(question,sources):
     topic=[t for t in retrieval_terms(question) if t not in _GENERIC_TERMS and len(t)>2]
     def about(source):
         blob=(str(source.get('title',''))+' '+str(source.get('excerpt',''))).lower()
-        return sum(1 for t in topic if t in blob)
+        # Whole words: "resume" is not "resuming" (real app 15r listed four records about resuming downloads).
+        return sum(1 for t in topic if re.search(r'\b'+re.escape(t)+r'(?:s|es)?\b',blob))
     related=[s for s in sources if s.get('id') and about(s)>=max(1,min(2,len(topic)))]
     user_said=[s for s in related if s.get('evidenceKind') in {'USER_STATEMENT','USER_ERROR_REPORT'}]
     chats={}
@@ -601,7 +602,7 @@ def history_plain_answer(question,sources):
             return text+' The closest chats only contain my general explanations, not a choice you made:\n\n'+'\n'.join(chat_line(s) for s in closest)+'\n\nIf you decided something, say “Remember that …” and I’ll keep it; or ask me to show the exact messages.'
         return text+' If you decided something, say “Remember that …” and I’ll keep it.'
     if not closest:
-        return None if sources else 'I couldn’t find anything about '+subject+' in your earlier chats. Try a different name for the topic or a rough date.'
+        return None if sources and not direct else 'I couldn’t find anything about '+subject+' in your earlier chats. Try a different name for the topic or a rough date.'
     if re.search(r'\b(?:find|which|locate|open|where)\b.{0,40}\b(?:chats?|conversations?)\b',str(question),re.I):
         # "Find the conversation where we discussed X" wants the chats, not the same opening line quoted once per chat.
         found=list(chats.values())[:5]
@@ -627,8 +628,10 @@ def history_direct_answer(question,sources):
     None for anything else (a decision the user did state, quotes, change recaps, summaries), which the model writes."""
     value=str(question or '')
     find,decision=bool(_FIND_CHAT.search(value)),bool(_DECISION_ASK.search(value))
-    if not (find or decision) or _QUOTE_ASK.search(value) or _LEDGER_ASK.search(value):return None
-    answer=history_plain_answer(value,sources) or ''
+    said=bool(re.search(r'\bwhat did (?:i|we|you) (?:say|tell|write|mention)\b',value,re.I))
+    if not (find or decision or said) or _QUOTE_ASK.search(value) or _LEDGER_ASK.search(value):return None
+    answer=history_plain_answer(value,sources,direct=True) or ''
+    if answer.startswith('I couldn’t find anything'):return answer  # nothing related: say so instead of listing noise
     if find and answer.startswith('I found'):return answer
     if decision and answer.startswith('I couldn’t find a decision'):return answer
     return None
