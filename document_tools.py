@@ -295,7 +295,7 @@ def extract_document(path: str | Path, limit: int | None = 70000) -> tuple[str, 
             page_text, scanned_pages, page_map, headings = [], [], [], []
             images, offset = 0, 0
             for number, page in enumerate(doc, start=1):
-                extracted = page.get_text("text")
+                extracted = _pdf_page_text(page)
                 page_images = page.get_images(full=True)
                 images += len(page_images)
                 page_text.append(extracted)
@@ -473,8 +473,8 @@ def verify_document_output(source: str | Path, output: str | Path, operations: l
             find, replace = str(operation.get("find", "")), str(operation.get("replace", ""))
             if not find:
                 continue
-            normalized_original = " ".join(original_text.split())
-            normalized_result = " ".join(result_text.split())
+            normalized_original = " ".join(original_text.replace("\xad", "-").split())
+            normalized_result = " ".join(result_text.replace("\xad", "-").split())
             normalized_find = " ".join(find.split())
             normalized_replace = " ".join(replace.split())
             before_count = normalized_original.count(normalized_find)
@@ -502,6 +502,35 @@ def verify_document_output(source: str | Path, output: str | Path, operations: l
             if int(result_meta.get("images", 0)) < 1:
                 raise ValueError("Verification failed: the saved copy contains no readable embedded image. The original is unchanged.")
     return result_text, result_meta
+
+
+def _pdf_subset_fonts(doc, pages):
+    """doc with its fonts subset, or doc itself. Writing a name in an installed font embeds the whole font (Arial
+    added ~560 KB to a 354 KB certificate); MuPDF's subsetter keeps only the glyphs in use. The subset copy is used
+    only when it is smaller, every page reads the same and the edited pages look the same."""
+    import pymupdf
+    trial = check = None
+    try:
+        data = doc.tobytes(garbage=3, deflate=True)
+        trial = pymupdf.open("pdf", data)
+        trial.subset_fonts()
+        smaller = trial.tobytes(garbage=3, deflate=True)
+        if len(smaller) >= len(data):
+            return doc
+        check = pymupdf.open("pdf", smaller)
+        same = len(check) == len(doc) and all(a.get_text() == b.get_text() for a, b in zip(doc, check)) and all(
+            doc[n].get_pixmap(dpi=40).samples == check[n].get_pixmap(dpi=40).samples for n in pages)
+        if not same:
+            return doc
+        doc.close()
+        result, check = check, None
+        return result
+    except Exception:
+        return doc
+    finally:
+        for other in (trial, check):
+            if other is not None:
+                other.close()
 
 
 def _save_pdf_over_open_source(doc, source: Path) -> None:
@@ -546,193 +575,515 @@ def _replace_docx(source: Path, find: str, replace: str) -> int:
     return count
 
 
-def _replace_pdf(source: Path, find: str, replace: str) -> int:
+_PDF_ROTATE_FOR_AXIS = {(1, 0): 0, (0, -1): 90, (-1, 0): 180, (0, 1): 270}
+_PDF_SPLIT_RUNS = (
+    "This PDF splits the selected text across font runs, so its original styling cannot be identified safely. "
+    "Select a shorter exact phrase contained within one styled text run."
+)
+_PDF_LIGATURES = str.maketrans({"ﬀ": "ff", "ﬁ": "fi", "ﬂ": "fl", "ﬃ": "ffi", "ﬄ": "ffl", "ﬅ": "st", "ﬆ": "st"})
+_PDF_TOO_LONG = (
+    "The new text is too long to fit on its line in this PDF, even narrowed and set smaller. "
+    "Use a shorter replacement, or convert the PDF to Word and edit it there."
+)
+
+
+def _replace_pdf(source: Path, find: str, replace: str, level: int = 0) -> int:
+    """Replace a one-line phrase everywhere in a PDF in the original's style, on pages shown at any rotation.
+
+    Real use 2026-11-17: a landscape certificate (/Rotate 90, so every line runs along the page's y axis; Roboto
+    subsets) failed with "The replacement is much wider than the original text": widths and neighbouring lines were
+    measured on the wrong axis, every left-aligned line looked like the same row, and Roboto fell back to Times.
+    The new text keeps the original's size, colour, baseline and alignment (left, centred or right). A longer one
+    uses the free room on its line, words after it on that line move along, and only a full line makes it narrower
+    (down to 85%) and then smaller (down to 70%). The page is checked after writing; when the text does not read
+    back (or a font cannot be written), the whole edit is redone at the next font level: 0 may use the PDF's own
+    embedded font, 1 installed look-alike fonts, 2 only the built-in PDF fonts."""
     import pymupdf
-    doc = pymupdf.open(source)
-    hits = []
-    for page in doc:
-        for rect in page.search_for(find):
-            best = None
-            best_overlap = 0.0
-            for block in page.get_text("dict").get("blocks", []):
-                for line in block.get("lines", []):
-                    for span in line.get("spans", []):
-                        span_text = span.get("text", "")
-                        if find not in " ".join(span_text.split()):
-                            continue
-                        overlap = pymupdf.Rect(span["bbox"]) & rect
-                        area = max(0.0, overlap.width) * max(0.0, overlap.height)
-                        if area > best_overlap:
-                            best = (span, line)
-                            best_overlap = area
-            if best is None:
-                doc.close()
-                raise ValueError(
-                    "This PDF splits the selected text across font runs, so its original styling cannot be identified safely. "
-                    "Select a shorter exact phrase contained within one styled text run."
-                )
-            span, line = best
-            # Keep the exact replacement capitalization requested by the user.
-            replacement_text = replace
-            font_name = str(span.get("font", ""))
-            font_flags = int(span.get("flags", 0))
-            font_size = float(span.get("size", 10))
-            resource_name = ""
-            normalized_font = _normalize_pdf_font_name(font_name)
-            for font in page.get_fonts(full=True):
-                if len(font) > 4 and _normalize_pdf_font_name(str(font[3])) == normalized_font:
-                    resource_name = str(font[4]).lstrip("/")
-                    break
-            base_font = _pdf_base14_font(font_name, font_flags)
-            insert_font = f"/{resource_name}" if resource_name else base_font
-            measure_font = None
-            font_file = ""
-            if resource_name:
-                for font in page.get_fonts(full=True):
-                    if len(font) > 4 and str(font[4]).lstrip("/") == resource_name:
-                        xref = int(font[0])
-                        if xref > 0:
-                            try:
-                                extracted = doc.extract_font(xref)
-                                font_data = extracted[3] if len(extracted) > 3 else b""
-                                if font_data:
-                                    measure_font = pymupdf.Font(fontbuffer=font_data)
-                            except Exception:
-                                pass
-                        break
-            if measure_font is not None:
-                try:
-                    missing_glyph = any(
-                        not char.isspace() and not measure_font.has_glyph(ord(char))
-                        for char in replacement_text
-                    )
-                except Exception:
-                    missing_glyph = True
-                if missing_glyph:
-                    font_file = _pdf_system_font_file(font_name, font_flags)
-                    if font_file:
-                        import hashlib
-                        insert_font = "offline" + hashlib.sha1(font_file.casefold().encode("utf-8")).hexdigest()[:10]
-                        try:
-                            measure_font = pymupdf.Font(fontfile=font_file)
-                        except Exception:
-                            font_file = ""
-                    if not font_file:
-                        # PDF font subsets often contain only the original name's glyphs.
-                        # Use the closest built-in family/style when a replacement adds
-                        # new letters, rather than rejecting an otherwise safe edit.
-                        fallbacks = (base_font, "helv", "hebo", "heit", "hebi", "tiro", "tibo", "cour")
-                        measure_font = None
-                        for fallback in fallbacks:
-                            try:
-                                candidate = pymupdf.Font(fontname=fallback)
-                                if all(char.isspace() or candidate.has_glyph(ord(char)) for char in replacement_text):
-                                    measure_font = candidate
-                                    insert_font = fallback
-                                    break
-                            except Exception:
-                                continue
-                        if measure_font is None:
-                            doc.close()
-                            raise ValueError("No available PDF font can display every character in the replacement text.")
-            if measure_font is None:
-                if resource_name:
-                    # Standard PDF fonts (e.g. Helvetica-Bold) have no embedded
-                    # font bytes; keep using the page's exact font resource.
-                    try:
-                        measure_font = pymupdf.Font(fontname=base_font)
-                    except Exception:
-                        measure_font = None
-                else:
-                    font_file = _pdf_system_font_file(font_name, font_flags)
-                if measure_font is None and font_file:
-                    import hashlib
-                    insert_font = "offline" + hashlib.sha1(font_file.casefold().encode("utf-8")).hexdigest()[:10]
-                    try:
-                        measure_font = pymupdf.Font(fontfile=font_file)
-                    except Exception:
-                        font_file = ""
-                if measure_font is None:
-                    try:
-                        measure_font = pymupdf.Font(fontname=base_font)
-                    except Exception:
-                        measure_font = pymupdf.Font(fontname="helv")
-                        insert_font = "helv"
-            original_width = rect.width
-            replacement_width = measure_font.text_length(replacement_text, fontsize=font_size)
-            if replacement_width <= 0 or original_width <= 0:
-                doc.close()
-                raise ValueError("The original PDF font could not measure this replacement safely.")
-            # A standalone recipient (as in many certificates) can use the open
-            # line to its right. Only constrain it to the original run when text
-            # follows on that same line; do not squash a longer name just because
-            # the old name was shorter.
-            source_line_text = " ".join(str(span.get("text", "")).split())
-            after_match = source_line_text.split(find, 1)[1] if find in source_line_text else ""
-            right_limit = float(page.rect.x1) - 36.0
-            if after_match.strip():
-                right_limit = min(right_limit, float(span.get("bbox", (0, 0, right_limit, 0))[2]) - 1.0)
-            source_origin_y = float(span.get("origin", (rect.x0, rect.y1))[1])
-            for block in page.get_text("dict").get("blocks", []):
-                for other_line in block.get("lines", []):
-                    for other_span in other_line.get("spans", []):
-                        if other_span is span or not str(other_span.get("text", "")).strip():
-                            continue
-                        other_box = pymupdf.Rect(other_span.get("bbox", (0, 0, 0, 0)))
-                        other_y = float(other_span.get("origin", (other_box.x0, other_box.y1))[1])
-                        same_row = abs(other_y - source_origin_y) <= max(2.0, font_size * 0.22)
-                        if same_row and other_box.x0 >= rect.x1 - 1.0:
-                            right_limit = min(right_limit, other_box.x0 - 2.0)
-            available_width = max(0.0, right_limit - rect.x0)
-            horizontal_scale = min(1.0, available_width / replacement_width)
-            if horizontal_scale < 0.72:
-                doc.close()
-                raise ValueError(
-                    "The replacement is much wider than the original text. Use a shorter replacement to preserve the document layout and font size."
-                )
-            color_value = int(span.get("color", 0))
-            color = (
-                ((color_value >> 16) & 255) / 255,
-                ((color_value >> 8) & 255) / 255,
-                (color_value & 255) / 255,
-            )
-            origin = span.get("origin", (rect.x0, rect.y1))
-            direction = line.get("dir", (1, 0))
-            if abs(float(direction[1])) > 0.001 or float(direction[0]) < 0.999:
-                doc.close()
-                raise ValueError("Style-matched text replacement currently supports horizontal PDF text only.")
-            hits.append({
-                "page": page.number,
-                "rect": rect,
-                "text": replacement_text,
-                "origin": (rect.x0, float(origin[1])),
-                "font": insert_font,
-                "fontfile": font_file,
-                "size": font_size,
-                "color": color,
-                "scale": horizontal_scale,
-            })
-    if not hits:
-        doc.close()
+    wanted = " ".join(str(find).split())
+    if not wanted:
         return 0
-    for hit in hits:
-        # A transparent redaction removes the original glyphs while preserving a
-        # certificate's watermark, background art, and lines beneath the text.
-        doc[hit["page"]].add_redact_annot(hit["rect"], fill=None, cross_out=False)
-    for page in doc:
-        if page.first_annot:
-            page.apply_redactions(images=0, graphics=0)
-    for hit in hits:
-        page = doc[hit["page"]]
-        morph = None
-        if hit["scale"] < 0.999:
-            morph = (pymupdf.Point(hit["origin"]), pymupdf.Matrix(hit["scale"], 0, 0, 1, 0, 0))
-        page.insert_text(
-            hit["origin"], hit["text"], fontsize=hit["size"], fontname=hit["font"],
-            fontfile=hit["fontfile"] or None, color=hit["color"], morph=morph, overlay=True,
-        )
-    _save_pdf_over_open_source(doc, source)
-    return len(hits)
+    if "\n" in str(replace).strip():
+        raise ValueError(_PDF_SPLIT_RUNS)  # several lines: set as a text block by _pdf_rewrite_span
+    text = " ".join(str(replace).split())
+    doc = pymupdf.open(source)
+    try:
+        plans = []
+        for page in doc:
+            rects = page.search_for(wanted)
+            if not rects:
+                continue
+            items = _pdf_row_items(page)
+            before = _pdf_flat(page.get_text()).count(_pdf_flat(text)) if text else 0
+            plans.append((page, [_pdf_plan_hit(doc, page, items, rect, rects, wanted, text, level) for rect in rects], before))
+        if not plans:
+            return 0
+        retry = False
+        for page, page_plans, before in plans:
+            for scanned in (True, False):
+                chosen = [plan for plan in page_plans if plan["scanned"] == scanned]
+                if not chosen:
+                    continue
+                for plan in chosen:
+                    for area in plan["clear"]:
+                        # A transparent redaction removes the old glyphs and keeps a certificate's background art,
+                        # watermark and lines; on a scanned page the picture's pixels are painted over instead.
+                        page.add_redact_annot(area, fill=plan["background"] if scanned else None, cross_out=False)
+                page.apply_redactions(images=2 if scanned else 0, graphics=0, text=0)
+            starts = _pdf_line_starts(page)
+            try:
+                for plan in page_plans:
+                    for run in plan["runs"]:
+                        _pdf_write_run(page, run)
+                shown = _pdf_flat(page.get_text())
+                failed = any(_pdf_flat(run["text"]) not in shown for plan in page_plans for run in plan["runs"]) or bool(
+                    text and shown.count(_pdf_flat(text)) < before + len(page_plans))
+            except Exception:  # a font MuPDF cannot embed or encode
+                failed = True
+            if failed:
+                if level < 2:
+                    retry = True
+                    break
+                raise ValueError("The new text could not be written readably with the fonts available for this PDF. The original is unchanged.")
+            _pdf_note_written(doc, page, starts)
+        if retry:
+            doc.close()
+            doc = None
+            return _replace_pdf(source, find, replace, level + 1)
+        count = sum(len(page_plans) for _, page_plans, _ in plans)
+        if any(run["fontfile"] or run.get("fontbuffer") for _, page_plans, _ in plans for plan in page_plans for run in plan["runs"]):
+            doc = _pdf_subset_fonts(doc, [page.number for page, _, _ in plans])
+        _save_pdf_over_open_source(doc, source)
+        doc = None
+        return count
+    finally:
+        if doc is not None:
+            doc.close()
+
+
+def _pdf_plan_hit(doc, page, items, rect, all_rects, wanted: str, text: str, level: int) -> dict:
+    """What to clear and what to write for one found rectangle: {'clear': [Rect], 'runs': [run], 'scanned', 'background'}."""
+    import pymupdf
+    best, best_area = None, 0.0
+    for item in items:
+        overlap = pymupdf.Rect(item["span"]["bbox"]) & rect
+        area = 0.0 if overlap.is_empty else overlap.width * overlap.height
+        if area > best_area:
+            best, best_area = item, area
+    if best is None:
+        raise ValueError(_PDF_SPLIT_RUNS)
+    axis = best["axis"]
+    start, end, low, high = _pdf_extent(rect, axis)
+    covering = sorted((item for item in items if item["axis"] == axis and _pdf_same_row(item, low, high)
+                       and _pdf_overlap(item["start"], item["end"], start, end) > 0.5), key=lambda item: item["start"])
+    if not covering:
+        covering = [best]
+    joined, previous = "", None
+    for item in covering:
+        piece = item["text"]
+        if (previous is not None and item["start"] - previous > 0.15 * float(item["span"].get("size") or 10)
+                and not joined.endswith(" ") and not piece.startswith(" ")):
+            joined += " "
+        joined += piece
+        previous = item["end"]
+    flat = " ".join(joined.translate(_PDF_LIGATURES).split())
+    folded, needle = flat.lower(), wanted.lower()
+    if len(folded) != len(flat) or len(needle) != len(wanted):
+        folded, needle = flat, wanted
+    found = [match.start() for match in re.finditer(re.escape(needle), folded)]
+    if not found:
+        raise ValueError(_PDF_SPLIT_RUNS)  # the phrase continues on another line
+    first, last = covering[0]["start"], covering[-1]["end"]
+    index = min(found, key=lambda i: abs(first + (last - first) * i / max(len(flat), 1) - start))
+    before, after = flat[:index], flat[index + len(wanted):]
+
+    span = best["span"]
+    size = float(span.get("size") or 10.0)
+    color = _pdf_color(span.get("color", 0))
+    opacity = max(0.0, min(1.0, float(span.get("alpha", 255)) / 255.0))
+    # An invisible text layer (OCR over a scan): the visible letters are pixels of the page picture.
+    scanned = opacity <= 0.01
+    background = (1.0, 1.0, 1.0)
+    style = _pdf_style_font(doc, page, span, text or "x", max(level, 1) if scanned else level)
+    font = style["font"]
+    if scanned:
+        background, color = _pdf_scan_colours(page, rect)
+        opacity = 1.0
+        natural = font.text_length(flat[index:index + len(wanted)], fontsize=1.0)
+        if natural > 0:
+            # Size the new letters so the old text, in this font, would fill the box the scan's text layer gives.
+            size = max(0.5 * (high - low), min(1.6 * (high - low), (end - start) / natural))
+    width = font.text_length(text, fontsize=size) if text else 0.0
+    if text and width <= 0:
+        raise ValueError("The PDF's font could not measure the new text; the original is unchanged.")
+
+    page_lo, page_hi, _, _ = _pdf_extent(page.rect * page.derotation_matrix, axis)
+    same_axis = [item for item in items if item["axis"] == axis]
+    text_lo = min([item["start"] for item in same_axis] + [start])
+    text_hi = max([item["end"] for item in same_axis] + [end])
+    room_lo = page_lo + max(0.0, min(36.0, text_lo - page_lo))
+    room_hi = page_hi - max(0.0, min(36.0, page_hi - text_hi))
+    covered = {id(item) for item in covering}
+    row = [item for item in same_axis if id(item) not in covered and _pdf_same_row(item, low, high)]
+    gap_limit = 1.2 * size
+    leading = [item for item in row if item["end"] <= start + 1.0]
+    trailing = sorted((item for item in row if item["start"] >= end - 1.0), key=lambda item: item["start"])
+    if leading:
+        room_lo = max(room_lo, max(item["end"] for item in leading) + 0.25 * size)
+    lead_attached = bool(before.strip()) or any(start - item["end"] <= gap_limit for item in leading)
+    others = [other for other in all_rects if other is not rect]
+
+    def blocked(box):
+        b_start, b_end, b_low, b_high = _pdf_extent(box, axis)
+        for other in others:
+            o_start, o_end, o_low, o_high = _pdf_extent(other, axis)
+            if _pdf_same_row({"low": o_low, "high": o_high}, b_low, b_high) and _pdf_overlap(o_start, o_end, b_start, b_end) > 0.5:
+                return True
+        return False
+
+    runs = []  # words after the phrase on its line, which move along when the new text is longer
+    tail_fixed = False
+    if after.strip():
+        holder = covering[-1]
+        area = _pdf_frame_rect(axis, end, max(holder["end"], end), holder["low"], holder["high"])
+        if blocked(area):
+            tail_fixed = True
+            room_hi = min(room_hi, end)
+        else:
+            runs.append({"text": after, "span": holder["span"], "start": end, "end": max(holder["end"], end),
+                         "baseline": holder["baseline"], "low": holder["low"], "high": holder["high"]})
+    cursor = runs[-1]["end"] if runs else end
+    for item in trailing if not tail_fixed else []:
+        if item["start"] - cursor > gap_limit or blocked(pymupdf.Rect(item["span"]["bbox"])):
+            room_hi = min(room_hi, item["start"] - 0.25 * size)
+            break
+        runs.append({key: item[key] for key in ("text", "span", "start", "end", "baseline", "low", "high")})
+        cursor = item["end"]
+
+    shrink = 0.0 if scanned else min(0.12 * size, 0.2 * (high - low))
+    pad = 0.15 * (high - low) if scanned else 0.0
+    clear = [_pdf_frame_rect(axis, start - pad, end + pad, low + shrink - pad, high - shrink + pad)]
+    base = {"axis": axis, "rotate": _PDF_ROTATE_FOR_AXIS[axis], "color": color, "opacity": opacity}
+    plan = {"clear": clear, "runs": [], "scanned": scanned, "background": background}
+    if not text:
+        return plan
+    old = end - start
+    scale, factor, moved = 1.0, 1.0, []
+    if runs and width > old + 0.5:
+        if width * 0.88 <= old + 0.5:
+            scale = old / width  # a little narrower keeps the rest of the line untouched
+        else:
+            styles = [_pdf_style_font(doc, page, run["span"], run["text"], level) for run in runs]
+            widths = [s["font"].text_length(run["text"], fontsize=float(run["span"].get("size") or size)) for s, run in zip(styles, runs)]
+            gaps = [max(0.0, runs[0]["start"] - end)] + [max(0.0, runs[k]["start"] - runs[k - 1]["end"]) for k in range(1, len(runs))]
+            room = room_hi - start - sum(gaps)
+            content = width + sum(widths)
+            scale = 1.0 if content <= room + 0.5 else room / content
+            if scale < 0.80:
+                raise ValueError(_PDF_TOO_LONG)
+            position = start + width * scale
+            for run, run_style, run_width, gap in zip(runs, styles, widths, gaps):
+                run_start = position + gap
+                moved.append(dict(base, start=run_start, baseline=run["baseline"], text=run["text"],
+                                  size=float(run["span"].get("size") or size), scale=scale,
+                                  color=_pdf_color(run["span"].get("color", 0)), fontname=run_style["fontname"],
+                                  fontfile=run_style["fontfile"], fontbuffer=run_style.get("fontbuffer"), own=run_style["own"],
+                                  simple=run_style.get("simple", False)))
+                position = run_start + run_width * scale
+                trim = min(0.12 * moved[-1]["size"], 0.2 * (run["high"] - run["low"]))
+                clear.append(_pdf_frame_rect(axis, run["start"], run["end"], run["low"] + trim, run["high"] - trim))
+        new_start = start
+    else:
+        if runs or lead_attached or tail_fixed:
+            anchor = "left"
+        else:
+            anchor = _pdf_anchor(same_axis, covered | {id(item) for item in row}, start, end, size, page_lo, page_hi)
+        room = room_hi - start if anchor == "left" else end - room_lo if anchor == "right" else room_hi - room_lo
+        if runs:
+            room = old  # the words after it stay where they are
+        scale, factor = _pdf_fit(width, room)
+        total = width * scale * factor
+        new_start = start if anchor == "left" else end - total if anchor == "right" else (start + end - total) / 2
+        if anchor == "center":
+            new_start = max(room_lo, min(new_start, room_hi - total))
+    plan["runs"].append(dict(base, start=new_start, baseline=best["baseline"], text=text, size=size * factor, scale=scale,
+                             fontname=style["fontname"], fontfile=style["fontfile"], fontbuffer=style.get("fontbuffer"), own=style["own"],
+                             simple=style.get("simple", False)))
+    plan["runs"].extend(moved)
+    return plan
+
+
+def _pdf_fit(width: float, room: float) -> tuple[float, float]:
+    """(narrowing, size factor) that fit a width into room: as is, narrowed down to 85%, then also smaller down to 70%."""
+    if width <= room + 0.5:
+        return 1.0, 1.0
+    if width * 0.85 <= room + 0.5:
+        return max(0.85, room / width), 1.0
+    factor = room / (width * 0.85)
+    if factor >= 0.70:
+        return 0.85, factor
+    raise ValueError(_PDF_TOO_LONG)
+
+
+def _pdf_anchor(items, skip, start: float, end: float, size: float, page_lo: float, page_hi: float) -> str:
+    """'left', 'center' or 'right': how a line holding only the replaced text lines up with the page's other lines."""
+    others = [item for item in items if id(item) not in skip]
+    if len(others) > 1500:
+        return "left"
+    rows = []
+    for item in sorted(others, key=lambda item: item["low"]):
+        for row in rows:
+            if _pdf_same_row(row, item["low"], item["high"]):
+                row.update(start=min(row["start"], item["start"]), end=max(row["end"], item["end"]),
+                           low=min(row["low"], item["low"]), high=max(row["high"], item["high"]))
+                break
+        else:
+            rows.append({key: item[key] for key in ("start", "end", "low", "high")})
+    tolerance = max(2.0, 0.1 * size)
+    middle = (start + end) / 2
+    votes = {
+        "left": sum(abs(row["start"] - start) <= tolerance for row in rows),
+        "center": sum(abs((row["start"] + row["end"]) / 2 - middle) <= tolerance for row in rows),
+        "right": sum(abs(row["end"] - end) <= tolerance for row in rows),
+    }
+    page_middle = (page_lo + page_hi) / 2
+    if abs(middle - page_middle) <= max(3.0, 0.01 * (page_hi - page_lo)):
+        votes["center"] += 1
+    best = max(votes.values())
+    if not best:
+        return "center" if abs(middle - page_middle) <= 0.08 * (page_hi - page_lo) else "left"
+    return next(name for name in ("left", "center", "right") if votes[name] == best)
+
+
+def _pdf_axis(direction):
+    """The axis-aligned writing direction of a PDF text line in unrotated page space, or None for slanted text."""
+    try:
+        dx, dy = float(direction[0]), float(direction[1])
+    except (TypeError, ValueError, IndexError):
+        return None
+    for axis in _PDF_ROTATE_FOR_AXIS:
+        if abs(dx - axis[0]) < 0.05 and abs(dy - axis[1]) < 0.05:
+            return axis
+    return None
+
+
+def _pdf_extent(box, axis) -> tuple[float, float, float, float]:
+    """(start, end) of a box along a writing axis and (low, high) across it; 'high' is the letters' top side."""
+    dx, dy = axis
+    corners = [(x, y) for x in (float(box[0]), float(box[2])) for y in (float(box[1]), float(box[3]))]
+    along = [x * dx + y * dy for x, y in corners]
+    across = [x * dy - y * dx for x, y in corners]
+    return min(along), max(along), min(across), max(across)
+
+
+def _pdf_point(axis, along: float, across: float):
+    import pymupdf
+    dx, dy = axis
+    return pymupdf.Point(along * dx + across * dy, along * dy - across * dx)
+
+
+def _pdf_frame_rect(axis, start: float, end: float, low: float, high: float):
+    """The page rectangle covering an interval along a writing axis and across it."""
+    import pymupdf
+    points = [_pdf_point(axis, a, n) for a in (start, end) for n in (low, high)]
+    return pymupdf.Rect(min(p.x for p in points), min(p.y for p in points), max(p.x for p in points), max(p.y for p in points))
+
+
+def _pdf_overlap(a0: float, a1: float, b0: float, b1: float) -> float:
+    return max(0.0, min(a1, b1) - max(a0, b0))
+
+
+def _pdf_same_row(item, low: float, high: float) -> bool:
+    return _pdf_overlap(item["low"], item["high"], low, high) >= 0.5 * max(min(item["high"] - item["low"], high - low), 0.1)
+
+
+def _pdf_color(value) -> tuple[float, float, float]:
+    value = int(value or 0)
+    return ((value >> 16) & 255) / 255, ((value >> 8) & 255) / 255, (value & 255) / 255
+
+
+def _pdf_flat(text) -> str:
+    """Text as compared after an edit: text written in a Type0 font reads back with no-break spaces and soft hyphens."""
+    return " ".join(str(text or "").replace("\xa0", " ").replace("\xad", "-").split()).casefold()
+
+
+def _pdf_row_items(page) -> list[dict]:
+    """Every non-blank text span of a page with its writing axis and its extent along and across that axis."""
+    items = []
+    for block in page.get_text("dict").get("blocks", []):
+        for line in block.get("lines", []):
+            axis = _pdf_axis(line.get("dir", (1, 0)))
+            if axis is None:
+                continue
+            for span in line.get("spans", []):
+                text = str(span.get("text", ""))
+                if not text.strip():
+                    continue
+                bbox = span["bbox"]
+                start, end, low, high = _pdf_extent(bbox, axis)
+                origin = span.get("origin") or (bbox[0], bbox[3])
+                baseline = float(origin[0]) * axis[1] - float(origin[1]) * axis[0]
+                items.append({"span": span, "axis": axis, "text": text, "start": start, "end": end,
+                              "low": low, "high": high, "baseline": baseline})
+    return items
+
+
+_PDF_PIECE = "PieceInfo/OfflineStudio"
+
+
+def _pdf_line_starts(page) -> list[tuple[float, float]]:
+    """Where each text line of a page starts: its first span's baseline origin, in unrotated page space."""
+    starts = []
+    for block in page.get_text("dict").get("blocks", []):
+        for line in block.get("lines", []):
+            spans = line.get("spans") or []
+            if spans and spans[0].get("origin") is not None:
+                starts.append((float(spans[0]["origin"][0]), float(spans[0]["origin"][1])))
+    return starts
+
+
+def _pdf_near(point, points, tolerance: float = 0.05) -> bool:
+    return any(abs(point[0] - x) <= tolerance and abs(point[1] - y) <= tolerance for x, y in points)
+
+
+def _pdf_written_starts(doc, page) -> list[tuple[float, float]]:
+    """Line starts of text this app wrote into a page, kept in the page's PieceInfo (the PDF's place for an
+    application's private data; other readers ignore it)."""
+    try:
+        kind, value = doc.xref_get_key(page.xref, _PDF_PIECE + "/Private/TextOrigins")
+    except Exception:
+        return []
+    if kind != "array":
+        return []
+    numbers = []
+    for token in value.strip("[] ").split():
+        try:
+            numbers.append(float(token))
+        except ValueError:
+            return []
+    return list(zip(numbers[0::2], numbers[1::2]))
+
+
+def _pdf_note_written(doc, page, before) -> None:
+    """Record the lines just written to a page so extraction can put them back in reading order: new text is drawn
+    after everything else on the page, so plain extraction would list a replaced name or an added line last."""
+    import time
+    now = _pdf_line_starts(page)
+    kept = [point for point in _pdf_written_starts(doc, page) if _pdf_near(point, now)]
+    added = [point for point in now if not _pdf_near(point, before) and not _pdf_near(point, kept)]
+    if not kept and not added:
+        return
+    stamp = time.strftime("(D:%Y%m%d%H%M%SZ)", time.gmtime())
+    doc.xref_set_key(page.xref, _PDF_PIECE + "/Private/TextOrigins",
+                     "[" + " ".join(f"{value:.3f}" for point in kept + added for value in point) + "]")
+    doc.xref_set_key(page.xref, _PDF_PIECE + "/LastModified", stamp)
+    doc.xref_set_key(page.xref, "LastModified", stamp)
+
+
+def _pdf_page_text(page) -> str:
+    """A PDF page's text in reading order. Lines this app wrote (recorded by _pdf_note_written) go back after the
+    line before them as the page is shown: the same line when one ends just left of them, else the nearest line
+    above in the same column. Every other line keeps the order of plain extraction. Lines on one row are joined the
+    way plain extraction joins text: left of the new text within 0.8 of the font size, right of it only touching
+    (the rest of a sentence after a name set narrower in place; a separate column stays a separate line)."""
+    import pymupdf
+    written = _pdf_written_starts(page.parent, page)
+    if not written:
+        return page.get_text("text")
+    shown = page.rotation_matrix
+    lines = []
+    for block in page.get_text("dict").get("blocks", []):
+        for line in block.get("lines", []):
+            spans = line.get("spans") or []
+            origin = spans[0].get("origin") if spans else None
+            lines.append({"text": "".join(str(span.get("text", "")) for span in spans),
+                          "box": pymupdf.Rect(line["bbox"]) * shown, "join": None,
+                          "size": max([float(span.get("size") or 0) for span in spans] + [1.0]),
+                          "ours": origin is not None and _pdf_near((float(origin[0]), float(origin[1])), written)})
+
+    def same_row(a, b):
+        return _pdf_overlap(a["box"].y0, a["box"].y1, b["box"].y0, b["box"].y1) >= 0.5 * max(
+            min(a["box"].height, b["box"].height), 0.1)
+
+    def join(left, right, reach):
+        gap, size = right["box"].x0 - left["box"].x1, min(left["size"], right["size"])
+        if gap > reach * size:
+            return None
+        return "" if gap < 0.15 * size or left["text"].endswith(" ") or right["text"].startswith(" ") else " "
+
+    ordered = [line for line in lines if not line["ours"]]
+    for line in sorted((line for line in lines if line["ours"]), key=lambda line: (line["box"].y0, line["box"].x0)):
+        box = line["box"]
+        row = [other for other in ordered if other["box"].x1 <= box.x0 + 1.0 and same_row(other, line)]
+        if row:
+            anchor = max(row, key=lambda other: other["box"].x1)
+            line["join"] = join(anchor, line, 0.8)
+        else:
+            above = [other for other in ordered if other["box"].y1 <= box.y0 + 0.5 * box.height]
+            column = [other for other in above if _pdf_overlap(other["box"].x0, other["box"].x1, box.x0, box.x1) > 0]
+            anchor = max(column or above, key=lambda other: other["box"].y1, default=None)
+        index = next((n + 1 for n, other in enumerate(ordered) if other is anchor), 0)
+        ordered.insert(index, line)
+        following = ordered[index + 1] if index + 1 < len(ordered) else None
+        if (following is not None and following["join"] is None and not following["ours"] and same_row(line, following)
+                and following["box"].x0 >= box.x1 - 1.0):
+            following["join"] = join(line, following, 0.15)
+    out = []
+    for line in ordered:
+        if line["join"] is not None and out:
+            out[-1] += line["join"] + line["text"]
+        else:
+            out.append(line["text"])
+    return "".join(text + "\n" for text in out)
+
+
+def _pdf_write_run(page, run: dict) -> None:
+    import pymupdf
+    if run.get("fontbuffer"):
+        # The PDF's own font program, embedded again under a name of its own: the old font resource is dropped by the
+        # redaction when only the replaced text used it, and PyMuPDF encodes text correctly only for fonts it embeds.
+        page.insert_font(fontname=run["fontname"], fontbuffer=run["fontbuffer"], set_simple=bool(run.get("simple")))
+    point = _pdf_point(run["axis"], run["start"], run["baseline"])
+    morph = None
+    if run["scale"] < 0.999:
+        matrix = pymupdf.Matrix(run["scale"], 0, 0, 1, 0, 0) if run["axis"][1] == 0 else pymupdf.Matrix(1, 0, 0, run["scale"], 0, 0)
+        morph = (point, matrix)
+    page.insert_text(point, run["text"], fontsize=run["size"], fontname=run["fontname"], fontfile=run["fontfile"] or None,
+                     set_simple=bool(run.get("simple")), color=run["color"], fill_opacity=run["opacity"], rotate=run["rotate"],
+                     morph=morph, overlay=True)
+
+
+def _pdf_scan_colours(page, rect) -> tuple[tuple, tuple]:
+    """(background, ink) colours around a word on a scanned page, sampled from a rendering of the page."""
+    import pymupdf
+    zoom = 1.5
+    pix = page.get_pixmap(matrix=pymupdf.Matrix(zoom, zoom), alpha=False)
+    shown = rect * page.rotation_matrix
+    pad = max(3.0, 0.3 * min(shown.width, shown.height))
+    inside, ring = [], []
+    step = max(0.75, min(shown.width, shown.height) / 12)
+    y = shown.y0 - pad
+    while y <= shown.y1 + pad:
+        x = shown.x0 - pad
+        while x <= shown.x1 + pad:
+            px, py = int(x * zoom), int(y * zoom)
+            if 0 <= px < pix.width and 0 <= py < pix.height:
+                value = pix.pixel(px, py)[:3]
+                (inside if shown.x0 <= x <= shown.x1 and shown.y0 <= y <= shown.y1 else ring).append(value)
+            x += step
+        y += step
+
+    def median(values, channel):
+        ordered = sorted(value[channel] for value in values)
+        return ordered[len(ordered) // 2]
+
+    background = tuple(median(ring, c) for c in range(3)) if ring else (255, 255, 255)
+    ink = (0, 0, 0)
+    if inside:
+        dark = sorted(inside, key=lambda value: sum(value))[:max(1, len(inside) // 8)]
+        guess = tuple(median(dark, c) for c in range(3))
+        if sum(background) - sum(guess) >= 150:
+            ink = guess
+    return tuple(c / 255 for c in background), tuple(c / 255 for c in ink)
 
 
 def _normalize_pdf_font_name(name: str) -> str:
@@ -742,47 +1093,240 @@ def _normalize_pdf_font_name(name: str) -> str:
     return re.sub(r"[^a-z0-9]", "", name.casefold())
 
 
+def _pdf_font_key(name: str) -> str:
+    """A font name as spans and font lists both give it: no subset prefix, punctuation or PostScript and 'Regular'
+    suffixes (a span says 'ArialMT' where the page's font list says 'ABCDEF+Arial Regular')."""
+    key = re.sub(r"(?:psmt|mt|ps)$", "", _normalize_pdf_font_name(name))
+    return re.sub(r"(?:regular|book|normal)$", "", key) or key
+
+
+_PDF_BASE14 = {
+    "helvetica": "helv", "helveticabold": "hebo", "helveticaoblique": "heit", "helveticaboldoblique": "hebi",
+    "timesroman": "tiro", "timesbold": "tibo", "timesitalic": "tiit", "timesbolditalic": "tibi",
+    "courier": "cour", "courierbold": "cobo", "courieroblique": "coit", "courierboldoblique": "cobi",
+}
+
+
+def _pdf_winansi(text: str) -> bool:
+    try:
+        str(text).encode("cp1252")
+        return True
+    except UnicodeEncodeError:
+        return False
+
+
+def _pdf_covers(font, text: str) -> bool:
+    try:
+        return all(font.has_glyph(ord(char)) for char in text if char not in "\r\n\t")
+    except Exception:
+        return False
+
+
+def _pdf_style_font(doc, page, span: dict, text: str, level: int = 0) -> dict:
+    """How to write text in a span's style: {'fontname', 'fontfile', 'fontbuffer', 'font' (to measure), 'own'}.
+
+    In order: the PDF's own embedded font when it has every character (exact look; level 0 only); a standard PDF
+    font named by the PDF; the same family installed on this PC; the closest installed typeface of the same kind
+    (Roboto -> Arial, a certificate script -> an installed script face; levels 0-1); a built-in PDF font. Subsets
+    usually lack a new name's letters, and the certificate's Roboto CID subsets had no character map at all."""
+    import hashlib
+    import pymupdf
+    name = str(span.get("font", ""))
+    flags = int(span.get("flags", 0))
+    normalized = _normalize_pdf_font_name(name)
+    if level <= 0:
+        key = _pdf_font_key(name)
+        for entry in page.get_fonts(full=True):
+            if len(entry) < 5 or _pdf_font_key(str(entry[3])) != key or str(entry[1]) in ("n/a", ""):
+                continue  # another font, or not embedded
+            try:
+                data = doc.extract_font(int(entry[0]))[3]
+                own = pymupdf.Font(fontbuffer=data) if data else None
+            except Exception:
+                own = None
+            if own is not None and _pdf_covers(own, text):
+                simple = _pdf_winansi(text)
+                fontname = "own" + hashlib.sha1(data).hexdigest()[:10] + ("w" if simple else "")
+                return {"fontname": fontname, "fontfile": "", "fontbuffer": data, "font": own, "own": True, "simple": simple}
+    if normalized in _PDF_BASE14:
+        font = pymupdf.Font(fontname=_PDF_BASE14[normalized])
+        if _pdf_covers(font, text):
+            return {"fontname": _PDF_BASE14[normalized], "fontfile": "", "font": font, "own": False}
+    for font_file in (_pdf_installed_font_file(name), _pdf_system_font_file(name, flags)) if level <= 1 else ():
+        if not font_file:
+            continue
+        try:
+            font = pymupdf.Font(fontfile=font_file)
+        except Exception:
+            continue
+        if _pdf_covers(font, text):
+            fontname = "offline" + hashlib.sha1(font_file.casefold().encode("utf-8")).hexdigest()[:10]
+            # Western text goes in as a simple WinAnsi font: text in a Type0 font reads back (copy, search, the
+            # check after writing) with no-break spaces and soft hyphens instead of spaces and hyphens.
+            simple = _pdf_winansi(text)
+            return {"fontname": fontname + ("w" if simple else ""), "fontfile": font_file, "font": font, "own": False, "simple": simple}
+    for fallback in dict.fromkeys((_pdf_base14_font(name, flags), "helv", "tiro", "cour")):
+        try:
+            font = pymupdf.Font(fontname=fallback)
+        except Exception:
+            continue
+        if _pdf_covers(font, text):
+            return {"fontname": fallback, "fontfile": "", "font": font, "own": False}
+    raise ValueError("No font available on this PC can show every character of the new text in this PDF.")
+
+
+def _pdf_faces(regular: str, bold: str = "", italic: str = "", bold_italic: str = "", black: str = "") -> dict:
+    return {"regular": regular, "bold": bold or regular, "italic": italic or regular,
+            "bold_italic": bold_italic or bold or italic or regular, "black": black or bold or regular}
+
+
+_ARIAL = _pdf_faces("arial.ttf", "arialbd.ttf", "ariali.ttf", "arialbi.ttf", "ariblk.ttf")
+_TIMES = _pdf_faces("times.ttf", "timesbd.ttf", "timesi.ttf", "timesbi.ttf")
+_COURIER = _pdf_faces("cour.ttf", "courbd.ttf", "couri.ttf", "courbi.ttf")
+_SEGOE = _pdf_faces("segoeui.ttf", "segoeuib.ttf", "segoeuii.ttf", "segoeuiz.ttf", "seguibl.ttf")
+_GEORGIA = _pdf_faces("georgia.ttf", "georgiab.ttf", "georgiai.ttf", "georgiaz.ttf")
+_GOTHIC = _pdf_faces("GOTHIC.TTF", "GOTHICB.TTF", "GOTHICI.TTF", "GOTHICBI.TTF")
+_NARROW = _pdf_faces("ARIALN.TTF", "ARIALNB.TTF", "ARIALNI.TTF", "ARIALNBI.TTF")
+_FORMAL_SCRIPTS = (_pdf_faces("ITCEDSCR.TTF"), _pdf_faces("PALSCRI.TTF"), _pdf_faces("VLADIMIR.TTF"), _pdf_faces("KUNSTLER.TTF"),
+                   _pdf_faces("MTCORSVA.TTF"), _pdf_faces("Gabriola.ttf"), _pdf_faces("segoesc.ttf", "segoescb.ttf"))
+_CASUAL_SCRIPTS = (_pdf_faces("segoesc.ttf", "segoescb.ttf"), _pdf_faces("BRUSHSCI.TTF"), _pdf_faces("LHANDW.TTF"),
+                   _pdf_faces("MTCORSVA.TTF"), _pdf_faces("Gabriola.ttf"))
+# (name parts, kind, faces to try in order). Longer names come before the shorter names they contain; families a PDF
+# often embeds that Windows lacks map to the closest installed face of the same kind.
+_PDF_FONT_FAMILIES = (
+    (("edwardian",), "script", (_pdf_faces("ITCEDSCR.TTF"),) + _FORMAL_SCRIPTS),
+    (("palacescript",), "script", (_pdf_faces("PALSCRI.TTF"),) + _FORMAL_SCRIPTS),
+    (("vladimir",), "script", (_pdf_faces("VLADIMIR.TTF"),) + _FORMAL_SCRIPTS),
+    (("kunstler",), "script", (_pdf_faces("KUNSTLER.TTF"),) + _FORMAL_SCRIPTS),
+    (("corsiva",), "script", (_pdf_faces("MTCORSVA.TTF"),) + _FORMAL_SCRIPTS),
+    (("gabriola",), "script", (_pdf_faces("Gabriola.ttf"),) + _FORMAL_SCRIPTS),
+    (("lucidahandwriting",), "script", (_pdf_faces("LHANDW.TTF"),) + _CASUAL_SCRIPTS),
+    (("brushscript",), "script", (_pdf_faces("BRUSHSCI.TTF"),) + _CASUAL_SCRIPTS),
+    (("freestyle",), "script", (_pdf_faces("FREESCPT.TTF"),) + _CASUAL_SCRIPTS),
+    (("segoeprint",), "script", (_pdf_faces("segoepr.ttf", "segoeprb.ttf"),) + _CASUAL_SCRIPTS),
+    (("segoescript",), "script", _CASUAL_SCRIPTS),
+    (("comicsans", "comicneue"), "sans", (_pdf_faces("comic.ttf", "comicbd.ttf", "comici.ttf", "comicz.ttf"), _ARIAL)),
+    (("greatvibes", "alexbrush", "pinyon", "allura", "parisienne", "tangerine", "italianno", "monsieur", "petitformal",
+      "rougescript", "windsong", "herrvon", "mrdafoe", "imperialscript", "lovelight", "englishscript", "bickham",
+      "zapfino", "snell", "chancery", "kingthings"), "script", _FORMAL_SCRIPTS),
+    (("pacifico", "dancingscript", "satisfy", "sacramento", "lobster", "kaushan", "caveat", "indieflower", "handwrit",
+      "marker", "shadowsinto", "amatic", "cookie", "yellowtail", "courgette", "calligraph", "homemade", "patrickhand"),
+     "script", _CASUAL_SCRIPTS),
+    (("consola",), "mono", (_pdf_faces("consola.ttf", "consolab.ttf", "consolai.ttf", "consolaz.ttf"), _COURIER)),
+    (("mono", "courier", "cousine", "inconsolata", "sourcecode", "firacode", "jetbrains", "menlo", "monaco"), "mono", (_COURIER,)),
+    (("arialnarrow", "condensed", "narrow", "oswald", "bebas", "anton", "fjalla", "compressed"), "sans",
+     (_NARROW, _pdf_faces("bahnschrift.ttf"), _ARIAL)),
+    (("arialblack",), "sans", (_pdf_faces("ariblk.ttf"), _ARIAL)),
+    (("calibri", "carlito"), "sans", (_pdf_faces("calibri.ttf", "calibrib.ttf", "calibrii.ttf", "calibriz.ttf"), _ARIAL)),
+    (("cambria", "caladea"), "serif", (_pdf_faces("cambria.ttc", "cambriab.ttf", "cambriai.ttf", "cambriaz.ttf"), _TIMES)),
+    (("georgia", "gelasio"), "serif", (_GEORGIA, _TIMES)),
+    (("verdana",), "sans", (_pdf_faces("verdana.ttf", "verdanab.ttf", "verdanai.ttf", "verdanaz.ttf"), _ARIAL)),
+    (("tahoma",), "sans", (_pdf_faces("tahoma.ttf", "tahomabd.ttf"), _ARIAL)),
+    (("trebuchet",), "sans", (_pdf_faces("trebuc.ttf", "trebucbd.ttf", "trebucit.ttf", "trebucbi.ttf"), _ARIAL)),
+    (("franklin",), "sans", (_pdf_faces("framd.ttf", "framd.ttf", "framdit.ttf", "framdit.ttf"), _ARIAL)),
+    (("centurygothic",), "sans", (_GOTHIC, _ARIAL)),
+    (("garamond", "cormorant"), "serif", (_pdf_faces("GARA.TTF", "GARABD.TTF", "GARAIT.TTF"), _TIMES)),
+    (("baskerville",), "serif", (_pdf_faces("BASKVILL.TTF"), _TIMES)),
+    (("bookantiqua", "palatino", "palladio", "pagella"), "serif", (_pdf_faces("pala.ttf", "palab.ttf", "palai.ttf", "palabi.ttf"), _TIMES)),
+    (("constantia",), "serif", (_pdf_faces("constan.ttf", "constanb.ttf", "constani.ttf", "constanz.ttf"), _TIMES)),
+    (("rockwell", "slab", "arvo", "bitter", "zilla"), "serif",
+     (_pdf_faces("ROCK.TTF", "ROCKB.TTF", "ROCKI.TTF", "ROCKBI.TTF", "ROCKEB.TTF"), _GEORGIA, _TIMES)),
+    (("playfair", "merriweather", "lora", "dmserif", "abril", "prata", "caslon", "domine"), "serif", (_GEORGIA, _TIMES)),
+    (("timesnewroman", "times", "liberationserif", "tinos", "nimbusroman", "termes", "crimson", "spectral", "sourceserif",
+      "ptserif", "notoserif", "plexserif", "alegreya", "vollkorn", "cinzel", "fraunces", "cardo", "literata",
+      "newsreader", "century"), "serif", (_TIMES,)),
+    (("montserrat", "poppins", "futura", "gotham", "avenir", "raleway", "quicksand", "comfortaa", "josefin", "spartan",
+      "urbanist", "outfit", "questrial", "lexend", "jost", "kumbh"), "sans", (_GOTHIC, _SEGOE, _ARIAL)),
+    (("segoe",), "sans", (_SEGOE, _ARIAL)),
+    (("opensans", "lato", "sourcesans", "notosans", "firasans", "ptsans", "nunito", "mulish", "karla", "cabin", "ubuntu",
+      "myriad", "frutiger", "gillsans", "droidsans", "hind", "mukta", "heebo", "oxygen", "catamaran", "titillium",
+      "signika", "overpass", "varela", "asap"), "sans", (_SEGOE, _ARIAL)),
+    (("helvetica", "arial", "liberationsans", "arimo", "nimbussans", "heros", "roboto", "inter", "worksans", "publicsans",
+      "plexsans", "dmsans", "barlow", "archivo", "manrope", "rubik", "sfpro", "sanfrancisco", "neuehaas", "akzidenz",
+      "univers", "figtree", "jakarta", "satoshi", "bahnschrift", "sansserif", "sans"), "sans", (_ARIAL,)),
+    (("serif",), "serif", (_TIMES,)),
+    (("script",), "script", _FORMAL_SCRIPTS),
+)
+
+
+def _pdf_font_family(name: str, flags: int) -> tuple[str, tuple]:
+    """(kind, faces) for a PDF font: its name decides; the font's flags only when the name is unknown, because
+    generators set them wrongly (the certificate's Roboto was flagged serif and came out in Times)."""
+    normalized = _normalize_pdf_font_name(name).replace("monotype", "")
+    for parts, kind, faces in _PDF_FONT_FAMILIES:
+        if any(part in normalized for part in parts):
+            return kind, faces
+    if flags & 8:
+        return "mono", (_COURIER,)
+    if flags & 4:
+        return "serif", (_TIMES,)
+    return "sans", (_ARIAL,)
+
+
+def _pdf_font_style(name: str, flags: int) -> str:
+    """'regular', 'bold', 'italic', 'bold_italic' or 'black' from a PDF font's name and flags."""
+    normalized = _normalize_pdf_font_name(name)
+    black = any(token in normalized for token in ("black", "heavy", "extrabold", "ultrabold"))
+    bold = black or bool(flags & 16) or "bold" in normalized
+    italic = bool(flags & 2) or any(token in normalized for token in ("italic", "oblique"))
+    if black and not italic:
+        return "black"
+    return "bold_italic" if bold and italic else "bold" if bold else "italic" if italic else "regular"
+
+
 def _pdf_base14_font(name: str, flags: int) -> str:
     """Choose the closest built-in fallback when a PDF font resource is unavailable."""
-    normalized = _normalize_pdf_font_name(name)
-    sans = any(token in normalized for token in ("dejavusans", "liberationsans", "arial", "helvetica", "segoe", "calibri", "verdana", "tahoma", "sans"))
-    serif = any(token in normalized for token in ("times", "serif", "cambria", "georgia", "bookman")) or (bool(flags & 4) and not sans)
-    mono = any(token in normalized for token in ("courier", "mono", "consol")) or bool(flags & 8)
-    bold = bool(flags & 16) or "bold" in normalized or "black" in normalized or "heavy" in normalized
-    italic = bool(flags & 2) or "italic" in normalized or "oblique" in normalized
-    if mono:
+    kind = _pdf_font_family(name, flags)[0]
+    style = _pdf_font_style(name, flags)
+    bold, italic = style in ("bold", "bold_italic", "black"), style in ("italic", "bold_italic") or kind == "script"
+    if kind == "mono":
         return "cobi" if bold and italic else "cobo" if bold else "coit" if italic else "cour"
-    if serif:
+    if kind in ("serif", "script"):
         return "tibi" if bold and italic else "tibo" if bold else "tiit" if italic else "tiro"
     return "hebi" if bold and italic else "hebo" if bold else "heit" if italic else "helv"
 
 
-def _pdf_system_font_file(name: str, flags: int) -> str:
-    """Find a close Windows typeface when a PDF's embedded subset lacks new glyphs."""
+@lru_cache(maxsize=1)
+def _pdf_font_index() -> dict:
+    """Normalized file name -> path of every TrueType/OpenType font installed for all users or this user."""
     import os
+    index = {}
+    folders = (os.path.join(os.environ.get("WINDIR", r"C:\Windows"), "Fonts"),
+               os.path.join(os.environ.get("LOCALAPPDATA", ""), "Microsoft", "Windows", "Fonts"))
+    for folder in folders:
+        try:
+            names = os.listdir(folder)
+        except OSError:
+            continue
+        for file_name in names:
+            stem, extension = os.path.splitext(file_name)
+            if extension.lower() in (".ttf", ".otf"):
+                index.setdefault(_normalize_pdf_font_name(stem), os.path.join(folder, file_name))
+    return index
+
+
+def _pdf_installed_font_file(name: str) -> str:
+    """The installed font file named like the PDF's font ("Roboto-Black" -> Roboto-Black.ttf), if there is one."""
     normalized = _normalize_pdf_font_name(name)
-    bold = bool(flags & 16) or any(token in normalized for token in ("bold", "black", "heavy"))
-    italic = bool(flags & 2) or any(token in normalized for token in ("italic", "oblique"))
-    style = "bold_italic" if bold and italic else "bold" if bold else "italic" if italic else "regular"
-    families = (
-        # DejaVu Sans is common in generated certificates and Linux-authored
-        # PDFs. Its subset often lacks the replacement name's letters, so use
-        # Windows Arial (a close sans-serif substitute) rather than Times.
-        (("dejavusansmono", "liberationmono", "courier", "mono", "consol"), {"regular": "cour.ttf", "bold": "courbd.ttf", "italic": "couri.ttf", "bold_italic": "courbi.ttf"}),
-        (("dejavusans", "liberationsans", "arial", "helvetica", "sansserif", "sans"), {"regular": "arial.ttf", "bold": "arialbd.ttf", "italic": "ariali.ttf", "bold_italic": "arialbi.ttf"}),
-        (("arial", "helvetica", "liberationsans", "sansserif"), {"regular": "arial.ttf", "bold": "arialbd.ttf", "italic": "ariali.ttf", "bold_italic": "arialbi.ttf"}),
-        (("times", "serif", "bookman"), {"regular": "times.ttf", "bold": "timesbd.ttf", "italic": "timesi.ttf", "bold_italic": "timesbi.ttf"}),
-        (("courier", "mono", "consol"), {"regular": "cour.ttf", "bold": "courbd.ttf", "italic": "couri.ttf", "bold_italic": "courbi.ttf"}),
-        (("calibri",), {"regular": "calibri.ttf", "bold": "calibrib.ttf", "italic": "calibrii.ttf", "bold_italic": "calibriz.ttf"}),
-        (("cambria",), {"regular": "cambria.ttc", "bold": "cambriab.ttf", "italic": "cambriai.ttf", "bold_italic": "cambriaz.ttf"}),
-        (("georgia",), {"regular": "georgia.ttf", "bold": "georgiab.ttf", "italic": "georgiai.ttf", "bold_italic": "georgiaz.ttf"}),
-        (("verdana",), {"regular": "verdana.ttf", "bold": "verdanab.ttf", "italic": "verdanai.ttf", "bold_italic": "verdanaz.ttf"}),
-        (("tahoma",), {"regular": "tahoma.ttf", "bold": "tahomabd.ttf", "italic": "tahoma.ttf", "bold_italic": "tahomabd.ttf"}),
-    )
-    windows_fonts = os.path.join(os.environ.get("WINDIR", r"C:\Windows"), "Fonts")
-    for tokens, filenames in families:
-        if any(token in normalized for token in tokens):
-            candidate = os.path.join(windows_fonts, filenames[style])
+    if not normalized:
+        return ""
+    index = _pdf_font_index()
+    for candidate in (normalized, re.sub(r"(?:psmt|mt|ps)$", "", normalized), normalized + "regular",
+                      re.sub(r"regular$", "", normalized)):
+        if candidate and candidate in index:
+            return index[candidate]
+    return ""
+
+
+def _pdf_system_font_file(name: str, flags: int) -> str:
+    """The closest installed Windows typeface for a PDF font whose own subset lacks the new text's letters."""
+    import os
+    _, faces = _pdf_font_family(name, flags)
+    style = _pdf_font_style(name, flags)
+    folder = os.path.join(os.environ.get("WINDIR", r"C:\Windows"), "Fonts")
+    for face in faces:
+        for wanted in dict.fromkeys((style, "bold" if style == "black" else style, "regular")):
+            candidate = os.path.join(folder, face[wanted])
             if os.path.isfile(candidate):
                 return candidate
     return ""
@@ -950,6 +1494,11 @@ def _infer_labeled_name(document_text: str) -> str:
         r"(?im)^\s*(?:full\s+name|name|recipient|candidate|student|applicant|employee)\s*[:：\-]?\s*\r?\n\s*(?P<value>[^\r\n|;]{2,120})",
         r"(?i:awarded\s+to|presented\s+to|issued\s+to|certify\s+that|dear)\s+"
         r"(?P<value>[A-Z][A-Za-z.'’\-]*(?:\s+[A-Z][A-Za-z.'’\-]*){0,3})",
+        # A certificate's recipient line: a name alone on its line, then "has successfully completed …"
+        # (the user's course certificate of 2026-11-17 has no "Name:" label).
+        r"(?m)^[ \t]*(?P<value>[A-Z][A-Za-z.'’\-]+(?:[ \t]+[A-Z][A-Za-z.'’\-]+){1,3})[ \t]*\r?\n[ \t]*"
+        r"(?i:has\s+(?:successfully\s+)?(?:completed|participated|attended|achieved|passed|earned|cleared|secured|been)"
+        r"|is\s+hereby|for\s+(?:successfully|outstanding|completing|participating|securing|the\s+successful))",
     )
     values = []
     for pattern in patterns:
@@ -2637,16 +3186,20 @@ def _pdf_wrap(text: str, font: str, size: float, width: float) -> list[str]:
 
 
 def _pdf_text_rects(page):
+    """Text block rectangles as the page is shown (a page with /Rotate stores its text turned)."""
     import pymupdf
-    return [pymupdf.Rect(block["bbox"]) for block in page.get_text("dict").get("blocks", [])
+    shown = page.rotation_matrix
+    return [pymupdf.Rect(block["bbox"]) * shown for block in page.get_text("dict").get("blocks", [])
             if block.get("type") == 0 and any(span.get("text", "").strip() for line in block.get("lines", []) for span in line.get("spans", []))]
 
 
 def _pdf_place_lines(page, x: float, top: float, lines: list[str], size: float, font: str, color) -> None:
+    """Write lines from a point given as the page is shown; on a rotated page the text is turned to read upright."""
     import pymupdf
     leading = size * 1.32
     for index, line in enumerate(lines):
-        page.insert_text(pymupdf.Point(x, top + size + index * leading), line, fontsize=size, fontname=font, color=color, overlay=True)
+        point = pymupdf.Point(x, top + size + index * leading) * page.derotation_matrix
+        page.insert_text(point, line, fontsize=size, fontname=font, color=color, rotate=page.rotation, overlay=True)
 
 
 def _pdf_free_below(page, x0: float, top: float, height: float, right: float) -> bool:
@@ -2665,16 +3218,17 @@ def _pdf_insert_after(source: Path, anchor: str, text: str) -> int:
         doc.close()
         raise ValueError(f"Could not find “{anchor[:80]}” in the PDF.")
     pages = {page.number for page, _ in hits}
-    if len(hits) > 1 and len(pages) > 1 or len(hits) > 1 and len({round(r.y0) for _, r in hits}) > 1:
+    if len(hits) > 1 and len(pages) > 1 or len(hits) > 1 and len({round((r * p.rotation_matrix).y0) for p, r in hits}) > 1:
         doc.close()
         raise ValueError(f"“{anchor[:80]}” appears more than once; name a nearby line so I place the text correctly.")
     page = hits[0][0]
     page_number = page.number + 1
     rect = hits[-1][1]
-    line_rect = rect
+    shown = rect * page.rotation_matrix
+    line_rect = shown
     for block_rect in _pdf_text_rects(page):
-        if block_rect.intersects(rect):
-            line_rect = pymupdf.Rect(min(block_rect.x0, rect.x0), rect.y0, max(block_rect.x1, rect.x1), rect.y1)
+        if block_rect.intersects(shown):
+            line_rect = pymupdf.Rect(min(block_rect.x0, shown.x0), shown.y0, max(block_rect.x1, shown.x1), shown.y1)
             break
     size, font, color = _pdf_font_for(page, rect)
     width = page.rect.x1 - 54 - line_rect.x0
@@ -2687,7 +3241,9 @@ def _pdf_insert_after(source: Path, anchor: str, text: str) -> int:
             f"There is no empty space under “{anchor[:60]}” on page {page_number}; adding text there would overlap the "
             "next line. Ask me to add it at the end of the document instead, or convert the PDF to Word and edit it there."
         )
+    starts = _pdf_line_starts(page)
     _pdf_place_lines(page, line_rect.x0, top, lines, size, font, color)
+    _pdf_note_written(doc, page, starts)
     _save_pdf_over_open_source(doc, source)
     return len(lines)
 
@@ -2699,7 +3255,7 @@ def _pdf_append(source: Path, text: str) -> int:
     rects = _pdf_text_rects(page)
     left = min((r.x0 for r in rects), default=72.0)
     bottom = max((r.y1 for r in rects), default=54.0)
-    size, font, color = _pdf_font_for(page, max(rects, key=lambda r: r.y1)) if rects else (11.0, "helv", (0, 0, 0))
+    size, font, color = _pdf_font_for(page, max(rects, key=lambda r: r.y1) * page.derotation_matrix) if rects else (11.0, "helv", (0, 0, 0))
     lines = _pdf_wrap(text, font, size, page.rect.x1 - 54 - left)
     needed = len(lines) * size * 1.32
     top = bottom + size * 0.9
@@ -2741,8 +3297,9 @@ def _pdf_rewrite_span(source: Path, find: str, replace: str) -> int:
         rects = page.search_for(find)
         if not rects:
             continue
-        box = pymupdf.Rect(rects[0])
-        for rect in rects[1:]:
+        shown = [rect * page.rotation_matrix for rect in rects]
+        box = pymupdf.Rect(shown[0])
+        for rect in shown[1:]:
             box |= rect
         size, font, color = _pdf_font_for(page, rects[0])
         for block_rect in _pdf_text_rects(page):
@@ -2754,11 +3311,14 @@ def _pdf_rewrite_span(source: Path, find: str, replace: str) -> int:
         frame = pymupdf.Rect(box.x0, box.y0 - 1, max(box.x1, box.x0 + 120), page.rect.y1 - 36)
         nearest = min((r.y0 for r in _pdf_text_rects(page) if r.y0 > box.y1 - 1 and r.x0 < frame.x1 and r.x1 > frame.x0), default=frame.y1)
         frame.y1 = max(box.y1 + 1, nearest - 1)
+        starts = _pdf_line_starts(page)
         for scale in (1.0, 0.94, 0.88):
             shape = page.new_shape()
-            left = shape.insert_textbox(frame, _normalized(replace), fontsize=size * scale, fontname=font, color=color)
+            left = shape.insert_textbox(frame * page.derotation_matrix, _normalized(replace), fontsize=size * scale, fontname=font,
+                                        color=color, rotate=page.rotation)
             if left >= 0:
                 shape.commit()
+                _pdf_note_written(doc, page, starts)
                 _save_pdf_over_open_source(doc, source)
                 return 1
         doc.close()
