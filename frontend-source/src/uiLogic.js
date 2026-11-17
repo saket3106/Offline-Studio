@@ -283,3 +283,37 @@ export function thoughtSeconds(metrics) {
   const reasoned = effort === "high" || (!!effort && /gpt-?oss/i.test(model)) || Number(metrics?.reasoning_tokens) > 0;
   return reasoned && ms >= 1000 ? Math.max(1, Math.round(ms / 1000)) : 0;
 }
+
+// KaTeX (bundled, offline): display math ($$…$$, \[…\]) becomes a ```math block and inline math (\(…\), $…$ that
+// looks like TeX) an inline code span marked with U+2061, so the renderer can typeset both. Code is left alone.
+export const MATH_MARK = "⁡";
+export function markMath(markdown = "") {
+  const inline = (tex) => /`/.test(tex) ? latexToText(tex) : "`" + MATH_MARK + tex.trim() + "`";
+  return String(markdown).split(/(```[\s\S]*?(?:```|$)|`[^`\n]*`)/).map((part, i) => i % 2 ? part : part
+    .replace(/\$\$([\s\S]+?)\$\$|\\\[([\s\S]+?)\\\]/g, (_, a, b) => "\n\n```math\n" + String(a ?? b).trim() + "\n```\n\n")
+    .replace(/\\\(([\s\S]+?)\\\)/g, (_, a) => inline(a))
+    .replace(/(^|[^\\$\w])\$([^$\n]{1,200}?)\$(?![\w$])/g, (m, pre, a) => /\\[A-Za-z]|[\^_=]/.test(a) && !/^\d+([.,]\d+)?$/.test(a.trim()) ? pre + inline(a) : m)
+  ).join("");
+}
+
+// A rendered table as Markdown or CSV (rows of cell text; the first row is the header).
+export function tableToMarkdown(rows = []) {
+  if (!rows.length) return "";
+  const width = Math.max(...rows.map((r) => r.length));
+  const cell = (v) => String(v ?? "").replace(/\|/g, "\|").replace(/\s*\n\s*/g, " ").trim();
+  const line = (r) => "| " + Array.from({ length: width }, (_, i) => cell(r[i])).join(" | ") + " |";
+  return [line(rows[0]), "| " + Array.from({ length: width }, () => "---").join(" | ") + " |", ...rows.slice(1).map(line)].join("\n");
+}
+export function tableToCsv(rows = []) {
+  const cell = (v) => { const s = String(v ?? ""); return /[",\n\r]/.test(s) || /^\s|\s$/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
+  return rows.map((r) => r.map(cell).join(",")).join("\r\n");
+}
+
+// File name for a downloaded code block.
+const CODE_EXTENSIONS = { python: "py", py: "py", javascript: "js", js: "js", jsx: "jsx", typescript: "ts", ts: "ts", tsx: "tsx", json: "json", html: "html", css: "css", bash: "sh", sh: "sh", shell: "sh", powershell: "ps1", ps1: "ps1", sql: "sql", yaml: "yml", yml: "yml", markdown: "md", md: "md", java: "java", c: "c", cpp: "cpp", "c++": "cpp", csharp: "cs", cs: "cs", go: "go", rust: "rs", rs: "rs", ruby: "rb", php: "php", xml: "xml", toml: "toml", ini: "ini", kotlin: "kt", swift: "swift", r: "r", lua: "lua", dockerfile: "Dockerfile", makefile: "Makefile", csv: "csv", text: "txt", plaintext: "txt", txt: "txt" };
+export function codeFileName(lang = "") {
+  const key = String(lang || "").toLowerCase();
+  const ext = CODE_EXTENSIONS[key];
+  if (ext === "Dockerfile" || ext === "Makefile") return ext;
+  return "snippet." + (ext || (/^[a-z0-9]{1,6}$/.test(key) ? key : "txt"));
+}

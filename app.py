@@ -24258,6 +24258,19 @@ class DesktopBridge(QObject):
 
 
     @Slot(str,str,result=str)
+    def saveTextFile(self,name,text):
+        """Save a code block or table from an answer: the user picks where (Downloads by default)."""
+        clean=re.sub(r'[\\/*?:"<>|\x00-\x1f]','_',str(name or 'snippet.txt')).strip(' .')[:80] or 'snippet.txt'
+        start=Path.home()/'Downloads'
+        start=start if start.is_dir() else Path.home()
+        path,_=QFileDialog.getSaveFileName(self.window,'Save file',str(start/clean),'All files (*)')
+        if not path:return json.dumps({'ok':False,'cancelled':True})
+        try:
+            Path(path).write_text(str(text or ''),encoding='utf-8',newline='')
+        except OSError as exc:return json.dumps({'ok':False,'error':'The file could not be saved: '+str(exc)[:200]})
+        return json.dumps({'ok':True,'path':path},ensure_ascii=False)
+
+    @Slot(str,str,result=str)
     def branchFromMessage(self,source_id,text):
         """Edit any of your messages: the old path from it is kept as a sibling version (‹ n / m ›) and the visible
         path is cut there; the page then sends the new text, which becomes the newest version."""

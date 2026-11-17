@@ -21,3 +21,29 @@ test("thought-for shows only for reasoning answers that waited for their first w
   assert.equal(thoughtSeconds({}), 0);
   assert.equal(thoughtSeconds(undefined), 0);
 });
+
+import { markMath, MATH_MARK, tableToMarkdown, tableToCsv, codeFileName } from "./uiLogic.js";
+
+test("math becomes typeset blocks and inline spans; code and prices stay as written", () => {
+  assert.equal(markMath("Area: $$\\pi r^2$$ done"), "Area: \n\n```math\n\\pi r^2\n```\n\n done");
+  assert.equal(markMath("so \\(x^2\\) grows"), "so `" + MATH_MARK + "x^2` grows");
+  assert.equal(markMath("\\[\\frac{1}{2}\\]"), "\n\n```math\n\\frac{1}{2}\n```\n\n");
+  assert.equal(markMath("cost $5 and $10"), "cost $5 and $10");
+  assert.equal(markMath("when $a_1 = 2$ holds"), "when `" + MATH_MARK + "a_1 = 2` holds");
+  assert.equal(markMath("```\n$$x$$\n```"), "```\n$$x$$\n```");
+  assert.equal(markMath("`$x^2$`"), "`$x^2$`");
+});
+
+test("tables copy as Markdown and CSV", () => {
+  const rows = [["Name", "Note"], ["a|b", 'say "hi", ok'], ["c"]];
+  assert.equal(tableToMarkdown(rows), "| Name | Note |\n| --- | --- |\n| a\|b | say \"hi\", ok |\n| c |  |");
+  assert.equal(tableToCsv(rows), 'Name,Note\r\na|b,"say ""hi"", ok"\r\nc');
+});
+
+test("downloaded code gets a sensible file name", () => {
+  assert.equal(codeFileName("Python"), "snippet.py");
+  assert.equal(codeFileName("dockerfile"), "Dockerfile");
+  assert.equal(codeFileName(""), "snippet.txt");
+  assert.equal(codeFileName("zig"), "snippet.zig");
+  assert.equal(codeFileName("../evil"), "snippet.txt");
+});

@@ -113,6 +113,12 @@ export function createMockAdapter({
       },
       duration: 12,
     },
+    // Rendering fixture (?mock&render): KaTeX math, a long code block with line numbers, a table toolbar.
+    ...(new URLSearchParams(location.search).has("render") ? [
+      { id: 5, role: "user", content: "Show math, a long function and a table." },
+      { id: 6, role: "assistant", content: "The area is $$A = \\pi r^2$$ and inline \\(e^{i\\pi} + 1 = 0\\) holds when $a_1 = 2$.\n\n```python\n" +
+        Array.from({ length: 20 }, (_, i) => `value_${i} = ${i} * 2`).join("\n") + "\n```\n\n| Model | Size |\n|---|---|\n| Qwen3 | 4B |\n| GPT-OSS | 20B |" },
+    ] : []),
   ]);
   const intelligence = {
     settings: {

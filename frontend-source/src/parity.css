@@ -252,3 +252,26 @@ html { background: var(--bg-canvas) !important; }
 .step-card-actions .primary-button, .step-card-actions .secondary-button { height: 32px; padding: 0 14px; border-radius: 999px; }
 .step-card-trust { display: inline-flex; gap: 6px; align-items: center; font-size: 13px; }
 .step-card-note { margin: 0; color: var(--text-secondary); font-size: 13px; }
+
+/* Code blocks: line numbers past 15 lines (hidden while wrapping), Copy ✓ morph. */
+.code-block .code-body { display: grid; grid-template-columns: auto minmax(0, 1fr); }
+.code-block .code-gutter { white-space: pre; text-align: right; user-select: none; padding: 14px 10px 14px 14px; color: var(--text-tertiary, var(--text-secondary)); opacity: .7; font: inherit; font-family: var(--font-mono, ui-monospace, monospace); font-size: 12.5px; line-height: 1.6; border-right: 1px solid var(--border-subtle); }
+.code-block.code-numbered pre { margin: 0; }
+.code-block.code-numbered pre, .code-block.code-numbered pre code { font-size: 12.5px; line-height: 1.6; }
+.copy-morph { animation: copy-morph var(--motion-base, 210ms) cubic-bezier(.2,0,0,1); }
+@keyframes copy-morph { from { transform: scale(.4) rotate(-20deg); opacity: 0; } to { transform: none; opacity: 1; } }
+
+/* Tables: a small toolbar on hover or focus (Copy Markdown / CSV, Download CSV). */
+.table-block { position: relative; margin: 14px 0; }
+.table-block .table-scroll { margin: 0; }
+.table-toolbar { position: absolute; top: -14px; right: 6px; z-index: 2; display: flex; gap: 2px; padding: 2px; border: 1px solid var(--border-subtle); border-radius: 10px; background: var(--bg-surface-1); box-shadow: var(--shadow-composer, 0 2px 10px rgba(0,0,0,.12)); opacity: 0; pointer-events: none; transition: opacity var(--motion-fast, 150ms) cubic-bezier(.2,0,0,1); }
+.table-block:is(:hover, :focus-within) .table-toolbar { opacity: 1; pointer-events: auto; }
+.table-toolbar button { display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 8px; border: 0; border-radius: 7px; background: transparent; color: var(--text-secondary); font-size: 12px; cursor: pointer; }
+.table-toolbar button:hover { background: var(--bg-surface-2); color: var(--text-primary); }
+
+/* Math (KaTeX, bundled). */
+.math-display { margin: 14px 0; overflow-x: auto; overflow-y: hidden; padding: 4px 0; text-align: center; }
+.math-inline .katex { font-size: 1.05em; }
+.math-display .katex { font-size: 1.15em; }
+.math-pending { font-family: var(--font-mono, ui-monospace, monospace); color: var(--text-secondary); }
+@media (prefers-reduced-motion: reduce) { .copy-morph { animation: none; } }

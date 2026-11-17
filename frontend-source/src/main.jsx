@@ -1,5 +1,5 @@
 import {createDesktopAdapter,desktopCall} from "./dataAccess.js";
-import {chatRunReply,collapseDraftChats,formatModelName,linkCitations,shouldShowSources,usedMemorySources,memorySourceLabel,protectDunders,readableMath,stabilizeStreamingMarkdown,thoughtSeconds} from "./uiLogic.js";
+import {chatRunReply,collapseDraftChats,formatModelName,linkCitations,shouldShowSources,usedMemorySources,memorySourceLabel,protectDunders,readableMath,stabilizeStreamingMarkdown,thoughtSeconds,markMath,MATH_MARK,tableToMarkdown,tableToCsv,codeFileName} from "./uiLogic.js";
 import {useUIState,useVirtualGrid,applyLocalDisplay,readUI,writeUI} from "./uiState.js";
 import {ResponseDrawer,DiagnosticValue,SourceChip,ThemeSegment,PanelResizeHandle,AboutDialog,VirtualChatList} from "./upgrade.jsx";
 import React, { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -2990,6 +2990,54 @@ function UserMessageRenderer({ content, bridge }) {
 
 
 
+// KaTeX ships with the app (src/vendor/katex, MIT) and loads on first use, so math renders offline.
+let katexModule = null;
+const loadKatex = () => katexModule || (katexModule = Promise.all([import("./vendor/katex/katex.mjs"), import("./vendor/katex/katex.min.css")]).then(([m]) => m.default || m));
+function MathView({ tex, display = false }) {
+  const [html, setHtml] = useState("");
+  useEffect(() => {
+    let alive = true;
+    loadKatex().then(katex => { if (alive) setHtml(katex.renderToString(String(tex), { displayMode: display, throwOnError: false, strict: "ignore", trust: false, output: "htmlAndMathml" })); }).catch(() => { if (alive) setHtml(""); });
+    return () => { alive = false; };
+  }, [tex, display]);
+  const Tag = display ? "div" : "span";
+  if (!html) return <Tag className={display ? "math-display math-pending" : "math-inline math-pending"}>{readableMath(display ? `$$${tex}$$` : `\\(${tex}\\)`).replace(/\*\*/g, "").trim()}</Tag>;
+  return <Tag className={display ? "math-display" : "math-inline"} dangerouslySetInnerHTML={{ __html: html }} />;
+}
+
+// Save text through the app (a Save dialog) or, in a plain browser, as a download.
+async function saveText(bridge, name, text) {
+  if (bridge?.saveTextFile) { const r = parse(await call(bridge, "saveTextFile", name, text), {}); if (r.ok) showToast("Saved " + String(r.path || name).split(/[\\/]/).pop()); else if (!r.cancelled) showToast(r.error || "The file could not be saved."); return; }
+  const url = URL.createObjectURL(new Blob([text], { type: "text/plain;charset=utf-8" }));
+  const a = document.createElement("a"); a.href = url; a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+// Rows of cell text from a rendered Markdown table (hast), header first.
+function hastTableRows(node) {
+  const rows = [];
+  const walk = (n) => { if (n?.tagName === "tr") rows.push((n.children || []).filter(c => c.tagName === "th" || c.tagName === "td").map(c => markdownAstText(c).trim())); else (n?.children || []).forEach(walk); };
+  walk(node);
+  return rows;
+}
+
+function TableBlock({ node, bridge, ...props }) {
+  const [copied, setCopied] = useState("");
+  const rows = () => hastTableRows(node);
+  const copyAs = async (kind) => {
+    const text = kind === "csv" ? tableToCsv(rows()) : tableToMarkdown(rows());
+    if (await copyLocalText(bridge, text)) { setCopied(kind); window.setTimeout(() => setCopied(""), 1400); }
+    else showToast("The clipboard is unavailable.");
+  };
+  return <div className="table-block">
+    <div className="table-toolbar" role="toolbar" aria-label="Table actions">
+      <button type="button" onClick={() => copyAs("md")} title="Copy as Markdown">{copied === "md" ? <Check size={13} aria-hidden="true" /> : <Copy size={13} aria-hidden="true" />}<span>{copied === "md" ? "Copied" : "Markdown"}</span></button>
+      <button type="button" onClick={() => copyAs("csv")} title="Copy as CSV">{copied === "csv" ? <Check size={13} aria-hidden="true" /> : <Copy size={13} aria-hidden="true" />}<span>{copied === "csv" ? "Copied" : "CSV"}</span></button>
+      <button type="button" onClick={() => saveText(bridge, "table.csv", tableToCsv(rows()))} title="Download CSV" aria-label="Download CSV"><Download size={13} aria-hidden="true" /></button>
+    </div>
+    <div className="table-scroll" tabIndex={0} aria-label="Scrollable table"><table {...props} /></div>
+  </div>;
+}
+
 function CodeBlock({ node, children, bridge, ...props }) {
 
   const [copied, setCopied] = useState(false);
@@ -3062,8 +3110,10 @@ function CodeBlock({ node, children, bridge, ...props }) {
 
 
 
+  if (lang.toLowerCase() === "math") return <MathView tex={source.replace(/\n$/, "")} display />;
   const langLabel = lang ? lang.toUpperCase() : "CODE";
-
+  const lineCount = source.replace(/\n$/, "").split("\n").length;
+  const numbered = lineCount > 15 && !wrapped;
   props.tabIndex = 0;
 
   props["aria-label"] = `${langLabel} code${wrapped ? ", wrapped lines" : ", scroll horizontally for long lines"}`;
@@ -3072,7 +3122,7 @@ function CodeBlock({ node, children, bridge, ...props }) {
 
   return (
 
-    <div className={`code-block ${wrapped ? "code-wrapped" : ""}`}>
+    <div className={`code-block ${wrapped ? "code-wrapped" : ""} ${numbered ? "code-numbered" : ""}`}>
 
       <div className="code-block-header">
 
@@ -3099,11 +3149,13 @@ function CodeBlock({ node, children, bridge, ...props }) {
 
         >
 
-          {copied ? <Check size={13} className="text-success" aria-hidden="true" /> : <Copy size={13} aria-hidden="true" />}
+          {copied ? <Check size={13} className="text-success copy-morph" aria-hidden="true" /> : <Copy size={13} aria-hidden="true" />}
 
           <span>{copied ? "Copied" : "Copy"}</span>
 
         </button>
+
+        {source.trim() && <button type="button" className="code-copy-btn" onClick={() => saveText(bridge, codeFileName(lang), source)} aria-label="Download code" title={"Download " + codeFileName(lang)}><Download size={14} aria-hidden="true"/></button>}
 
         </div>
 
@@ -3113,7 +3165,7 @@ function CodeBlock({ node, children, bridge, ...props }) {
 
       {codeCheck&&<div className="code-check-result" role="status">{codeCheck.valid?'Syntax passed · not executed':codeCheck.error}{codeCheck.warnings?.map(w=><p key={w}>{w}</p>)}</div>}
 
-      <pre {...props}>{children}</pre>
+      {numbered ? <div className="code-body"><div className="code-gutter" aria-hidden="true">{Array.from({ length: lineCount }, (_, i) => i + 1).join("\n")}</div><pre {...props}>{children}</pre></div> : <pre {...props}>{children}</pre>}
 
     </div>
 
@@ -3190,7 +3242,9 @@ const AssistantMarkdown = React.memo(function AssistantMarkdown({ content, bridg
 
     a: ({node,href,children,...props}) => href?.startsWith('offlinegpt://chat/') ? <button className="citation-link" onClick={()=>{try{const u=new URL(href);bridge?.navigateMemorySource?.(u.pathname.replace(/^\//,''),Number(u.searchParams.get('message')))}catch{}}}>{children}</button> : /^\[\d{1,2}\]$/.test(String(Array.isArray(children)?children.join(''):children)) ? <a href={href} {...props} className={'citation-chip'+(String(props.title||'').startsWith('Support not verified')?' unverified':'')} aria-label={`Source ${String(Array.isArray(children)?children.join(''):children).replace(/\D/g,'')}${props.title?': '+props.title:''}`}>{String(Array.isArray(children)?children.join(''):children).replace(/[\[\]]/g,'')}</a> : <a href={href} {...props}>{children}</a>,
 
-    table: ({ node, ...props }) => <div className="table-scroll" tabIndex={0} aria-label="Scrollable table"><table {...props} /></div>,
+    table: ({ node, ...props }) => <TableBlock node={node} bridge={bridge} {...props} />,
+
+    code: ({ node, children, ...props }) => { const text = Array.isArray(children) ? children.join("") : children; return typeof text === "string" && text.startsWith(MATH_MARK) ? <MathView tex={text.slice(MATH_MARK.length)} /> : <code {...props}>{children}</code>; },
 
   }), [bridge]);
 
@@ -3496,7 +3550,7 @@ const Message = React.memo(function Message({ message: sourceMessage, bridge, vo
 
         ? <pre className="raw-response-text">{stripUiControlArtifacts(message.raw_content || responseText)}</pre>
 
-        : <div className={`markdown assistant-markdown ${message.streaming ? "streaming-active" : ""}`}><AssistantMarkdown content={linkCitations(readableMath(message.streaming?stabilizeStreamingMarkdown(responseText):responseText),(message.intelligence||message.metrics?.intelligence)?.sources,usedMemorySources(message))} bridge={bridge} /></div>)}
+        : <div className={`markdown assistant-markdown ${message.streaming ? "streaming-active" : ""}`}><AssistantMarkdown content={linkCitations(markMath(message.streaming?stabilizeStreamingMarkdown(responseText):responseText),(message.intelligence||message.metrics?.intelligence)?.sources,usedMemorySources(message))} bridge={bridge} /></div>)}
 
       {assistant && !message.streaming && !message.status && message.metrics?.response_truncated_by_length && <p className="response-footnote" role="status">Stopped at the length limit. <button type="button" className="text-action" onClick={() => onPrefillPrompt?.("Continue from where you stopped.")}>Continue</button></p>}
       {assistant && !message.streaming && !message.status && message.metrics?.stopped_by_user && <div className="stopped-badge" role="status"><span className="stopped-dot" aria-hidden="true"/>Response stopped<button type="button" className="text-action" onClick={() => onPrefillPrompt?.("Continue from where you stopped.")}>Continue generation</button><button type="button" className="text-action" onClick={() => window.dispatchEvent(new CustomEvent("studio:branch-from", { detail: { messageId: message.id } }))}>Branch from here</button></div>}
