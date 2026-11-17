@@ -9,7 +9,21 @@ time; chat must resolve follow-ups and give very detailed, accurate, cited answe
 (unit + real app), install in place, final report. Older STATE history (15t..15aa): git log, DECISIONS.md,
 Documentation/OfflineStudioAudit/FINAL_STATUS_REPORT_2026-11-15.md.
 
-## STATE 2026-11-17 (work complete for this request)
+## STATE 2026-11-18 (parity brief docs/parity, Phases 0-3 shipped)
+Owner request: docs/parity/OFFLINE_STUDIO_CHATGPT_PARITY.md + reference frames + two recordings -> "majorly improve".
+Installed: Route-20261118b (exe 262b8725…, backup pre-Route-20261118b, db ok). Rollback: install --name Route-20261118a
+(or Route-20261117f for the pre-parity UI). Next build: prepare --prior Route-20261118b.
+929cb5f parity pass 1: parity.css (Black/Paper tokens, motion), shell.jsx (Rail, ProfileMenu, StatusChip, QuickActions,
+tool chips, searchable + menu, EffortMenu, ProjectsSection, feedback), temporary chat (Store.mark_temporary /
+discard_temporary, tests/test_temporary_chat.py), attachPastedImage, setReasoningMode, Qt page background, index.html
+inline theme. 9b07bc1: readTheme prefers offlinegpt-ui-themeMode (legacy key made start-up flip Paper->Black).
+VERIFIED-REAL: rail/status chip/quick actions/effort/temporary toggle present; temporary chat answered, never listed,
+temporary list empty after leaving; theme steady Black t+10..34 s; profile-menu theme switch; screens in
+docs/parity/screens/phase-1..3 (titles masked). Suite 2166 OK; node 55; vitest 62.
+Docs: docs/parity/AUDIT.md, PROGRESS.md. Later phases not started: 4 Images page, 5 Library folders + Scheduled tasks,
+6 Customize + full-page Settings, 7 window menus / sentence-case titles.
+
+## STATE 2026-11-17 (previous request, complete)
 Installed: Route-20261117f (exe e68c864a…, backup pre-Route-20261117f, 929 chats, db ok). Rollback: install --name
 Route-20261117e. Next build: prepare --prior Route-20261117f --name Route-20261118a.
 9548704 (17e): owner said the 17d home bar was "very big" and wanted "single lined, no cards": home is now greeting +
@@ -44,8 +58,8 @@ OPEN (not fixed): local model facts can be wrong without web (Fairphone 5 year);
 react-hooks rule missing in assistantCards.jsx (config, pre-existing); Projects and Knowledge layouts unchanged (reviewed, consistent).
 
 ## NEXT STEP (exact, executable)
-None owed. If continuing the UI redesign: frontend-source/src/elevate.css is the last layer (after theme.css); run
-vite build BEFORE release prepare; keep .activity-spinner/.activity-heading time/.activity-counts (tests/qt_frontend_check.py).
+None owed. If the owner continues the parity brief: Phase 4 (Images page) per docs/parity/PROGRESS.md; parity.css is
+the last CSS layer; vite build BEFORE prepare --prior Route-20261118b.
 
 ## TOOLS / HOW
 PY=C:/Users/mesak/Documents/OfflineGPT/Recovery/Engineering/reports/production-repair-20261021/sdk-build-input-env/Scripts/python.exe
