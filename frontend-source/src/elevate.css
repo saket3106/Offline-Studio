@@ -120,3 +120,88 @@
 .assistant-command { border-radius: 16px !important; border-color: var(--border-subtle) !important; box-shadow: var(--shadow-composer); transition: border-color var(--motion-fast) var(--ease-out); }
 .assistant-command:focus-within { border-color: var(--border-focus) !important; }
 .settings-nav-group-label { text-transform: none !important; letter-spacing: 0 !important; font-size: 12.5px !important; font-weight: 500 !important; color: var(--text-muted) !important; }
+
+/* ======================= Redesign 2026-11-17: a quieter, larger, more deliberate app ======================= */
+/* Principles: one focal point per screen; type carries the hierarchy (few sizes, clear weights); no decorative
+   boxes — a border appears only where something can be typed into or is floating above the page. */
+
+/* ---------- New chat: a greeting, one composer, nothing boxed */
+.chat-workspace.is-empty .chat-composer-slot {
+  display: flex; flex-direction: column; align-items: stretch; width: min(760px, 100%) !important; max-width: 100%;
+  margin: auto !important; padding: 0 24px 9vh !important; box-sizing: border-box;
+}
+.chat-workspace.is-empty .chat-greeting {
+  font-size: clamp(34px, 3.3vw, 46px) !important; font-weight: 600 !important; line-height: 1.08 !important;
+  letter-spacing: -.035em !important; margin: 0 0 12px !important; text-align: center; color: var(--text-primary);
+}
+.chat-workspace.is-empty .chat-editorial-subtitle { font-size: 16px; line-height: 1.5; color: var(--text-muted); margin: 0 0 34px; text-align: center; }
+.chat-workspace.is-empty .composer-wrap { width: 100%; max-width: none; }
+/* The home composer is two rows: what you type, then the tools. */
+.chat-workspace.is-empty .composer-wrap > .composer-shell {
+  flex-wrap: wrap !important; align-items: center !important; gap: 0 4px !important; padding: 8px 10px 10px !important;
+  border-radius: 26px !important; background: var(--bg-surface-1) !important; border-color: var(--border-subtle) !important;
+}
+.chat-workspace.is-empty .composer-wrap > .composer-shell > textarea {
+  order: 0 !important; flex: 1 1 100% !important; width: 100% !important; min-height: 60px; padding: 12px 12px 8px !important;
+  font-size: 17px !important; line-height: 26px !important; letter-spacing: -.005em;
+}
+.chat-workspace.is-empty .composer-wrap > .composer-shell .composer-tools { order: 1; }
+.chat-workspace.is-empty .composer-wrap > .composer-shell .composer-actions { order: 2; margin-left: auto; }
+.chat-workspace.is-empty .composer-wrap > .composer-shell > .attachment-strip { order: -1; }
+/* Starters are plain words under the composer, not chips. */
+.chat-workspace.is-empty .home-starters { gap: 2px 6px; margin-top: 18px; }
+.chat-workspace.is-empty .home-starter {
+  height: 34px; padding: 0 12px; border: 0 !important; border-radius: 10px !important; background: transparent !important;
+  color: var(--text-muted) !important; font-size: 14px; font-weight: 450;
+}
+.chat-workspace.is-empty .home-starter svg { color: currentColor; opacity: .85; }
+.chat-workspace.is-empty .home-starter:hover { background: var(--bg-surface-1) !important; color: var(--text-primary) !important; }
+.chat-workspace.is-empty .chat-model-hint { text-align: center; color: var(--text-muted); font-size: 14px; margin: -18px 0 22px; }
+
+/* ---------- Composer in a conversation: the same field, one line until it needs more */
+.composer-wrap > .composer-shell { border-radius: 28px !important; padding: 7px !important; }
+.composer-wrap > .composer-shell > textarea { font-size: 16px !important; line-height: 24px !important; min-height: 42px; padding: 9px 8px !important; }
+.composer-wrap > .composer-shell.is-expanded, .composer-wrap > .composer-shell.has-attachments { border-radius: 24px !important; }
+.composer-wrap > .composer-shell .icon-button, .composer-wrap > .composer-shell .voice-entry { color: var(--text-muted); }
+.composer-wrap > .composer-shell .send-button { width: 38px !important; height: 38px !important; border-radius: 19px !important; }
+.chat-workspace:not(.is-empty) .chat-composer-slot { padding-bottom: 22px; }
+
+/* ---------- Top bar: the model name and a few quiet icons */
+.topbar { height: 54px; min-height: 54px; padding-inline: 18px !important; }
+.topbar .model-chip { font-size: 14.5px; font-weight: 550; letter-spacing: -.01em; padding: 7px 10px; color: var(--text-primary); }
+.topbar .context-title { font-size: 13.5px; color: var(--text-muted); }
+.topbar .workspace-title { font-size: 14.5px; font-weight: 550; letter-spacing: -.01em; }
+.topbar-right { gap: 2px; }
+.topbar .icon-button { width: 34px; height: 34px; border-radius: 10px; color: var(--text-muted); transition: background-color var(--motion-fast) var(--ease-out), color var(--motion-fast) var(--ease-out); }
+.topbar .icon-button:hover { background: var(--bg-surface-2); color: var(--text-primary); }
+.topbar .telemetry-pill { border-color: transparent !important; background: transparent !important; color: var(--text-muted); font-size: 12px; padding-inline: 8px; }
+.topbar .telemetry-pill:is(button):hover { background: var(--bg-surface-1) !important; color: var(--text-secondary); }
+/* The memory read-out is for a running chat; an empty new chat shows no numbers. */
+.main-panel:has(.chat-workspace.is-empty) .topbar .telemetry-pill:not(.is-busy) { display: none; }
+
+/* ---------- Sidebar: larger rows, softer selection, labels that recede */
+.sidebar { padding-inline: 10px !important; }
+.sidebar .brand-title-clean { font-size: 16px; font-weight: 650; letter-spacing: -.02em; }
+.sidebar .new-chat-button, .side-primary .nav-item { height: 38px !important; font-size: 14px !important; font-weight: 450 !important; gap: 12px; border-radius: 10px !important; }
+.sidebar .new-chat-button { font-weight: 550 !important; }
+.side-primary .nav-item > svg, .sidebar .new-chat-button > svg:first-child { width: 18px; height: 18px; color: var(--text-muted); }
+.side-primary .nav-item:is(:hover, .selected, [aria-current="page"]) > svg { color: var(--text-primary); }
+.side-primary .nav-item.selected, .side-primary .nav-item[aria-current="page"] { font-weight: 550 !important; }
+.sidebar .history-head { margin-top: 10px; }
+.sidebar .history-item { font-size: 14px; padding: 8px 10px; line-height: 20px; }
+.sidebar .history-row { border-radius: 10px; }
+.sidebar .history-row.active > .history-item { font-weight: 500; }
+.sidebar .sidebar-bottom { border-top: 1px solid var(--border-hairline); }
+
+/* ---------- Conversation: larger reading type, more air between turns */
+.conversation-inner .assistant-markdown { font-size: calc(var(--reading-size, 15px) + 1px) !important; line-height: 1.75 !important; letter-spacing: -.003em; }
+.conversation-inner .user-message .user-bubble { font-size: calc(var(--reading-size, 15px) + 1px); line-height: 1.6; padding: 11px 18px !important; border-radius: 22px !important; }
+.conversation-inner > .message-row { margin-bottom: 44px !important; }
+.conversation-inner > .message-row:last-child { margin-bottom: 14px !important; }
+.assistant-markdown p { margin: 0 0 1em; }
+.assistant-markdown :is(h1, h2, h3, h4) { letter-spacing: -.02em; margin: 1.7em 0 .6em; }
+.assistant-markdown h1 { font-size: 1.5em; }
+.assistant-markdown h2 { font-size: 1.3em; }
+.assistant-markdown h3 { font-size: 1.12em; }
+.assistant-markdown li { margin: .45em 0; }
+.conversation-inner .message-actions button svg { width: 16px; height: 16px; }
