@@ -263,6 +263,8 @@ export const KEYBOARD_SHORTCUTS = [
   ['Settings', 'Ctrl ,'],
   ['Export conversation', 'Ctrl E'],
   ['Dictate', 'Ctrl Shift M'],
+  ['Copy the last response', 'Ctrl Shift C'],
+  ['Go to the message box', 'Shift Esc'],
   ['Keyboard shortcuts', 'Ctrl /'],
   ['Send message', 'Enter'],
   ['New line', 'Shift Enter'],

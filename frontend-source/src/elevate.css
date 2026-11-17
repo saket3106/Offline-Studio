@@ -323,3 +323,28 @@
 .settings-dialog .setting-field :is(input:not([type="checkbox"], [type="radio"], [type="range"]), .themed-select-trigger) { min-height: 42px; font-size: 14px !important; }
 .settings-dialog .model-placement-note { border: 0 !important; border-radius: 12px !important; background: var(--bg-surface-1) !important; }
 .settings-dialog .dialog-footer { background: transparent !important; border-top-color: var(--border-hairline) !important; }
+
+/* ======================= Conversation conveniences 2026-11-17 ======================= */
+/* ---------- The title in the top bar is the conversation's menu */
+.topbar .context-title-button {
+  display: inline-flex; align-items: center; gap: 5px; max-width: 280px; height: 32px; padding: 0 8px; border: 0; border-radius: 9px;
+  background: transparent; color: var(--text-secondary); font: inherit; font-size: 13.5px; cursor: pointer;
+  transition: background-color var(--motion-fast) var(--ease-out), color var(--motion-fast) var(--ease-out);
+}
+.topbar .context-title-button > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.topbar .context-title-button > svg { flex: none; color: var(--text-muted); }
+.topbar .context-title-button:hover:not(:disabled), .topbar .context-title-button[data-popup-open] { background: var(--bg-surface-1); color: var(--text-primary); }
+.topbar .context-title-button:disabled { cursor: default; opacity: .7; }
+.topbar .context-title.is-editing { max-width: 320px; width: 320px; }
+.topbar .context-title.is-editing .history-rename-input { font-size: 13.5px; padding: 6px 8px; border-radius: 8px; }
+
+/* ---------- A very long message you sent folds; "Show more" opens it */
+.user-bubble.is-clamped .user-bubble-text {
+  max-height: 11.2em; overflow: hidden;
+  -webkit-mask-image: linear-gradient(#000 62%, transparent); mask-image: linear-gradient(#000 62%, transparent);
+}
+.user-bubble .user-bubble-toggle {
+  display: block; margin-top: 6px; padding: 0; border: 0; background: none; color: var(--text-muted);
+  font: inherit; font-size: 13px; font-weight: 500; cursor: pointer;
+}
+.user-bubble .user-bubble-toggle:hover { color: var(--text-primary); }

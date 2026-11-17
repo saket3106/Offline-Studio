@@ -3212,6 +3212,7 @@ const Message = React.memo(function Message({ message: sourceMessage, bridge, vo
   const submitEdit = () => { const value = editText.trim(); if (!value || value === String(message.content || "").trim()) { setEditing(false); return; } setEditing(false); onEdit?.(value); };
 
   const [userCopied, setUserCopied] = useState(false);
+  const [userExpanded, setUserExpanded] = useState(false);
 
   const [exportingPdf, setExportingPdf] = useState(false);
 
@@ -3423,10 +3424,15 @@ const Message = React.memo(function Message({ message: sourceMessage, bridge, vo
         <textarea aria-label="Edit message" autoFocus value={editText} rows={Math.min(10, Math.max(2, editText.split("\n").length))} onChange={(e) => setEditText(e.target.value)} onKeyDown={(e) => { if (e.key === "Escape") { e.preventDefault(); setEditing(false); } else if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); submitEdit(); } }} />
         <div className="message-edit-actions"><span>The answer below is replaced; the earlier one stays as a version.</span><button type="button" className="secondary-button" onClick={() => setEditing(false)}>Cancel</button><button type="button" className="primary-button" disabled={!editText.trim()} onClick={submitEdit}>Send</button></div>
       </div>}
-      {user && !editing && <div className="message-bubble user-bubble">
-        {message.content && <UserMessageRenderer content={message.content} bridge={bridge} />}
-        {attachedFiles.map((path) => <MessageAttachment key={path.path || path} value={path} bridge={bridge} />)}
-      </div>}
+      {user && !editing && (() => {
+        // A very long message you sent folds to a few lines; the full text is one click away.
+        const text = String(message.content || ""), long = text.length > 1400 || text.split("\n").length > 18;
+        return <div className={"message-bubble user-bubble" + (long && !userExpanded ? " is-clamped" : "")}>
+          {message.content && (long ? <div className="user-bubble-text"><UserMessageRenderer content={message.content} bridge={bridge} /></div> : <UserMessageRenderer content={message.content} bridge={bridge} />)}
+          {attachedFiles.map((path) => <MessageAttachment key={path.path || path} value={path} bridge={bridge} />)}
+          {long && <button type="button" className="user-bubble-toggle" aria-expanded={userExpanded} onClick={() => setUserExpanded((v) => !v)}>{userExpanded ? "Show less" : "Show more"}</button>}
+        </div>;
+      })()}
 
       {user && message.content && !editing && <div className="message-actions user-message-actions">
 
@@ -5277,6 +5283,8 @@ function App() {
   const [editingTitle, setEditingTitle] = useState("");
 
   const pendingChatRename = useRef(null);
+  const [titleEditing, setTitleEditing] = useState(false);
+  const pendingTitleRename = useRef(false);
 
   const [selectingChats, setSelectingChats] = useState(false);
 
@@ -6642,6 +6650,9 @@ function App() {
 
       if (document.querySelector('[role="dialog"], [role="menu"]')) return;
 
+      // Shift Esc: back to the message box from anywhere.
+      if (event.key === "Escape" && event.shiftKey && !event.ctrlKey && !event.metaKey && !event.altKey) { event.preventDefault(); setActiveView("chat"); requestAnimationFrame(() => document.querySelector('textarea[aria-label="Message input"]')?.focus()); return; }
+
       if (!(event.ctrlKey || event.metaKey) || event.altKey) return;
 
       const key = event.key.toLowerCase();
@@ -6653,6 +6664,8 @@ function App() {
       else if (key === "f") {event.preventDefault();setSidebarOpen(true);requestAnimationFrame(()=>document.querySelector(".history-search")?.focus());}
 
       else if (key === "m" && event.shiftKey && !busy) {event.preventDefault();toggleVoiceCapture();}
+
+      else if (key === "c" && event.shiftKey) { const last = [...messages].reverse().find((m) => m.role === "assistant" && !m.streaming && String(m.content || "").trim()); if (last) { event.preventDefault(); copyLocalText(bridge, String(last.content)).then((ok) => setStatus(ok ? "Copied the last response." : "Could not copy the last response.")); } }
 
       else if (key === "b") { event.preventDefault(); setSidebarOpen((open) => !open); }
 
@@ -6666,7 +6679,7 @@ function App() {
 
     return () => window.removeEventListener("keydown", onShortcut);
 
-  }, [busy, bridge, chatId, messages.length]);
+  }, [busy, bridge, chatId, messages]);
 
 
 
@@ -6752,7 +6765,22 @@ function App() {
       <header className="topbar">
         <div className="topbar-left">
           {!sidebarOpen&&<IconButton title="Expand sidebar" onClick={()=>setSidebarOpen(true)}><Menu size={18}/></IconButton>}
-          {activeView!=="chat"?<span className="workspace-title">{VIEW_TITLES[activeView]}</span>:messages.length>0&&<div className="context-title" title={chats.find(c=>c.id===chatId)?.title||"Chat"}><span>{chats.find(c=>c.id===chatId)?.title||"Chat"}</span></div>}
+          {activeView!=="chat"?<span className="workspace-title">{VIEW_TITLES[activeView]}</span>:messages.length>0&&(()=>{
+            // The conversation title is also its menu: pin, rename, branch, export, delete — without opening the sidebar.
+            const current=chats.find(c=>c.id===chatId), title=current?.title||"Chat";
+            if(!current) return <div className="context-title" title={title}><span>{title}</span></div>;
+            if(titleEditing) return <div className="context-title is-editing"><ChatRenameInput initial={title} onSave={async(name)=>{setTitleEditing(false);await call(bridge,"renameChat",current.id,name);await syncChats()}} onCancel={()=>setTitleEditing(false)}/></div>;
+            return <ActionMenu.Root onOpenChange={isOpen=>{if(isOpen)pendingTitleRename.current=false}} onOpenChangeComplete={isOpen=>{if(!isOpen&&pendingTitleRename.current){pendingTitleRename.current=false;setTitleEditing(true)}}}>
+              <ActionMenu.Trigger className="context-title context-title-button" disabled={busy} title={title} aria-label={`${title} — conversation menu`}><span>{title}</span><ChevronDown size={13} aria-hidden="true"/></ActionMenu.Trigger>
+              <ActionMenu.Portal><ActionMenu.Positioner side="bottom" align="start" sideOffset={6} collisionPadding={8} className="action-menu-positioner"><ActionMenu.Popup finalFocus={()=>pendingTitleRename.current?false:true} className="action-menu-popup" aria-label="This conversation">
+                <ActionMenu.Item onClick={async()=>{await call(bridge,"pinChat",current.id,!current.pinned);await syncChats()}}><Pin size={15}/>{current.pinned?"Unpin chat":"Pin chat"}</ActionMenu.Item>
+                <ActionMenu.Item onClick={()=>{pendingTitleRename.current=true}}><Pencil size={15}/>Rename chat</ActionMenu.Item>
+                <ActionMenu.Item onClick={async()=>{const r=parse(await call(bridge,"branchChat",current.id,""),{});if(r.ok){await syncChats();await loadChat(r.chatId)}else setStatus(r.error||"Could not branch this conversation.")}}><Layers size={15}/>Branch chat</ActionMenu.Item>
+                <ActionMenu.Item onClick={exportConversation}><Download size={15}/>Export conversation</ActionMenu.Item>
+                <ActionMenu.Item className="danger-action" onClick={event=>deleteChat(event,current)}><Trash2 size={15}/>Move to Recently deleted</ActionMenu.Item>
+              </ActionMenu.Popup></ActionMenu.Positioner></ActionMenu.Portal>
+            </ActionMenu.Root>;
+          })()}
           {activeView==="chat"&&<ModelSelector modelHealth={modelHealth} currentChat={chatId} bridge={bridge} busy={busy||voiceMode} onRefresh={refreshModelHealth} onOpenChat={loadChat} onOpenSettings={()=>openSettings("Chat")}/>}
         </div>
         <div className="topbar-right"><HeaderTelemetry compact={activeView!=="chat"} modelHealth={modelHealth} busy={busy} status={status} elapsedSeconds={elapsedSeconds} messages={messages} voiceMode={voiceMode} onResources={()=>openSettings("Model Status")} onUnload={async()=>{const r=parse(await call(bridge,"unloadModels"),{});if(!r.ok)throw new Error(r.error||"Unload failed");refreshModelHealth?.();}}/><TaskTray cards={assistantCards} runs={assistantRuns.filter(r => r.source === "chat" || r.source === "voice").slice(0, 10)} renderRun={run => <RunCard run={run} onDecide={(runId, index, allow) => call(bridge, "assistantDecide", runId, index, !!allow)} onCancel={runId => call(bridge, "assistantStop", runId)} onOpenFile={async path => { const r = parse(await call(bridge, "assistantOpenFile", path), {}); setStatus(r?.ok ? r.message : (r?.error || "Could not open that file.")); }}/>} onExecute={(id, overrides) => { setAssistantCards(cards => mergeAssistantCard(cards, {id, status: "running", error: ""})); call(bridge, "assistantExecute", id, JSON.stringify(overrides || {})); }} onCancel={async id => { const r = parse(await call(bridge, "assistantCancel", id), {}); setAssistantCards(cards => r?.card ? mergeAssistantCard(cards, r.card) : cards.filter(c => c.id !== id)); }} onDismiss={id => setAssistantCards(cards => cards.filter(c => c.id !== id))} onHideToast={id => setAssistantCards(cards => cards.map(c => c.id === id ? {...c, toastHidden: true} : c))} onSaveEmail={async data => parse(await call(bridge, "saveAssistantSettings", JSON.stringify(data)), {})} onStopRun={runId => call(bridge, "assistantStop", runId)} onDismissRun={runId => setAssistantRuns(runs => runs.filter(r => r.id !== runId))}/><IconButton title="Search commands" onClick={()=>setCommandOpen(true)}><Search size={18}/></IconButton><IconButton title={theme==="dark"?"Switch to light theme":"Switch to dark theme"} onClick={handleTheme}>{theme==="dark"?<Sun size={18}/>:<Moon size={18}/>}</IconButton><IconButton title="Workspace context" aria-expanded={inspectorOpen} onClick={()=>setInspectorOpen(v=>!v)}><SlidersHorizontal size={18}/></IconButton><WorkspaceMenu label="Workspace actions" items={[
