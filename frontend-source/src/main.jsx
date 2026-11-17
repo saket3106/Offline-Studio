@@ -31,7 +31,7 @@ import {
 
   WandSparkles, X, ZoomIn, ZoomOut, Cpu, Volume2, VolumeX, Play, Pause, Pin, Bookmark, Bell, Globe, WifiOff, PanelLeftOpen, Mail, WrapText,
 
-  Keyboard, PenLine, Code2
+  Keyboard
 } from "lucide-react";
 
 import "./styles.css";
@@ -2703,20 +2703,6 @@ function ImageLibrary({ images = [], loading = false, onRefresh, bridge, onSelec
 
 
 
-// New-chat starters: each fills the composer with an opening the router already understands, then focuses it.
-const HOME_STARTERS = [
-  { label: "Write", Icon: PenLine, prompt: "Help me write " },
-  { label: "Summarize", Icon: FileText, prompt: "Summarize this in a few clear points:\n\n" },
-  { label: "Code", Icon: Code2, prompt: "Help me with this code:\n\n" },
-  { label: "Search the web", Icon: Globe, prompt: "Search the web: " },
-  { label: "Create image", Icon: ImagePlus, prompt: "Create an image of " },
-];
-
-function HomeStarters({ onPick }) {
-  return <div className="home-starters" role="group" aria-label="Start with">
-    {HOME_STARTERS.map(({ label, Icon, prompt }) => <button key={label} type="button" className="home-starter" onClick={() => onPick(prompt)}><Icon size={15} aria-hidden="true" />{label}</button>)}
-  </div>;
-}
 
 
 
@@ -6865,7 +6851,6 @@ function App() {
           )}
           {!messages.length&&(modelHealth.modelSelectionState==="missing-model"||modelHealth.loadState==="missing-model")&&<p className="chat-model-hint">Choose a compatible local model to begin. <button onClick={()=>openSettings("Model Manager")}>Choose model</button></p>}
           <Composer key={chatId||"new"} {...composerProps}/>
-          {!messages.length && !voiceMode && <HomeStarters onPick={openImagePrompt}/>}
         </div>
       </section>}</ViewBoundary>
 
