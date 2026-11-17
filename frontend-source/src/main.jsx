@@ -86,7 +86,8 @@ const fileUrl = (path = "") => {
 
 const parse = (value, fallback = null) => { try { return JSON.parse(value); } catch { return fallback; } };
 
-const readTheme = () => { try { return localStorage.getItem("offline-gpt-theme") || "dark"; } catch { return "dark"; } };
+// The display mode (Settings › Appearance, profile menu) wins over the older single-key theme, so start-up never flips.
+const readTheme = () => { try { const mode = JSON.parse(localStorage.getItem("offlinegpt-ui-themeMode") || "null"); if (mode === "dark" || mode === "light") return mode; return localStorage.getItem("offline-gpt-theme") || "dark"; } catch { return "dark"; } };
 
 const writeTheme = (value) => { try { localStorage.setItem("offline-gpt-theme", value); } catch { /* Python settings also persist the selected theme. */ } };
 
@@ -6718,7 +6719,7 @@ function App() {
 
   };
 
-  const setThemeTo = async (next) => { if (next === theme) return; writeUI("themeMode",next);window.dispatchEvent(new Event("offline-studio-display"));try { await preferenceRequest(bridge,"saveAppearancePreferences",JSON.stringify({theme:next})); } catch(e) {setStatus(e.message);} };
+  const setThemeTo = async (next) => { if (next === theme) return; writeUI("themeMode",next);writeTheme(next);window.dispatchEvent(new Event("offline-studio-display"));try { await preferenceRequest(bridge,"saveAppearancePreferences",JSON.stringify({theme:next})); } catch(e) {setStatus(e.message);} };
   const openAgentDesk = () => { if (agentInfo?.available !== true) return; autoAgentRef.current=false;setAgentMode(true);setActiveView("chat");setInspectorOpen(true); };
   const navigateTo = (view) => { setActiveView(view); if (view === "library") loadLibrary(false); };
   // Projects in the sidebar: names from the projects store, chats nested by the chat list's projectId.
@@ -6732,7 +6733,7 @@ function App() {
     window.addEventListener("studio:navigate", onNavigate);
     return () => window.removeEventListener("studio:navigate", onNavigate);
   });
-  const handleTheme = async () => { writeUI("themeMode",theme === "dark" ? "light" : "dark");window.dispatchEvent(new Event("offline-studio-display"));try { await preferenceRequest(bridge,"saveAppearancePreferences",JSON.stringify({theme:theme === "dark" ? "light" : "dark"})); } catch(e) {setStatus(e.message);} };
+  const handleTheme = async () => { writeUI("themeMode",theme === "dark" ? "light" : "dark");writeTheme(theme === "dark" ? "light" : "dark");window.dispatchEvent(new Event("offline-studio-display"));try { await preferenceRequest(bridge,"saveAppearancePreferences",JSON.stringify({theme:theme === "dark" ? "light" : "dark"})); } catch(e) {setStatus(e.message);} };
 
   const openSettings = (section = "Chat") => { setSettingsSection(section); setSettingsOpen(true); };
 
