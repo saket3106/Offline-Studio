@@ -2083,9 +2083,9 @@ def export_conversations(records: list[dict], destination: str | Path, include_a
     extension=target.suffix.lower()
     if extension not in {'.md','.txt','.json','.pdf','.zip'}:raise ValueError('Choose Markdown, TXT, JSON, PDF or ZIP.')
     def markdown(chat):
-        rows=[f"# {chat['title']}", 'Exported locally from Offline GPT.']
+        rows=[f"# {chat['title']}", 'Exported locally from Offline Studio.']
         for message in chat['messages']:
-            rows += ['\n## '+('User' if message['role']=='user' else 'Offline GPT'),message['content']]
+            rows += ['\n## '+('User' if message['role']=='user' else 'Offline Studio'),message['content']]
             if message.get('attachments'):
                 rows.append('Attachments: '+', '.join(Path(p).name for p in message['attachments']))
         return '\n\n'.join(rows)

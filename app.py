@@ -10630,7 +10630,7 @@ class VisionWorker(CancelableWorker):
 
 
 
-                {'role':'system','content':('You are the local vision and OCR stage of Offline GPT. Inspect only the supplied image. '
+                {'role':'system','content':('You are the local vision and OCR stage of Offline Studio. Inspect only the supplied image. '
 
 
 
@@ -10702,7 +10702,7 @@ class VisionWorker(CancelableWorker):
 
 
 
-                planner_system=('Prepare a concise image-to-image instruction for Offline GPT’s existing local image model. '
+                planner_system=('Prepare a concise image-to-image instruction for Offline Studio’s existing local image model. '
 
 
 
@@ -13424,7 +13424,7 @@ class FluxWorker(CancelableWorker):
 
 
 
-                    notice=(notice+' ' if notice else '')+'Available memory was low, so Offline GPT used a fast resize to deliver the requested dimensions without another model pass.'
+                    notice=(notice+' ' if notice else '')+'Available memory was low, so Offline Studio used a fast resize to deliver the requested dimensions without another model pass.'
 
 
 
@@ -14169,7 +14169,7 @@ class SettingsDialog(QDialog):
 
 
 
-        note=QLabel('Offline GPT runs local models only. The chat model and Flux run one at a time. Before Flux starts, the app checks that sd-cli.exe can see a GPU; automatic mode stops safely instead of silently running a multi-hour CPU job. Select files already on this PC. Settings never download models.')
+        note=QLabel('Offline Studio runs local models only. The chat model and Flux run one at a time. Before Flux starts, the app checks that sd-cli.exe can see a GPU; automatic mode stops safely instead of silently running a multi-hour CPU job. Select files already on this PC. Settings never download models.')
 
 
 
@@ -14486,7 +14486,7 @@ class App(QMainWindow):
 
 
 
-        brand=QLabel('Offline GPT'); brand.setObjectName('brand'); sl.addWidget(brand)
+        brand=QLabel('Offline Studio'); brand.setObjectName('brand'); sl.addWidget(brand)
 
 
 
@@ -14546,7 +14546,7 @@ class App(QMainWindow):
 
 
 
-        ask_card=QPushButton('✧   Ask Offline GPT\n\nGet a clear answer, draft, or explanation');ask_card.setObjectName('promptCard');ask_card.setMinimumHeight(92);ask_card.clicked.connect(lambda:self.prefill('Help me with '));suggestions.addWidget(ask_card)
+        ask_card=QPushButton('✧   Ask Offline Studio\n\nGet a clear answer, draft, or explanation');ask_card.setObjectName('promptCard');ask_card.setMinimumHeight(92);ask_card.clicked.connect(lambda:self.prefill('Help me with '));suggestions.addWidget(ask_card)
 
 
 
@@ -14570,7 +14570,7 @@ class App(QMainWindow):
 
 
 
-        self.composer=Composer(); self.composer.setObjectName('composer'); self.composer.setPlaceholderText('Message Offline GPT'); self.composer.setMinimumHeight(52); self.composer.setMaximumHeight(150); self.composer.sendRequested.connect(self.send); cl.addWidget(self.composer,1)
+        self.composer=Composer(); self.composer.setObjectName('composer'); self.composer.setPlaceholderText('Message Offline Studio'); self.composer.setMinimumHeight(52); self.composer.setMaximumHeight(150); self.composer.sendRequested.connect(self.send); cl.addWidget(self.composer,1)
 
 
 
@@ -16062,7 +16062,7 @@ class App(QMainWindow):
 
 
 
-            self.set_busy(False,'Local model missing');message='Choose a local chat GGUF file in Settings. Offline GPT runs the model directly inside this application.';self.bubble('assistant',message);self.store_notice(message);return
+            self.set_busy(False,'Local model missing');message='Choose a local chat GGUF file in Settings. Offline Studio runs the model directly inside this application.';self.bubble('assistant',message);self.store_notice(message);return
 
 
 
@@ -19530,7 +19530,7 @@ class App(QMainWindow):
 
 
 
-        lm='Loaded in Offline GPT' if self.engines.loaded_model else 'Local GGUF ready — loads on first chat'
+        lm='Loaded in Offline Studio' if self.engines.loaded_model else 'Local GGUF ready — loads on first chat'
 
 
 
@@ -19574,7 +19574,7 @@ class App(QMainWindow):
 
 
 
-        mem=len(self.store.all_memories());QMessageBox.information(self,'Offline GPT status',f'Local chat engine: {lm}\nDirect Flux image engine: {image}\nAvailable image devices: {device_text}\nGPU backend: {gpu}\nChat model: {self.model or "none"}\nFlux model: {model_name}\nPersistent memories: {mem}\nChat runtime: private llama.cpp engine managed by Offline GPT\nImage runtime: stable-diffusion.cpp (one-shot local inference)\nDatabase: {DB_PATH}')
+        mem=len(self.store.all_memories());QMessageBox.information(self,'Offline Studio status',f'Local chat engine: {lm}\nDirect Flux image engine: {image}\nAvailable image devices: {device_text}\nGPU backend: {gpu}\nChat model: {self.model or "none"}\nFlux model: {model_name}\nPersistent memories: {mem}\nChat runtime: private llama.cpp engine managed by Offline Studio\nImage runtime: stable-diffusion.cpp (one-shot local inference)\nDatabase: {DB_PATH}')
 
 
 
@@ -19794,7 +19794,7 @@ class App(QMainWindow):
 
 
 
-            answer=QMessageBox.question(self,'Offline GPT','An inference job is still active. Close Offline GPT and stop its managed local engines?')
+            answer=QMessageBox.question(self,'Offline Studio','An inference job is still active. Close Offline Studio and stop its managed local engines?')
 
 
 
@@ -22680,7 +22680,7 @@ class DesktopBridge(QObject):
 
 
 
-                (safe+'.md') if len(records)==1 else 'Offline GPT conversations.zip',
+                (safe+'.md') if len(records)==1 else 'Offline Studio conversations.zip',
 
 
 
@@ -24487,7 +24487,7 @@ class DesktopWindow(QMainWindow):
 
 
 
-                answer=QMessageBox.question(self,'Offline GPT','A local task is running. Stop it and close the app?')
+                answer=QMessageBox.question(self,'Offline Studio','A local task is running. Stop it and close the app?')
 
 
 
@@ -24627,7 +24627,7 @@ class FatalErrorRelay(QObject):
 
 
 
-        QMessageBox.critical(None,'Offline GPT — error',text)
+        QMessageBox.critical(None,'Offline Studio — error',text)
 
 
 
@@ -24679,7 +24679,7 @@ def fatal_handler(exc_type, exc_value, exc_tb):
 
 
 
-            QMessageBox.critical(None,'Offline GPT — error',text)
+            QMessageBox.critical(None,'Offline Studio — error',text)
 
 
 
