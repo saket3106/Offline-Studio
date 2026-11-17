@@ -86,3 +86,10 @@ test("side panel lists the chat's code, sources and files, newest first", () => 
   assert.deepEqual(items.files.map(f => [f.name, f.from]), [["edited.docx", "answer"], ["report.pdf", "you"]]);
   assert.deepEqual(sidePanelItems(undefined), { code: [], sources: [], files: [] });
 });
+
+import { supportsThinking } from "./uiLogic.js";
+
+test("the effort chip is offered for reasoning models only", () => {
+  for (const name of ["Qwen3-4B-Q4_K_M.gguf", "C:/models/gpt-oss-20b-MXFP4.gguf", "DeepSeek-R1-Distill-Qwen-7B", "QwQ-32B", "", "Qwen3.5-9B"]) assert.equal(supportsThinking(name), true, name);
+  for (const name of ["Llama-3.2-3B-Instruct", "gemma-3-4b-it", "Mistral-7B-Instruct-v0.3", "Phi-3.5-mini"]) assert.equal(supportsThinking(name), false, name);
+});

@@ -180,23 +180,26 @@ export const PLUS_ICONS = { Paperclip, ImagePlus, Globe, FolderOpen, WandSparkle
 
 /* ---------- Effort --------------------------------------------------------------------------------------------- */
 
+// Per chat; Settings > Models & chat holds the default (which may be Auto: chosen per question).
 export const EFFORT_LEVELS = [
-  ["auto", "Auto", "Chooses per question"],
-  ["quick", "Quick", "Shortest thinking"],
-  ["standard", "Standard", "Balanced"],
-  ["deep", "Deep", "Thinks longer; slower"],
+  ["off", "Off", "Answers straight away"],
+  ["low", "Low", "Shortest thinking"],
+  ["medium", "Medium", "Balanced"],
+  ["high", "High", "Thinks longer; slower"],
 ];
+const EFFORT_LABEL = { auto: "Auto", off: "Off", low: "Low", medium: "Medium", high: "High" };
 
-export function EffortMenu({ value, onChange, disabled }) {
-  const current = EFFORT_LEVELS.find(([id]) => id === value) || EFFORT_LEVELS[0];
+export function EffortMenu({ value, own = "", defaultLevel = "auto", onChange, disabled }) {
+  const label = EFFORT_LABEL[value] || "Auto";
   return <ActionMenu.Root>
-    <ActionMenu.Trigger className="effort-chip" disabled={disabled} title="Thinking effort · Ctrl Shift E" aria-label={`Thinking effort: ${current[1]}`}><span>{current[1]}</span><ChevronRight size={12} className="effort-chip-caret" aria-hidden="true" /></ActionMenu.Trigger>
+    <ActionMenu.Trigger className="effort-chip" disabled={disabled} title="Thinking effort · Ctrl Shift M" aria-label={`Thinking effort: ${label}`}><span>{label}</span><ChevronRight size={12} className="effort-chip-caret" aria-hidden="true" /></ActionMenu.Trigger>
     <ActionMenu.Portal><ActionMenu.Positioner side="top" align="end" sideOffset={8} collisionPadding={10} className="action-menu-positioner"><ActionMenu.Popup className="action-menu-popup effort-menu" aria-label="Thinking effort">
       <div className="effort-menu-head">Thinking effort</div>
-      {EFFORT_LEVELS.map(([id, label, note]) => <ActionMenu.Item key={id} onClick={() => onChange(id)} className={id === current[0] ? "is-current" : ""}>
-        <span className="effort-menu-label">{label}<small>{note}</small></span>{id === current[0] && <Check size={15} aria-hidden="true" />}
+      {EFFORT_LEVELS.map(([id, text, note]) => <ActionMenu.Item key={id} onClick={() => onChange(id)} className={id === value ? "is-current" : ""}>
+        <span className="effort-menu-label">{text}<small>{note}</small></span>{id === value && <Check size={15} aria-hidden="true" />}
       </ActionMenu.Item>)}
-      <p className="effort-menu-note">Used by models that support it (Qwen 3, GPT-OSS). Others answer as usual.</p>
+      {own && <ActionMenu.Item onClick={() => onChange("auto")} className="effort-menu-default"><span className="effort-menu-label">Use default<small>{EFFORT_LABEL[defaultLevel] || "Auto"} · set in Settings</small></span></ActionMenu.Item>}
+      <p className="effort-menu-note">Saved for this chat. Qwen 3 thinks only on High; GPT-OSS always reasons a little.</p>
     </ActionMenu.Popup></ActionMenu.Positioner></ActionMenu.Portal>
   </ActionMenu.Root>;
 }

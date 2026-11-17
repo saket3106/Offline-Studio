@@ -1,5 +1,5 @@
 import {createDesktopAdapter,desktopCall} from "./dataAccess.js";
-import {chatRunReply,collapseDraftChats,formatModelName,linkCitations,shouldShowSources,usedMemorySources,memorySourceLabel,protectDunders,readableMath,stabilizeStreamingMarkdown,thoughtSeconds,markMath,MATH_MARK,tableToMarkdown,tableToCsv,codeFileName,isLongPaste,formatFileSize,lastEditableUserIndex,sidePanelItems} from "./uiLogic.js";
+import {chatRunReply,collapseDraftChats,formatModelName,linkCitations,shouldShowSources,usedMemorySources,memorySourceLabel,protectDunders,readableMath,stabilizeStreamingMarkdown,thoughtSeconds,markMath,MATH_MARK,tableToMarkdown,tableToCsv,codeFileName,isLongPaste,formatFileSize,lastEditableUserIndex,sidePanelItems,supportsThinking} from "./uiLogic.js";
 import {useUIState,useVirtualGrid,applyLocalDisplay,readUI,writeUI} from "./uiState.js";
 import {ResponseDrawer,DiagnosticValue,SourceChip,ThemeSegment,PanelResizeHandle,AboutDialog,VirtualChatList} from "./upgrade.jsx";
 import React, { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -4069,7 +4069,7 @@ function composerTextWidth(text,style){
   }catch{return null;}
 }
 
-function Composer({ autoRead = false, onAutoReadChange, bridge, chatId, busy, onSend, attachment, setAttachment, voiceState, voicePartial, voiceEvent, voiceError, clearVoiceError, onVoiceInserted, onVoiceToggle, dragActive = false, className = "", initialText = "", onPrefillConsumed, agentMode = false, agentInfo, onAgentModeChange, voiceMode = false, liveVoiceState = "idle", onLiveVoiceToggle, liveSession = {state:"idle"}, onLiveControl, toolbarExtras = null, onEditLast = null }) {
+function Composer({ autoRead = false, onAutoReadChange, bridge, chatId, busy, onSend, attachment, setAttachment, voiceState, voicePartial, voiceEvent, voiceError, clearVoiceError, onVoiceInserted, onVoiceToggle, dragActive = false, className = "", initialText = "", onPrefillConsumed, agentMode = false, agentInfo, onAgentModeChange, voiceMode = false, liveVoiceState = "idle", onLiveVoiceToggle, liveSession = {state:"idle"}, onLiveControl, toolbarExtras = null, onEditLast = null, reasoningModel = true }) {
   // Attachments still being read or saved (pasted pictures, long pasted text): shown with progress, never sent.
   const [uploads, setUploads] = useState([]);
   const cancelledUploads = useRef(new Set());
@@ -4220,15 +4220,18 @@ function Composer({ autoRead = false, onAutoReadChange, bridge, chatId, busy, on
 
   // Tools picked from the + menu or the home quick actions sit as a chip at the start of the message box.
   const [tool, setTool] = useState(null);
-  const [effort, setEffort] = useState("auto");
+  // Thinking effort is saved per chat (Ctrl+Shift+M); a chat without its own level uses the Settings default.
+  const [effort, setEffort] = useState({ level: "auto", own: "", default: "auto" });
   useEffect(() => {
     let alive = true;
-    call(bridge, "getSettings").then(raw => { const cfg = parse(raw, {}) || {}; if (alive && ["auto","quick","standard","deep"].includes(cfg.reasoning_mode)) setEffort(cfg.reasoning_mode); }).catch(() => {});
+    if (!bridge?.getChatEffort) return undefined;
+    call(bridge, "getChatEffort", chatId || "").then(raw => { const r = parse(raw, {}); if (alive && r?.ok) setEffort({ level: r.level, own: r.own || "", default: r.default || "auto" }); }).catch(() => {});
     return () => { alive = false; };
-  }, [bridge]);
-  const chooseEffort = async (mode) => {
-    const previous = effort; setEffort(mode);
-    const result = parse(await call(bridge, "setReasoningMode", mode), {});
+  }, [bridge, chatId]);
+  const chooseEffort = async (level) => {
+    const previous = effort;
+    setEffort(e => ({ ...e, level: level === "auto" ? e.default : level, own: level === "auto" ? "" : level }));
+    const result = parse(await call(bridge, "setChatEffort", chatId || "", level), {});
     if (!result?.ok) { setEffort(previous); showToast?.(result?.error || "The effort level could not be saved."); }
   };
   useEffect(() => {
@@ -4558,7 +4561,7 @@ function Composer({ autoRead = false, onAutoReadChange, bridge, chatId, busy, on
         </div>
 
         <div className="composer-actions">
-          {!voiceMode && <EffortMenu value={effort} onChange={chooseEffort} disabled={busy} />}
+          {!voiceMode && reasoningModel && <EffortMenu value={effort.level} own={effort.own} defaultLevel={effort.default} onChange={chooseEffort} disabled={busy} />}
           {!voiceMode && onAutoReadChange && autoRead && <button type="button" className="auto-read-toggle is-on" aria-pressed={true} onClick={() => onAutoReadChange(false)} title="Answers are read aloud — click to stop" aria-label="Read answers aloud automatically"><Volume2 size={17}/></button>}
           {!voiceMode && <IconButton title={voiceState === "transcribing" ? "Transcribing locally…" : voiceState === "loading" ? "Loading Whisper…" : voiceActive ? "Stop and transcribe" : "Dictate locally with Whisper"} className={voiceState === "listening" ? "voice-active" : "voice-button"} disabled={voiceMode || (busy && !voiceActive) || voiceState === "transcribing"} onClick={() => { clearVoiceError?.(); onVoiceToggle?.(); }}>{voiceState === "listening" ? <MicOff size={18} /> : <Mic size={18} />}</IconButton>}
 
@@ -5261,7 +5264,7 @@ const SettingsDialog = memo(function SettingsDialog({ bridge, open, setOpen, the
 
               {(settings.model_lifecycle_mode === "balanced" || !settings.model_lifecycle_mode) && field("Idle unload timeout (seconds)", "model_keepalive_seconds", { type: "number", hint: "How many seconds to keep the model loaded while waiting for your next prompt (default: 90)." })}
 
-              {field("Reasoning mode", "reasoning_mode", {options:[["auto","Auto · task aware"],["quick","Quick · native low effort"],["standard","Standard · native medium effort"],["deep","Deep · native high effort"]],hint:"Uses the model template effort setting with bounded reasoning tokens. Higher effort can take longer."})}
+              {field("Default thinking effort", "reasoning_mode", {options:[["auto","Auto · chosen per question"],["off","Off · answer straight away"],["low","Low"],["medium","Medium"],["high","High · thinks longer"]],hint:"New chats start here; the effort chip (Ctrl Shift M) changes it for one chat. Qwen 3 thinks only on High; GPT-OSS sends reasoning_effort low/medium/high."})}
 
               {field("Context window", "chat_context", { type: "number", hint: "The built-in engine balances context size with available GPU and system memory." })}
 
@@ -6993,13 +6996,14 @@ function App() {
 
       else if (key === "n") { event.preventDefault(); newChat(); }
 
-      else if (key === "e" && event.shiftKey) { event.preventDefault(); window.dispatchEvent(new Event("studio:effort-menu")); }
+      else if ((key === "m" || key === "e") && event.shiftKey) { event.preventDefault(); window.dispatchEvent(new Event("studio:effort-menu")); }
+      else if (key === "d" && event.shiftKey && !busy) { event.preventDefault(); toggleVoiceCapture(); }
 
       else if (key === "k") {event.preventDefault();setCommandOpen(true);}
       else if (key === "/") {event.preventDefault();setShortcutsOpen(true);}
       else if (key === "f") {event.preventDefault();setSidebarOpen(true);requestAnimationFrame(()=>document.querySelector(".history-search")?.focus());}
 
-      else if (key === "m" && event.shiftKey && !busy) {event.preventDefault();toggleVoiceCapture();}
+
 
       else if (key === "c" && event.shiftKey) { const last = [...messages].reverse().find((m) => m.role === "assistant" && !m.streaming && String(m.content || "").trim()); if (last) { event.preventDefault(); copyLocalText(bridge, String(last.content)).then((ok) => setStatus(ok ? "Copied the last response." : "Could not copy the last response.")); } }
 
@@ -7084,7 +7088,7 @@ function App() {
     return messages.map((m, i) => i === at ? { ...m, branch: branchHint.branch } : m);
   }, [messages, branchHint]);
   const sideItems = useMemo(() => sidePanelItems(shownMessages), [shownMessages]);
-  const composerProps = { autoRead, onAutoReadChange: setAutoRead, bridge, chatId, busy, onSend: send, attachment, setAttachment, voiceState, voicePartial, voiceEvent, voiceError, voiceMode, liveVoiceState, liveSession, onLiveControl:liveControl, onLiveVoiceToggle:toggleLiveVoiceMode, clearVoiceError: () => setVoiceError(""), onVoiceInserted: () => setVoiceEvent(null), onVoiceToggle: toggleVoiceCapture, dragActive, onEditLast: () => { if (busy || voiceMode) return false; const index = lastEditableUserIndex(shownMessages); if (index < 0) return false; setEditRequest(r => ({ id: shownMessages[index].id, nonce: r.nonce + 1 })); return true; }, initialText: composerPrefill, onPrefillConsumed: () => setComposerPrefill(""), agentMode, agentInfo, onAgentModeChange: null, toolbarExtras: null };
+  const composerProps = { autoRead, onAutoReadChange: setAutoRead, bridge, chatId, busy, onSend: send, attachment, setAttachment, voiceState, voicePartial, voiceEvent, voiceError, voiceMode, liveVoiceState, liveSession, onLiveControl:liveControl, onLiveVoiceToggle:toggleLiveVoiceMode, clearVoiceError: () => setVoiceError(""), onVoiceInserted: () => setVoiceEvent(null), onVoiceToggle: toggleVoiceCapture, dragActive, reasoningModel: supportsThinking(modelHealth?.modelName || modelHealth?.modelPath || ""), onEditLast: () => { if (busy || voiceMode) return false; const index = lastEditableUserIndex(shownMessages); if (index < 0) return false; setEditRequest(r => ({ id: shownMessages[index].id, nonce: r.nonce + 1 })); return true; }, initialText: composerPrefill, onPrefillConsumed: () => setComposerPrefill(""), agentMode, agentInfo, onAgentModeChange: null, toolbarExtras: null };
 
   return <PresentationContext.Provider value={presentation}><MotionConfig reducedMotion={presentation.ui_motion==="reduced"?"always":"user"}><div className={"app-shell"+(statusBarHidden?" status-bar-hidden":"")}><AppMenuBar commands={appCommands} theme={theme}/>{dragActive && <div className="window-drop-overlay" role="status" aria-live="polite"><div><span className="window-drop-icon"><Plus size={22} aria-hidden="true" /></span><strong>Add anything</strong><span>Drop files here to add them to the conversation</span></div></div>}<a className="skip-link" href="#main-content" onClick={e=>{e.preventDefault();document.getElementById("main-content")?.focus();}}>Skip to content</a>
       <Rail activeView={activeView} onNavigate={navigateTo} onHome={newChat} sidebarOpen={sidebarOpen} onExpandSidebar={()=>setSidebarOpen(true)} profile={<ProfileMenu theme={theme} onTheme={setThemeTo} onSettings={()=>openSettings("Chat")} onModels={()=>openSettings("Model Manager")} onShortcuts={()=>setShortcutsOpen(true)} onAbout={()=>setAboutOpen(true)} onMcp={()=>setMcpManagerOpen(true)} onRuntime={()=>openSettings("Model Status")} onAgentDesk={openAgentDesk} agentAvailable={agentInfo?.available===true}/>}/>

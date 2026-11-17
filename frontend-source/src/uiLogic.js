@@ -375,3 +375,10 @@ export function sidePanelItems(messages) {
   });
   return { code: code.reverse(), sources: sources.reverse(), files: files.reverse() };
 }
+
+// The effort chip shows only for models that can reason (an unknown model name keeps it visible).
+export function supportsThinking(name) {
+  const value = String(name || "").split(/[\/]/).pop();
+  if (!value.trim()) return true;
+  return /(qwen-?3|qwq|gpt-?oss|deepseek-?r1|r1-?distill|magistral|phi-?4[\w-]*reasoning|exaone[\w-]*deep|smollm-?3|hermes-?4|granite[\w.-]*thinking)/i.test(value);
+}

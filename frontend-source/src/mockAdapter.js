@@ -181,6 +181,8 @@ export function createMockAdapter({
     getModelStatus: (cb) => reply(cb, status),
     getModelLibraryVersion: (cb) => reply(cb, "1"),
     getModels: (cb) => reply(cb, []),
+    getChatEffort: (cid, cb) => { const own = (window.__mockEffort ||= {})[cid || ""] || ""; reply(cb, { ok: true, level: own || "auto", own, default: "auto" }); },
+    setChatEffort: (cid, level, cb) => { (window.__mockEffort ||= {})[cid || ""] = level === "auto" ? "" : level; reply(cb, { ok: true, level }); },
     getChatModel: (id, cb) => reply(cb, window.__mockChatModel || ""),
     // Regenerate menu fixture: two selectable local models; retries are recorded for UI checks.
     listLocalModels: (cb) => reply(cb, { ok: true, models: [{ id: "m-qwen", name: "Qwen3-4B-Q4_K_M", path: "fixture://qwen", quantizationLabel: "Q4_K_M", selectable: true, fileState: "present" }, { id: "m-oss", name: "gpt-oss-20b-MXFP4", path: "fixture://oss", quantizationLabel: "MXFP4", selectable: true, fileState: "present" }] }),

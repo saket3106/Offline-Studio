@@ -1210,6 +1210,23 @@ def next_zoom(current,direction):
     return next((z for z in reversed(ZOOM_STEPS) if z<value-1e-6),ZOOM_STEPS[0])
 
 
+# Thinking effort (composer chip, Ctrl+Shift+M): Off / Low / Medium / High per chat; Settings holds the default,
+# which may also be Auto (the app picks per question). Older saved values map onto the new names.
+EFFORT_LEVELS=('auto','off','low','medium','high')
+_LEGACY_EFFORT={'quick':'low','standard':'medium','deep':'high'}
+
+
+def normalize_effort(value,default='auto'):
+    value=_LEGACY_EFFORT.get(str(value or '').strip().lower(),str(value or '').strip().lower())
+    return value if value in EFFORT_LEVELS else default
+
+
+def effort_profile_mode(level):
+    """Effort level -> reasoning_profile mode. Off and Low both answer without hidden thinking (Qwen enable_thinking
+    false; GPT-OSS reasoning_effort low with a zero reasoning budget); Off also never retries with thinking."""
+    return {'auto':'auto','off':'quick','low':'quick','medium':'standard','high':'deep'}[normalize_effort(level)]
+
+
 def attachment_size(path):
     """Bytes on disk for an attachment chip; 0 when the file cannot be read."""
     try:return int(Path(path).stat().st_size)
@@ -1604,6 +1621,23 @@ class Store:
             return str(row[0] or '') if row and row[0] else ''
 
 
+
+    def get_chat_effort(self,cid):
+        if not cid:return ''
+        with self.lock:
+            self.con.execute('CREATE TABLE IF NOT EXISTS chat_effort(chat_id TEXT PRIMARY KEY,level TEXT NOT NULL)')
+            row=self.con.execute('SELECT level FROM chat_effort WHERE chat_id=?',(str(cid),)).fetchone()
+        return normalize_effort(row[0],'') if row else ''
+
+    def set_chat_effort(self,cid,level):
+        level=normalize_effort(level,'')
+        if level=='auto':level=''
+        with self.lock:
+            self.con.execute('CREATE TABLE IF NOT EXISTS chat_effort(chat_id TEXT PRIMARY KEY,level TEXT NOT NULL)')
+            if level:self.con.execute('INSERT INTO chat_effort(chat_id,level) VALUES(?,?) ON CONFLICT(chat_id) DO UPDATE SET level=excluded.level',(str(cid),level))
+            else:self.con.execute('DELETE FROM chat_effort WHERE chat_id=?',(str(cid),))
+            self.con.commit()
+        return level
 
     def set_chat_model(self,cid,model_override):
 
@@ -7946,7 +7980,7 @@ class ChatWorker(CancelableWorker):
                         visible=merge_continuation(recovery_prefix[0],visible)
                         retained_visible=visible
                         self.partial.emit(visible)
-                    if visible and ramble_guard and not is_multi_task and not thinking_retry[0] and recovery_prefix[0] is None and (ramble_stop[0] or self_correction_loop(visible)):
+                    if visible and ramble_guard and not is_multi_task and not thinking_retry[0] and not self.analysis.get('thinking_off') and recovery_prefix[0] is None and (ramble_stop[0] or self_correction_loop(visible)):
                         thinking_retry[0]=True;ramble_stop[0]=False;recovery_retry_count+=1
                         self.analysis['self_correction_retry']=True
                         active_messages=[dict(message) for message in request_messages]
@@ -16496,21 +16530,27 @@ class App(QMainWindow):
 
 
 
-        profile=reasoning_profile(text,analysis,cfg.get('reasoning_mode','auto'))
+        chat_effort=self.store.get_chat_effort(getattr(self,'current','')) if getattr(self,'current','') else ''
+        pending_effort=normalize_effort(getattr(self,'pending_chat_effort',''),'')
+        if pending_effort and not chat_effort and getattr(self,'current',''):chat_effort=self.store.set_chat_effort(self.current,pending_effort)
+        self.pending_chat_effort=''
+        effort_level=normalize_effort(chat_effort or cfg.get('reasoning_mode','auto'))
+        configured_effort=effort_profile_mode(effort_level);analysis['effort_level']=effort_level;analysis['thinking_off']=effort_level=='off'
+        profile=reasoning_profile(text,analysis,configured_effort)
         # A percentage the app has already computed needs no deep reasoning (17 s -> one short answer, measured 2026-11-14).
         computed=' '.join(part for part in (percent_facts(text),finance_facts(text)) if part)
-        if computed and profile['mode']=='deep' and cfg.get('reasoning_mode','auto') not in ('deep','standard') and not analysis.get('multi_task') and len(text)<300:
+        if computed and profile['mode']=='deep' and configured_effort not in ('deep','standard') and not analysis.get('multi_task') and len(text)<300:
             profile={'mode':'quick','effort':'low'}
         # Arithmetic word problems: the calculator carries the numbers and the model writes a short visible setup
         # instead of ~2000 hidden thinking tokens (54 s for a two-step speed problem, measured on 15y).
-        elif profile['mode'] in ('deep','standard') and cfg.get('reasoning_mode','auto')=='auto' and not analysis.get('multi_task') and numeric_word_problem(text):
+        elif profile['mode'] in ('deep','standard') and configured_effort=='auto' and not analysis.get('multi_task') and numeric_word_problem(text):
             profile={'mode':'standard','effort':'medium'};analysis['calculator_first']=True
         # Web research supplies the evidence: hidden thinking only burns the 4k context (2400 tokens, 62 s, then a
         # discarded answer and a 7 s recovery from shortened evidence; measured on 20261114n). Answer directly.
         # Only fetched web pages count: saved-knowledge notes come with every message (no sources) and switched
         # thinking off for the train and SIP word problems (wrong answers, measured 2026-11-14).
         research=getattr(self,'_intelligence_packet',None)
-        if profile['mode']=='deep' and cfg.get('reasoning_mode','auto')=='auto' and research and research.get('chatId')==getattr(self,'current','') and research.get('context') and research.get('sources'):
+        if profile['mode']=='deep' and configured_effort=='auto' and research and research.get('chatId')==getattr(self,'current','') and research.get('context') and research.get('sources'):
             profile={'mode':'standard','effort':'medium'}
         analysis['reasoning_mode']=profile['mode'];analysis['reasoning_effort']=profile['effort']
 
@@ -22507,13 +22547,35 @@ class DesktopBridge(QObject):
 
     @Slot(str,result=str)
     def setReasoningMode(self,mode):
-        """Composer effort menu: saves only reasoning_mode; the next answer uses it (no model reload)."""
+        """Settings default thinking effort (Auto / Off / Low / Medium / High). Chats with their own level keep it."""
         try:
-            mode=str(mode or '').strip().lower()
-            if mode not in ('auto','quick','standard','deep'):raise ValueError('Unknown effort level.')
-            config=load_config();config['reasoning_mode']=mode;save_config(config)
-            if load_config().get('reasoning_mode')!=mode:raise ValueError('The effort level was not saved.')
-            return json.dumps({'ok':True,'mode':mode})
+            level=normalize_effort(mode,'')
+            if not level:raise ValueError('Unknown effort level.')
+            config=load_config();config['reasoning_mode']=level;save_config(config)
+            if load_config().get('reasoning_mode')!=level:raise ValueError('The effort level was not saved.')
+            return json.dumps({'ok':True,'mode':level})
+        except Exception as exc:return json.dumps({'ok':False,'error':str(exc)})
+
+    @Slot(str,result=str)
+    def getChatEffort(self,cid):
+        """The chip's level for this chat: its own choice, else the Settings default."""
+        try:
+            own=self.backend.store.get_chat_effort(cid) if cid else normalize_effort(getattr(self.backend,'pending_chat_effort',''),'')
+            default=normalize_effort(load_config().get('reasoning_mode','auto'))
+            return json.dumps({'ok':True,'level':own or default,'own':own,'default':default})
+        except Exception as exc:return json.dumps({'ok':False,'error':str(exc)})
+
+    @Slot(str,str,result=str)
+    def setChatEffort(self,cid,level):
+        """Effort chip / Ctrl+Shift+M. Without a chat yet, the level is kept for the chat the next message creates."""
+        try:
+            value=normalize_effort(level,'')
+            if not value:raise ValueError('Unknown effort level.')
+            if not cid:
+                self.backend.pending_chat_effort='' if value=='auto' else value
+                return json.dumps({'ok':True,'level':value,'pending':True})
+            if not any(row[0]==cid for row in self.backend.store.chats()):raise ValueError('Conversation no longer exists.')
+            return json.dumps({'ok':True,'level':self.backend.store.set_chat_effort(cid,value) or normalize_effort(load_config().get('reasoning_mode','auto'))})
         except Exception as exc:return json.dumps({'ok':False,'error':str(exc)})
 
     @Slot(str,result=str)
@@ -22621,6 +22683,7 @@ class DesktopBridge(QObject):
 
 
     def loadChat(self,cid):
+        self.backend.pending_chat_effort=''
         if getattr(self.backend,'voice_mode_active',False):self.setLiveVoiceMode(False)
 
 
