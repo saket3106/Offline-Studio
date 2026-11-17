@@ -200,7 +200,8 @@ export function protectDunders(markdown = "") {
 // During streaming only: close an open fence, and hold back a table that has no separator row yet and a
 // half-written last table row. The completed message renders the model's text unchanged.
 export function stabilizeStreamingMarkdown(markdown = "") {
-  let text = String(markdown);
+  // A fence still being typed ("`" or "``" alone on the last line) showed as stray backticks for a token.
+  let text = String(markdown).replace(/\n[ \t]*`{1,2}$/, "");
   const fences = (text.match(/^[ \t]*```/gm) || []).length;
   if (fences % 2) return text.replace(/\s*$/, "") + "\n```";
   // Citation IDs become numbered chips only when the answer completes (its source list arrives then); while
@@ -272,4 +273,13 @@ export function chatRunReply(run) {
   for (const s of failed) if (!reply.includes(s.message || "")) lines.push(`Couldn't finish ${String(s.tool || "a step").replace(/_/g, " ")}: ${s.message || "unknown error"}.`);
   if (skipped.length) lines.push(`Skipped: ${skipped.map((s) => String(s.tool || "step").replace(/_/g, " ")).join(", ")}.`);
   return {content: lines.join("\n\n") || "Done.", final: true};
+}
+
+// Seconds the local model spent reasoning before its first visible word (0 when it did not reason).
+export function thoughtSeconds(metrics) {
+  const ms = Number(metrics?.first_visible_token_ms);
+  const effort = String(metrics?.reasoning_effort || "");
+  const model = String(metrics?.model_identity?.modelName || metrics?.model || "");
+  const reasoned = effort === "high" || (!!effort && /gpt-?oss/i.test(model)) || Number(metrics?.reasoning_tokens) > 0;
+  return reasoned && ms >= 1000 ? Math.max(1, Math.round(ms / 1000)) : 0;
 }

@@ -89,6 +89,8 @@ export function createMockAdapter({
           headerMetadataSha256: "abcdef0123456789".repeat(4),
         },
         tokens_per_second: 23,
+        reasoning_effort: "high",
+        first_visible_token_ms: 6200,
       },
       duration: 1.2,
     },

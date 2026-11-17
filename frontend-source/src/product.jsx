@@ -54,7 +54,8 @@ export function WorkspaceMenu({ label, items, className = "icon-button" }) {
 
 export const PresentationContext = React.createContext({
   ui_code_wrap: false,
-  ui_message_details: "minimal"
+  ui_message_details: "minimal",
+  ui_reasoning_summary: "collapsed"
 });
 
 export const PRESENTATION_DEFAULTS = {
@@ -67,7 +68,8 @@ export const PRESENTATION_DEFAULTS = {
   ui_inspector: 'contextual',
   ui_motion: 'system',
   ui_message_details: 'minimal',
-  ui_code_wrap: false
+  ui_code_wrap: false,
+  ui_reasoning_summary: 'collapsed'
 };
 
 export function applyPresentationToDOM(preferences = PRESENTATION_DEFAULTS) {
@@ -234,6 +236,9 @@ export function AppearancePreferences({ bridge, onSaved, themeControl = null }) 
         </PrefRow>
         <PrefRow label="Response statistics" hint="Tokens and speed under each answer.">
           <PrefSwitch label="Response statistics" checked={draft.ui_message_details === 'detailed'} onChange={on => update('ui_message_details', on ? 'detailed' : 'minimal')} />
+        </PrefRow>
+        <PrefRow label="Reasoning summary" hint="“Thought for N s” above answers from a reasoning model.">
+          <PrefSegment label="Reasoning summary" value={draft.ui_reasoning_summary || 'collapsed'} options={[['collapsed', 'Collapsed'], ['expanded', 'Expanded'], ['hidden', 'Hidden']]} onChange={v => update('ui_reasoning_summary', v)} />
         </PrefRow>
         <PrefRow label="Developer details" hint="Technical measurements in Details.">
           <PrefSwitch label="Developer details" checked={!!developer} onChange={on => local('developer', on, setDeveloper)} />

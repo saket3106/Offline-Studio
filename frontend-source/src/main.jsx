@@ -1,5 +1,5 @@
 import {createDesktopAdapter,desktopCall} from "./dataAccess.js";
-import {chatRunReply,collapseDraftChats,formatModelName,linkCitations,shouldShowSources,usedMemorySources,memorySourceLabel,protectDunders,readableMath,stabilizeStreamingMarkdown} from "./uiLogic.js";
+import {chatRunReply,collapseDraftChats,formatModelName,linkCitations,shouldShowSources,usedMemorySources,memorySourceLabel,protectDunders,readableMath,stabilizeStreamingMarkdown,thoughtSeconds} from "./uiLogic.js";
 import {useUIState,useVirtualGrid,applyLocalDisplay,readUI,writeUI} from "./uiState.js";
 import {ResponseDrawer,DiagnosticValue,SourceChip,ThemeSegment,PanelResizeHandle,AboutDialog,VirtualChatList} from "./upgrade.jsx";
 import React, { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -3134,6 +3134,19 @@ function ActivityIndicator() {
 
 
 
+// "Thought for N s": the local model reasoned before its first visible word. The runtime keeps no reasoning text
+// (only its length and timing), so the summary says what is known instead of inventing a transcript.
+function ThoughtFor({ metrics }) {
+  const mode = React.useContext(PresentationContext).ui_reasoning_summary || "collapsed";
+  const seconds = thoughtSeconds(metrics);
+  if (mode === "hidden" || !seconds) return null;
+  const effort = metrics?.reasoning_effort, tokens = Number(metrics?.reasoning_tokens) || 0;
+  return <details className="thought-for" open={mode === "expanded"}>
+    <summary>Thought for {seconds} s<ChevronRight size={13} aria-hidden="true" /></summary>
+    <p>The model reasoned on this computer before answering{effort ? ` (${effort} effort${tokens ? `, ${tokens.toLocaleString()} reasoning tokens` : ""})` : ""}. Its private reasoning is not stored.</p>
+  </details>;
+}
+
 function AssistantActivity({ status, activity, elapsedSeconds }) {
 
   const count = activity?.expectedIds?.length || 0;
@@ -3468,7 +3481,9 @@ const Message = React.memo(function Message({ message: sourceMessage, bridge, vo
 
       {assistant && isImageGenerating && <ImageGenerationProgress status={message.status} prompt={message.prompt} userPrompt={message.userPrompt} promptPrepared={message.promptPrepared} imageAction={message.imageAction} dimensions={message.targetDimensions || message.dimensions} progress={message.imageProgress} bridge={bridge} elapsedSeconds={elapsedSeconds} />}
 
-      {assistant && message.status && !isImageGenerating && <AssistantActivity status={message.status} activity={message.activity} elapsedSeconds={elapsedSeconds} />}
+      {assistant && message.status && !isImageGenerating && !(message.streaming && responseText && !message.activity?.multiTask) && <AssistantActivity status={message.status} activity={message.activity} elapsedSeconds={elapsedSeconds} />}
+
+      {assistant && !message.streaming && !message.status && responseText && <ThoughtFor metrics={message.metrics} />}
 
       {assistant && isFailure && <div className="task-error-card" role="alert"><AlertCircle size={17} /><div><strong>Task could not finish</strong><p>{message.content}</p>{canRegenerate && <button type="button" onClick={() => {setResponseVersion(-1);bridge?.retryLastMessage?.();}}><RotateCcw size={13} /> Retry</button>}</div></div>}
 
@@ -6759,6 +6774,9 @@ function App() {
 
       if (document.querySelector('[role="dialog"], [role="menu"]')) return;
 
+      // Esc stops the answer being written (a menu, dialog or message edit takes Esc first).
+      if (event.key === "Escape" && !event.shiftKey && !event.ctrlKey && !event.metaKey && !event.altKey && busy && !event.defaultPrevented && event.target?.getAttribute?.("aria-label") !== "Edit message") { event.preventDefault(); bridge?.stop?.(); setStatus("Stopping…"); return; }
+
       // Shift Esc: back to the message box from anywhere.
       if (event.key === "Escape" && event.shiftKey && !event.ctrlKey && !event.metaKey && !event.altKey) { event.preventDefault(); setActiveView("chat"); requestAnimationFrame(() => document.querySelector('textarea[aria-label="Message input"]')?.focus()); return; }
 
@@ -6976,7 +6994,8 @@ function App() {
 
         </div></div></div>
 
-        {showScrollBottom && <button type="button" className="scroll-to-bottom-btn" onClick={scrollToBottom} aria-label="Scroll to bottom" title="Scroll to bottom"><ArrowDown size={16} />{busy&&<span>New messages</span>}</button>}
+        {showScrollBottom && <button type="button" className="scroll-to-bottom-btn jump-latest" onClick={scrollToBottom} aria-label="Jump to latest" title="Jump to latest"><ArrowDown size={15} /><span>Jump to latest</span></button>}
+        <div className="sr-only" role="status" aria-live="polite">{activeView === "chat" && messages.length ? (busy ? "Writing an answer. Press Escape to stop." : "Answer ready.") : ""}</div>
 
       </section>}
         <div className="chat-composer-slot">

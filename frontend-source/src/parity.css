@@ -225,3 +225,15 @@ html { background: var(--bg-canvas) !important; }
 .conversation-inner .user-message:not(:is(:hover, :focus-within)) .user-message-actions:has(.branch-versions) > :not(.branch-versions) { opacity: 0; }
 .branch-versions { color: var(--text-secondary, inherit); font-variant-numeric: tabular-nums; }
 
+/* Thought for N s: a quiet, collapsible line above a reasoning model's answer. */
+.thought-for { margin: 0 0 10px; color: var(--text-tertiary, var(--text-secondary)); font-size: 13.5px; }
+.thought-for > summary { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; list-style: none; border-radius: 6px; padding: 2px 4px 2px 0; user-select: none; }
+.thought-for > summary::-webkit-details-marker { display: none; }
+.thought-for > summary:hover { color: var(--text-primary); }
+.thought-for > summary svg { transition: transform var(--motion-fast, 150ms) cubic-bezier(.2,0,0,1); }
+.thought-for[open] > summary svg { transform: rotate(90deg); }
+.thought-for > p { margin: 6px 0 0; padding-left: 12px; border-left: 2px solid var(--border-subtle); line-height: 1.5; }
+
+/* Jump to latest: a small pill centred over the composer when the reader has scrolled up. */
+.scroll-to-bottom-btn.jump-latest { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px 0 10px; font-size: 13px; font-weight: 500; left: 50%; right: auto; transform: translateX(-50%); }
+.scroll-to-bottom-btn.jump-latest span { white-space: nowrap; }
