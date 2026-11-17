@@ -181,7 +181,12 @@ export function createMockAdapter({
     getModelStatus: (cb) => reply(cb, status),
     getModelLibraryVersion: (cb) => reply(cb, "1"),
     getModels: (cb) => reply(cb, []),
-    getChatModel: (id, cb) => reply(cb, ""),
+    getChatModel: (id, cb) => reply(cb, window.__mockChatModel || ""),
+    // Regenerate menu fixture: two selectable local models; retries are recorded for UI checks.
+    listLocalModels: (cb) => reply(cb, { ok: true, models: [{ id: "m-qwen", name: "Qwen3-4B-Q4_K_M", path: "fixture://qwen", quantizationLabel: "Q4_K_M", selectable: true, fileState: "present" }, { id: "m-oss", name: "gpt-oss-20b-MXFP4", path: "fixture://oss", quantizationLabel: "MXFP4", selectable: true, fileState: "present" }] }),
+    setChatModel: (cid, model, cb) => { window.__mockChatModel = model; reply(cb, { ok: true, chatId: cid, model }); },
+    retryLastMessage: () => { (window.__mockRetries ||= []).push("retry"); },
+    retryLastMessageStyled: (style, cb) => { (window.__mockRetries ||= []).push(style); reply(cb, { ok: true }); },
     getAppearancePreferences: (cb) =>
       reply(cb, { ok: true, preferences: prefs }),
     saveAppearancePreferences: (raw, cb) => {

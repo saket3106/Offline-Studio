@@ -288,3 +288,13 @@ html { background: var(--bg-canvas) !important; }
 .file-pill .file-progress { position: absolute; left: 0; right: 0; bottom: 0; height: 2px; background: rgb(var(--foreground) / .08); }
 .file-pill .file-progress > span { display: block; height: 100%; background: rgb(var(--foreground) / .6); transition: width .2s ease; }
 @media (prefers-reduced-motion: reduce) { .window-drop-overlay { animation: none; } .file-pill .file-progress > span { transition: none; } }
+
+/* Regenerate menu (3f). */
+.regenerate-trigger { display: inline-flex; align-items: center; gap: 1px; }
+.regenerate-trigger svg:last-child { opacity: .6; }
+.action-menu-popup .menu-separator { height: 1px; margin: 4px 6px; background: rgb(var(--foreground) / .1); }
+.action-menu-popup .submenu-trigger { display: flex; align-items: center; gap: 10px; }
+.action-menu-popup .submenu-chevron { margin-left: auto; opacity: .6; }
+.action-menu-popup .menu-note { padding: 8px 10px; font-size: 13px; color: rgb(var(--muted-foreground)); }
+.action-menu-popup .menu-model-name { flex: 1; }
+.action-menu-popup [role=menuitem] small { margin-left: 12px; font-size: 12px; color: rgb(var(--muted-foreground)); }

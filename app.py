@@ -1187,6 +1187,17 @@ def message_tree_migrated(con):
     return bool(row and str(row[0])==str(MESSAGE_TREE_SCHEMA))
 
 
+REGENERATE_STYLE_NOTES={
+    'shorter':'(Answer again more briefly: keep only the essential points, in about half the length.)',
+    'longer':'(Answer again in more detail: a longer, more complete answer with specific facts and examples.)',
+}
+
+
+def regenerate_prompt(question,note):
+    """The question as asked plus a length note for the model; the note is never stored as the user's words."""
+    return str(question or '').rstrip()+'\n\n'+note
+
+
 def attachment_size(path):
     """Bytes on disk for an attachment chip; 0 when the file cannot be read."""
     try:return int(Path(path).stat().st_size)
@@ -24239,50 +24250,32 @@ class DesktopBridge(QObject):
 
 
     def retryLastMessage(self):
+        self._retry_last()
 
+    @Slot(str,result=str)
+    def retryLastMessageStyled(self,style):
+        """Regenerate menu: Shorter / Longer answer the same question again as a new version of the latest reply.
+        The note reaches the model only; the stored question is unchanged."""
+        note=REGENERATE_STYLE_NOTES.get(str(style or ''))
+        if not note:return json.dumps({'ok':False,'error':'Unknown regenerate style.'})
+        return json.dumps({'ok':self._retry_last(note)})
 
-
-        if self.backend.busy or not self.backend.current:return
-
-
-
+    def _retry_last(self,note=''):
+        if self.backend.busy or not self.backend.current:return False
         store=self.backend.store
-
-
-
         with store.lock:
-
-
-
             rows=store.con.execute('SELECT id,role,content,attachment,metrics FROM messages WHERE chat_id=? ORDER BY id',
-
-
-
                                    (self.backend.current,)).fetchall()
-
-
-
-        if not rows or rows[-1][1]!='assistant':return
-
-
-
+        if not rows or rows[-1][1]!='assistant':return False
         original=next((r for r in reversed(rows[:-1]) if r[1]=='user'),None)
-
-
-
-        if original:
-
-
-
-            paths=attachment_paths(original[3])
-
-
-
+        if not original:return False
+        paths=attachment_paths(original[3])
+        if note:
+            self.backend.send(regenerate_prompt(original[2],note),json.dumps(paths,ensure_ascii=False),replay_response=rows[-1][0])
+        else:
             self.backend.send(original[2],json.dumps(paths,ensure_ascii=False),replay_response=rows[-1][0],
-
-
-
                 retry_results=retry_successful_sections(rows[-1][2],json.loads(rows[-1][4] or '{}')))
+        return True
 
 
 

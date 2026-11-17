@@ -25,7 +25,7 @@ import {
 
   ExternalLink, Eye, File, FileImage, FileText, FolderOpen, ImagePlus, Images, Info, Layers, LoaderCircle,
 
-  Maximize2, Menu, MessageSquare, Mic, MicOff, Moon, MoreHorizontal, PanelLeftClose, Pencil,
+  Maximize2, Minimize2, Menu, MessageSquare, Mic, MicOff, Moon, MoreHorizontal, PanelLeftClose, Pencil,
 
   Plus, PowerOff, RotateCcw, Search, Settings2, ShieldCheck, SlidersHorizontal, Sparkles, Square, Sun, Trash2,
 
@@ -3274,7 +3274,35 @@ function BranchNav({ branch, onSwitch }) {
   </div>;
 }
 
-const Message = React.memo(function Message({ message: sourceMessage, bridge, voiceMode = false, onOpenLightbox, elapsedSeconds, renderClock, canRegenerate, onPrefillPrompt, onRedo = null, onEdit = null, onSwitchBranch = null, editRequest = 0 }) {
+// Regenerate menu: Try again / Use a different model › / Shorter / Longer. Each makes a new version of the latest
+// reply (‹ n / m › on the answer); a different model also becomes this chat's model, as the model menu would.
+function RegenerateMenu({ bridge, onRegenerate }) {
+  const [models, setModels] = useState(null);
+  const loadModels = async () => {
+    if (!bridge?.listLocalModels) { setModels([]); return; }
+    const res = parse(await call(bridge, "listLocalModels"), {});
+    setModels(Array.isArray(res.models) ? res.models.filter(m => m.selectable !== false && (m.fileState || "present") === "present") : []);
+  };
+  return <ActionMenu.Root onOpenChange={open => { if (open) loadModels(); }}>
+    <ActionMenu.Trigger className="regenerate-trigger" title="Regenerate" aria-label="Regenerate response"><RotateCcw size={14} /><ChevronDown size={11} aria-hidden="true" /></ActionMenu.Trigger>
+    <ActionMenu.Portal><ActionMenu.Positioner side="bottom" align="start" sideOffset={6} collisionPadding={8} className="action-menu-positioner"><ActionMenu.Popup className="action-menu-popup regenerate-menu" aria-label="Regenerate">
+      <ActionMenu.Item onClick={() => onRegenerate("retry")}><RotateCcw size={15} />Try again</ActionMenu.Item>
+      <ActionMenu.SubmenuRoot>
+        <ActionMenu.SubmenuTrigger className="submenu-trigger"><Cpu size={15} />Use a different model<ChevronRight size={14} className="submenu-chevron" aria-hidden="true" /></ActionMenu.SubmenuTrigger>
+        <ActionMenu.Portal><ActionMenu.Positioner side="right" align="start" sideOffset={4} collisionPadding={8} className="action-menu-positioner"><ActionMenu.Popup className="action-menu-popup" aria-label="Models">
+          {models === null && <div className="menu-note">Reading local models…</div>}
+          {models?.length === 0 && <div className="menu-note">No other local models are ready.</div>}
+          {models?.map(m => <ActionMenu.Item key={m.id || m.path} onClick={() => onRegenerate("model", m.path || m.id, m.name)}><span className="menu-model-name">{formatModelName(m.name).name || m.name}</span>{m.quantizationLabel && !String(formatModelName(m.name).name || m.name).includes(m.quantizationLabel) && <small>{m.quantizationLabel}</small>}</ActionMenu.Item>)}
+        </ActionMenu.Popup></ActionMenu.Positioner></ActionMenu.Portal>
+      </ActionMenu.SubmenuRoot>
+      <ActionMenu.Separator className="menu-separator" />
+      <ActionMenu.Item onClick={() => onRegenerate("shorter")}><Minimize2 size={15} />Shorter</ActionMenu.Item>
+      <ActionMenu.Item onClick={() => onRegenerate("longer")}><Maximize2 size={15} />Longer</ActionMenu.Item>
+    </ActionMenu.Popup></ActionMenu.Positioner></ActionMenu.Portal>
+  </ActionMenu.Root>;
+}
+
+const Message = React.memo(function Message({ message: sourceMessage, bridge, voiceMode = false, onOpenLightbox, elapsedSeconds, renderClock, canRegenerate, onPrefillPrompt, onRedo = null, onEdit = null, onSwitchBranch = null, editRequest = 0, onRegenerate = null }) {
 
   const [responseVersion, setResponseVersion] = useState(-1);
 
@@ -3582,7 +3610,9 @@ const Message = React.memo(function Message({ message: sourceMessage, bridge, vo
 
         {bookmarkError&&<span role="alert">{bookmarkError}</span>}
 
-        {canRegenerate && <button type="button" title="Regenerate latest response" aria-label="Regenerate latest response" onClick={() => {setResponseVersion(-1);bridge?.retryLastMessage?.();}}><RotateCcw size={14}/></button>}
+        {canRegenerate && (onRegenerate
+          ? <RegenerateMenu bridge={bridge} onRegenerate={(kind, model, name) => { setResponseVersion(-1); onRegenerate(kind, model, name); }} />
+          : <button type="button" title="Regenerate latest response" aria-label="Regenerate latest response" onClick={() => {setResponseVersion(-1);bridge?.retryLastMessage?.();}}><RotateCcw size={14}/></button>)}
         {onRedo && (searchedWeb(message.intelligence || message.metrics?.intelligence)
           ? <button type="button" className="redo-route" title="Answer again from what the model knows, without the web" aria-label="Redo without web" onClick={() => onRedo(false)}><WifiOff size={14}/><span className="redo-route-label">Without web</span></button>
           : <button type="button" className="redo-route" title="Search the web for this and answer with sources" aria-label="Search the web for this" onClick={() => onRedo(true)}><Globe size={14}/><span className="redo-route-label">Search web</span></button>)}
@@ -6927,6 +6957,23 @@ function App() {
   useEffect(()=>{if(inspectorOpen)window.dispatchEvent(new Event("studio:artifact-close"));},[inspectorOpen]);
   const imageDetail = useImageDetail(bridge);
   // One tap on the latest answer: ask the same thing again with or without the web.
+  const regenerateLatest = useCallback(async (kind, model, name) => {
+    if (busy) return;
+    if (kind === "model") {
+      if (!chatId || !bridge?.setChatModel) return;
+      const result = parse(await call(bridge, "setChatModel", chatId, model), {});
+      if (!result.ok) { showToast(result.error || "The model could not be changed."); return; }
+      showToast("Answering again with " + (formatModelName(name || "").name || "the selected model"));
+      bridge?.retryLastMessage?.();
+      return;
+    }
+    if (kind === "shorter" || kind === "longer") {
+      const result = parse(await call(bridge, "retryLastMessageStyled", kind), {});
+      if (!result.ok) showToast(result.error || "The answer could not be regenerated.");
+      return;
+    }
+    bridge?.retryLastMessage?.();
+  }, [bridge, busy, chatId]);
   const redoLatest = useCallback((withWeb) => {
     const question = [...messages].reverse().find(m => m.role === "user")?.content?.trim();
     if (!question) return;
@@ -7085,7 +7132,7 @@ function App() {
 
         <div className="conversation-scroll"><div ref={scrollViewport} onScroll={(event) => { const el = event.currentTarget; const dist = el.scrollHeight - el.scrollTop - el.clientHeight; keepAtBottom.current = dist < 120; setShowScrollBottom(dist > 200); }} className="conversation-viewport"><div className="conversation-inner">
 
-          {shownMessages.map((message, index) => <Message key={message.id} message={message} bridge={bridge} editRequest={editRequest.id === message.id ? editRequest.nonce : 0} onSwitchBranch={busy ? null : switchBranch} onEdit={!busy && !voiceMode && message.role === "user" && Number.isFinite(Number(message.sourceMessageId ?? message.id)) && index < messages.length-1 ? (text) => editMessageAt(message, text) : null} onOpenLightbox={handleOpenLightbox} canRegenerate={!busy && message === messages[messages.length-1]} onRedo={!busy && !agentMode && message.role === "assistant" && message === messages[messages.length-1] ? redoLatest : null} renderClock={message === messages[messages.length-1] ? renderClock.current : null} elapsedSeconds={message.status ? elapsedSeconds : 0} onPrefillPrompt={openImagePrompt} />)}
+          {shownMessages.map((message, index) => <Message key={message.id} message={message} bridge={bridge} editRequest={editRequest.id === message.id ? editRequest.nonce : 0} onSwitchBranch={busy ? null : switchBranch} onEdit={!busy && !voiceMode && message.role === "user" && Number.isFinite(Number(message.sourceMessageId ?? message.id)) && index < messages.length-1 ? (text) => editMessageAt(message, text) : null} onOpenLightbox={handleOpenLightbox} canRegenerate={!busy && message === messages[messages.length-1]} onRegenerate={!busy && !agentMode && message.role === "assistant" && bridge?.retryLastMessageStyled ? regenerateLatest : null} onRedo={!busy && !agentMode && message.role === "assistant" && message === messages[messages.length-1] ? redoLatest : null} renderClock={message === messages[messages.length-1] ? renderClock.current : null} elapsedSeconds={message.status ? elapsedSeconds : 0} onPrefillPrompt={openImagePrompt} />)}
 
           {bridge?.approveAgent && <AgentLiveSteps bridge={bridge} chatId={chatId} request={agentRequest} />}
 
