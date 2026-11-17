@@ -7980,7 +7980,7 @@ class ChatWorker(CancelableWorker):
                         visible=merge_continuation(recovery_prefix[0],visible)
                         retained_visible=visible
                         self.partial.emit(visible)
-                    if visible and ramble_guard and not is_multi_task and not thinking_retry[0] and not self.analysis.get('thinking_off') and recovery_prefix[0] is None and (ramble_stop[0] or self_correction_loop(visible)):
+                    if visible and ramble_guard and not is_multi_task and not thinking_retry[0] and recovery_prefix[0] is None and (ramble_stop[0] or self_correction_loop(visible)) and not self.analysis.get('thinking_off'):
                         thinking_retry[0]=True;ramble_stop[0]=False;recovery_retry_count+=1
                         self.analysis['self_correction_retry']=True
                         active_messages=[dict(message) for message in request_messages]
@@ -24325,7 +24325,7 @@ class DesktopBridge(QObject):
 
 
     def retryLastMessage(self):
-        self._retry_last()
+        DesktopBridge._retry_last(self)
 
     @Slot(str,result=str)
     def retryLastMessageStyled(self,style):
@@ -24333,7 +24333,7 @@ class DesktopBridge(QObject):
         The note reaches the model only; the stored question is unchanged."""
         note=REGENERATE_STYLE_NOTES.get(str(style or ''))
         if not note:return json.dumps({'ok':False,'error':'Unknown regenerate style.'})
-        return json.dumps({'ok':self._retry_last(note)})
+        return json.dumps({'ok':DesktopBridge._retry_last(self,note)})
 
     def _retry_last(self,note=''):
         if self.backend.busy or not self.backend.current:return False
