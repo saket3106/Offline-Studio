@@ -1,0 +1,94 @@
+/* Offline Studio — response and focus polish (2026-11-17). Loaded after theme.css.
+   What it settles: how a reply loads (one quiet line where the answer will appear, never a boxed panel), how
+   streamed text ends (a soft dot, not a blinking block), and three glitches seen in the running UI: a focus
+   rectangle drawn inside the message box, sidebar labels wrapping while the sidebar opens, and a status pill
+   that changed width on every phase. Colours come from the theme tokens only. */
+
+/* ---------- Message box: the pill is the focus target, never the bare text field inside it */
+.composer-wrap > .composer-shell > textarea,
+.composer-wrap > .composer-shell > textarea:focus,
+.composer-wrap > .composer-shell > textarea:focus-visible,
+.message-edit textarea:focus-visible { outline: 0 !important; box-shadow: none !important; }
+.composer-wrap > .composer-shell { transition: border-color var(--motion-fast) var(--ease-out), background-color var(--motion-fast) var(--ease-out); }
+.composer-wrap > .composer-shell:focus-within { border-color: var(--border-focus) !important; }
+.composer-wrap > .composer-shell > textarea { caret-color: var(--text-primary); }
+.composer-wrap > .composer-shell > textarea::placeholder { color: var(--text-muted); opacity: 1; }
+.message-edit:focus-within { border-color: var(--border-focus); }
+
+/* ---------- Sidebar: labels keep one line while the width animates */
+.sidebar :is(.nav-item, .new-chat-button, .history-item, .history-head, .brand-title-clean, .history-group-title, .settings-entry) { white-space: nowrap; }
+.sidebar :is(.nav-item, .new-chat-button) > span { min-width: 0; overflow: hidden; text-overflow: clip; }
+
+/* ---------- Loading a reply: one line, in the place the answer will appear */
+@keyframes reply-shimmer { from { background-position: 120% 0; } to { background-position: -120% 0; } }
+@keyframes reply-breathe { 0%, 100% { transform: scale(.72); opacity: .55; } 50% { transform: scale(1); opacity: 1; } }
+.shimmer-text {
+  background: linear-gradient(90deg, var(--text-muted) 0%, var(--text-muted) 38%, var(--text-primary) 50%, var(--text-muted) 62%, var(--text-muted) 100%);
+  background-size: 220% 100%; -webkit-background-clip: text; background-clip: text;
+  color: transparent; -webkit-text-fill-color: transparent;
+  animation: reply-shimmer 2.2s linear infinite;
+}
+/* Before the first status arrives */
+.conversation-inner .thinking {
+  display: flex; align-items: center; gap: 10px; min-height: 28px; padding: 0 !important; margin: 0 0 12px;
+  color: var(--text-muted); font-size: 14px; line-height: 20px;
+  animation: studio-fade 200ms var(--ease-out);
+}
+.conversation-inner .thinking > span { display: none; }
+.thinking-orb { flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--text-primary); animation: reply-breathe 1.4s ease-in-out infinite; }
+.conversation-inner .thinking small { font-size: 14px; font-weight: 450; }
+.conversation-inner .thinking time, .conversation-inner .activity-heading time {
+  margin-left: 2px; font: 400 12.5px/20px var(--font-sans); color: var(--text-muted); font-variant-numeric: tabular-nums; opacity: .8;
+}
+/* While the request is routed, searched, read and answered */
+.conversation-inner .assistant-activity {
+  width: auto; max-width: 100%; margin: 0 0 12px; padding: 0; border: 0; border-radius: 0; background: transparent;
+  color: var(--text-muted); animation: studio-fade 200ms var(--ease-out);
+}
+.conversation-inner .activity-heading { display: flex; align-items: center; gap: 10px; min-height: 28px; font-size: 14px; line-height: 20px; }
+.conversation-inner .activity-heading > span:not(.activity-spinner) { font-weight: 450; }
+.conversation-inner .activity-spinner {
+  width: 14px; height: 14px; flex: 0 0 14px; border-width: 1.5px;
+  border-color: color-mix(in srgb, var(--text-muted) 30%, transparent); border-top-color: var(--text-primary);
+}
+.conversation-inner .activity-details { margin: 2px 0 0 24px; }
+.conversation-inner .activity-details > summary {
+  display: inline-flex; align-items: center; gap: 4px; list-style: none; cursor: pointer; border-radius: 6px;
+  font-size: 12.5px; color: var(--text-muted); opacity: 0; transition: opacity var(--motion-fast) var(--ease-out), color var(--motion-fast) var(--ease-out);
+}
+.conversation-inner .activity-details > summary::-webkit-details-marker { display: none; }
+.conversation-inner .assistant-activity:is(:hover, :focus-within) .activity-details > summary,
+.conversation-inner .activity-details[open] > summary { opacity: 1; }
+.conversation-inner .activity-details > summary:hover { color: var(--text-primary); }
+.conversation-inner .activity-details > p { margin: 4px 0 0; font-size: 12.5px; line-height: 1.5; color: var(--text-muted); max-width: 60ch; }
+.conversation-inner .activity-counts { display: flex; gap: 12px; margin-top: 4px; font-size: 12.5px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+
+/* ---------- Streaming: the text ends in a soft dot that breathes */
+.assistant-markdown.streaming-active > :last-child::after {
+  width: .62em; height: .62em; margin-left: .3em; vertical-align: -.02em; border-radius: 50%;
+  background: var(--text-primary); animation: reply-breathe 1.2s ease-in-out infinite;
+}
+/* A list, table or code block that is still streaming keeps the dot out of its own box. */
+.assistant-markdown.streaming-active > :is(.table-scroll, .code-block, pre, hr):last-child::after { display: none; }
+
+/* ---------- Top bar: the busy pill keeps one width while its text changes */
+.telemetry-pill.is-busy { min-width: 0; }
+.telemetry-pill.is-busy .telemetry-text { max-width: 26ch; }
+
+/* ---------- Actions under a reply: quiet icons with one size */
+.conversation-inner .message-actions { gap: 2px; }
+.conversation-inner .message-actions button { min-width: 30px; height: 30px; display: inline-grid; place-items: center; transition: background-color var(--motion-fast) var(--ease-out), color var(--motion-fast) var(--ease-out); }
+.conversation-inner .user-message:not(:last-child) .user-message-actions { opacity: 0; transition: opacity var(--motion-fast) var(--ease-out); }
+.conversation-inner .user-message:is(:hover, :focus-within) .user-message-actions { opacity: 1; }
+
+/* ---------- Scroll-to-latest: a small round button centred above the composer */
+.scroll-to-bottom-btn { border-radius: 999px; border: 1px solid var(--border-subtle); background: var(--bg-surface-1); color: var(--text-secondary); box-shadow: var(--shadow-composer); }
+.scroll-to-bottom-btn:hover { color: var(--text-primary); background: var(--bg-surface-2); }
+
+@media (prefers-reduced-motion: reduce) {
+  .shimmer-text { animation: none; background: none; color: var(--text-secondary); -webkit-text-fill-color: currentColor; }
+  .thinking-orb, .assistant-markdown.streaming-active > :last-child::after, .conversation-inner .thinking, .conversation-inner .assistant-activity { animation: none !important; }
+  .conversation-inner .activity-details > summary, .conversation-inner .user-message:not(:last-child) .user-message-actions, .composer-wrap > .composer-shell { transition: none; }
+}
+:root[data-reduce-motion="true"] .shimmer-text, :root.reduce-motion .shimmer-text { background: none; color: var(--text-secondary); -webkit-text-fill-color: currentColor; }
+:root[data-theme="high-contrast"] .shimmer-text { animation: none; background: none; color: var(--text-primary); -webkit-text-fill-color: currentColor; }

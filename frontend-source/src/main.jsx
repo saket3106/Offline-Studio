@@ -45,6 +45,7 @@ import "./studio.css";
 import "./finish.css";
 import "./design.css";
 import "./theme.css";
+import "./elevate.css";
 import { settingsMatches } from "./presentation.js";
 import {groupVersionFamilies,libraryViewState} from "./libraryView.js";
 import {WorkspaceMenu,PresentationContext,usePresentation,preferenceRequest,AppearancePreferences,ContextInspector,CommandPalette,ImageStudio,HeaderTelemetry,ToastHost,showToast,ShortcutsDialog,timeGreeting} from "./product.jsx";
@@ -3132,6 +3133,9 @@ function CodeBlock({ node, children, bridge, ...props }) {
 
 
 
+// One short word for what the app is doing before the first token arrives.
+const replyPhase = (status) => /load|starting|engine/i.test(status || "") ? "Loading model" : /search|web/i.test(status || "") ? "Searching" : /reading|retriev|document|file/i.test(status || "") ? "Reading" : /image/i.test(status || "") ? "Preparing image" : /stop/i.test(status || "") ? "Stopping" : "Thinking";
+
 function ActivityIndicator() {
 
   return <span className="activity-spinner" aria-hidden="true" />;
@@ -3157,7 +3161,7 @@ function AssistantActivity({ status, activity, elapsedSeconds }) {
 
   return <div className="assistant-activity" role="status">
 
-    <div className="activity-heading"><ActivityIndicator /><span>{phase}…</span><time>{formatDuration(elapsedSeconds)}</time></div>
+    <div className="activity-heading"><ActivityIndicator /><span className="shimmer-text">{phase}…</span><time>{formatDuration(elapsedSeconds)}</time></div>
 
     <details className="activity-details"><summary>Activity details</summary><p>{status}</p>
 
@@ -6845,7 +6849,7 @@ function App() {
 
           {messages.map((message, index) => <Message key={message.id} message={message} bridge={bridge} onEdit={!busy && !voiceMode && message.role === "user" && index === messages.length-2 && messages[messages.length-1]?.role === "assistant" && !messages[messages.length-1]?.streaming ? editLatest : null} onOpenLightbox={handleOpenLightbox} canRegenerate={!busy && message === messages[messages.length-1]} onRedo={!busy && !agentMode && message.role === "assistant" && message === messages[messages.length-1] ? redoLatest : null} renderClock={message === messages[messages.length-1] ? renderClock.current : null} elapsedSeconds={message.status ? elapsedSeconds : 0} onPrefillPrompt={openImagePrompt} />)}
 
-          {busy && !messages.some((m) => m.status || (m.streaming && String(m.content || "").trim())) && <div className="thinking"><span /><span /><span /><small>{status} · Worked for {formatDuration(elapsedSeconds)}</small></div>}
+          {busy && !messages.some((m) => m.status || (m.streaming && String(m.content || "").trim())) && <div className="thinking" role="status"><i className="thinking-orb" aria-hidden="true" /><small className="shimmer-text">{replyPhase(status)}…</small>{elapsedSeconds >= 2 && <time>{formatDuration(elapsedSeconds)}</time>}</div>}
 
         </div></div></div>
 
