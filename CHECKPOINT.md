@@ -10,8 +10,16 @@ time; chat must resolve follow-ups and give very detailed, accurate, cited answe
 Documentation/OfflineStudioAudit/FINAL_STATUS_REPORT_2026-11-15.md.
 
 ## STATE 2026-11-17 (work complete for this request)
-Installed: Route-20261117d (exe c2e8f38d…, backup pre-Route-20261117d, 928 chats, db ok). Rollback: install --name
-Route-20261117c. Next build: prepare --prior Route-20261117d --name Route-20261118a. c602c5d (in 17d): third UI pass
+Installed: Route-20261117f (exe e68c864a…, backup pre-Route-20261117f, 929 chats, db ok). Rollback: install --name
+Route-20261117e. Next build: prepare --prior Route-20261117f --name Route-20261118a.
+9548704 (17e): owner said the 17d home bar was "very big" and wanted "single lined, no cards": home is now greeting +
+one 53 px single-line bar + privacy footnote; HomeStarters removed (Create image stays in the + menu). Workspaces
+(Assistant, Projects, Knowledge, Documents, Library, Image Studio, Settings) restyled: 28-30 px titles, borderless
+rows/templates/tiles. VERIFIED-REAL home (shot new_chat_Route-20261117e.png); workspaces VERIFIED-MOCK.
+71018b8 (17f): from a Claude/ChatGPT desktop feature comparison: top-bar title menu (pin/rename inline/branch/
+export/delete; VERIFIED-REAL items), long sent messages fold with Show more (VERIFIED-MOCK), Shift Esc focuses the
+message box (VERIFIED-MOCK), Ctrl Shift C copies the last response (UNTESTED by hand). Not added: temporary chat
+(needs storage change). c602c5d (in 17d): third UI pass
 after the owner said the first two showed "no major improvement" and asked for a new chat with "no cards, just proper
 bigger font": greeting 34-46px/600, two-row home composer (17px text, then tools), starters as plain text (no border),
 memory read-out hidden on an empty chat, sidebar rows 14px/38px, reading type +1px (16px) with 44px between turns.
