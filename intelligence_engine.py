@@ -629,7 +629,8 @@ _PRODUCT_ASPECT=re.compile(r"\b(?:specs?|specifications?|prices?|cost|launch(?:e
                            r"charging|design|colou?rs?|variants?|storage|ram|review|features|benchmarks?|gaming|software|updates?|dimensions|weight|availability|sale)\b",re.I)
 _GENERIC_WORDS=re.compile(r"\b(?:specs?|specifications?|prices?|pricing|cost|launch(?:ed)?|date|release|cameras?|battery|batteries|life|display|screen|processor|chipset|chips?|"
                           r"performance|charging|design|colou?rs?|variants?|storage|ram|memory|reviews?|features?|benchmarks?|gaming|software|updates?|dimensions|weight|"
-                          r"availability|sale|quality|size|speed|table|tabular|format|bullets?|summary|answer|reply|response|version|way|india|indian|us|uk|"
+                          r"availability|sale|quality|size|speed|table|tabular|format|expected|rumou?r(?:s|ed)?|leaks?|leaked|official(?:ly)?|confirmed|exact|actual|full|complete|"
+                          r"whole|entire|every|all|info|information|details?|detailed|bullets?|summary|answer|reply|response|version|way|india|indian|us|uk|"
                           r"more|again|same|better|good|best|great|worth|this|that|these|those|it|its|it's|they|them|their|one|thing|stuff|phone|device|model|product|"
                           r"laptop|gadget|topic|subject|upcoming|latest|new|old|current|yes|no|thanks|thank|hi|hello|hey|sure|please|tell|say|write|short(?:er)?|long(?:er)?|"
                           r"how|why|what|when|which|where|who|whose|is|are|was|were|does|do|did|can|could|would|should|will|has|have|had|much|many|there|here|to|so|not|but|or|with|by|as|at)\b",re.I)
@@ -959,9 +960,10 @@ def citation_context(sources,memories=(),budget=3000,query='',depth='standard',s
                 'then organise the facts under "### " Markdown headings on their own lines'
                 +(' (for example design and display, performance, cameras, battery and charging, software, price and availability; only sections the sources cover)' if product else '')
                 +', give every specific figure, name and date the sources state, end with a "### Key takeaways" section, and cite each fact.')
+    # Real app 2026-11-17: with the long-answer guidance after the citation example, detailed answers carried no citations at all.
+    if used and detail:pieces.append('\n'+detail.strip()+' Every paragraph and bullet ends with the ID of its source in square brackets.')
     if used:pieces.append(f'\nWrite the answer now. End each sentence that uses a source with its ID, for example: "...as the source explains [{used[0]}]."'
                           +(f' The user\'s message refers to {subject} (named earlier in the conversation): answer about {subject}.' if subject else '')
-                          +detail
                           +(f' The request is about the {product} only: use figures stated for that exact model, never a sibling\'s (Pro, Ultra, Plus, R, another generation) or a rival\'s.' if product else '')
                           +(' Sources about an unreleased product report leaks and expectations: present them as reported or expected, and never say no details exist when the sources give some.' if unreleased else '')
                           +answer_shape(query)+comparison_instruction(query))
@@ -1003,7 +1005,7 @@ def finalize_citations(text,packet):
         used.add(source['id']);support=check_support(preceding_claim(text,match.start()),source);claims.append(support)
         return chip(source['id'],source,support)
     # The 4B model still tags uncited claims "[General Knowledge]" despite the instruction (battery r3 DPDP answer).
-    text=re.sub(r'\s*[\[(](?:general|common|background) knowledge[\])]','',str(text),flags=re.I)
+    text=re.sub(r'\s*[\[(](?:(?:general|common|background) knowledge|(?:previous|earlier|prior) (?:context|conversation|answer)|conversation)[\])]','',str(text),flags=re.I)
     # Existing links are not accepted as evidence merely because the model wrote them.
     allowed={source.get('url') for source in sources.values()}
     def link(match):
@@ -1291,7 +1293,7 @@ class IntelligenceEngine:
             packet['potentialConflicts']=source_conflicts(packet['sources'])
             # Deep evidence 7600 chars overflowed the 4k window on 20261114t (system prompt + date/place line), so the
             # runtime cut the middle of the evidence, Wikipedia facts included. 6400 fits without that cut.
-            packet['context'],packet['contextSourceIds']=citation_context(packet['sources'],packet.get('memories',[]),budget=6400 if depth=='deep' else 5200,query=query,depth=depth,subject=subject)
+            packet['context'],packet['contextSourceIds']=citation_context(packet['sources'],packet.get('memories',[]),budget=(6400 if comparison_items(query) else 5600) if depth=='deep' else 5200,query=query,depth=depth,subject=subject)
             packet['specFacts']=comparison_specs(comparison_items(query),[s for s in packet['sources'] if s['id'] in packet['contextSourceIds']])
             table_text=fact_table_context(packet,query) or (product_fact_context(packet,query,product) if product else '')
             if table_text:packet['context']+=table_text
@@ -2114,7 +2116,8 @@ _PLAUSIBLE = {"Display": [(r"inch|in\b|″|”|\"", 4.5, 40)], "Battery": [(r"ma
               "Main camera": [(r"mp|megapixel", 8, 300)], "Front camera": [(r"mp|megapixel", 2, 100)], "Top speed": [(r"km", 20, 400)],
               "Mileage": [(r"km", 5, 150)], "Engine": [(r"cc", 50, 8000)], "Price": [(r".", 1, 10 ** 12)], "RAM": [(r"gb", 1, 128)],
               "Refresh rate": [(r"hz", 30, 500)], "Boot space": [(r"l", 50, 2500)], "Ground clearance": [(r"mm", 100, 400)],
-              "Torque": [(r"nm", 5, 2000)], "Battery life": [(r"h", 2, 40)]}
+              "Torque": [(r"nm", 5, 2000)], "Battery life": [(r"h", 2, 40)],
+              "Storage": [(r"tb", 0.25, 16), (r"gb", 16, 4096)]}
 
 
 def _plausible(name, value):
@@ -2349,6 +2352,22 @@ def _number_of(value):
     return round(number, 2)
 
 
+_PHONE_ITEM = re.compile(r"\b(?:iphone|pixel|galaxy [a-z]\d|oneplus|redmi|realme|vivo|oppo|iqoo|poco|motorola|moto|nothing phone|xiaomi \d|phone)\b", re.I)
+_PHONE_LIMITS = {"Battery": (r"mah", 1500, 9000), "Storage": (r"gb", 32, 2048), "RAM": (r"gb", 2, 24)}
+
+
+def _fits_item(item, attribute, value):
+    """False for a figure no phone has (real app 2026-11-17: a 10,050 mAh battery for a phone came from an accessory
+    listing, and 12 GB of RAM was read as storage)."""
+    limit = _PHONE_LIMITS.get(attribute)
+    if not limit or not _PHONE_ITEM.search(str(item)) or re.search(r"\b(?:tab|pad|fold)\b", str(item), re.I):
+        return True
+    number = _number_of(value)
+    if number is None or not re.search(limit[0], str(value), re.I):
+        return True
+    return limit[1] <= number <= limit[2]
+
+
 def build_fact_table(items, sources, wanted):
     """{item: {attribute: cell}}; a cell is {'status', 'values': [{'value','variant','sources'}], 'others': [...]}.
 
@@ -2385,6 +2404,9 @@ def build_fact_table(items, sources, wanted):
             show = (lambda value: money + str(value)) if money else (lambda value: f"{value} {row['unit']}")
             collected[item][attribute] = [{"value": show(row["value"]), "variant": "", "source": row["sources"][0], "old": False}] + [
                 {"value": show(value), "variant": "", "source": ids[0], "old": False} for value, ids in row["others"].items()]
+    for item in items:
+        for attribute, rows in collected[item].items():
+            rows[:] = [row for row in rows if _fits_item(item, attribute, row["value"])]
     table = {}
     for item in items:
         for attribute in wanted:
@@ -2490,7 +2512,7 @@ def _version_range(attribute, values):
     named = re.match(r"\D*\d[\d,]*(?:\.\d+)?\s*([^\d,/;()–-]*)", low[1]["value"])
     unit = re.sub(r"\s*\bto\b\s*$", "", named.group(1)).strip() if named and not money else ""
     # ₹11,99,900 is "₹11.99 lakh", as listings write it, not a rounded-up ₹12.00 lakh
-    show = (lambda number: f"₹{int(number / 1000) / 100:.2f} lakh") if money else (lambda number: f"{number:g}{' ' + unit if unit else ''}")
+    show = (lambda number: f"₹{int(number / 1000) / 100:.2f} lakh" if number >= 100000 else f"₹{int(number):,}") if money else (lambda number: f"{number:g}{' ' + unit if unit else ''}")
     return f"{show(low[0])} [{low[1]['sources'][0]}] to {show(high[0])} [{high[1]['sources'][0]}] (varies by version)"
 
 

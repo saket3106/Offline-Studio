@@ -97,8 +97,12 @@ _PRODUCT_NEWS = re.compile(r"\b(?:upcoming|latest|newest|new|launch\w*|releas\w*
 _DETAIL_NOTE = (" The user asked for detail: write a long, complete answer with every specific fact, figure, name and date you "
                 "have, organised under \"### \" headings; do not cut it short.")
 _OUTLOOK_NOTE = ("This names a specific product and no web search ran. Answer from what you know; never say the product does "
-                 "not exist or that an older model is the latest. If it may be newer than your knowledge, say your information "
-                 "may be outdated and offer to search the web.")
+                 "not exist. Your knowledge stops at a cutoff date and newer models have probably launched since, so do not name any "
+                 "model as the latest, the current flagship or the next one, and do not guess dates. Give what you know about "
+                 "the product asked for, say plainly that your information may be outdated, and offer to search the web.")
+_OVERVIEW_ASK = re.compile(r"^\W*(?:(?:please|can you|could you|use (?:the )?(?:web|internet)(?: search)?(?: and| to)?|search (?:the )?(?:web|internet)(?: and| for)?)\s+)*"
+                           r"(?:tell me (?:something )?about|give me (?:an? )?(?:overview|info|information|introduction) (?:of|on|about|to)|"
+                           r"(?:info|information|overview) (?:on|about|of)|what do you know about|describe)\b", re.I)
 
 
 def detail_requested(text: str) -> bool:
@@ -158,7 +162,7 @@ def response_plan(text: str, analysis: dict[str, Any] | None = None, history_tur
     def plan(kind, detail, guidance):
         if outlook and kind in {"factual", "general"}:
             kind, detail, guidance = "product_outlook", "medium", _OUTLOOK_NOTE
-        elif outlook and guidance and kind in {"explanation", "follow_up", "multi_part", "detailed", "specs", "direct", "table"}:
+        elif outlook and guidance and kind in {"explanation", "follow_up", "multi_part", "detailed", "specs", "direct", "table", "overview"}:
             guidance += " " + _OUTLOOK_NOTE
         return {"kind": kind, "detail": detail, "guidance": guidance}
 
@@ -278,6 +282,12 @@ def response_plan(text: str, analysis: dict[str, Any] | None = None, history_tur
                     "Detailed answer requested: open with a two or three sentence overview, then cover the topic fully under "
                     "\"### \" headings with specific facts, figures, names and dates, and end with key takeaways. Write a long, "
                     "complete answer; do not cut it short.")
+    if _OVERVIEW_ASK.search(value) and 3 <= words <= 20:
+        # Real app 2026-11-17: "use the web and tell me about <product>" got 56 words; an open "tell me about" is not a
+        # one-fact question.
+        return plan("overview", "medium",
+                    "Overview request: answer directly in two or three sentences, then give the main points as five to eight "
+                    "\"- **Aspect:** detail\" bullets with the specific figures, names and dates you have (about 150-250 words).")
     if _EXPLAIN.search(value) or category in {"writing", "summarization"} or words > 40:
         return plan("explanation", "detailed",
                     "Explanation: open with a direct one or two sentence answer, then organize the important detail "
