@@ -9,67 +9,30 @@ time; chat must resolve follow-ups and give very detailed, accurate, cited answe
 (unit + real app), install in place, final report. Older STATE history (15t..15aa): git log, DECISIONS.md,
 Documentation/OfflineStudioAudit/FINAL_STATUS_REPORT_2026-11-15.md.
 
-## STATE 2026-11-17 (paused: usage limit)
-Installed: Route-20261115aa (unchanged; does NOT contain e8e076a). Next build: prepare --prior Route-20261115aa
---name Route-20261117a.
-Committed e8e076a: PDF replacement fits every time (own font re-embedded from its buffer, _pdf_font_key, font levels
-own -> installed look-alike -> base-14, retry when text does not read back, subset embedded fonts). 23/23 PDF tests,
-suite 2122 OK (9 skipped).
-UNCOMMITTED in intelligence_engine.py (LF): _ASKING pre-clean in topic_query (use web to / for refrences / long ... info
-/ not short / want), "more" in _FILLER, PRODUCT_NAME + named_product + _PRODUCT_CASE, UPCOMING, _PRODUCT_ASPECT,
-_GENERIC_WORDS, subject_words, refers_back, message_subject, followup_subject, with_subject. Compiles; probe OK
-(iQOO 16, Galaxy S25 Ultra, Redmi Note 14 Pro+, Nothing Phone (3), MacBook Air M4, RTX 4060 Ti, Pixel 9a; negatives
-galaxy 3 billion / vivo 5g / iqoo 2025); 9 research modules 213 OK. NOT yet wired into prepare() or the host.
-Root causes VERIFIED (iQOO chat + turn_trace): (1) every detailed ask was planned "factual" (1-3 sentences) in quick
-mode; the model stopped at 43-520 output tokens (the cap was not the cause); (2) "then use web ... about it" searched
-"use to" (filler stripping, no follow-up subject); (3) wrong iQOO 15 display: prepare() cache path (~line 990) reused
-old review evidence before the web decision; (4) "iQOO 12 is latest": no honest-outlook guidance without web;
-(5) "detailed long info" follow-up got no web carry-over.
+## STATE 2026-11-17 (work complete for this request)
+Installed: Route-20261117b (exe 62cfd2c1…, backup pre-Route-20261117b, 920 chats, db ok). Rollback: install --name
+Route-20261117a. Next build: prepare --prior Route-20261117b --name Route-20261118a. Suite 2163 OK (9 skipped);
+frontend node tests 55 + vitest 62 pass.
+Commits this request: e8e076a PDF replacement fits every time; 8e1f8a6 follow-ups keep subject / web carry-over / long
+answers; 4b6c8b0 branding Offline GPT -> Offline Studio; f64f699 edit-request wording never becomes the new text;
+f1d056b answer-quality fixes (generic follow-up words, detail guidance before the citation line, phone-sized figure
+limits _fits_item, Storage plausibility, rupee prices under a lakh in full, [Previous Context] tag strip, overview plan,
+outlook note never names a latest model); b9bac3b UI elevate.css (one-line shimmering reply status, breathing streaming
+dot, composer focus rectangle removed, sidebar labels nowrap, hover user actions).
+VERIFIED-REAL on 20261117b: PDF "replace Ann Lee with Zoe Quixley-Montgomery in this pdf" on the rotated synthetic
+certificate: 5 s, exact name, no leftover wording, rendered output checked. Chat (scratch list heldout17c): web
+overview 212 words 4 cited; "complete detailed info about it" 462 words 6 cited (carry-over web); Pixel 11 follow-up
+"expected launch date and specs" kept the subject; "tell me about" overview 199 words; detailed local 474 words;
+simple facts stay short. UI: elevate.css loaded, composer textarea outline none (CDP). Loading line and streaming dot
+VERIFIED-MOCK only (visual).
+OPEN (not fixed): local model facts can be wrong without web (Fairphone 5 year); product outlook still opens with
+"No, ... not launched"; web comparison left Pixel 9a cells "not specified" when pages lacked figures; eslint
+react-hooks rule missing in assistantCards.jsx (config, pre-existing); settings/other screens got no redesign in
+this pass.
 
 ## NEXT STEP (exact, executable)
-B intelligence_engine.py (Edit tool):
- 1 refers_back: a lone brand word ("latest iqoo phone and its specs") names its own subject (now judged a follow-up).
- 2 compact_query: named-product path before the entity regex (not comparisons): product + <=2 intent/aspect words + place.
- 3 fan_out product branch after the items branch: launched [base, product+' specifications', (product,['bingnews']),
-   price in country, (product,['wikimedia'])]; UPCOMING [base, (product+' launch date',['bingnews']),
-   product+' specifications', product+' expected specifications leaks']; dedup; keep the cap.
- 4 deep_queries product branch (no "explained in detail"/"guide"): review (upcoming: leaks rumours), full specifications,
-   (product,['wikimedia']) if launched, price in user_country() (no OTHER_PLACE) else launch price, (product+year,['bingnews']).
- 5 research_depth: deep also when intelligence.detail_requested (lazy import; intelligence.py has no engine import).
- 6 single product: foreign_model([product],row) filter when >=3 own pages; analyze(): page_facts(text,[product],own).
- 7 product_fact_context(packet,query,product), skipped for UPCOMING: build_fact_table/render_fact_table/fact_lines,
-   factEvidence + contextSourceIds, packet['productFacts'].
- 8 citation_context(subject=''): subject note; deep non-comparison guidance (400-600 words, 2-3 sentence overview,
-   "### " sections, every figure, "### Key takeaways", cite each fact); single-product rule (no sibling/rival figures);
-   upcoming facts written as reported/expected with source. Keep the "search overview" lead (tests assert it).
- 9 prepare(..., request=None, subject='', force_web=False): decide web BEFORE the cache path; cache only when no web and
-   subject matches the previous packet's subject; requestDigest from request or query; grant digest still vs query.
-C intelligence.py (CRLF: patch with a Python script, "\n"->"\r\n", assert counts): DETAIL_ASK/detail_requested; plans
-  "detailed" and "specs" after follow_up and before explanation/factual; follow_up + detail appends a detail sentence;
-  "product_outlook" when no research evidence + named product + upcoming/latest/launch words (never "does not exist" or
-  "older model is latest"; say knowledge may be outdated; offer web). Guidance <60 words for test_response_planning texts.
-D app.py (CRLF): set analysis['research_evidence'] before response_plan (~16601); budget_category 'detailed' (1000; add
-  to memory_manager.calculate_dynamic_context_budget) with research, 'writing' (1200) without, for detail asks in
-  normal/factual/summarization/tool_required (not multi_task, ~16430); plan guidance for tool_required detail asks (~16606).
-E intelligence_host.py (LF): earlier user turns from backend.store.messages(backend.current) minus the current one;
-  subject=followup_subject; research_text=with_subject; force_web when one of the last 1-2 assistant metrics has
-  intelligence.counts.queries>0 and the ask is detail/more/specs, not format-only (table, bullets, shorter, summarize,
-  translate, rewrite) and not NO_WEB; grant(query, force); worker calls prepare(research_text, request=text, subject,
-  force_web); worker.text stays the original. Dialog: an earlier subject may be added; local documents never sent.
-F DECISIONS.md 2026-11-17: web carry-over inside a web-research thread; single-product asks stay local unless the user
-  asks (owner rule DECISIONS line 60; test_fresh_and_hybrid_routing unchanged); honest no-web upcoming answers; budgets.
-G Export branding: document_tools.py ~2086 "Exported locally from Offline GPT." and the "## Offline GPT" role label ->
-  Offline Studio; check app.py ~16065 and frontend main.jsx.
-Then tests/test_followup_research.py (held-out products, follow-ups, carry-over, format-only no web, plans, budgets,
-cache skip, single-product facts, guidance, queries); focused modules (web_provider, response_planning, smart_routing,
-answer_accuracy, deep_research, research_knowledge, agent_artifacts, user_context, web_comparisons, comparison_facts,
-research_answers, permission_prompt, clock_history_window, evidence_completion, history_*) + full suite; one commit per
-task; build + install Route-20261117a; real-app battery (held-out non-iQOO products with web follow-ups "about it",
-"more details", "its specs", "in a table"; a detailed explanation; synthetic rotated certificate PDF in $S/doctest;
-regressions); report Documentation/OfflineStudioAudit/FINAL_STATUS_REPORT_2026-11-17.md.
-CLEANUP (required): $S/pdfdiag (copy.pdf, out/, out2/, out3/, compare*.png, real2.py, fix*.py, dbg_own.py,
-subset_probe.py, render2.py) and %TEMP%\claude_probe_cat.py. The copy holds a real person's certificate: never print
-its names (mask with sed), never use them in tests, reports or commits.
+None owed. If continuing the UI redesign: frontend-source/src/elevate.css is the last layer (after theme.css); run
+vite build BEFORE release prepare; keep .activity-spinner/.activity-heading time/.activity-counts (tests/qt_frontend_check.py).
 
 ## TOOLS / HOW
 PY=C:/Users/mesak/Documents/OfflineGPT/Recovery/Engineering/reports/production-repair-20261021/sdk-build-input-env/Scripts/python.exe
