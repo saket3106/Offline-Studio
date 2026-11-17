@@ -92,3 +92,31 @@
 }
 :root[data-reduce-motion="true"] .shimmer-text, :root.reduce-motion .shimmer-text { background: none; color: var(--text-secondary); -webkit-text-fill-color: currentColor; }
 :root[data-theme="high-contrast"] .shimmer-text { animation: none; background: none; color: var(--text-primary); -webkit-text-fill-color: currentColor; }
+
+/* ======================= Workspaces (2026-11-17, second pass) ======================= */
+/* ---------- Text fields: focus shows on the field's border (or its bordered wrapper), never as a second rectangle */
+:is(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]), textarea):focus-visible { outline: 0 !important; border-color: var(--border-focus); }
+:where(div, label, form):has(> :is(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), textarea):focus-visible) { border-color: var(--border-focus) !important; }
+
+/* ---------- One label style: sentence case, never small capitals */
+.studio-aspect-label, .settings-dialog .settings-nav-group, .workspace-section-label {
+  text-transform: none !important; letter-spacing: 0 !important; font-size: 12.5px !important; font-weight: 500 !important; color: var(--text-muted) !important;
+}
+
+/* ---------- Library: the toolbar sits on the canvas; Images / Documents is a segmented switch */
+.library-header { background: transparent !important; border-bottom: 1px solid var(--border-hairline); }
+.library-view-tabs { display: inline-flex; width: fit-content; gap: 2px; padding: 3px; margin: 10px 24px 6px; border: 1px solid var(--border-hairline) !important; border-radius: 11px; background: var(--bg-surface-1); }
+.library-view-tabs > button { height: 30px; padding: 0 14px; border: 0 !important; border-radius: 8px; background: transparent !important; color: var(--text-muted) !important; font-size: 13px; font-weight: 500; box-shadow: none !important; }
+.library-view-tabs > button::after, .library-view-tabs > button::before { display: none !important; }
+.library-view-tabs > button:hover { color: var(--text-primary) !important; }
+.library-view-tabs > button[aria-pressed="true"] { background: var(--bg-surface-3) !important; color: var(--text-primary) !important; }
+.library-count-badge { background: transparent !important; border: 0 !important; padding: 0 !important; color: var(--text-muted); font-size: 13px; }
+
+/* ---------- Image Studio: quieter preview well and prompt field */
+.studio-brief textarea { border-radius: 12px; line-height: 1.55; }
+.studio-brief textarea::placeholder { color: var(--text-muted); }
+
+/* ---------- Assistant: the command bar reads like the chat composer */
+.assistant-command { border-radius: 16px !important; border-color: var(--border-subtle) !important; box-shadow: var(--shadow-composer); transition: border-color var(--motion-fast) var(--ease-out); }
+.assistant-command:focus-within { border-color: var(--border-focus) !important; }
+.settings-nav-group-label { text-transform: none !important; letter-spacing: 0 !important; font-size: 12.5px !important; font-weight: 500 !important; color: var(--text-muted) !important; }
