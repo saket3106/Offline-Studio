@@ -10,8 +10,13 @@ time; chat must resolve follow-ups and give very detailed, accurate, cited answe
 Documentation/OfflineStudioAudit/FINAL_STATUS_REPORT_2026-11-15.md.
 
 ## STATE 2026-11-17 (work complete for this request)
-Installed: Route-20261117c (exe 676f88fb…, backup pre-Route-20261117c, 927 chats, db ok). Rollback: install --name
-Route-20261117b. Next build: prepare --prior Route-20261117c --name Route-20261118a. 8be9522 (in 17c): workspace UI pass
+Installed: Route-20261117d (exe c2e8f38d…, backup pre-Route-20261117d, 928 chats, db ok). Rollback: install --name
+Route-20261117c. Next build: prepare --prior Route-20261117d --name Route-20261118a. c602c5d (in 17d): third UI pass
+after the owner said the first two showed "no major improvement" and asked for a new chat with "no cards, just proper
+bigger font": greeting 34-46px/600, two-row home composer (17px text, then tools), starters as plain text (no border),
+memory read-out hidden on an empty chat, sidebar rows 14px/38px, reading type +1px (16px) with 44px between turns.
+VERIFIED-REAL (CDP computed styles + screenshot Documentation/OfflineStudioAudit/new_chat_Route-20261117d.png);
+light theme, 760 px width, collapsed sidebar VERIFIED-MOCK. Other workspaces unchanged in this pass. 8be9522 (in 17c): workspace UI pass
 (field focus on border, sentence-case labels, Library segmented switch; VERIFIED-REAL via CDP computed styles). Suite 2163 OK (9 skipped);
 frontend node tests 55 + vitest 62 pass.
 Commits this request: e8e076a PDF replacement fits every time; 8e1f8a6 follow-ups keep subject / web carry-over / long
