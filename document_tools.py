@@ -1481,8 +1481,26 @@ def apply_document_operations(path: str | Path, operations: list[dict], replacem
     return str(out), "; ".join(descriptions)
 
 
+_EDIT_WHERE = re.compile(
+    r"\s+(?:(?:in|on|inside|within|from|of|for|across|throughout)\s+(?:this|the|that|my|our|attached|uploaded|given|above|whole|entire)\s+"
+    r"(?:(?:attached|uploaded|whole|entire|same)\s+)?(?:pdf|document|doc|docx|file|certificate|page|pages|attachment|resume|cv|letter|invoice|"
+    r"report|word file|word document)s?|everywhere|please|pls|and\s+(?:save|export|send|give|return)\b.*)\s*$", re.I)
+_EDIT_WHAT = re.compile(r"^(?:the\s+)?(?:name|text|word|words|phrase|string)\s+(?=\S)", re.I)
+
+
 def _clean_edit_value(value: str) -> str:
+    """The text to find or write, without quotes and without the request's own wording around it.
+
+    Real app 2026-11-17: "replace Ann Lee with Zoe Quixley in this pdf" wrote "Zoe Quixley in this pdf" on the page.
+    Quoted text is kept exactly as quoted."""
     value = re.sub(r"\s+", " ", str(value)).strip()
+    if not re.match(r"[\"'“‘`]", value):
+        for _ in range(3):  # "... in this pdf please"
+            shorter = _EDIT_WHERE.sub("", value)
+            if shorter == value or not shorter.strip():
+                break
+            value = shorter
+        value = _EDIT_WHAT.sub("", value)
     return value.strip(" \t\r\n\"'“”‘’`").rstrip(" .?!;:").strip()
 
 
@@ -1555,6 +1573,15 @@ def parse_direct_edit(prompt: str, replacement_image: str = "", document_text: s
     if match:
         groups = match.groups()
         return [{"type": "replace", "find": next(x for x in groups[:5] if x), "replace": next(x for x in groups[5:] if x)}]
+
+    # "Replace the name Ann Lee with Zoe Quixley": the old text is stated, so nothing is inferred from labels.
+    match = re.search(
+        r"(?i:\b(?:replace|change|update|rename)\s+(?:the\s+)?(?:name|text|word|words|phrase)\s+)(?!(?i:in|on|of|from|inside)\s)"
+        r"(?P<old>[A-Z0-9][^\n]*?)(?i:\s+(?:with|to|as)\s+)(?P<new>[^\n!?]+?)\s*[.!?]?\s*$", prompt)
+    if match:
+        old, new = _clean_edit_value(match.group("old")), _clean_edit_value(match.group("new"))
+        if old and new and old.casefold() != new.casefold():
+            return [{"type": "replace", "find": old, "replace": new}]
 
     # "Change the name in this PDF to …": use only an explicit, unique label
     # from selectable document text. Never guess which person the user means.
