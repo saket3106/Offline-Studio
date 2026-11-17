@@ -271,6 +271,9 @@ def calculate_dynamic_context_budget(
         target_output = 450
     elif cat in {"factual", "tool_required", "normal", "summarization"}:
         target_output = 800
+    elif cat == "detailed":
+        # A detail request answered from web evidence: longer than a normal answer, with room left for the evidence.
+        target_output = 1000
     elif cat in {"writing", "creative", "document"}:
         target_output = 1200
     elif cat in {"coding"}:

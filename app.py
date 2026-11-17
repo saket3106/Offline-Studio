@@ -16428,6 +16428,12 @@ class App(QMainWindow):
 
 
         budget_category='coding' if profile['mode']=='deep' and category in {'normal','factual','summarization'} else category
+        # "Detailed long info, not so short" was planned and budgeted as a simple question (real app 2026-11-17).
+        from intelligence import detail_requested
+        web_evidence=bool(research and research.get('chatId')==getattr(self,'current','') and research.get('context') and any(source.get('url') for source in research.get('sources') or []))
+        analysis['research_evidence']=web_evidence
+        if detail_requested(text) and not analysis.get('multi_task') and budget_category in {'normal','factual','summarization','tool_required'}:
+            budget_category='detailed' if web_evidence else 'writing'
 
 
 
@@ -16605,7 +16611,7 @@ class App(QMainWindow):
         # calculation inside it still gets the "answer every part" plan.
         if not (compact or getattr(self,'voice_mode_active',False) or analysis.get('memory_request')
                 or any(value for value in (analysis.get('constraints') or {}).values())
-                or (analysis.get('category') in {'math','probability','logic','exact_format','tool_required','document'} and plan['kind']!='multi_part')):
+                or (analysis.get('category') in {'math','probability','logic','exact_format','tool_required','document'} and plan['kind'] not in {'multi_part','detailed','specs','product_outlook'} and not (plan['kind']=='follow_up' and plan['detail']=='detailed'))):
             planned_text=current_text+response_guidance_message(plan,text)
         if computed and planned_text==current_text and not (analysis.get('constraints') or {}).get('json'):
             planned_text=current_text+'\n\n(Offline Studio note, not written by the user: '+computed+')'

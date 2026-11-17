@@ -83,6 +83,41 @@ _PLANNING = re.compile(r"\b(?:plan|schedule|organi[sz]e|timetable|itinerary|agen
 _VENT = re.compile(r"\b(?:ugh|lol|lmao|rough day|tired|stressed|bored|annoyed|frustrated|sad|happy|excited)\b", re.I)
 
 
+# Requests for a long, complete answer (real app 2026-11-17: "give detailed long brief info ... not so short" was planned
+# as a simple question and answered in one to three sentences).
+DETAIL_ASK = re.compile(
+    r"\b(?:in[- ]?depth|in detail|detailed|details|thorough(?:ly)?|comprehensive|exhaustive|elaborate(?:ly)?|deep[- ]?dive|"
+    r"long(?:er)?\s+(?:and\s+\w+\s+|\w+\s+)?(?:info|information|answer|explanation|details?|version|reply|response|description)|"
+    r"not\s+(?:so\s+|too\s+)?(?:short(?:er)?|brief)|(?:more|full|complete|all)\s+(?:of\s+)?(?:the\s+|its\s+|their\s+|his\s+|her\s+)?"
+    r"(?:info|information|details?|specs?|specifications?|features|facts)|everything\s+(?:about|on|regarding)|"
+    r"full\s+(?:report|breakdown|picture|overview|guide)|tell me more|more about)\b", re.I)
+_SPECS_ASK = re.compile(r"\b(?:specs?|specifications?)\b", re.I)
+_PRODUCT_NEWS = re.compile(r"\b(?:upcoming|latest|newest|new|launch\w*|releas\w*|coming|announced|out yet|available|rumou?rs?|leaks?|"
+                           r"specs?|specifications?|prices?|cost|features)\b", re.I)
+_DETAIL_NOTE = (" The user asked for detail: write a long, complete answer with every specific fact, figure, name and date you "
+                "have, organised under \"### \" headings; do not cut it short.")
+_OUTLOOK_NOTE = ("This names a specific product and no web search ran. Answer from what you know; never say the product does "
+                 "not exist or that an older model is the latest. If it may be newer than your knowledge, say your information "
+                 "may be outdated and offer to search the web.")
+
+
+def detail_requested(text: str) -> bool:
+    """True when the user asks for a long, detailed or complete answer."""
+    return bool(DETAIL_ASK.search(str(text or "")))
+
+
+def _names_product(text: str) -> bool:
+    """A named model with a question about it, or a brand asked for its latest model ("the latest iqoo phone")."""
+    try:
+        from intelligence_engine import named_product, product_brand
+        value = str(text or "")
+        if named_product(value):
+            return bool(_PRODUCT_NEWS.search(value))
+        return product_brand(value) and bool(re.search(r"\b(?:upcoming|latest|newest|new|recent|next|current)\b", value, re.I))
+    except Exception:
+        return False
+
+
 def _question_parts(text: str) -> int:
     """How many separate questions one message asks ("A, B, and what is C?" counts three)."""
     value = re.sub(r"```.*?```", "", str(text or ""), flags=re.S)
@@ -115,7 +150,16 @@ def response_plan(text: str, analysis: dict[str, Any] | None = None, history_tur
     category = analysis.get("category") or "normal"
     parts = _question_parts(value)
 
+    detailed = detail_requested(value)
+    # A named product asked about with no web evidence: the model's knowledge may predate it (real app 2026-11-17:
+    # "iQOO 16" was called non-existent and the iQOO 12 the latest).
+    outlook = not analysis.get("research_evidence") and not analysis.get("multi_task") and _names_product(value)
+
     def plan(kind, detail, guidance):
+        if outlook and kind in {"factual", "general"}:
+            kind, detail, guidance = "product_outlook", "medium", _OUTLOOK_NOTE
+        elif outlook and guidance and kind in {"explanation", "follow_up", "multi_part", "detailed", "specs", "direct", "table"}:
+            guidance += " " + _OUTLOOK_NOTE
         return {"kind": kind, "detail": detail, "guidance": guidance}
 
     if analysis.get("multi_task"):
@@ -221,9 +265,19 @@ def response_plan(text: str, analysis: dict[str, Any] | None = None, history_tur
                     "Creative request: write the piece itself in a fitting style. No preamble, no explanation of the piece "
                     "unless asked.")
     if history_turns and _REFERENCE.search(value) and words <= 25:
-        return plan("follow_up", "medium",
+        return plan("follow_up", "detailed" if detailed else "medium",
                     "Follow-up to the conversation: work out what the reference points to from the earlier messages and "
-                    "build on that answer without repeating it.")
+                    "build on that answer without repeating it." + (_DETAIL_NOTE if detailed else ""))
+    if _SPECS_ASK.search(value) and words <= 30:
+        return plan("specs", "detailed",
+                    "Specifications requested: one line saying what the product is, then every specification you have as "
+                    "\"- **Name:** value\" bullets grouped under \"### \" headings (display, performance, cameras, battery, "
+                    "software, price), with exact figures. Leave out anything you do not know rather than guessing.")
+    if detailed:
+        return plan("detailed", "detailed",
+                    "Detailed answer requested: open with a two or three sentence overview, then cover the topic fully under "
+                    "\"### \" headings with specific facts, figures, names and dates, and end with key takeaways. Write a long, "
+                    "complete answer; do not cut it short.")
     if _EXPLAIN.search(value) or category in {"writing", "summarization"} or words > 40:
         return plan("explanation", "detailed",
                     "Explanation: open with a direct one or two sentence answer, then organize the important detail "

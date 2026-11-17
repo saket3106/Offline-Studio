@@ -315,3 +315,19 @@ snapshot shape and never produces audio.
   borders #1E1E1E. This replaces the 2026-11-08 #050505 spec. The light theme stays off-white.
 
 - 2026-11-15 (owner): Automatic mode searches the web for dates of movable festivals and public/bank holidays (Diwali, Holi, Eid, Easter…; intelligence_engine.festival_date). Fixed-date days (Christmas, Republic Day) are computed locally. Offline mode never searches.
+
+## 2026-11-17 — Follow-ups keep their subject; web research continues inside a web thread
+- A message that only refers back ("tell me all its specs", "more details", "then use web ... about it") is researched
+  with the subject an earlier user message named (intelligence_engine.research_request). The answer model still gets
+  the user's own words. The permission prompt shows the exact text searched.
+- Web carry-over: when one of the last two answers came from web research and the next message asks for more about
+  the same subject (detail, specs, price, "more"), the app searches again without the user repeating "use the web".
+  It never applies to a new subject, a format change (table, shorter, translate), "without the web", or Offline mode.
+- Owner rule kept (2026-11-09): a single-product question in a thread with no web research stays local unless the user
+  asks for the web. Without web evidence the answer plan tells the model not to deny a product exists or call an older
+  model the latest, to say its knowledge may be outdated, and to offer a web search.
+- Detail requests ("detailed", "long info", "not so short", "everything about", "tell me more") get a long sectioned
+  answer plan and a larger answer budget: 1000 tokens with web evidence, 1200 without. Deep research is used.
+- One named product is searched by its name: specification pages, news and its encyclopedia article; sibling models'
+  pages are dropped when three or more own pages exist. Labelled figures are passed to the model as that model's own.
+- Earlier evidence of a chat is reused only when no new search runs and it is about the same subject.

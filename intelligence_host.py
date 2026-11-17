@@ -4,7 +4,7 @@ import hashlib,json,re,threading,uuid
 from PySide6.QtCore import QObject,QThread,Signal,Slot,QUrl
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import QFileDialog,QMessageBox
-from intelligence_engine import IntelligenceEngine,NetworkGrant,settings,needs_web,DEFAULTS
+from intelligence_engine import IntelligenceEngine,NetworkGrant,settings,needs_web,research_request,DEFAULTS
 from intelligence_actions import regular_path
 
 
@@ -31,9 +31,11 @@ def ask_on_top(parent,title,message,always=False):
 
 class PreparationWorker(QObject):
     done=Signal(object);failed=Signal(str);progress=Signal(str)
-    def __init__(self,workspace,config,text,chat,project,grant,engines=None):
+    def __init__(self,workspace,config,text,chat,project,grant,engines=None,research=None):
         super().__init__();self.workspace=workspace;self.config=config;self.text=text;self.chat_id=chat;self.project=project;self.grant=grant;self.cancel_event=threading.Event()
         self.engines=engines
+        # text stays the user's own message; research carries what is searched when it refers to an earlier subject.
+        self.research=research or {'query':text,'subject':'','force_web':False}
     def cancel(self):self.cancel_event.set()
     def run(self):
         acquired=False
@@ -42,7 +44,8 @@ class PreparationWorker(QObject):
                 while not self.engines.resource_lock.acquire(timeout=.2):
                     if self.cancel_event.is_set():raise InterruptedError('Research cancelled while waiting for local resources.')
                 acquired=True
-            packet=IntelligenceEngine(self.workspace,self.config).prepare(self.text,project=self.project,chat=self.chat_id,grant=self.grant,cancel=self.cancel_event,emit=lambda event:self.progress.emit(json.dumps(event)))
+            packet=IntelligenceEngine(self.workspace,self.config).prepare(self.research['query'],project=self.project,chat=self.chat_id,grant=self.grant,cancel=self.cancel_event,emit=lambda event:self.progress.emit(json.dumps(event)),
+                                                                          request=self.text,subject=self.research.get('subject',''),force_web=bool(self.research.get('force_web')))
             if acquired:self.engines.resource_lock.release();acquired=False
             self.done.emit(packet)
         except Exception as exc:self.failed.emit(str(exc))
@@ -87,11 +90,20 @@ class IntelligenceHost(QObject):
         from integrated_runtime import load_config,save_config
         args=json.loads(raw);allowed={key:value for key,value in args.items() if key in DEFAULTS};current=load_config();validated=settings({**current,**allowed});save_config({**current,**validated})
         value=self.state();self.backend.emit_frontend({'type':'intelligenceSettings','value':value});return value
-    def grant(self,query):
+    def research_plan(self,text,mode):
+        """What to research for this message: the message itself, or with the subject an earlier message named."""
+        try:
+            from conversation_memory import metrics_dict
+            rows=[(row[0],row[1] or '',metrics_dict(row[3])) for row in self.backend.store.messages(self.backend.current)]
+            if rows and rows[-1][0]=='user' and rows[-1][1]==text:rows=rows[:-1]  # the message being answered
+            return research_request(text,rows[-12:],mode)
+        except Exception:
+            return {'query':text,'subject':'','force_web':False}
+    def grant(self,query,force=False):
         engine=self.engine();cfg=engine.config
-        if not needs_web(query,cfg['intelligence_mode']):return None
+        if not force and not needs_web(query,cfg['intelligence_mode']):return None
         if cfg['research_permission']!='always':
-            message=('Allow public web research for this submitted request? Only the displayed request is used for search; local documents and chat history are not appended.\n\n'+str(query)[:1200]+f"\n\nProvider: {cfg['research_provider']} · up to {cfg['research_max_queries']} queries / {cfg['research_max_pages']} pages / {cfg['research_timeout']} seconds.")
+            message=('Allow public web research for this request? Only the request shown below is used for search (when your message refers back to an earlier subject, that subject is written in); local documents and the rest of the chat are not sent.\n\n'+str(query)[:1200]+f"\n\nProvider: {cfg['research_provider']} · up to {cfg['research_max_queries']} queries / {cfg['research_max_pages']} pages / {cfg['research_timeout']} seconds.")
             answer=ask_on_top(self.bridge.window,'Allow web research',message+'\n\n"Always allow" stops this question for Web and Smart Hybrid; change it in Settings > Internet & privacy.',always=True)
             if answer==QMessageBox.YesToAll:self.save_settings(json.dumps({'research_permission':'always'}))
             elif answer!=QMessageBox.Yes:raise PermissionError('Web search declined. Ask again with “without the web” to answer from what the model knows.')
@@ -152,9 +164,11 @@ class IntelligenceHost(QObject):
         if mode=='offline' and getattr(self.backend,'voice_mode_active',False):return False
         if mode=='offline' and not engine.knowledge.documents()['chunks'] and not engine.knowledge.memory('list',{'projectId':self.project()}):return False
         if re.fullmatch(r'\s*(?:hi|hello|hey|thanks)[.!? ]*',text,re.I):return False
-        grant=self.grant(text) if needs_web(text,mode) else None
+        research=self.research_plan(text,mode);query=research['query']
+        if mode=='offline':research['force_web']=False
+        grant=self.grant(query,research['force_web']) if research['force_web'] or needs_web(query,mode) else None
         backend=self.backend;backend.operation_event_id=uuid.uuid4().hex;backend.operation_bubble=None;backend._intelligence_packet=None
-        worker=PreparationWorker(backend.store.workspace,cfg,text,backend.current,self.project(),grant,backend.engines);thread=QThread();worker.moveToThread(thread);thread.started.connect(worker.run);worker.progress.connect(self.progress)
+        worker=PreparationWorker(backend.store.workspace,cfg,text,backend.current,self.project(),grant,backend.engines,research);thread=QThread();worker.moveToThread(thread);thread.started.connect(worker.run);worker.progress.connect(self.progress)
         backend.set_busy(True,'Preparing research and local knowledge…');backend.register_worker('intelligence',thread,worker,[(worker.done,self.prepared),(worker.failed,self.failed)]);thread.start();return True
     @Slot(str)
     def progress(self,raw):
