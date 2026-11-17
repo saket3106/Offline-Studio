@@ -47,3 +47,27 @@ test("downloaded code gets a sensible file name", () => {
   assert.equal(codeFileName("zig"), "snippet.zig");
   assert.equal(codeFileName("../evil"), "snippet.txt");
 });
+
+import { isLongPaste, formatFileSize, lastEditableUserIndex, LONG_PASTE_CHARS } from "./uiLogic.js";
+
+test("pastes over 2,000 characters become an attachment", () => {
+  assert.equal(LONG_PASTE_CHARS, 2000);
+  assert.equal(isLongPaste("x".repeat(2000)), false);
+  assert.equal(isLongPaste("x".repeat(2001)), true);
+  assert.equal(isLongPaste(null), false);
+});
+
+test("attachment sizes read naturally", () => {
+  assert.equal(formatFileSize(0), "");
+  assert.equal(formatFileSize(512), "512 B");
+  assert.equal(formatFileSize(1536), "1.5 KB");
+  assert.equal(formatFileSize(20 * 1024 * 1024), "20 MB");
+});
+
+test("arrow up edits the last answered user message only", () => {
+  const msgs = [{ id: 1, role: "user" }, { id: 2, role: "assistant" }, { id: 3, role: "user" }, { id: 4, role: "assistant" }];
+  assert.equal(lastEditableUserIndex(msgs), 2);
+  assert.equal(lastEditableUserIndex([{ id: 1, role: "user" }]), -1);
+  assert.equal(lastEditableUserIndex([{ id: "local-x", role: "user" }, { id: 2, role: "assistant" }]), -1);
+  assert.equal(lastEditableUserIndex([]), -1);
+});

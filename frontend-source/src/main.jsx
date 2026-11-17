@@ -1,5 +1,5 @@
 import {createDesktopAdapter,desktopCall} from "./dataAccess.js";
-import {chatRunReply,collapseDraftChats,formatModelName,linkCitations,shouldShowSources,usedMemorySources,memorySourceLabel,protectDunders,readableMath,stabilizeStreamingMarkdown,thoughtSeconds,markMath,MATH_MARK,tableToMarkdown,tableToCsv,codeFileName} from "./uiLogic.js";
+import {chatRunReply,collapseDraftChats,formatModelName,linkCitations,shouldShowSources,usedMemorySources,memorySourceLabel,protectDunders,readableMath,stabilizeStreamingMarkdown,thoughtSeconds,markMath,MATH_MARK,tableToMarkdown,tableToCsv,codeFileName,isLongPaste,formatFileSize,lastEditableUserIndex} from "./uiLogic.js";
 import {useUIState,useVirtualGrid,applyLocalDisplay,readUI,writeUI} from "./uiState.js";
 import {ResponseDrawer,DiagnosticValue,SourceChip,ThemeSegment,PanelResizeHandle,AboutDialog,VirtualChatList} from "./upgrade.jsx";
 import React, { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -713,13 +713,20 @@ function FilePill({ file, onRemove }) {
 
   const Icon = isImage ? FileImage : ["pdf", "doc", "docx", "pptx", "txt", "md", "rtf"].includes(ext) ? FileText : File;
 
-  return <div className={`file-pill ${isImage ? "file-pill-image" : ""}`}>
+  const pasted = file.kind === "Pasted text";
+  const thumb = file.preview || (isImage && file.path ? fileUrl(file.path) : "");
+  const detail = file.pending
+    ? (Number.isFinite(file.progress) ? `Attaching… ${Math.round(file.progress * 100)}%` : "Attaching…")
+    : [pasted ? "Pasted text" : (file.kind || ext?.toUpperCase() || "File"), formatFileSize(file.size), pasted && file.lines ? `${file.lines} lines` : ""].filter(Boolean).join(" · ");
+  return <div className={`file-pill ${thumb ? "file-pill-image" : ""}${file.pending ? " is-pending" : ""}`} title={file.name}>
 
-    {isImage ? <span className="file-thumbnail"><img src={fileUrl(file.path)} alt="" /></span> : <span className="file-icon"><Icon size={16} /></span>}
+    {thumb ? <span className="file-thumbnail"><img src={thumb} alt="" /></span> : <span className="file-icon"><Icon size={16} /></span>}
 
-    <span className="file-meta"><strong>{file.name}</strong><small>{file.kind || ext?.toUpperCase() || "File"} · attached to this message</small></span>
+    <span className="file-meta"><strong>{pasted ? "Pasted text" : file.name}</strong><small>{detail}</small></span>
 
-    {onRemove && <IconButton title="Remove attachment" onClick={onRemove}><X size={15} /></IconButton>}
+    {file.pending && <span className="file-progress" aria-hidden="true"><span style={{ width: `${Math.round((Number.isFinite(file.progress) ? file.progress : .35) * 100)}%` }} /></span>}
+
+    {onRemove && <IconButton title={file.pending ? "Cancel attachment" : "Remove attachment"} onClick={onRemove}><X size={15} /></IconButton>}
 
   </div>;
 
@@ -3267,7 +3274,7 @@ function BranchNav({ branch, onSwitch }) {
   </div>;
 }
 
-const Message = React.memo(function Message({ message: sourceMessage, bridge, voiceMode = false, onOpenLightbox, elapsedSeconds, renderClock, canRegenerate, onPrefillPrompt, onRedo = null, onEdit = null, onSwitchBranch = null }) {
+const Message = React.memo(function Message({ message: sourceMessage, bridge, voiceMode = false, onOpenLightbox, elapsedSeconds, renderClock, canRegenerate, onPrefillPrompt, onRedo = null, onEdit = null, onSwitchBranch = null, editRequest = 0 }) {
 
   const [responseVersion, setResponseVersion] = useState(-1);
 
@@ -3290,6 +3297,7 @@ const Message = React.memo(function Message({ message: sourceMessage, bridge, vo
   const [editing, setEditing] = useState(false);
   const [editText, setEditText] = useState("");
   useEffect(() => { if (!onEdit) setEditing(false); }, [onEdit]);
+  useEffect(() => { if (editRequest && onEdit) { setEditText(String(message.content || "")); setEditing(true); } }, [editRequest]); // eslint-disable-line react-hooks/exhaustive-deps
   const submitEdit = () => { const value = editText.trim(); if (!value || value === String(message.content || "").trim()) { setEditing(false); return; } setEditing(false); onEdit?.(value); };
 
   const [userCopied, setUserCopied] = useState(false);
@@ -4030,7 +4038,17 @@ function composerTextWidth(text,style){
   }catch{return null;}
 }
 
-function Composer({ autoRead = false, onAutoReadChange, bridge, chatId, busy, onSend, attachment, setAttachment, voiceState, voicePartial, voiceEvent, voiceError, clearVoiceError, onVoiceInserted, onVoiceToggle, dragActive = false, className = "", initialText = "", onPrefillConsumed, agentMode = false, agentInfo, onAgentModeChange, voiceMode = false, liveVoiceState = "idle", onLiveVoiceToggle, liveSession = {state:"idle"}, onLiveControl, toolbarExtras = null }) {
+function Composer({ autoRead = false, onAutoReadChange, bridge, chatId, busy, onSend, attachment, setAttachment, voiceState, voicePartial, voiceEvent, voiceError, clearVoiceError, onVoiceInserted, onVoiceToggle, dragActive = false, className = "", initialText = "", onPrefillConsumed, agentMode = false, agentInfo, onAgentModeChange, voiceMode = false, liveVoiceState = "idle", onLiveVoiceToggle, liveSession = {state:"idle"}, onLiveControl, toolbarExtras = null, onEditLast = null }) {
+  // Attachments still being read or saved (pasted pictures, long pasted text): shown with progress, never sent.
+  const [uploads, setUploads] = useState([]);
+  const cancelledUploads = useRef(new Set());
+  const startUpload = (entry) => { const id = "up-" + Math.random().toString(36).slice(2); setUploads(items => [...items, { ...entry, id, path: id, pending: true }]); return id; };
+  const updateUpload = (id, patch) => setUploads(items => items.map(item => item.id === id ? { ...item, ...patch } : item));
+  const finishUpload = (id, file) => {
+    setUploads(items => { const gone = items.find(item => item.id === id); if (gone?.preview) URL.revokeObjectURL(gone.preview); return items.filter(item => item.id !== id); });
+    if (cancelledUploads.current.has(id)) { cancelledUploads.current.delete(id); return; }
+    if (file?.path) setAttachment(files => files.some(old => old.path === file.path) ? files : [...files, file]);
+  };
 
   const submitting = useRef(false);
 
@@ -4303,7 +4321,7 @@ function Composer({ autoRead = false, onAutoReadChange, bridge, chatId, busy, on
     if (busy) { bridge?.stop?.(); return; }
 
     if (submitting.current) return;
-
+    if (uploads.length) { showToast("Wait for the attachment to finish."); return; }
     const value = applyComposerTool(tool, text.trim());
 
     if (!value) return;
@@ -4361,14 +4379,31 @@ function Composer({ autoRead = false, onAutoReadChange, bridge, chatId, busy, on
     if (pictures.length && !clipboardData.getData("text/plain")) {
       e.preventDefault();
       for (const picture of pictures.slice(0, 4)) {
+        const id = startUpload({ name: picture.name || "Pasted picture", kind: "PNG", size: picture.size, preview: URL.createObjectURL(picture), progress: 0 });
         const reader = new FileReader();
+        reader.onprogress = (ev) => { if (ev.lengthComputable) updateUpload(id, { progress: .8 * ev.loaded / ev.total }); };
+        reader.onerror = () => { finishUpload(id, null); showToast("The pasted picture could not be read."); };
         reader.onload = async () => {
+          updateUpload(id, { progress: .9 });
           const result = parse(await call(bridge, "attachPastedImage", String(reader.result || "")), {});
-          if (result?.ok && result.file?.path) setAttachment(files => files.some(old => old.path === result.file.path) ? files : [...files, result.file]);
-          else showToast(result?.error || "The pasted picture could not be attached.");
+          finishUpload(id, result?.ok ? result.file : null);
+          if (!result?.ok) showToast(result?.error || "The pasted picture could not be attached.");
         };
         reader.readAsDataURL(picture);
       }
+      return;
+    }
+
+    // A long paste (over 2,000 characters) becomes a "Pasted text" attachment, like a dropped .txt file.
+    const longText = clipboardData.getData("text/plain");
+    if (isLongPaste(longText) && bridge?.attachPastedText) {
+      e.preventDefault();
+      const id = startUpload({ name: "Pasted text", kind: "Pasted text", size: new Blob([longText]).size, lines: longText.split("\n").length });
+      call(bridge, "attachPastedText", longText).then(raw => {
+        const result = parse(raw, {});
+        finishUpload(id, result?.ok ? result.file : null);
+        if (!result?.ok) { showToast(result?.error || "The pasted text could not be attached."); }
+      });
       return;
     }
 
@@ -4457,11 +4492,9 @@ function Composer({ autoRead = false, onAutoReadChange, bridge, chatId, busy, on
 
     <div className={`composer-shell ${expanded?"is-expanded":"is-compact"}${attachment.length?" has-attachments":""}`}>
 
-      {dragActive && <div className="drop-overlay"><span><Plus size={17} /> Drop files to attach</span></div>}
+      {(attachment.length > 0 || uploads.length > 0) && <div className="attachment-strip">{attachment.map((file) => <FilePill key={file.path} file={file} onRemove={() => setAttachment((files) => files.filter((old) => old.path !== file.path))} />)}{uploads.map((file) => <FilePill key={file.id} file={file} onRemove={() => { cancelledUploads.current.add(file.id); setUploads(items => items.filter(item => item.id !== file.id)); }} />)}</div>}
 
-      {attachment.length > 0 && <div className="attachment-strip">{attachment.map((file) => <FilePill key={file.path} file={file} onRemove={() => setAttachment((files) => files.filter((old) => old.path !== file.path))} />)}</div>}
-
-      <textarea ref={input} value={text} onChange={(e) => { clearVoiceError?.(); if (!voiceActive) voiceRange.current = null; setTranscriptOptions([]); draftDirty.current=true;setText(e.target.value); }} onPaste={handlePaste} onKeyDown={(e) => { if (e.key === "Backspace" && tool && !text && !e.ctrlKey) { e.preventDefault(); setTool(null); return; } const action = composerKeyAction(e); if (action === "send") { e.preventDefault(); if (!busy) send(); } else if (action === "indent") { e.preventDefault(); const textarea = input.current; if (textarea) { const start = textarea.selectionStart ?? 0; const end = textarea.selectionEnd ?? 0; const nextVal = text.substring(0, start) + "    " + text.substring(end); setText(nextVal); requestAnimationFrame(() => { textarea.selectionStart = textarea.selectionEnd = start + 4; }); } } }} placeholder={COMPOSER_TOOLS[tool]?.placeholder || (attachment.length ? "Tell Offline Studio what to do with this file…" : "Message Offline Studio…")} rows={1} aria-label="Message input" aria-describedby="composer-shortcuts" />
+      <textarea ref={input} value={text} onChange={(e) => { clearVoiceError?.(); if (!voiceActive) voiceRange.current = null; setTranscriptOptions([]); draftDirty.current=true;setText(e.target.value); }} onPaste={handlePaste} onKeyDown={(e) => { if (e.key === "Backspace" && tool && !text && !e.ctrlKey) { e.preventDefault(); setTool(null); return; } if (e.key === "ArrowUp" && !text && !attachment.length && !uploads.length && !e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey && !e.nativeEvent.isComposing && onEditLast?.()) { e.preventDefault(); return; } const action = composerKeyAction(e); if (action === "send") { e.preventDefault(); if (!busy) send(); } else if (action === "indent") { e.preventDefault(); const textarea = input.current; if (textarea) { const start = textarea.selectionStart ?? 0; const end = textarea.selectionEnd ?? 0; const nextVal = text.substring(0, start) + "    " + text.substring(end); setText(nextVal); requestAnimationFrame(() => { textarea.selectionStart = textarea.selectionEnd = start + 4; }); } } }} placeholder={COMPOSER_TOOLS[tool]?.placeholder || (attachment.length ? "Tell Offline Studio what to do with this file…" : "Message Offline Studio…")} rows={1} aria-label="Message input" aria-describedby="composer-shortcuts" />
 
       <div className="composer-toolbar">
 
@@ -5542,6 +5575,7 @@ function App() {
   const [voiceError, setVoiceError] = useState("");
 
   const [dragActive, setDragActive] = useState(false);
+  const [editRequest, setEditRequest] = useState({ id: null, nonce: 0 });
 
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
 
@@ -6344,6 +6378,14 @@ function App() {
     };
 
     const onDragState = (active) => setDragActive(!!active);
+    // Qt reports file drags through fileDragState; these DOM events only matter in a plain browser.
+    let dragDepth = 0;
+    const hasFiles = (ev) => [...(ev.dataTransfer?.types || [])].includes("Files");
+    const onDomEnter = (ev) => { if (!hasFiles(ev)) return; dragDepth += 1; setDragActive(true); };
+    const onDomOver = (ev) => { if (hasFiles(ev)) ev.preventDefault(); };
+    const onDomLeave = (ev) => { if (!hasFiles(ev)) return; dragDepth = Math.max(0, dragDepth - 1); if (!dragDepth) setDragActive(false); };
+    const onDomDrop = (ev) => { if (!hasFiles(ev)) return; ev.preventDefault(); dragDepth = 0; setDragActive(false); };
+    window.addEventListener("dragenter", onDomEnter); window.addEventListener("dragover", onDomOver); window.addEventListener("dragleave", onDomLeave); window.addEventListener("drop", onDomDrop);
 
     bridge.historyChanged?.connect(onHistory);
 
@@ -6365,6 +6407,7 @@ function App() {
       bridge.filesDropped?.disconnect(onDropped);
 
       bridge.fileDragState?.disconnect(onDragState);
+      window.removeEventListener("dragenter", onDomEnter); window.removeEventListener("dragover", onDomOver); window.removeEventListener("dragleave", onDomLeave); window.removeEventListener("drop", onDomDrop);
 
       bridge.event?.disconnect(onEvent);
 
@@ -6914,9 +6957,9 @@ function App() {
     if (at == null || messages[at]?.role !== "user" || messages[at].branch) return messages;
     return messages.map((m, i) => i === at ? { ...m, branch: branchHint.branch } : m);
   }, [messages, branchHint]);
-  const composerProps = { autoRead, onAutoReadChange: setAutoRead, bridge, chatId, busy, onSend: send, attachment, setAttachment, voiceState, voicePartial, voiceEvent, voiceError, voiceMode, liveVoiceState, liveSession, onLiveControl:liveControl, onLiveVoiceToggle:toggleLiveVoiceMode, clearVoiceError: () => setVoiceError(""), onVoiceInserted: () => setVoiceEvent(null), onVoiceToggle: toggleVoiceCapture, dragActive, initialText: composerPrefill, onPrefillConsumed: () => setComposerPrefill(""), agentMode, agentInfo, onAgentModeChange: null, toolbarExtras: null };
+  const composerProps = { autoRead, onAutoReadChange: setAutoRead, bridge, chatId, busy, onSend: send, attachment, setAttachment, voiceState, voicePartial, voiceEvent, voiceError, voiceMode, liveVoiceState, liveSession, onLiveControl:liveControl, onLiveVoiceToggle:toggleLiveVoiceMode, clearVoiceError: () => setVoiceError(""), onVoiceInserted: () => setVoiceEvent(null), onVoiceToggle: toggleVoiceCapture, dragActive, onEditLast: () => { if (busy || voiceMode) return false; const index = lastEditableUserIndex(shownMessages); if (index < 0) return false; setEditRequest(r => ({ id: shownMessages[index].id, nonce: r.nonce + 1 })); return true; }, initialText: composerPrefill, onPrefillConsumed: () => setComposerPrefill(""), agentMode, agentInfo, onAgentModeChange: null, toolbarExtras: null };
 
-  return <PresentationContext.Provider value={presentation}><MotionConfig reducedMotion={presentation.ui_motion==="reduced"?"always":"user"}><div className="app-shell"><a className="skip-link" href="#main-content" onClick={e=>{e.preventDefault();document.getElementById("main-content")?.focus();}}>Skip to content</a>
+  return <PresentationContext.Provider value={presentation}><MotionConfig reducedMotion={presentation.ui_motion==="reduced"?"always":"user"}><div className="app-shell">{dragActive && <div className="window-drop-overlay" role="status" aria-live="polite"><div><span className="window-drop-icon"><Plus size={22} aria-hidden="true" /></span><strong>Add anything</strong><span>Drop files here to add them to the conversation</span></div></div>}<a className="skip-link" href="#main-content" onClick={e=>{e.preventDefault();document.getElementById("main-content")?.focus();}}>Skip to content</a>
       <Rail activeView={activeView} onNavigate={navigateTo} onHome={newChat} sidebarOpen={sidebarOpen} onExpandSidebar={()=>setSidebarOpen(true)} profile={<ProfileMenu theme={theme} onTheme={setThemeTo} onSettings={()=>openSettings("Chat")} onModels={()=>openSettings("Model Manager")} onShortcuts={()=>setShortcutsOpen(true)} onAbout={()=>setAboutOpen(true)} onMcp={()=>setMcpManagerOpen(true)} onRuntime={()=>openSettings("Model Status")} onAgentDesk={openAgentDesk} agentAvailable={agentInfo?.available===true}/>}/>
 
       <aside id="workspace-sidebar" aria-label="Workspace navigation" className={"sidebar " + (!sidebarOpen ? "sidebar-collapsed" : "")}><PanelResizeHandle variable="--sidebar-width" storageKey="sidebarWidth" min={220} max={360} side="right"/>
@@ -7042,7 +7085,7 @@ function App() {
 
         <div className="conversation-scroll"><div ref={scrollViewport} onScroll={(event) => { const el = event.currentTarget; const dist = el.scrollHeight - el.scrollTop - el.clientHeight; keepAtBottom.current = dist < 120; setShowScrollBottom(dist > 200); }} className="conversation-viewport"><div className="conversation-inner">
 
-          {shownMessages.map((message, index) => <Message key={message.id} message={message} bridge={bridge} onSwitchBranch={busy ? null : switchBranch} onEdit={!busy && !voiceMode && message.role === "user" && Number.isFinite(Number(message.sourceMessageId ?? message.id)) && index < messages.length-1 ? (text) => editMessageAt(message, text) : null} onOpenLightbox={handleOpenLightbox} canRegenerate={!busy && message === messages[messages.length-1]} onRedo={!busy && !agentMode && message.role === "assistant" && message === messages[messages.length-1] ? redoLatest : null} renderClock={message === messages[messages.length-1] ? renderClock.current : null} elapsedSeconds={message.status ? elapsedSeconds : 0} onPrefillPrompt={openImagePrompt} />)}
+          {shownMessages.map((message, index) => <Message key={message.id} message={message} bridge={bridge} editRequest={editRequest.id === message.id ? editRequest.nonce : 0} onSwitchBranch={busy ? null : switchBranch} onEdit={!busy && !voiceMode && message.role === "user" && Number.isFinite(Number(message.sourceMessageId ?? message.id)) && index < messages.length-1 ? (text) => editMessageAt(message, text) : null} onOpenLightbox={handleOpenLightbox} canRegenerate={!busy && message === messages[messages.length-1]} onRedo={!busy && !agentMode && message.role === "assistant" && message === messages[messages.length-1] ? redoLatest : null} renderClock={message === messages[messages.length-1] ? renderClock.current : null} elapsedSeconds={message.status ? elapsedSeconds : 0} onPrefillPrompt={openImagePrompt} />)}
 
           {bridge?.approveAgent && <AgentLiveSteps bridge={bridge} chatId={chatId} request={agentRequest} />}
 

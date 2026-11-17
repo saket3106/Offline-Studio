@@ -275,3 +275,16 @@ html { background: var(--bg-canvas) !important; }
 .math-display .katex { font-size: 1.15em; }
 .math-pending { font-family: var(--font-mono, ui-monospace, monospace); color: var(--text-secondary); }
 @media (prefers-reduced-motion: reduce) { .copy-morph { animation: none; } }
+
+/* Composer (3e): window drop overlay and attachment chips with progress. */
+.window-drop-overlay { position: fixed; inset: 0; z-index: 900; display: grid; place-items: center; background: rgb(var(--background) / .82); backdrop-filter: blur(6px); pointer-events: none; animation: drop-fade .14s ease-out; }
+.window-drop-overlay > div { display: grid; justify-items: center; gap: 6px; padding: 36px 48px; border: 1.5px dashed rgb(var(--foreground) / .45); border-radius: 24px; text-align: center; }
+.window-drop-overlay strong { font-size: 18px; font-weight: 600; }
+.window-drop-overlay span { font-size: 14px; color: rgb(var(--muted-foreground)); }
+.window-drop-overlay .window-drop-icon { display: grid; place-items: center; width: 48px; height: 48px; border-radius: 50%; background: rgb(var(--foreground) / .08); color: rgb(var(--foreground)); margin-bottom: 4px; }
+@keyframes drop-fade { from { opacity: 0; } to { opacity: 1; } }
+.file-pill { position: relative; overflow: hidden; }
+.file-pill.is-pending { opacity: .85; }
+.file-pill .file-progress { position: absolute; left: 0; right: 0; bottom: 0; height: 2px; background: rgb(var(--foreground) / .08); }
+.file-pill .file-progress > span { display: block; height: 100%; background: rgb(var(--foreground) / .6); transition: width .2s ease; }
+@media (prefers-reduced-motion: reduce) { .window-drop-overlay { animation: none; } .file-pill .file-progress > span { transition: none; } }

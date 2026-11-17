@@ -1187,6 +1187,26 @@ def message_tree_migrated(con):
     return bool(row and str(row[0])==str(MESSAGE_TREE_SCHEMA))
 
 
+def attachment_size(path):
+    """Bytes on disk for an attachment chip; 0 when the file cannot be read."""
+    try:return int(Path(path).stat().st_size)
+    except OSError:return 0
+
+
+PASTED_TEXT_LIMIT=2_000_000
+
+
+def save_pasted_text(text,folder):
+    """Long pasted text becomes a UTF-8 .txt attachment instead of flooding the message box."""
+    value=str(text or '')
+    if not value.strip():raise ValueError('There is no text to attach.')
+    if len(value)>PASTED_TEXT_LIMIT:raise ValueError('The pasted text is larger than 2 million characters.')
+    folder=Path(folder);folder.mkdir(parents=True,exist_ok=True)
+    path=folder/f"pasted-text-{time.strftime('%Y%m%d-%H%M%S')}-{uuid.uuid4().hex[:6]}.txt"
+    path.write_text(value,encoding='utf-8')
+    return {'path':str(path),'name':path.name,'kind':'Pasted text','size':attachment_size(path),'lines':value.count('\n')+1,'chars':len(value)}
+
+
 def backup_before_message_tree(con,data_dir):
     """Copy the whole database once, before the first message-tree migration. Returns the backup path or None."""
     if message_tree_migrated(con):return None
@@ -20554,7 +20574,7 @@ class DesktopBridge(QObject):
 
 
 
-        return json.dumps({'ok':True,'path':absolute,'name':Path(path).name,'kind':Path(path).suffix.lstrip('.').upper()})
+        return json.dumps({'ok':True,'path':absolute,'name':Path(path).name,'kind':Path(path).suffix.lstrip('.').upper(),'size':attachment_size(absolute)})
 
 
 
@@ -23292,7 +23312,7 @@ class DesktopBridge(QObject):
 
 
 
-        return json.dumps([{'path':p,'name':Path(p).name,'kind':Path(p).suffix.lstrip('.').upper()} for p in paths],ensure_ascii=False)
+        return json.dumps([{'path':p,'name':Path(p).name,'kind':Path(p).suffix.lstrip('.').upper(),'size':attachment_size(p)} for p in paths],ensure_ascii=False)
     @Slot(str,result=str)
     def attachPastedImage(self,data_url):
         """Ctrl V of a picture in the message box: saved under the app's data folder and attached like a picked file."""
@@ -23306,7 +23326,16 @@ class DesktopBridge(QObject):
             path=folder/f"pasted-{time.strftime('%Y%m%d-%H%M%S')}-{uuid.uuid4().hex[:6]}.png"
             if not image.save(str(path),'PNG'):raise OSError('The pasted picture could not be saved.')
             self.agent.grant_attachments([str(path)])
-            return json.dumps({'ok':True,'file':{'path':str(path),'name':path.name,'kind':'PNG'}},ensure_ascii=False)
+            return json.dumps({'ok':True,'file':{'path':str(path),'name':path.name,'kind':'PNG','size':attachment_size(path)}},ensure_ascii=False)
+        except Exception as exc:return json.dumps({'ok':False,'error':str(exc)})
+
+    @Slot(str,result=str)
+    def attachPastedText(self,text):
+        """A paste over 2,000 characters is attached as a "Pasted text" file the model reads like any .txt."""
+        try:
+            item=save_pasted_text(text,DATA_DIR/'attachments'/'pasted')
+            self.agent.grant_attachments([item['path']])
+            return json.dumps({'ok':True,'file':item},ensure_ascii=False)
         except Exception as exc:return json.dumps({'ok':False,'error':str(exc)})
 
 
@@ -24582,7 +24611,7 @@ class DesktopWebView(QWebEngineView):
 
 
 
-                files.append({'path':str(path),'name':path.name,'kind':path.suffix.lstrip('.').upper()})
+                files.append({'path':str(path),'name':path.name,'kind':path.suffix.lstrip('.').upper(),'size':attachment_size(path)})
 
 
 

@@ -250,6 +250,8 @@ export function createMockAdapter({
         }
       }, 30);
     },
+    // Long paste fixture: answers after a short delay so the chip shows its progress state.
+    attachPastedText: (text, cb) => setTimeout(() => reply(cb, { ok: true, file: { path: "C:/mock/pasted-text-" + Date.now() + ".txt", name: "pasted-text.txt", kind: "Pasted text", size: new Blob([String(text)]).size, lines: String(text).split("\n").length, chars: String(text).length } }), 600),
     editLastMessage: (text, cb) => reply(cb, String(text || "").trim() ? { ok: true } : { ok: false, error: "The message is empty." }),
     // Agent approval fixture (?approval): an inline card asks to write one file.
     approveAgent: (task, rid, digest, allow, cb) => { reply(cb, { ok: true }); event.emit(encode({ type: "agentStatus", chatId: current, taskId: task, state: allow ? "EXECUTING_TOOL" : "PROCESSING_RESULT", traces: [] })); },

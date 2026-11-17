@@ -317,3 +317,27 @@ export function codeFileName(lang = "") {
   if (ext === "Dockerfile" || ext === "Makefile") return ext;
   return "snippet." + (ext || (/^[a-z0-9]{1,6}$/.test(key) ? key : "txt"));
 }
+
+// Composer attachments: pastes longer than this become a "Pasted text" file.
+export const LONG_PASTE_CHARS = 2000;
+export const isLongPaste = (text) => typeof text === "string" && text.length > LONG_PASTE_CHARS;
+
+export function formatFileSize(bytes) {
+  const n = Number(bytes);
+  if (!Number.isFinite(n) || n <= 0) return "";
+  if (n < 1024) return n + " B";
+  const units = ["KB", "MB", "GB"];
+  let value = n / 1024, unit = 0;
+  while (value >= 1024 && unit < units.length - 1) { value /= 1024; unit += 1; }
+  return (value >= 10 ? Math.round(value) : Math.round(value * 10) / 10) + " " + units[unit];
+}
+
+// ↑ in an empty composer edits the most recent answered user message (or nothing).
+export function lastEditableUserIndex(messages) {
+  const list = Array.isArray(messages) ? messages : [];
+  for (let i = list.length - 2; i >= 0; i -= 1) {
+    const m = list[i];
+    if (m?.role === "user" && Number.isFinite(Number(m.sourceMessageId ?? m.id))) return i;
+  }
+  return -1;
+}
