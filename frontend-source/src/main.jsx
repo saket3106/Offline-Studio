@@ -66,7 +66,7 @@ const PRODUCT_NAME = "Offline Studio";
 import { ThemedSelect, SelectField } from "./controls.jsx";
 import {DETAIL_LEVELS,InternetSettings,useImageDetail,ResearchPanel,KnowledgeWorkspace} from "./Intelligence.jsx";
 
-import { AgentWorkspacePanel, MCPServersManagerPanel, AgentExecutionTraceView } from "./agent.jsx";
+import { AgentWorkspacePanel, MCPServersManagerPanel, AgentExecutionTraceView, AgentLiveSteps } from "./agent.jsx";
 
 import { ModelManager } from "./models.jsx";
 
@@ -6990,6 +6990,8 @@ function App() {
 
           {shownMessages.map((message, index) => <Message key={message.id} message={message} bridge={bridge} onSwitchBranch={busy ? null : switchBranch} onEdit={!busy && !voiceMode && message.role === "user" && Number.isFinite(Number(message.sourceMessageId ?? message.id)) && index < messages.length-1 ? (text) => editMessageAt(message, text) : null} onOpenLightbox={handleOpenLightbox} canRegenerate={!busy && message === messages[messages.length-1]} onRedo={!busy && !agentMode && message.role === "assistant" && message === messages[messages.length-1] ? redoLatest : null} renderClock={message === messages[messages.length-1] ? renderClock.current : null} elapsedSeconds={message.status ? elapsedSeconds : 0} onPrefillPrompt={openImagePrompt} />)}
 
+          {bridge?.approveAgent && <AgentLiveSteps bridge={bridge} chatId={chatId} request={agentRequest} />}
+
           {busy && !messages.some((m) => m.status || (m.streaming && String(m.content || "").trim())) && <div className="thinking" role="status"><i className="thinking-orb" aria-hidden="true" /><small className="shimmer-text">{replyPhase(status)}…</small>{elapsedSeconds >= 2 && <time>{formatDuration(elapsedSeconds)}</time>}</div>}
 
         </div></div></div>
@@ -7014,7 +7016,7 @@ function App() {
     </main>
     <ArtifactPane onOpen={closeInspectorForArtifact}/>
     {inspectorOpen&&<button type="button" className="inspector-dismiss" aria-label="Close workspace context" onClick={()=>setInspectorOpen(false)}/>}
-    <ContextInspector open={inspectorOpen} autonomy={agentInfo?.autonomy} onClose={()=>{setInspectorOpen(false);requestAnimationFrame(()=>document.querySelector('[title="Workspace context"]')?.focus())}} agentMode={agentMode} agentPanel={<AgentWorkspacePanel bridge={bridge} chatId={chatId} info={agentInfo} onInfo={setAgentInfo} request={agentRequest} error={agentError} onAttach={file=>setAttachment(items=>[...items.filter(item=>item.path!==file.path),file].slice(-4))} onOpenMcpManager={() => setMcpManagerOpen(true)} onDisable={() => {setAgentMode(false);setInspectorOpen(false)}}/>} attachments={attachment} messages={messages} bridge={bridge} modelHealth={modelHealth} onModels={()=>openSettings("Model Manager")} onImages={()=>openSettings("Image Generation")} liveSession={liveSession} onVoice={toggleLiveVoiceMode} onLiveControl={liveControl} activeView={activeView}/>
+    <ContextInspector open={inspectorOpen} autonomy={agentInfo?.autonomy} onClose={()=>{setInspectorOpen(false);requestAnimationFrame(()=>document.querySelector('[title="Workspace context"]')?.focus())}} agentMode={agentMode} agentPanel={<AgentWorkspacePanel inlineApprovals={!!bridge?.approveAgent} bridge={bridge} chatId={chatId} info={agentInfo} onInfo={setAgentInfo} request={agentRequest} error={agentError} onAttach={file=>setAttachment(items=>[...items.filter(item=>item.path!==file.path),file].slice(-4))} onOpenMcpManager={() => setMcpManagerOpen(true)} onDisable={() => {setAgentMode(false);setInspectorOpen(false)}}/>} attachments={attachment} messages={messages} bridge={bridge} modelHealth={modelHealth} onModels={()=>openSettings("Model Manager")} onImages={()=>openSettings("Image Generation")} liveSession={liveSession} onVoice={toggleLiveVoiceMode} onLiveControl={liveControl} activeView={activeView}/>
     <ToastHost />
     <CommandPalette open={commandOpen} onOpenChange={setCommandOpen} actions={[
       {label:"New conversation",hint:"Ctrl N",run:newChat},

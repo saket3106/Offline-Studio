@@ -245,6 +245,9 @@ export function createMockAdapter({
       }, 30);
     },
     editLastMessage: (text, cb) => reply(cb, String(text || "").trim() ? { ok: true } : { ok: false, error: "The message is empty." }),
+    // Agent approval fixture (?approval): an inline card asks to write one file.
+    approveAgent: (task, rid, digest, allow, cb) => { reply(cb, { ok: true }); event.emit(encode({ type: "agentStatus", chatId: current, taskId: task, state: allow ? "EXECUTING_TOOL" : "PROCESSING_RESULT", traces: [] })); },
+    approveAgentAlways: (task, rid, digest, cb) => { reply(cb, { ok: true }); event.emit(encode({ type: "agentStatus", chatId: current, taskId: task, state: "EXECUTING_TOOL", traces: [] })); },
     // Branching fixture: one level of versions per edited message (the real store also keeps nested ones).
     branchFromMessage: (sourceId, text, cb) => {
       const list = messages.get(current) || [];
@@ -395,5 +398,9 @@ export function createMockAdapter({
   let speechTimer = null;
   let speech = { state: "idle", messageId: "", position: 0, length: 0, progressAvailable: true, pauseAvailable: true, provider: "kokoro", engine: "Kokoro-82M · local CPU", voice: "af_heart", speed: 1, voiceOptions: [{ id: "af_heart", label: "Heart (US English)" }, { id: "bm_george", label: "George (UK English)" }] };
   function setSpeech(patch) { speech = { ...speech, ...patch }; event.emit(encode({ type: "speechPlayback", playback: speech })); }
+  if (new URLSearchParams(location.search).has("approval")) setTimeout(() => event.emit(encode({ type: "agentStatus", chatId: current, taskId: "fixture-task", state: "AWAITING_APPROVAL",
+    traces: [{ tool: "read_workspace_file", arguments: { path: "notes.md" }, ok: true }],
+    approval: { requestId: "fixture", digest: "0".repeat(64), tool: "write_workspace_file", canAlwaysAllow: true, expiresInSeconds: 90,
+      preview: { target: "notes.md", effects: "Replace one paragraph; the old file is kept as a backup.", diff: "- old line\n+ new line" } } })), 1500);
   return bridge;
 }

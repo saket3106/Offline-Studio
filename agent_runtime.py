@@ -26,7 +26,7 @@ AUTO_APPROVED_TOOLS={'apply_code_patch','edit_local_file','write_local_file','pa
 AGENT_DEFAULT_STEPS=60;AGENT_MAX_STEPS=250;AGENT_DEFAULT_SECONDS=1800;AGENT_MAX_SECONDS=4*3600
 _COMMAND_TASK=re.compile(r'\b(?:run|build|compile|test|tests|lint|command|terminal|shell|git|npm|pip|pytest|install|execute|debug|fix|repair|make|script)\b',re.I)
 _TEST_COMMAND=re.compile(r'\b(?:pytest|unittest|test|tests|jest|vitest|cargo\s+test|go\s+test|dotnet\s+test)\b',re.I)
-from agent_permissions import ApprovalBroker, GrantAuthority, canonical
+from agent_permissions import ApprovalBroker, GrantAuthority, SESSION_STANDING, canonical
 from agent_workspace import WorkspaceAccess
 
 
@@ -969,7 +969,7 @@ class AgentRuntime:
     def __init__(self,model,root,store,chat,notify,broker=None,protected=(),client_factory=MCPClientManager,
                  steps=AGENT_DEFAULT_STEPS,seconds=AGENT_DEFAULT_SECONDS,interpreter=None,autonomy=None):
         self.id=uuid.uuid4().hex;self.chat=chat;self.model=model;self.store=store;self.notify=notify
-        self.broker=broker or ApprovalBroker();self.cancel_event=threading.Event()
+        self.broker=broker or ApprovalBroker(standing=SESSION_STANDING);self.cancel_event=threading.Event()
         self.root=root;self.protected=protected;self.client_factory=client_factory;self.interpreter=interpreter
         self.max_steps=max(1,min(AGENT_MAX_STEPS,int(steps)));self.seconds=max(0.1,min(AGENT_MAX_SECONDS,float(seconds)))
         self.autonomy=(autonomy or os.environ.get('OFFLINE_GPT_AGENT_AUTONOMY') or 'risky_only').strip().casefold()

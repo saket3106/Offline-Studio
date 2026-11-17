@@ -237,3 +237,18 @@ html { background: var(--bg-canvas) !important; }
 /* Jump to latest: a small pill centred over the composer when the reader has scrolled up. */
 .scroll-to-bottom-btn.jump-latest { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px 0 10px; font-size: 13px; font-weight: 500; left: 50%; right: auto; transform: translateX(-50%); }
 .scroll-to-bottom-btn.jump-latest span { white-space: nowrap; }
+
+/* Agent step cards in the conversation: the live trace, and an approval card with Approve / Deny / Always allow. */
+.agent-live-steps { display: grid; gap: 10px; margin: 4px 0 18px; }
+.step-card { border: 1px solid var(--border-subtle); border-radius: 14px; background: var(--bg-surface-1); padding: 12px 14px; display: grid; gap: 8px; font-size: 14px; }
+.step-card-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.step-card-head strong { font-weight: 600; }
+.step-card-tool { font-family: var(--font-mono, ui-monospace, monospace); font-size: 12px; color: var(--text-secondary); background: var(--bg-surface-2); border-radius: 6px; padding: 1px 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.step-card-expiry { margin-left: auto; color: var(--text-secondary); font-size: 12px; font-variant-numeric: tabular-nums; }
+.step-card-effects { margin: 0; color: var(--text-secondary); }
+.step-card pre { margin: 0; max-height: 220px; overflow: auto; font-size: 12.5px; background: var(--bg-surface-2); border-radius: 8px; padding: 8px 10px; }
+.step-card details > summary { cursor: pointer; color: var(--text-secondary); font-size: 13px; }
+.step-card-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.step-card-actions .primary-button, .step-card-actions .secondary-button { height: 32px; padding: 0 14px; border-radius: 999px; }
+.step-card-trust { display: inline-flex; gap: 6px; align-items: center; font-size: 13px; }
+.step-card-note { margin: 0; color: var(--text-secondary); font-size: 13px; }

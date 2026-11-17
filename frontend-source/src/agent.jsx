@@ -233,7 +233,7 @@ export function AgentPermissionChoice({ info, onInfo, request, onError }) {
   </div>;
 }
 
-export function AgentWorkspacePanel({ bridge, chatId, info, onInfo, request, error, onAttach, onOpenMcpManager, onDisable }) {
+export function AgentWorkspacePanel({ bridge, chatId, info, onInfo, request, error, onAttach, onOpenMcpManager, onDisable, inlineApprovals = false }) {
   const [events, setEvents] = useState([]);
   const [approval, setApproval] = useState(null);
   const [history, setHistory] = useState([]);
@@ -379,7 +379,7 @@ export function AgentWorkspacePanel({ bridge, chatId, info, onInfo, request, err
           }}>Allow folder access</button></div>
         </Dialog.Popup></Dialog.Portal>
       </Dialog.Root>
-      <Dialog.Root open={!!approval} onOpenChange={open => { if (!open) decide(false); }}>
+      <Dialog.Root open={!!approval && !inlineApprovals} onOpenChange={open => { if (!open) decide(false); }}>
         <Dialog.Portal><Dialog.Backdrop className="dialog-overlay"/><Dialog.Popup className="agent-approval-dialog">
           <Dialog.Title>{isCommand ? "Run this command?" : isExecution ? "Run these reviewed Python tests?" : "Approve this file operation?"}</Dialog.Title>
           <Dialog.Description>{isCommand ? "The Agent wants to run this in your authorized folder with your Windows account permissions. It asked because the command is not just reading, testing or building." : isExecution ? "Review the exact code identities and execution limits. This runs with your Windows account permissions, not in a security sandbox." : "Review the exact destination and proposed content. Approval applies once to this operation only."}</Dialog.Description>
@@ -402,4 +402,77 @@ export function AgentWorkspacePanel({ bridge, chatId, info, onInfo, request, err
       </Dialog.Root>
     </section>
   );
+}
+
+// Inline in the conversation (like online assistants): the steps the Agent is taking and, when it needs you, a card
+// with Approve / Deny / Always allow. "Always allow" lasts until Offline Studio restarts and is never offered for
+// reviewed-code execution. The finished answer keeps the steps in its own trace.
+export function AgentLiveSteps({ bridge, chatId, request }) {
+  const [traces, setTraces] = useState([]);
+  const [state, setState] = useState("");
+  const [approval, setApproval] = useState(null);
+  const [deciding, setDeciding] = useState(false);
+  const [trusted, setTrusted] = useState(false);
+  const [note, setNote] = useState("");
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => {
+    setTraces([]); setState(""); setApproval(null); setNote("");
+    const onEvent = raw => {
+      let event; try { event = JSON.parse(raw); } catch { return; }
+      if (event.type !== "agentStatus" || (event.chatId && event.chatId !== chatId)) return;
+      setState(event.state || "");
+      if (Array.isArray(event.traces)) setTraces(event.traces);
+      if (event.state !== "AWAITING_APPROVAL" && !isAgentTerminal(event.state)) setNote("");
+      setApproval(event.state === "AWAITING_APPROVAL" ? { ...event.approval, taskId: event.taskId,
+        expiresAt: Date.now() + Math.max(0, Number(event.approval?.expiresInSeconds) || 0) * 1000 } : null);
+    };
+    bridge?.event?.connect(onEvent);
+    return () => bridge?.event?.disconnect(onEvent);
+  }, [bridge, chatId]);
+  useEffect(() => {
+    setTrusted(false); setNow(Date.now());
+    if (!approval?.expiresAt) return;
+    const timer = setInterval(() => setNow(Date.now()), 500);
+    return () => clearInterval(timer);
+  }, [approval?.requestId]);
+  const running = !!state && !isAgentTerminal(state);
+  if (!approval && !(running && traces.length) && !note) return null;
+  const isExecution = approval?.tool === "run_python_tests", isCommand = approval?.tool === "run_command";
+  const expired = !!approval?.expiresAt && now >= approval.expiresAt;
+  const preview = approval?.preview || {};
+  const blocked = deciding || expired || (isExecution && (!trusted || !executionPreviewValid(preview)));
+  const decide = async (allow, always = false) => {
+    if (!approval || deciding || (allow && blocked)) return;
+    setDeciding(true);
+    try {
+      const result = always ? await request("approveAgentAlways", approval.taskId, approval.requestId, approval.digest)
+        : await request("approveAgent", approval.taskId, approval.requestId, approval.digest, allow);
+      setNote(result?.ok ? (allow ? (always ? "Allowed. Steps like this run without asking until Offline Studio restarts." : "") : "Denied. The Agent was told and will continue without it.") : "This approval expired or changed. Nothing was run.");
+      setApproval(null);
+    } catch { setNote("The answer could not be delivered. The step stays blocked."); }
+    finally { setDeciding(false); }
+  };
+  const title = isCommand ? "Run this command?" : isExecution ? "Run these reviewed tests?" : "Allow this change?";
+  return <div className="agent-live-steps" aria-label="Agent steps">
+    {traces.length > 0 && <AgentExecutionTraceView traces={traces} live={running} />}
+    {approval && <div className="step-card approval-card" role="group" aria-label="Approval needed">
+      <div className="step-card-head"><ShieldCheck size={15} aria-hidden="true" /><strong>{title}</strong><span className="step-card-tool">{approval.tool}</span>
+        {approval.expiresAt && <span className="step-card-expiry" role="timer">{expired ? "Expired" : `${Math.max(0, Math.ceil((approval.expiresAt - now) / 1000))} s`}</span>}</div>
+      {preview.target && <p className="agent-workspace-path">{preview.target}</p>}
+      {preview.effects && <p className="step-card-effects">{preview.effects}</p>}
+      {isCommand ? <pre tabIndex={0} className="agent-command-preview">{preview.command}</pre>
+        : isExecution ? <>
+          <p role="alert">{preview.executionWarning || "Runs with your Windows account permissions, not in a sandbox."}</p>
+          <details><summary>Reviewed code ({preview.files?.length || 0} files)</summary><pre tabIndex={0}>{JSON.stringify(preview.files || [], null, 2)}</pre></details>
+          <label className="step-card-trust"><input type="checkbox" checked={trusted} onChange={event => setTrusted(event.target.checked)} /> I trust this reviewed code</label>
+        </>
+        : <details><summary>Show the change</summary><pre tabIndex={0}>{preview.diff ?? preview.content ?? (approval.tool === "create_workspace_directory" ? "Create an empty directory." : JSON.stringify(preview, null, 2))}</pre></details>}
+      <div className="step-card-actions">
+        <button type="button" className="primary-button" disabled={blocked} onClick={() => decide(true)}>Approve</button>
+        <button type="button" className="secondary-button" disabled={deciding} onClick={() => decide(false)}>Deny</button>
+        {approval.canAlwaysAllow !== false && !isExecution && <button type="button" className="text-action" disabled={blocked} title={isCommand ? "Run this exact command without asking until Offline Studio restarts" : "Allow this kind of step without asking until Offline Studio restarts"} onClick={() => decide(true, true)}>Always allow</button>}
+      </div>
+    </div>}
+    {note && !approval && <p className="step-card-note" role="status">{note}</p>}
+  </div>;
 }

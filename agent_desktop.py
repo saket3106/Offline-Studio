@@ -289,9 +289,9 @@ class DesktopAgentController(QObject):
         except Exception as exc:return {'ok':False,'error':str(exc)}
     def cancel(self):
         if self.worker:self.worker.cancel()
-    def approve(self,task,rid,digest,allow):
+    def approve(self,task,rid,digest,allow,always=False):
         worker=self.worker;runtime=worker.runtime if worker else None
-        return bool(runtime and runtime.id==task and runtime.broker.decide(task,rid,digest,allow))
+        return bool(runtime and runtime.id==task and runtime.broker.decide(task,rid,digest,allow,always))
     def artifacts(self):
         workspace=self.backend.store.workspace
         try:

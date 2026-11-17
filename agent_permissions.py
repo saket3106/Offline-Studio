@@ -16,22 +16,67 @@ def argument_digest(tool, arguments):
     return hashlib.sha256(canonical({'tool': tool, 'arguments': arguments}).encode()).hexdigest()
 
 
+def standing_key(tool, preview):
+    """What an "Always allow" answer covers: the tool for file operations, the exact text for a command.
+    Reviewed-code execution (a plan digest the user must trust each time) never becomes standing."""
+    preview = preview if isinstance(preview, dict) else {}
+    if tool == 'run_python_tests' or preview.get('planSha256'):
+        return None
+    if tool == 'run_command':
+        command = preview.get('command')
+        return ('command', command.strip()) if isinstance(command, str) and command.strip() else None
+    return ('tool', str(tool))
+
+
+class StandingApprovals:
+    """'Always allow' answers for this application session only (memory, never saved; cleared on restart)."""
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.keys = set()
+
+    def add(self, key):
+        if key is None:
+            return False
+        with self.lock:
+            self.keys.add(key)
+        return True
+
+    def covers(self, key):
+        with self.lock:
+            return key is not None and key in self.keys
+
+    def clear(self):
+        with self.lock:
+            self.keys.clear()
+
+    def list(self):
+        with self.lock:
+            return sorted(self.keys)
+
+
+SESSION_STANDING = StandingApprovals()
+
+
 class ApprovalBroker:
-    def __init__(self, clock=time.monotonic):
+    def __init__(self, clock=time.monotonic, standing=None):
         self.clock = clock
         self.condition = threading.Condition()
         self.pending = {}
+        self.standing = standing if standing is not None else StandingApprovals()
 
     def request(self, task, tool, arguments, preview, notify, cancel, timeout=90):
         # Freeze before presenting the request; no mutable caller-owned object survives.
         frozen = json.loads(canonical(arguments))
         digest = argument_digest(tool, frozen)
+        key = standing_key(tool, preview)
+        if self.standing.covers(key) and not cancel.is_set():
+            return frozen
         rid = secrets.token_hex(16)
         deadline = self.clock() + min(90, max(0.01, timeout))
         with self.condition:
-            self.pending[rid] = {'task': task, 'digest': digest, 'decision': None, 'deadline': deadline}
+            self.pending[rid] = {'task': task, 'digest': digest, 'decision': None, 'deadline': deadline, 'key': key}
         try:
-            notify({'requestId': rid, 'digest': digest, 'tool': tool,
+            notify({'requestId': rid, 'digest': digest, 'tool': tool, 'canAlwaysAllow': key is not None,
                     'arguments': frozen, 'preview': preview, 'expiresInSeconds': max(0, deadline-self.clock())})
             with self.condition:
                 while not cancel.is_set() and self.clock() < deadline:
@@ -46,12 +91,14 @@ class ApprovalBroker:
             with self.condition:
                 self.pending.pop(rid, None)
 
-    def decide(self, task, rid, digest, allow):
-        if type(allow) is not bool:
+    def decide(self, task, rid, digest, allow, always=False):
+        if type(allow) is not bool or type(always) is not bool:
             return False
         with self.condition:
             entry = self.pending.get(rid)
             if not entry or entry['task'] != task or entry['digest'] != digest or entry['decision'] is not None or self.clock() >= entry['deadline']:
+                return False
+            if always and (not allow or not self.standing.add(entry.get('key'))):
                 return False
             entry['decision'] = allow
             self.condition.notify_all()

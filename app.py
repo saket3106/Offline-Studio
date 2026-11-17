@@ -20596,6 +20596,12 @@ class DesktopBridge(QObject):
 
     def approveAgent(self,task,rid,digest,allow):return json.dumps({'ok':self.agent.approve(task,rid,digest,allow)})
 
+    @Slot(str,str,str,result=str)
+    def approveAgentAlways(self,task,rid,digest):
+        # "Always allow": this step runs, and the same tool (or the same exact command) runs without asking until
+        # Offline Studio restarts. Reviewed-code execution always asks.
+        return json.dumps({'ok':self.agent.approve(task,rid,digest,True,True)})
+
 
 
     @Slot(result=str)
