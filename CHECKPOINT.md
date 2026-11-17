@@ -10,8 +10,9 @@ time; chat must resolve follow-ups and give very detailed, accurate, cited answe
 Documentation/OfflineStudioAudit/FINAL_STATUS_REPORT_2026-11-15.md.
 
 ## STATE 2026-11-17 (work complete for this request)
-Installed: Route-20261117b (exe 62cfd2c1…, backup pre-Route-20261117b, 920 chats, db ok). Rollback: install --name
-Route-20261117a. Next build: prepare --prior Route-20261117b --name Route-20261118a. Suite 2163 OK (9 skipped);
+Installed: Route-20261117c (exe 676f88fb…, backup pre-Route-20261117c, 927 chats, db ok). Rollback: install --name
+Route-20261117b. Next build: prepare --prior Route-20261117c --name Route-20261118a. 8be9522 (in 17c): workspace UI pass
+(field focus on border, sentence-case labels, Library segmented switch; VERIFIED-REAL via CDP computed styles). Suite 2163 OK (9 skipped);
 frontend node tests 55 + vitest 62 pass.
 Commits this request: e8e076a PDF replacement fits every time; 8e1f8a6 follow-ups keep subject / web carry-over / long
 answers; 4b6c8b0 branding Offline GPT -> Offline Studio; f64f699 edit-request wording never becomes the new text;
@@ -27,8 +28,7 @@ simple facts stay short. UI: elevate.css loaded, composer textarea outline none 
 VERIFIED-MOCK only (visual).
 OPEN (not fixed): local model facts can be wrong without web (Fairphone 5 year); product outlook still opens with
 "No, ... not launched"; web comparison left Pixel 9a cells "not specified" when pages lacked figures; eslint
-react-hooks rule missing in assistantCards.jsx (config, pre-existing); settings/other screens got no redesign in
-this pass.
+react-hooks rule missing in assistantCards.jsx (config, pre-existing); Projects and Knowledge layouts unchanged (reviewed, consistent).
 
 ## NEXT STEP (exact, executable)
 None owed. If continuing the UI redesign: frontend-source/src/elevate.css is the last layer (after theme.css); run
