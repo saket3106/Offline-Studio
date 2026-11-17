@@ -1,0 +1,240 @@
+// App shell pieces (parity pass 2026-11-18): icon rail, profile menu, runtime status chip, home quick actions,
+// sidebar Projects section and the composer tool menu. Behaviour follows common desktop chat apps; every label,
+// icon choice and style here is Offline Studio's own (lucide icons, monochrome tokens).
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import { Menu as ActionMenu } from "@base-ui/react/menu";
+import { Popover } from "@base-ui/react/popover";
+import {
+  BookOpen, Bot, Check, ChevronRight, CircleUserRound, Cpu, FolderOpen, Globe, House, ImagePlus, Images,
+  Info, Keyboard, Library, MessageCircleDashed, Moon, Paperclip, PanelLeftOpen, PowerOff, Search, Server,
+  Settings2, ShieldCheck, Sun, Volume2, WandSparkles, X, Activity, Gauge,
+} from "lucide-react";
+import { measuredGiB } from "./presentation.js";
+import { formatModelName } from "./uiLogic.js";
+
+/* ---------- Icon rail ---------------------------------------------------------------------------------------- */
+
+export const RAIL_DESTINATIONS = [
+  { view: "chat", label: "Home", hint: "New chat · Ctrl N", Icon: House },
+  { view: "studio", label: "Images", hint: "Create and edit images", Icon: Images },
+  { view: "library", label: "Library", hint: "Your images and documents", Icon: Library },
+  { view: "projects", label: "Projects", hint: "Chats grouped by project", Icon: FolderOpen },
+  { view: "knowledge", label: "Knowledge", hint: "Files, research and memory", Icon: BookOpen },
+  { view: "assistant", label: "Assistant", hint: "Control this PC", Icon: Bot },
+];
+
+export function Rail({ activeView, onNavigate, onHome, sidebarOpen, onExpandSidebar, profile }) {
+  const current = activeView === "documents" ? "library" : activeView;
+  return <nav className="app-rail side-primary" aria-label="Primary destinations">
+    <div className="rail-top">
+      {!sidebarOpen && <button type="button" className="rail-button rail-expand" title="Open sidebar · Ctrl B" aria-label="Open sidebar" onClick={onExpandSidebar}><PanelLeftOpen size={18} /></button>}
+      {RAIL_DESTINATIONS.map(({ view, label, hint, Icon }) => (
+        <button key={view} type="button" className={"rail-button nav-item" + (current === view ? " selected" : "")} aria-current={current === view ? "page" : undefined}
+          title={label} aria-label={label} data-hint={hint} onClick={() => (view === "chat" ? onHome() : onNavigate(view))}>
+          <Icon size={19} strokeWidth={1.8} />
+          <span className="rail-tip" aria-hidden="true">{label}</span>
+        </button>
+      ))}
+    </div>
+    <div className="rail-bottom">{profile}</div>
+  </nav>;
+}
+
+/* ---------- Profile menu ------------------------------------------------------------------------------------- */
+
+export function ProfileMenu({ theme, onTheme, onSettings, onModels, onShortcuts, onAbout, onMcp, onRuntime, onAgentDesk, agentAvailable }) {
+  const dark = theme !== "light";
+  return <ActionMenu.Root>
+    <ActionMenu.Trigger className="rail-button rail-profile sidebar-settings-btn" title="Profile and settings" aria-label="Profile and settings"><CircleUserRound size={20} strokeWidth={1.7} /></ActionMenu.Trigger>
+    <ActionMenu.Portal><ActionMenu.Positioner side="right" align="end" sideOffset={10} collisionPadding={10} className="action-menu-positioner"><ActionMenu.Popup className="action-menu-popup profile-menu" aria-label="Profile and settings">
+      <div className="profile-menu-head" aria-hidden="true"><span className="profile-menu-avatar"><CircleUserRound size={18} /></span><span><strong>This computer</strong><small>Offline · private</small></span></div>
+      <ActionMenu.Separator className="action-menu-separator" />
+      <ActionMenu.Item onClick={onSettings}><Settings2 size={15} />Settings<span className="menu-hint">Ctrl ,</span></ActionMenu.Item>
+      <ActionMenu.Item onClick={onModels}><Cpu size={15} />Models</ActionMenu.Item>
+      <ActionMenu.Item onClick={() => onTheme(dark ? "light" : "dark")} title={dark ? "Switch to light theme" : "Switch to dark theme"}>{dark ? <Sun size={15} /> : <Moon size={15} />}{dark ? "Paper theme" : "Black theme"}</ActionMenu.Item>
+      <ActionMenu.Separator className="action-menu-separator" />
+      {agentAvailable && <ActionMenu.Item onClick={onAgentDesk}><ShieldCheck size={15} />Agent desk</ActionMenu.Item>}
+      <ActionMenu.Item onClick={onMcp}><Server size={15} />Local tools (MCP)</ActionMenu.Item>
+      <ActionMenu.Item onClick={onRuntime}><Activity size={15} />Runtime status</ActionMenu.Item>
+      <ActionMenu.Separator className="action-menu-separator" />
+      <ActionMenu.Item onClick={onShortcuts}><Keyboard size={15} />Keyboard shortcuts<span className="menu-hint">Ctrl /</span></ActionMenu.Item>
+      <ActionMenu.Item onClick={onAbout}><Info size={15} />About Offline Studio</ActionMenu.Item>
+    </ActionMenu.Popup></ActionMenu.Positioner></ActionMenu.Portal>
+  </ActionMenu.Root>;
+}
+
+/* ---------- Runtime status chip ------------------------------------------------------------------------------ */
+
+/** One quiet chip in place of the row of read-outs: "Ready" or the live status; details live in its popover. */
+export function StatusChip({ modelHealth = {}, busy, status, elapsedSeconds, messages = [], voiceMode, onRuntime, onUnload }) {
+  const [note, setNote] = useState(""), [ejecting, setEjecting] = useState(false);
+  const ram = measuredGiB(modelHealth.freeRamBytes), gpu = measuredGiB(modelHealth.freeGpuBytes);
+  const loaded = modelHealth.runtimeLoaded ?? modelHealth.loaded;
+  const latest = [...messages].reverse().find(m => m.role === "assistant" && m.metrics);
+  const speed = Number(latest?.metrics?.tokens_per_second);
+  const used = Number(latest?.metrics?.prompt_tokens || 0) + Number(latest?.metrics?.generated_tokens || 0);
+  const ctx = Number(modelHealth.effectiveContext || modelHealth.context || 0);
+  const share = ctx > 0 && used > 0 ? Math.min(1, used / ctx) : null;
+  const model = formatModelName(modelHealth.runtimeModelName || modelHealth.modelName).name;
+  useEffect(() => { if (!note) return; const id = setTimeout(() => setNote(""), 4000); return () => clearTimeout(id); }, [note]);
+  const label = busy ? (status || "Working…") : note || (loaded ? "Ready" : "Idle");
+  const eject = async () => { setEjecting(true); try { await onUnload?.(); setNote("Models unloaded"); } catch (e) { setNote(String(e?.message || e)); } finally { setEjecting(false); } };
+  return <Popover.Root>
+    <Popover.Trigger className={"status-chip" + (busy ? " is-busy" : "") + (share !== null && share > .85 ? " is-high" : "")} aria-label={`Local runtime: ${label}`} title="Local runtime">
+      <span className={"status-chip-dot" + (loaded ? " is-loaded" : "")} aria-hidden="true" />
+      <span className="status-chip-text" role="status">{label}</span>
+      {busy && Number.isFinite(elapsedSeconds) && elapsedSeconds > 0 && <span className="status-chip-time">{elapsedSeconds}s</span>}
+    </Popover.Trigger>
+    <Popover.Portal><Popover.Positioner side="bottom" align="end" sideOffset={8} collisionPadding={10} className="action-menu-positioner"><Popover.Popup className="status-popover" aria-label="Local runtime">
+      <div className="status-popover-head"><strong>{model || "No model selected"}</strong><span>{loaded ? "Loaded on this computer" : "Not loaded"}</span></div>
+      <dl className="status-popover-grid">
+        <div><dt>Speed</dt><dd>{Number.isFinite(speed) && speed > 0 ? `${speed.toFixed(1)} tok/s` : "—"}</dd></div>
+        <div><dt>Context used</dt><dd>{share !== null ? `${Math.round(share * 100)}%` : "—"}</dd></div>
+        <div><dt>Free RAM</dt><dd>{ram || "—"}</dd></div>
+        <div><dt>Free VRAM</dt><dd>{gpu || "—"}</dd></div>
+      </dl>
+      <p className="status-popover-note"><ShieldCheck size={13} />Everything runs on this computer.</p>
+      <div className="status-popover-actions">
+        <button type="button" onClick={onRuntime}><Gauge size={14} />Runtime status</button>
+        {loaded && <button type="button" onClick={eject} disabled={ejecting || busy || voiceMode} title={busy ? "Stop the answer before unloading" : "Unload models and free memory"}><PowerOff size={14} />Unload</button>}
+      </div>
+    </Popover.Popup></Popover.Positioner></Popover.Portal>
+  </Popover.Root>;
+}
+
+/* ---------- Home quick actions ------------------------------------------------------------------------------- */
+
+export const QUICK_ACTIONS = [
+  { id: "image", label: "Create an image", Icon: ImagePlus },
+  { id: "write", label: "Help me write", Icon: WandSparkles },
+  { id: "web", label: "Look something up", Icon: Globe },
+];
+
+export function requestComposerTool(tool, text = "") {
+  window.dispatchEvent(new CustomEvent("studio:composer-tool", { detail: { tool, text } }));
+}
+
+export function QuickActions() {
+  return <div className="home-quick-actions" role="group" aria-label="Quick actions">
+    {QUICK_ACTIONS.map(({ id, label, Icon }) => <button key={id} type="button" className="home-quick-action"
+      onClick={() => id === "write" ? requestComposerTool(null, "Help me write ") : requestComposerTool(id)}>
+      <Icon size={16} strokeWidth={1.8} /><span>{label}</span></button>)}
+  </div>;
+}
+
+/* ---------- Composer tools --------------------------------------------------------------------------------- */
+
+export const COMPOSER_TOOLS = {
+  web: { label: "Web search", Icon: Globe, placeholder: "Search the web…" },
+  image: { label: "Create image", Icon: ImagePlus, placeholder: "Describe an image…" },
+};
+
+/** Text the backend routes on: the web prefix the chat route already honours, and an image request. */
+export function applyComposerTool(tool, value) {
+  const text = String(value || "").trim();
+  if (!text) return text;
+  if (tool === "web") return /^search\s+the\s+web\b/i.test(text) ? text : "Search the web: " + text;
+  if (tool === "image") return /^(?:create|generate|draw|make|paint|render|design)\b.*\b(?:image|picture|photo|illustration|drawing|logo|poster|wallpaper|art)\b/i.test(text) ? text : "Create an image of " + text.replace(/^(?:an?\s+image\s+of\s+)/i, "");
+  return text;
+}
+
+export function ToolChip({ tool, onRemove }) {
+  const spec = COMPOSER_TOOLS[tool];
+  if (!spec) return null;
+  const { Icon, label } = spec;
+  return <span className="composer-tool-chip" data-tool={tool}><Icon size={14} strokeWidth={2} aria-hidden="true" /><span>{label}</span>
+    <button type="button" className="composer-tool-chip-x" aria-label={`Remove ${label}`} title={`Remove ${label}`} onClick={onRemove}><X size={12} /></button></span>;
+}
+
+/** The + menu: a filterable list of things to add or do. Items with `checked` are toggles. */
+export function PlusMenuList({ items, onClose }) {
+  const [query, setQuery] = useState("");
+  const shown = useMemo(() => { const q = query.trim().toLowerCase(); return q ? items.filter(i => (i.label + " " + (i.description || "")).toLowerCase().includes(q)) : items; }, [items, query]);
+  const field = useRef(null);
+  useEffect(() => { const id = requestAnimationFrame(() => field.current?.focus()); return () => cancelAnimationFrame(id); }, []);
+  const move = (event) => {
+    if (event.key === "Escape") { event.preventDefault(); onClose(); return; }
+    if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
+    event.preventDefault();
+    const nodes = [...event.currentTarget.querySelectorAll('[role="menuitem"],[role="menuitemcheckbox"]')];
+    if (!nodes.length) return;
+    const current = nodes.indexOf(document.activeElement);
+    const index = event.key === "Home" ? 0 : event.key === "End" ? nodes.length - 1 : current < 0 ? (event.key === "ArrowUp" ? nodes.length - 1 : 0) : (current + (event.key === "ArrowUp" ? -1 : 1) + nodes.length) % nodes.length;
+    nodes[index]?.focus();
+  };
+  return <div className="plus-menu" onKeyDown={move}>
+    <label className="plus-menu-search"><Search size={14} aria-hidden="true" /><input ref={field} value={query} onChange={e => setQuery(e.target.value)} placeholder="Search tools" aria-label="Search tools"
+      onKeyDown={e => { if (e.key === "Enter" && shown[0]) { e.preventDefault(); shown[0].run(); } }} /></label>
+    {shown.map(item => <button key={item.id} type="button" role={item.checked === undefined ? "menuitem" : "menuitemcheckbox"} aria-checked={item.checked === undefined ? undefined : !!item.checked}
+      className="plus-menu-item" disabled={item.disabled} onClick={item.run}>
+      <item.Icon size={16} strokeWidth={1.8} aria-hidden="true" />
+      <span className="plus-menu-label">{item.label}</span>
+      {item.description && <span className="plus-menu-desc">{item.description}</span>}
+      {item.checked && <Check size={15} className="plus-menu-tick" aria-hidden="true" />}
+    </button>)}
+    {!shown.length && <p className="plus-menu-empty">No tool matches “{query}”.</p>}
+  </div>;
+}
+
+export const PLUS_ICONS = { Paperclip, ImagePlus, Globe, FolderOpen, WandSparkles, Volume2, BookOpen };
+
+/* ---------- Effort --------------------------------------------------------------------------------------------- */
+
+export const EFFORT_LEVELS = [
+  ["auto", "Auto", "Chooses per question"],
+  ["quick", "Quick", "Shortest thinking"],
+  ["standard", "Standard", "Balanced"],
+  ["deep", "Deep", "Thinks longer; slower"],
+];
+
+export function EffortMenu({ value, onChange, disabled }) {
+  const current = EFFORT_LEVELS.find(([id]) => id === value) || EFFORT_LEVELS[0];
+  return <ActionMenu.Root>
+    <ActionMenu.Trigger className="effort-chip" disabled={disabled} title="Thinking effort · Ctrl Shift E" aria-label={`Thinking effort: ${current[1]}`}><span>{current[1]}</span><ChevronRight size={12} className="effort-chip-caret" aria-hidden="true" /></ActionMenu.Trigger>
+    <ActionMenu.Portal><ActionMenu.Positioner side="top" align="end" sideOffset={8} collisionPadding={10} className="action-menu-positioner"><ActionMenu.Popup className="action-menu-popup effort-menu" aria-label="Thinking effort">
+      <div className="effort-menu-head">Thinking effort</div>
+      {EFFORT_LEVELS.map(([id, label, note]) => <ActionMenu.Item key={id} onClick={() => onChange(id)} className={id === current[0] ? "is-current" : ""}>
+        <span className="effort-menu-label">{label}<small>{note}</small></span>{id === current[0] && <Check size={15} aria-hidden="true" />}
+      </ActionMenu.Item>)}
+      <p className="effort-menu-note">Used by models that support it (Qwen 3, GPT-OSS). Others answer as usual.</p>
+    </ActionMenu.Popup></ActionMenu.Positioner></ActionMenu.Portal>
+  </ActionMenu.Root>;
+}
+
+/* ---------- Sidebar Projects section ----------------------------------------------------------------------------- */
+
+export function ProjectsSection({ projects = [], chats = [], activeChat, onOpenProject, onOpenChat, onAllProjects }) {
+  const [open, setOpen] = useState(() => { try { return localStorage.getItem("offlinegpt-ui-sidebarProjects") !== "false"; } catch { return true; } });
+  useEffect(() => { try { localStorage.setItem("offlinegpt-ui-sidebarProjects", String(open)); } catch { /* storage unavailable */ } }, [open]);
+  if (!projects.length) return null;
+  const byProject = new Map();
+  for (const chat of chats) if (chat.projectId) { const list = byProject.get(chat.projectId) || []; list.push(chat); byProject.set(chat.projectId, list); }
+  return <section className="sidebar-projects" aria-label="Projects">
+    <button type="button" className="sidebar-section-head" aria-expanded={open} onClick={() => setOpen(v => !v)}><span>Projects</span><ChevronRight size={13} className="sidebar-section-caret" aria-hidden="true" /></button>
+    {open && <div className="sidebar-project-list">
+      {projects.slice(0, 6).map(project => <div key={project.id} className="sidebar-project">
+        <button type="button" className="sidebar-project-row" onClick={() => onOpenProject(project.id)} title={project.name}><FolderOpen size={15} aria-hidden="true" /><span className="truncate">{project.name}</span></button>
+        {(byProject.get(project.id) || []).slice(0, 3).map(chat => <button key={chat.id} type="button" className={"sidebar-project-chat" + (chat.id === activeChat ? " active" : "")} onClick={() => onOpenChat(chat.id)} title={chat.title || "New chat"}><span className="truncate">{chat.title || "New chat"}</span></button>)}
+      </div>)}
+      {projects.length > 6 && <button type="button" className="sidebar-project-more" onClick={onAllProjects}>All projects</button>}
+    </div>}
+  </section>;
+}
+
+/* ---------- Response feedback (stored on this computer only) ---------------------------------------------------- */
+
+const FEEDBACK_KEY = "offlinegpt-ui-responseFeedback";
+export function readFeedback(id) {
+  try { return (JSON.parse(localStorage.getItem(FEEDBACK_KEY) || "{}") || {})[String(id)] || ""; } catch { return ""; }
+}
+export function writeFeedback(id, value) {
+  try {
+    const all = JSON.parse(localStorage.getItem(FEEDBACK_KEY) || "{}") || {};
+    if (value) all[String(id)] = value; else delete all[String(id)];
+    const keys = Object.keys(all);
+    for (const old of keys.slice(0, Math.max(0, keys.length - 2000))) delete all[old];
+    localStorage.setItem(FEEDBACK_KEY, JSON.stringify(all));
+  } catch { /* storage unavailable: feedback simply is not kept */ }
+}
+
+export { MessageCircleDashed };

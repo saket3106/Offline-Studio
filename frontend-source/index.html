@@ -5,6 +5,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="color-scheme" content="dark light" />
     <title>Offline Studio</title>
+    <!-- Paint the saved theme before any script loads, so the window never flashes white (Paper) or black (Black). -->
+    <script>(function(){var d=document.documentElement,m=null,t="dark";try{m=JSON.parse(localStorage.getItem("offlinegpt-ui-themeMode"));}catch(e){}if(m==="light"||m==="dark")t=m;else if(m==="auto"||m==="system")t=matchMedia("(prefers-color-scheme: light)").matches?"light":"dark";else{try{t=localStorage.getItem("offline-gpt-theme")==="light"?"light":"dark";}catch(e){}}d.dataset.theme=t;d.style.background=t==="light"?"#FBFAF7":"#000000";})();</script>
     <script src="qrc:///qtwebchannel/qwebchannel.js"></script>
   </head>
   <body>

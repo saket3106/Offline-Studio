@@ -18,6 +18,6 @@ test('Premium dark and light palettes use explicit offline-friendly tokens',()=>
 test('Premium layouts retain the existing live Qt and React handlers',()=>{
   for (const selector of ['.chat-greeting','.composer-shell','.sidebar','.context-inspector','.model-manager-item','.creation-workspace','.library-card','.settings-dialog','.runtime-statusbar'])
     assert.ok(css.includes(selector),`missing design target ${selector}`);
-  for (const handler of ['<ModelSelector','<Composer','<ContextInspector','<HeaderTelemetry'])
+  for (const handler of ['<ModelSelector','<Composer','<ContextInspector','<StatusChip'])
     assert.ok(app.includes(handler),`missing live UI component ${handler}`);
 });

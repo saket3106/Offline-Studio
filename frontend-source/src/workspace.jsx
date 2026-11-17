@@ -183,9 +183,10 @@ export function MemoryControls({bridge,onSource}) {
 }
 function EpisodeEditor({episode,run,onHidden}){const [text,setText]=useState(episode.summary),[saved,setSaved]=useState(false);return <article className="model-placement-note"><small>{episode.id} · {episode.corrected?'user-corrected':'extractive'}</small><textarea aria-label="Episodic summary" value={text} onChange={e=>setText(e.target.value)}/><div className="workspace-toolbar"><button onClick={async()=>{const r=await run('memoryCorrect',{id:episode.id,summary:text});if(r)setSaved(true)}}>{saved?'Correction saved':'Save correction'}</button><button onClick={async()=>{if(window.confirm('Hide this derived summary? Its source conversation stays intact.')){const r=await run('memoryCorrect',{id:episode.id,hide:true});if(r)onHidden()}}}>Hide summary</button></div></article>}
 
-export function ProjectWorkspace({bridge, chatId, onSelectChat}) {
+export function ProjectWorkspace({bridge, chatId, onSelectChat, requestedProject = ''}) {
   const [projects, setProjects] = useState([]);
-  const [selected, setSelected] = useState('');
+  const [selected, setSelected] = useState(requestedProject || '');
+  useEffect(() => { if (requestedProject) setSelected(requestedProject); }, [requestedProject]);
   const [details, setDetails] = useState(null);
   const [name, setName] = useState('');
   const [instructions, setInstructions] = useState('');

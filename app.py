@@ -1341,6 +1341,40 @@ class Store:
             self.cleanup_empty_trash()
         except Exception:
             pass
+        try:
+            # Temporary chats never outlive the session that made them (also after a crash).
+            self.discard_temporary()
+        except Exception as exc:
+            logger.warning(f"Temporary chat cleanup error: {exc}")
+
+    def temporary_ids(self):
+        with self.lock:row=self.con.execute("SELECT value FROM intelligence_meta WHERE key='temporary_chats'").fetchone()
+        try:return [str(i) for i in json.loads(row[0])] if row else []
+        except (ValueError,TypeError):return []
+
+    def _save_temporary(self,ids):
+        with self.lock,self.con:self.con.execute("INSERT OR REPLACE INTO intelligence_meta VALUES('temporary_chats',?)",(json.dumps(list(dict.fromkeys(ids))[-64:]),))
+
+    def mark_temporary(self,cid):
+        """A temporary chat is hidden from history and kept out of memory recall from its first message."""
+        cid=str(cid or '')
+        if not cid:return False
+        with self.lock:exists=self.con.execute('SELECT 1 FROM chats WHERE id=?',(cid,)).fetchone()
+        if not exists:return False
+        self._save_temporary(self.temporary_ids()+[cid])
+        self.recall.exclude(cid,True)
+        return True
+
+    def discard_temporary(self,cid=None):
+        """Delete one temporary chat (or all of them) permanently, with its messages and memory rows."""
+        ids=self.temporary_ids();targets=[i for i in ids if cid is None or i==str(cid)]
+        for i in targets:
+            self.delete_chat(i)
+            with self.lock,self.con:
+                for table in ('history_entries','history_episodes'):self.con.execute(f'DELETE FROM {table} WHERE chat_id=?',(i,))
+                self.con.execute('DELETE FROM history_exclusions WHERE chat_id=?',(i,));self.con.execute('DELETE FROM history_dirty WHERE chat_id=?',(i,))
+        self._save_temporary([i for i in ids if i not in targets])
+        return len(targets)
 
 
 
@@ -22257,9 +22291,44 @@ class DesktopBridge(QObject):
 
         pins=set(json.loads(row[0]) if row else [])
 
+        hidden=set(self.backend.store.temporary_ids())
 
+        try:
+            with self.backend.store.lock:projects=dict(self.backend.store.con.execute('SELECT chat_id,project_id FROM assistant_project_chats').fetchall())
+        except sqlite3.DatabaseError:projects={}
 
-        return json.dumps([{'id':cid,'title':title,'updated':updated,'pinned':cid in pins,'model':model or ''} for cid,title,updated,model in rows],ensure_ascii=False)
+        return json.dumps([{'id':cid,'title':title,'updated':updated,'pinned':cid in pins,'model':model or '','projectId':projects.get(cid,'')} for cid,title,updated,model in rows if cid not in hidden],ensure_ascii=False)
+
+    @Slot(str,result=str)
+    def markTemporaryChat(self,cid):
+        """Temporary chat: hidden from history and memory from the first message; deleted when left."""
+        try:
+            ok=self.backend.store.mark_temporary(cid)
+            self.backend.refresh_history()
+            return json.dumps({'ok':bool(ok)} if ok else {'ok':False,'error':'Conversation no longer exists.'})
+        except Exception as exc:return json.dumps({'ok':False,'error':str(exc)})
+
+    @Slot(str,result=str)
+    def setReasoningMode(self,mode):
+        """Composer effort menu: saves only reasoning_mode; the next answer uses it (no model reload)."""
+        try:
+            mode=str(mode or '').strip().lower()
+            if mode not in ('auto','quick','standard','deep'):raise ValueError('Unknown effort level.')
+            config=load_config();config['reasoning_mode']=mode;save_config(config)
+            if load_config().get('reasoning_mode')!=mode:raise ValueError('The effort level was not saved.')
+            return json.dumps({'ok':True,'mode':mode})
+        except Exception as exc:return json.dumps({'ok':False,'error':str(exc)})
+
+    @Slot(str,result=str)
+    def discardTemporaryChat(self,cid):
+        try:
+            if cid and cid==getattr(self.backend,'current','') and self.backend.busy:raise ValueError('Stop the current answer before leaving a temporary chat.')
+            count=self.backend.store.discard_temporary(cid or None)
+            if cid and getattr(self.backend,'current','')==cid:
+                self.backend.current='';self.backend.clear_messages();self.backend.attachment=''
+            self.backend.refresh_history()
+            return json.dumps({'ok':True,'count':count})
+        except Exception as exc:return json.dumps({'ok':False,'error':str(exc)})
 
 
 
@@ -23070,6 +23139,21 @@ class DesktopBridge(QObject):
 
 
         return json.dumps([{'path':p,'name':Path(p).name,'kind':Path(p).suffix.lstrip('.').upper()} for p in paths],ensure_ascii=False)
+    @Slot(str,result=str)
+    def attachPastedImage(self,data_url):
+        """Ctrl V of a picture in the message box: saved under the app's data folder and attached like a picked file."""
+        try:
+            match=re.fullmatch(r'data:image/(png|jpeg|webp|bmp);base64,([A-Za-z0-9+/=\s]+)',str(data_url or ''),re.S)
+            if not match:raise ValueError('Only PNG, JPEG, WebP or BMP pictures can be pasted.')
+            if len(match.group(2))>36_000_000:raise ValueError('The pasted picture is larger than 25 MB.')
+            image=QImage.fromData(base64.b64decode(match.group(2)))
+            if image.isNull():raise ValueError('The pasted data is not a readable picture.')
+            folder=DATA_DIR/'attachments'/'pasted';folder.mkdir(parents=True,exist_ok=True)
+            path=folder/f"pasted-{time.strftime('%Y%m%d-%H%M%S')}-{uuid.uuid4().hex[:6]}.png"
+            if not image.save(str(path),'PNG'):raise OSError('The pasted picture could not be saved.')
+            self.agent.grant_attachments([str(path)])
+            return json.dumps({'ok':True,'file':{'path':str(path),'name':path.name,'kind':'PNG'}},ensure_ascii=False)
+        except Exception as exc:return json.dumps({'ok':False,'error':str(exc)})
 
 
 
@@ -24372,6 +24456,9 @@ class DesktopWindow(QMainWindow):
 
 
         self.view=DesktopWebView(DesktopBridge(backend,self),self);self.bridge=self.view.bridge;backend.frontend_bridge=self.bridge;self.setCentralWidget(self.view)
+        # No white flash: the page paints the saved theme's canvas before the UI script runs.
+        try:self.view.page().setBackgroundColor(QColor('#FBFAF7' if load_config().get('theme')=='light' else '#000000'))
+        except Exception:logger.debug('Page background not set',exc_info=True)
 
 
 

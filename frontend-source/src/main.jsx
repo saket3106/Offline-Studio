@@ -57,6 +57,9 @@ import {createSpeechOutput} from "./speechOutput.js";
 import {AssistantCards,mergeAssistantCard,EmailSetup,TaskTray} from "./assistantCards.jsx";
 import {AssistantWorkspace,RunCard,mergeRun} from "./assistantWorkspace.jsx";
 import {ChatBulkBar,ChatRenameInput} from "./sidebarControls.jsx";
+import {Rail,ProfileMenu,StatusChip,QuickActions,ToolChip,COMPOSER_TOOLS,applyComposerTool,PlusMenuList,PLUS_ICONS,EffortMenu,ProjectsSection,readFeedback,writeFeedback,MessageCircleDashed} from "./shell.jsx";
+import {ThumbsUp,ThumbsDown} from "lucide-react";
+import "./parity.css";
 
 const PRODUCT_NAME = "Offline Studio";
 
@@ -3213,6 +3216,10 @@ const Message = React.memo(function Message({ message: sourceMessage, bridge, vo
 
   const [userCopied, setUserCopied] = useState(false);
   const [userExpanded, setUserExpanded] = useState(false);
+  // Good / bad marks stay on this computer (no telemetry); they show which answers were useful.
+  const feedbackId = String(sourceMessage?.sourceMessageId ?? sourceMessage?.id ?? "");
+  const [feedback, setFeedback] = useState(() => feedbackId ? readFeedback(feedbackId) : "");
+  const rate = (value) => { const next = feedback === value ? "" : value; setFeedback(next); if (feedbackId) writeFeedback(feedbackId, next); if (next) showToast(next === "up" ? "Thanks — marked as a good response." : "Marked as a bad response. Try Regenerate or Search web."); };
 
   const [exportingPdf, setExportingPdf] = useState(false);
 
@@ -3478,14 +3485,17 @@ const Message = React.memo(function Message({ message: sourceMessage, bridge, vo
 
         </button>
 
+        <button type="button" className={"feedback-button"+(feedback==="up"?" is-on":"")} title={feedback==="up"?"Marked as a good response":"Good response"} aria-label="Good response" aria-pressed={feedback==="up"} onClick={()=>rate("up")}><ThumbsUp size={14}/></button>
+        <button type="button" className={"feedback-button"+(feedback==="down"?" is-on":"")} title={feedback==="down"?"Marked as a bad response":"Bad response"} aria-label="Bad response" aria-pressed={feedback==="down"} onClick={()=>rate("down")}><ThumbsDown size={14}/></button>
+
         {sourceMessage.sourceMessageId!=null&&<button type="button" title={bookmarked?'Remove bookmark':'Bookmark response'} aria-label={bookmarked?'Remove bookmark':'Bookmark response'} aria-pressed={bookmarked} onClick={async()=>{const result=parse(await call(bridge,'bookmarkMessage',String(sourceMessage.sourceMessageId),!bookmarked),{});if(result.ok){setBookmarked(result.bookmarked);setBookmarkError('');}else setBookmarkError(result.error||'Bookmark could not be saved.');}}><Bookmark size={14}/></button>}
 
         {bookmarkError&&<span role="alert">{bookmarkError}</span>}
 
         {canRegenerate && <button type="button" title="Regenerate latest response" aria-label="Regenerate latest response" onClick={() => {setResponseVersion(-1);bridge?.retryLastMessage?.();}}><RotateCcw size={14}/></button>}
         {onRedo && (searchedWeb(message.intelligence || message.metrics?.intelligence)
-          ? <button type="button" className="redo-route" title="Answer again from what the model knows, without the web" aria-label="Redo without web" onClick={() => onRedo(false)}><WifiOff size={14}/></button>
-          : <button type="button" className="redo-route" title="Search the web for this and answer with sources" aria-label="Search the web for this" onClick={() => onRedo(true)}><Globe size={14}/></button>)}
+          ? <button type="button" className="redo-route" title="Answer again from what the model knows, without the web" aria-label="Redo without web" onClick={() => onRedo(false)}><WifiOff size={14}/><span className="redo-route-label">Without web</span></button>
+          : <button type="button" className="redo-route" title="Search the web for this and answer with sources" aria-label="Search the web for this" onClick={() => onRedo(true)}><Globe size={14}/><span className="redo-route-label">Search web</span></button>)}
 
         <button type="button" title="Read aloud offline" aria-label="Read aloud offline" onClick={readAloud}><Volume2 size={15}/></button>
 
@@ -4017,7 +4027,7 @@ function Composer({ autoRead = false, onAutoReadChange, bridge, chatId, busy, on
 
     if (!attachMenuOpen) return;
 
-    const frame = requestAnimationFrame(() => attachMenuRef.current?.querySelector('[role="menuitem"]')?.focus());
+    const frame = requestAnimationFrame(() => attachMenuRef.current?.querySelector('.plus-menu-search input, [role="menuitem"]')?.focus());
 
     return () => cancelAnimationFrame(frame);
 
@@ -4076,6 +4086,33 @@ function Composer({ autoRead = false, onAutoReadChange, bridge, chatId, busy, on
     requestAnimationFrame(() => { if (input.current) { input.current.style.height = "auto"; input.current.style.height = `${Math.min(input.current.scrollHeight, 200)}px`; input.current.focus(); const end = input.current.value.length; input.current.setSelectionRange?.(end, end); } });
 
   }, [initialText, onPrefillConsumed]);
+
+  // Tools picked from the + menu or the home quick actions sit as a chip at the start of the message box.
+  const [tool, setTool] = useState(null);
+  const [effort, setEffort] = useState("auto");
+  useEffect(() => {
+    let alive = true;
+    call(bridge, "getSettings").then(raw => { const cfg = parse(raw, {}) || {}; if (alive && ["auto","quick","standard","deep"].includes(cfg.reasoning_mode)) setEffort(cfg.reasoning_mode); }).catch(() => {});
+    return () => { alive = false; };
+  }, [bridge]);
+  const chooseEffort = async (mode) => {
+    const previous = effort; setEffort(mode);
+    const result = parse(await call(bridge, "setReasoningMode", mode), {});
+    if (!result?.ok) { setEffort(previous); showToast?.(result?.error || "The effort level could not be saved."); }
+  };
+  useEffect(() => {
+    const onTool = (event) => {
+      const { tool: next = null, text: prefill = "" } = event.detail || {};
+      if (next && !COMPOSER_TOOLS[next]) return;
+      setTool(next);
+      if (prefill) setText(value => value || prefill);
+      requestAnimationFrame(() => { const field = input.current; if (field) { field.focus(); const end = field.value.length; field.setSelectionRange?.(end, end); } });
+    };
+    const onEffortKey = () => document.querySelector(".effort-chip")?.click();
+    window.addEventListener("studio:composer-tool", onTool);
+    window.addEventListener("studio:effort-menu", onEffortKey);
+    return () => { window.removeEventListener("studio:composer-tool", onTool); window.removeEventListener("studio:effort-menu", onEffortKey); };
+  }, []);
 
   useEffect(() => {
 
@@ -4185,7 +4222,7 @@ function Composer({ autoRead = false, onAutoReadChange, bridge, chatId, busy, on
 
     if (submitting.current) return;
 
-    const value = text.trim();
+    const value = applyComposerTool(tool, text.trim());
 
     if (!value) return;
 
@@ -4194,6 +4231,8 @@ function Composer({ autoRead = false, onAutoReadChange, bridge, chatId, busy, on
     try { if (await onSend(value, attachment) === false) return; }
 
     finally { submitting.current = false; }
+
+    setTool(null);
 
     draft.current={text:"",attachments:[]};draftDirty.current=false;
 
@@ -4234,6 +4273,22 @@ function Composer({ autoRead = false, onAutoReadChange, bridge, chatId, busy, on
     const clipboardData = e.clipboardData || window.clipboardData;
 
     if (!clipboardData) return;
+
+    // A pasted picture (screenshot, copied image) is attached like a picked file.
+    const pictures = [...(clipboardData.items || [])].filter(item => item.kind === "file" && /^image\/(png|jpeg|webp|bmp)$/.test(item.type)).map(item => item.getAsFile()).filter(Boolean);
+    if (pictures.length && !clipboardData.getData("text/plain")) {
+      e.preventDefault();
+      for (const picture of pictures.slice(0, 4)) {
+        const reader = new FileReader();
+        reader.onload = async () => {
+          const result = parse(await call(bridge, "attachPastedImage", String(reader.result || "")), {});
+          if (result?.ok && result.file?.path) setAttachment(files => files.some(old => old.path === result.file.path) ? files : [...files, result.file]);
+          else showToast(result?.error || "The pasted picture could not be attached.");
+        };
+        reader.readAsDataURL(picture);
+      }
+      return;
+    }
 
     const html = clipboardData.getData("text/html");
 
@@ -4324,7 +4379,7 @@ function Composer({ autoRead = false, onAutoReadChange, bridge, chatId, busy, on
 
       {attachment.length > 0 && <div className="attachment-strip">{attachment.map((file) => <FilePill key={file.path} file={file} onRemove={() => setAttachment((files) => files.filter((old) => old.path !== file.path))} />)}</div>}
 
-      <textarea ref={input} value={text} onChange={(e) => { clearVoiceError?.(); if (!voiceActive) voiceRange.current = null; setTranscriptOptions([]); draftDirty.current=true;setText(e.target.value); }} onPaste={handlePaste} onKeyDown={(e) => { const action = composerKeyAction(e); if (action === "send") { e.preventDefault(); if (!busy) send(); } else if (action === "indent") { e.preventDefault(); const textarea = input.current; if (textarea) { const start = textarea.selectionStart ?? 0; const end = textarea.selectionEnd ?? 0; const nextVal = text.substring(0, start) + "    " + text.substring(end); setText(nextVal); requestAnimationFrame(() => { textarea.selectionStart = textarea.selectionEnd = start + 4; }); } } }} placeholder={attachment.length ? "Tell Offline Studio what to do with this file…" : "Message Offline Studio…"} rows={1} aria-label="Message input" aria-describedby="composer-shortcuts" />
+      <textarea ref={input} value={text} onChange={(e) => { clearVoiceError?.(); if (!voiceActive) voiceRange.current = null; setTranscriptOptions([]); draftDirty.current=true;setText(e.target.value); }} onPaste={handlePaste} onKeyDown={(e) => { if (e.key === "Backspace" && tool && !text && !e.ctrlKey) { e.preventDefault(); setTool(null); return; } const action = composerKeyAction(e); if (action === "send") { e.preventDefault(); if (!busy) send(); } else if (action === "indent") { e.preventDefault(); const textarea = input.current; if (textarea) { const start = textarea.selectionStart ?? 0; const end = textarea.selectionEnd ?? 0; const nextVal = text.substring(0, start) + "    " + text.substring(end); setText(nextVal); requestAnimationFrame(() => { textarea.selectionStart = textarea.selectionEnd = start + 4; }); } } }} placeholder={COMPOSER_TOOLS[tool]?.placeholder || (attachment.length ? "Tell Offline Studio what to do with this file…" : "Message Offline Studio…")} rows={1} aria-label="Message input" aria-describedby="composer-shortcuts" />
 
       <div className="composer-toolbar">
 
@@ -4332,25 +4387,23 @@ function Composer({ autoRead = false, onAutoReadChange, bridge, chatId, busy, on
 
           <div className="attach-menu-wrap" ref={attachMenuRef}>
 
-            <IconButton title="Add files or create an image" aria-haspopup="menu" aria-controls="composer-attachment-menu" aria-expanded={attachMenuOpen} onClick={() => setAttachMenuOpen((open) => !open)}><Plus size={19} /></IconButton>
+            <IconButton title="Add files and tools" aria-haspopup="menu" aria-controls="composer-attachment-menu" aria-expanded={attachMenuOpen} onClick={() => setAttachMenuOpen((open) => !open)}><Plus size={19} /></IconButton>
 
-            {attachMenuOpen && <><button className="menu-dismiss" aria-label="Close attachment menu" onClick={() => setAttachMenuOpen(false)} /><div id="composer-attachment-menu" className="attach-menu" role="menu" onKeyDown={event => { if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return; event.preventDefault(); const items = [...event.currentTarget.querySelectorAll('[role="menuitem"]')]; const current = items.indexOf(document.activeElement); const index = event.key === "Home" ? 0 : event.key === "End" ? items.length - 1 : (current + (event.key === "ArrowUp" ? -1 : 1) + items.length) % items.length; items[index]?.focus(); }}>
-
-              <button role="menuitem" onClick={() => chooseFile("image")}><FileImage size={16} /> Upload image</button>
-
-              <button role="menuitem" onClick={() => chooseFile("document")}><FileText size={16} /> Upload document</button>
-
-              <button role="menuitem" onClick={() => chooseFile("all")}><File size={16} /> Upload file</button>
-
-              <div className="attach-menu-rule" />
-
-              <button role="menuitem" onClick={() => { setAttachMenuOpen(false); setText((value) => value || "Create an image of "); input.current?.focus(); }}><ImagePlus size={16} /> Create image</button>
-
-              {onAutoReadChange && <><div className="attach-menu-rule" /><button role="menuitemcheckbox" aria-checked={autoRead} className="attach-menu-check" onClick={() => { setAttachMenuOpen(false); onAutoReadChange(!autoRead); }} title="Finished answers are read aloud offline"><Volume2 size={16} /> Read answers aloud{autoRead && <Check size={15} className="attach-menu-tick" aria-hidden="true" />}</button></>}
-
+            {attachMenuOpen && <><button className="menu-dismiss" aria-label="Close attachment menu" onClick={() => setAttachMenuOpen(false)} /><div id="composer-attachment-menu" className="attach-menu plus-menu-panel" role="menu" aria-label="Add files and tools">
+              <PlusMenuList onClose={() => { setAttachMenuOpen(false); input.current?.focus(); }} items={[
+                {id:"files",label:"Add photos & files",description:"Pictures, PDFs and documents",Icon:PLUS_ICONS.Paperclip,run:()=>chooseFile("all")},
+                {id:"image",label:"Create image",description:"Make a picture on this PC",Icon:PLUS_ICONS.ImagePlus,run:()=>{setAttachMenuOpen(false);setTool("image");input.current?.focus();}},
+                {id:"web",label:"Web search",description:"Look it up and cite sources",Icon:PLUS_ICONS.Globe,run:()=>{setAttachMenuOpen(false);setTool("web");input.current?.focus();}},
+                {id:"project",label:"Work in a project",description:"Open your projects",Icon:PLUS_ICONS.FolderOpen,run:()=>{setAttachMenuOpen(false);window.dispatchEvent(new CustomEvent("studio:navigate",{detail:"projects"}));}},
+                {id:"studio",label:"Image Studio",description:"Sizes, detail and seeds",Icon:PLUS_ICONS.WandSparkles,run:()=>{setAttachMenuOpen(false);window.dispatchEvent(new CustomEvent("studio:navigate",{detail:"studio"}));}},
+                {id:"knowledge",label:"Ask your files",description:"Search indexed documents",Icon:PLUS_ICONS.BookOpen,run:()=>{setAttachMenuOpen(false);window.dispatchEvent(new CustomEvent("studio:navigate",{detail:"knowledge"}));}},
+                ...(onAutoReadChange?[{id:"read",label:"Read answers aloud",description:"Spoken offline when an answer finishes",Icon:PLUS_ICONS.Volume2,checked:autoRead,run:()=>{setAttachMenuOpen(false);onAutoReadChange(!autoRead);}}]:[])
+              ]}/>
             </div></>}
 
           </div>
+
+          {tool && <ToolChip tool={tool} onRemove={() => { setTool(null); input.current?.focus(); }} />}
 
           {onAgentModeChange && <div className="composer-mode-control" role="group" aria-label="Conversation mode"><button type="button" className="agent-mode-toggle" aria-pressed={agentInfo?.available === true && agentMode} disabled={voiceMode || busy || agentInfo?.available !== true} title={voiceMode ? "End Live Voice before using Agent Mode" : agentInfo?.reason || (agentInfo ? (agentMode ? "Agent on — click to return to chat" : "Local Agent workspace tools") : "Checking local Agent dependencies…")} onClick={() => onAgentModeChange(!agentMode)}><ShieldCheck size={14}/>Agent</button></div>}
 
@@ -4359,6 +4412,7 @@ function Composer({ autoRead = false, onAutoReadChange, bridge, chatId, busy, on
         </div>
 
         <div className="composer-actions">
+          {!voiceMode && <EffortMenu value={effort} onChange={chooseEffort} disabled={busy} />}
           {!voiceMode && onAutoReadChange && autoRead && <button type="button" className="auto-read-toggle is-on" aria-pressed={true} onClick={() => onAutoReadChange(false)} title="Answers are read aloud — click to stop" aria-label="Read answers aloud automatically"><Volume2 size={17}/></button>}
           {!voiceMode && <IconButton title={voiceState === "transcribing" ? "Transcribing locally…" : voiceState === "loading" ? "Loading Whisper…" : voiceActive ? "Stop and transcribe" : "Dictate locally with Whisper"} className={voiceState === "listening" ? "voice-active" : "voice-button"} disabled={voiceMode || (busy && !voiceActive) || voiceState === "transcribing"} onClick={() => { clearVoiceError?.(); onVoiceToggle?.(); }}>{voiceState === "listening" ? <MicOff size={18} /> : <Mic size={18} />}</IconButton>}
 
@@ -5328,6 +5382,10 @@ function App() {
 
   const [sidebarOpen, setSidebarOpen] = useUIState("sidebarOpen",innerWidth>=1100);
   const [aboutOpen,setAboutOpen]=useState(false);
+  const [temporary,setTemporary]=useState(false);
+  const temporaryRef=useRef(false), tempChatRef=useRef("");
+  const [sidebarProjects,setSidebarProjects]=useState([]);
+  const [requestedProject,setRequestedProject]=useState("");
   const [shortcutsOpen,setShortcutsOpen]=useState(false);
   useEffect(()=>{if(presentation.ui_sidebar==="collapsed")setSidebarOpen(false);},[presentation.ui_sidebar]);
   useEffect(()=>{const narrow=matchMedia("(max-width: 1099px)");const changed=()=>{if(narrow.matches)setSidebarOpen(false);};narrow.addEventListener("change",changed);changed();return()=>narrow.removeEventListener("change",changed);},[]);
@@ -5932,6 +5990,8 @@ function App() {
 
     if (busy) return;
 
+    if (tempChatRef.current && tempChatRef.current !== id) { discardTemporary(); temporaryRef.current = false; setTemporary(false); }
+
     completedDuration.current = null;
 
     keepAtBottom.current = true;
@@ -6519,7 +6579,25 @@ function App() {
     if(currentChatRef.current)return currentChatRef.current;
     const raw=await call(bridge,"newChat");const id=typeof raw==="string"?parse(raw,raw):raw;
     if(!id)throw new Error("A conversation could not be created. Please retry.");
+    // A temporary chat is marked before its first message, so nothing of it reaches history or memory.
+    if(temporaryRef.current){const marked=parse(await call(bridge,"markTemporaryChat",id),{});if(marked?.ok)tempChatRef.current=id;}
     currentChatRef.current=id;setChatId(id);return id;
+  };
+  // Leaving a temporary chat deletes it for good (it is also purged at the next start-up).
+  const discardTemporary = async () => {
+    const id=tempChatRef.current;if(!id)return;
+    tempChatRef.current="";
+    try{await call(bridge,"discardTemporaryChat",id);}catch{/* purged at the next start-up */}
+  };
+  const toggleTemporary = async () => {
+    if (busy) return;
+    const next=!temporaryRef.current;
+    const hadChat=!!tempChatRef.current;
+    if(!next&&hadChat){await discardTemporary();setMessages([]);currentChatRef.current="";setChatId("");}
+    else if(next&&currentChatRef.current){setMessages([]);currentChatRef.current="";setChatId("");setAttachment([]);}
+    temporaryRef.current=next;setTemporary(next);setActiveView("chat");
+    showToast(next?"Temporary chat: not saved to history or memory.":hadChat?"Temporary chat ended and deleted.":"Temporary chat off.");
+    requestAnimationFrame(()=>document.querySelector("[aria-label=\"Message input\"]")?.focus());
   };
 
   const newChat = async () => {
@@ -6530,6 +6608,8 @@ function App() {
     voiceStartToken.current++; releaseVoiceCapture(voiceCaptureRef); bridge?.cancelVoiceInput?.(); voiceOptions.current.pending=false; setVoiceEvent(null); setVoiceState("idle");
 
     if (busy) return;
+
+    if (tempChatRef.current) { discardTemporary(); temporaryRef.current = false; setTemporary(false); }
 
     completedDuration.current = null;
 
@@ -6638,6 +6718,20 @@ function App() {
 
   };
 
+  const setThemeTo = async (next) => { if (next === theme) return; writeUI("themeMode",next);window.dispatchEvent(new Event("offline-studio-display"));try { await preferenceRequest(bridge,"saveAppearancePreferences",JSON.stringify({theme:next})); } catch(e) {setStatus(e.message);} };
+  const openAgentDesk = () => { if (agentInfo?.available !== true) return; autoAgentRef.current=false;setAgentMode(true);setActiveView("chat");setInspectorOpen(true); };
+  const navigateTo = (view) => { setActiveView(view); if (view === "library") loadLibrary(false); };
+  // Projects in the sidebar: names from the projects store, chats nested by the chat list's projectId.
+  const loadSidebarProjects = useCallback(async () => {
+    if (!bridge?.workspaceRequest) return;
+    try { const {value} = await workspaceCall(bridge, "projectsList", {}); setSidebarProjects(Array.isArray(value?.projects) ? value.projects : Array.isArray(value) ? value : []); } catch { /* projects unavailable */ }
+  }, [bridge]);
+  useEffect(() => { loadSidebarProjects(); }, [loadSidebarProjects, activeView]);
+  useEffect(() => {
+    const onNavigate = (event) => { const view = String(event.detail || ""); if (["projects","studio","knowledge","library","assistant","documents"].includes(view)) navigateTo(view); };
+    window.addEventListener("studio:navigate", onNavigate);
+    return () => window.removeEventListener("studio:navigate", onNavigate);
+  });
   const handleTheme = async () => { writeUI("themeMode",theme === "dark" ? "light" : "dark");window.dispatchEvent(new Event("offline-studio-display"));try { await preferenceRequest(bridge,"saveAppearancePreferences",JSON.stringify({theme:theme === "dark" ? "light" : "dark"})); } catch(e) {setStatus(e.message);} };
 
   const openSettings = (section = "Chat") => { setSettingsSection(section); setSettingsOpen(true); };
@@ -6657,7 +6751,11 @@ function App() {
 
       const key = event.key.toLowerCase();
 
-      if (key === "n") { event.preventDefault(); newChat(); }
+      if (key === "n" && event.shiftKey) { event.preventDefault(); toggleTemporary(); }
+
+      else if (key === "n") { event.preventDefault(); newChat(); }
+
+      else if (key === "e" && event.shiftKey) { event.preventDefault(); window.dispatchEvent(new Event("studio:effort-menu")); }
 
       else if (key === "k") {event.preventDefault();setCommandOpen(true);}
       else if (key === "/") {event.preventDefault();setShortcutsOpen(true);}
@@ -6720,6 +6818,7 @@ function App() {
   const composerProps = { autoRead, onAutoReadChange: setAutoRead, bridge, chatId, busy, onSend: send, attachment, setAttachment, voiceState, voicePartial, voiceEvent, voiceError, voiceMode, liveVoiceState, liveSession, onLiveControl:liveControl, onLiveVoiceToggle:toggleLiveVoiceMode, clearVoiceError: () => setVoiceError(""), onVoiceInserted: () => setVoiceEvent(null), onVoiceToggle: toggleVoiceCapture, dragActive, initialText: composerPrefill, onPrefillConsumed: () => setComposerPrefill(""), agentMode, agentInfo, onAgentModeChange: null, toolbarExtras: null };
 
   return <PresentationContext.Provider value={presentation}><MotionConfig reducedMotion={presentation.ui_motion==="reduced"?"always":"user"}><div className="app-shell"><a className="skip-link" href="#main-content" onClick={e=>{e.preventDefault();document.getElementById("main-content")?.focus();}}>Skip to content</a>
+      <Rail activeView={activeView} onNavigate={navigateTo} onHome={newChat} sidebarOpen={sidebarOpen} onExpandSidebar={()=>setSidebarOpen(true)} profile={<ProfileMenu theme={theme} onTheme={setThemeTo} onSettings={()=>openSettings("Chat")} onModels={()=>openSettings("Model Manager")} onShortcuts={()=>setShortcutsOpen(true)} onAbout={()=>setAboutOpen(true)} onMcp={()=>setMcpManagerOpen(true)} onRuntime={()=>openSettings("Model Status")} onAgentDesk={openAgentDesk} agentAvailable={agentInfo?.available===true}/>}/>
 
       <aside id="workspace-sidebar" aria-label="Workspace navigation" className={"sidebar " + (!sidebarOpen ? "sidebar-collapsed" : "")}><PanelResizeHandle variable="--sidebar-width" storageKey="sidebarWidth" min={220} max={360} side="right"/>
 
@@ -6727,14 +6826,7 @@ function App() {
 
         <button className="new-chat-button" onClick={newChat} title="New chat" aria-keyshortcuts="Control+N Meta+N"><Plus size={16} /><span>New chat</span><span className="shortcut">Ctrl N</span></button>
 
-        <nav className="side-primary" aria-label="Primary destinations" onClick={event=>{if(event.target.closest('button')&&matchMedia('(max-width: 820px)').matches)setSidebarOpen(false)}}>
-          {/* Search lives in the top bar (Ctrl K); chats are New chat + the list below; Models opens from the model name. */}
-          <button className={"nav-item "+(activeView==="assistant"?"selected":"")} onClick={()=>setActiveView("assistant")} title="Assistant — control this PC"><Bot size={18}/><span>Assistant</span></button>
-          <button className={"nav-item "+(activeView==="projects"?"selected":"")} onClick={()=>setActiveView("projects")} title="Projects"><FolderOpen size={18}/><span>Projects</span></button>
-          <button className={"nav-item "+(activeView==="knowledge"?"selected":"")} onClick={()=>setActiveView("knowledge")} title="Knowledge"><BookOpen size={18}/><span>Knowledge</span></button>
-          <button className={"nav-item "+(["library","documents"].includes(activeView)?"selected":"")} onClick={()=>{setActiveView("library");loadLibrary(false);}} title="Library"><Images size={18}/><span>Library</span></button>
-          <button className={"nav-item "+(activeView==="studio"?"selected":"")} onClick={()=>setActiveView("studio")} title="Image Studio"><WandSparkles size={18}/><span>Image Studio</span></button>
-        </nav>
+        <ProjectsSection projects={sidebarProjects} chats={chats} activeChat={chatId} onOpenProject={(id)=>{setRequestedProject(id);setActiveView("projects");}} onOpenChat={(id)=>{setActiveView("chat");loadChat(id);}} onAllProjects={()=>{setRequestedProject("");setActiveView("projects");}}/>
         <div className="history-head"><span>{trashMode?"Recently deleted":"Recents"}</span><WorkspaceMenu label="Conversation management" items={[
           {id:"select-chats",label:"Select conversations",Icon:Check,disabled:busy,run:()=>{setSelectingChats(true);setSelectedChatIds([])}},
           {id:"bookmarks",label:"Bookmarked responses",Icon:Bookmark,run:openBookmarks},
@@ -6745,16 +6837,6 @@ function App() {
         {selectingChats && <ChatBulkBar count={selectedChatIds.length} total={visibleChats.length} busy={busy} trashMode={trashMode} onSelectAll={() => setSelectedChatIds(visibleChats.map(c => c.id))} onClear={() => setSelectedChatIds([])} onDelete={manageSelected} onExport={exportSelected} onCancel={cancelSelection} />}
 
         <VirtualChatList groups={groupedChats} chats={visibleChats} filter={query.trim()} renderRow={renderChatRow} empty={trashMode?"No deleted conversations.":"Your conversations will appear here."}/>
-
-        <div className="sidebar-bottom">
-          <button className="nav-item sidebar-settings-btn" title="Settings" onClick={()=>openSettings("Chat")}><Settings2 size={18}/><span>Settings</span></button>
-          <WorkspaceMenu label="More tools" items={[
-            {id:"agent-desk",label:"Agent desk",Icon:ShieldCheck,disabled:agentInfo?.available!==true,run:()=>{autoAgentRef.current=false;setAgentMode(true);setActiveView("chat");setInspectorOpen(true)}},
-            {id:"model-manager",label:"Models",Icon:Cpu,run:()=>openSettings("Model Manager")},
-            {id:"mcp-tools",label:"Local MCP tools",Icon:Server,run:()=>setMcpManagerOpen(true)},
-            {id:"runtime-status",label:"Runtime status",Icon:Activity,run:()=>openSettings("Model Status")}
-          ]}/>
-        </div>
 
       </aside>
 
@@ -6783,7 +6865,7 @@ function App() {
           })()}
           {activeView==="chat"&&<ModelSelector modelHealth={modelHealth} currentChat={chatId} bridge={bridge} busy={busy||voiceMode} onRefresh={refreshModelHealth} onOpenChat={loadChat} onOpenSettings={()=>openSettings("Chat")}/>}
         </div>
-        <div className="topbar-right"><HeaderTelemetry compact={activeView!=="chat"} modelHealth={modelHealth} busy={busy} status={status} elapsedSeconds={elapsedSeconds} messages={messages} voiceMode={voiceMode} onResources={()=>openSettings("Model Status")} onUnload={async()=>{const r=parse(await call(bridge,"unloadModels"),{});if(!r.ok)throw new Error(r.error||"Unload failed");refreshModelHealth?.();}}/><TaskTray cards={assistantCards} runs={assistantRuns.filter(r => r.source === "chat" || r.source === "voice").slice(0, 10)} renderRun={run => <RunCard run={run} onDecide={(runId, index, allow) => call(bridge, "assistantDecide", runId, index, !!allow)} onCancel={runId => call(bridge, "assistantStop", runId)} onOpenFile={async path => { const r = parse(await call(bridge, "assistantOpenFile", path), {}); setStatus(r?.ok ? r.message : (r?.error || "Could not open that file.")); }}/>} onExecute={(id, overrides) => { setAssistantCards(cards => mergeAssistantCard(cards, {id, status: "running", error: ""})); call(bridge, "assistantExecute", id, JSON.stringify(overrides || {})); }} onCancel={async id => { const r = parse(await call(bridge, "assistantCancel", id), {}); setAssistantCards(cards => r?.card ? mergeAssistantCard(cards, r.card) : cards.filter(c => c.id !== id)); }} onDismiss={id => setAssistantCards(cards => cards.filter(c => c.id !== id))} onHideToast={id => setAssistantCards(cards => cards.map(c => c.id === id ? {...c, toastHidden: true} : c))} onSaveEmail={async data => parse(await call(bridge, "saveAssistantSettings", JSON.stringify(data)), {})} onStopRun={runId => call(bridge, "assistantStop", runId)} onDismissRun={runId => setAssistantRuns(runs => runs.filter(r => r.id !== runId))}/><IconButton title="Search commands" onClick={()=>setCommandOpen(true)}><Search size={18}/></IconButton><IconButton title={theme==="dark"?"Switch to light theme":"Switch to dark theme"} onClick={handleTheme}>{theme==="dark"?<Sun size={18}/>:<Moon size={18}/>}</IconButton><IconButton title="Workspace context" aria-expanded={inspectorOpen} onClick={()=>setInspectorOpen(v=>!v)}><SlidersHorizontal size={18}/></IconButton><WorkspaceMenu label="Workspace actions" items={[
+        <div className="topbar-right">{activeView==="chat"&&<IconButton className={"temporary-toggle"+(temporary?" is-on":"")} title={temporary?"Temporary chat is on · Ctrl Shift N":"Temporary chat · Ctrl Shift N"} aria-pressed={temporary} onClick={toggleTemporary}><MessageCircleDashed size={18}/></IconButton>}<StatusChip modelHealth={modelHealth} busy={busy} status={status} elapsedSeconds={elapsedSeconds} messages={messages} voiceMode={voiceMode} onRuntime={()=>openSettings("Model Status")} onUnload={async()=>{const r=parse(await call(bridge,"unloadModels"),{});if(!r.ok)throw new Error(r.error||"Unload failed");refreshModelHealth?.();}}/><TaskTray cards={assistantCards} runs={assistantRuns.filter(r => r.source === "chat" || r.source === "voice").slice(0, 10)} renderRun={run => <RunCard run={run} onDecide={(runId, index, allow) => call(bridge, "assistantDecide", runId, index, !!allow)} onCancel={runId => call(bridge, "assistantStop", runId)} onOpenFile={async path => { const r = parse(await call(bridge, "assistantOpenFile", path), {}); setStatus(r?.ok ? r.message : (r?.error || "Could not open that file.")); }}/>} onExecute={(id, overrides) => { setAssistantCards(cards => mergeAssistantCard(cards, {id, status: "running", error: ""})); call(bridge, "assistantExecute", id, JSON.stringify(overrides || {})); }} onCancel={async id => { const r = parse(await call(bridge, "assistantCancel", id), {}); setAssistantCards(cards => r?.card ? mergeAssistantCard(cards, r.card) : cards.filter(c => c.id !== id)); }} onDismiss={id => setAssistantCards(cards => cards.filter(c => c.id !== id))} onHideToast={id => setAssistantCards(cards => cards.map(c => c.id === id ? {...c, toastHidden: true} : c))} onSaveEmail={async data => parse(await call(bridge, "saveAssistantSettings", JSON.stringify(data)), {})} onStopRun={runId => call(bridge, "assistantStop", runId)} onDismissRun={runId => setAssistantRuns(runs => runs.filter(r => r.id !== runId))}/><IconButton title="Search commands" onClick={()=>setCommandOpen(true)}><Search size={18}/></IconButton><IconButton title="Workspace context" aria-expanded={inspectorOpen} onClick={()=>setInspectorOpen(v=>!v)}><SlidersHorizontal size={18}/></IconButton><WorkspaceMenu label="Workspace actions" items={[
           {id:"export-chat",label:"Export conversation",Icon:Download,hint:"Ctrl E",disabled:!chatId||!messages.length,run:exportConversation},
           {id:"appearance",label:"Appearance",Icon:Sun,run:()=>openSettings("Appearance")},
           {id:"about",label:"About Offline Studio",Icon:Info,run:()=>setAboutOpen(true)},
@@ -6856,7 +6938,7 @@ function App() {
 
         />
 
-      ) : activeView === "models" ? <section className="workspace-view models-workspace"><div className="workspace-heading"><h1>Models</h1><p>Choose the intelligence that runs on your computer.</p></div><ModelManager bridge={bridge} busy={busy||voiceMode} onHealth={setModelHealth} onSelection={refreshModelHealth}/></section> : activeView === "projects" ? <ProjectWorkspace bridge={bridge} chatId={chatId} onSelectChat={loadChat}/> : activeView === "documents" ? <DocumentWorkspace bridge={bridge} onPrompt={openImagePrompt} onAttach={async()=>{const files=parse(await call(bridge,"pickAttachment","document"),[]);setAttachment(Array.isArray(files)?files:[]);setActiveView("chat")}}/> : activeView === "studio" ? <div className="studio-with-references"><ImageStudio detail={imageDetail} images={libraryImages} busy={busy} status={studioStatus} onPreview={handleOpenLightbox} onPrompt={openImagePrompt} onSettings={()=>openSettings("Image Generation")} onLibrary={()=>{setActiveView("library");loadLibrary();}}/><details className="studio-references"><summary>Web references <span>Find reference photos for a real subject and use one as an edit image</span></summary><KnowledgeWorkspace referencesOnly bridge={bridge} busy={busy||voiceMode} onPrompt={openImagePrompt} onAttach={(path,prompt)=>{setAttachment([path]);openImagePrompt(prompt);setActiveView("chat")}}/></details></div> : <section className={"chat-workspace "+(messages.length?"is-active":"is-empty")}>
+      ) : activeView === "models" ? <section className="workspace-view models-workspace"><div className="workspace-heading"><h1>Models</h1><p>Choose the intelligence that runs on your computer.</p></div><ModelManager bridge={bridge} busy={busy||voiceMode} onHealth={setModelHealth} onSelection={refreshModelHealth}/></section> : activeView === "projects" ? <ProjectWorkspace bridge={bridge} chatId={chatId} onSelectChat={loadChat} requestedProject={requestedProject}/> : activeView === "documents" ? <DocumentWorkspace bridge={bridge} onPrompt={openImagePrompt} onAttach={async()=>{const files=parse(await call(bridge,"pickAttachment","document"),[]);setAttachment(Array.isArray(files)?files:[]);setActiveView("chat")}}/> : activeView === "studio" ? <div className="studio-with-references"><ImageStudio detail={imageDetail} images={libraryImages} busy={busy} status={studioStatus} onPreview={handleOpenLightbox} onPrompt={openImagePrompt} onSettings={()=>openSettings("Image Generation")} onLibrary={()=>{setActiveView("library");loadLibrary();}}/><details className="studio-references"><summary>Web references <span>Find reference photos for a real subject and use one as an edit image</span></summary><KnowledgeWorkspace referencesOnly bridge={bridge} busy={busy||voiceMode} onPrompt={openImagePrompt} onAttach={(path,prompt)=>{setAttachment([path]);openImagePrompt(prompt);setActiveView("chat")}}/></details></div> : <section className={"chat-workspace "+(messages.length?"is-active":"is-empty")}>
         {messages.length>0&&<section className="conversation">
 
         <div className="conversation-scroll"><div ref={scrollViewport} onScroll={(event) => { const el = event.currentTarget; const dist = el.scrollHeight - el.scrollTop - el.clientHeight; keepAtBottom.current = dist < 120; setShowScrollBottom(dist > 200); }} className="conversation-viewport"><div className="conversation-inner">
@@ -6873,12 +6955,13 @@ function App() {
         <div className="chat-composer-slot">
           {!messages.length && (
             <>
-              <h1 className="chat-greeting">{timeGreeting()}</h1>
-              <p className="chat-editorial-subtitle">Your ideas, your models. Everything stays on this computer.</p>
+              <h1 className="chat-greeting">{temporary?"Temporary chat":timeGreeting()}</h1>
+              <p className="chat-editorial-subtitle">{temporary?"Not saved to history or memory. Deleted when you leave it.":"Your ideas, your models. Everything stays on this computer."}</p>
             </>
           )}
           {!messages.length&&(modelHealth.modelSelectionState==="missing-model"||modelHealth.loadState==="missing-model")&&<p className="chat-model-hint">Choose a compatible local model to begin. <button onClick={()=>openSettings("Model Manager")}>Choose model</button></p>}
           <Composer key={chatId||"new"} {...composerProps}/>
+          {!messages.length && !voiceMode && <QuickActions/>}
         </div>
       </section>}</ViewBoundary>
 

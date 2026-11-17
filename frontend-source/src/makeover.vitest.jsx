@@ -37,7 +37,8 @@ describe('UI makeover 2026-11-15',()=>{
   expect(app).toMatch(/label:"Bookmarked responses",Icon:Bookmark,run:openBookmarks/);
  });
  it('auto-read is a + menu option; the bar shows it only while on',()=>{
-  expect(app).toMatch(/role="menuitemcheckbox" aria-checked=\{autoRead\}/);
+  expect(app).toMatch(/label:"Read answers aloud".*checked:autoRead/);
+  expect(readFileSync("src/shell.jsx","utf8")).toMatch(/"menuitemcheckbox"/);
   expect(app).toMatch(/onAutoReadChange && autoRead && <button type="button" className="auto-read-toggle is-on"/);
  });
 });
