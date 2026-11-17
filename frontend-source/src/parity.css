@@ -298,3 +298,20 @@ html { background: var(--bg-canvas) !important; }
 .action-menu-popup .menu-note { padding: 8px 10px; font-size: 13px; color: rgb(var(--muted-foreground)); }
 .action-menu-popup .menu-model-name { flex: 1; }
 .action-menu-popup [role=menuitem] small { margin-left: 12px; font-size: 12px; color: rgb(var(--muted-foreground)); }
+
+/* Side panel index (3g): this chat's code, sources and files. */
+.side-panel .side-index { display: flex; flex-direction: column; min-height: 0; flex: 1; }
+.side-tabs { display: flex; gap: 4px; padding: 8px 14px; border-bottom: 1px solid var(--border-hairline); }
+.side-tabs button { display: inline-flex; align-items: center; gap: 6px; padding: 6px 10px; border-radius: 8px; font-size: 13px; color: rgb(var(--muted-foreground)); }
+.side-tabs button:hover { background: rgb(var(--foreground) / .05); }
+.side-tabs button.is-active { color: rgb(var(--foreground)); background: rgb(var(--foreground) / .08); }
+.side-tabs small { font-size: 11px; opacity: .7; }
+.side-list { overflow: auto; padding: 8px; display: flex; flex-direction: column; gap: 2px; }
+.side-empty { padding: 24px 12px; font-size: 13px; color: rgb(var(--muted-foreground)); text-align: center; }
+.side-item { display: flex; align-items: flex-start; gap: 10px; width: 100%; padding: 10px; border-radius: 10px; text-align: left; }
+.side-item:hover, .side-item:focus-visible { background: rgb(var(--foreground) / .05); }
+.side-item > svg { flex: none; margin-top: 2px; opacity: .7; }
+.side-item > span:not(.side-index-no) { flex: 1; min-width: 0; display: grid; gap: 2px; }
+.side-item strong { font-size: 13.5px; font-weight: 550; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.side-item small { font-size: 12px; color: rgb(var(--muted-foreground)); overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; font-family: inherit; }
+.side-index-no { flex: none; display: grid; place-items: center; width: 20px; height: 20px; border-radius: 6px; font-size: 11px; background: rgb(var(--foreground) / .08); }

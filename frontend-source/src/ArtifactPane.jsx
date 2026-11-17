@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { CodeXml, Columns2, Eye, RotateCw, X } from "lucide-react";
+import { ArrowLeft, CodeXml, Columns2, ExternalLink, Eye, FileText, Globe, RotateCw, X } from "lucide-react";
 import { PanelResizeHandle } from "./upgrade.jsx";
 
 // Languages the pane can render. Everything else still opens, as code only.
@@ -8,6 +8,38 @@ export function canPreview(lang, source = "") {
   const l = String(lang || "").toLowerCase();
   if (l === "xml") return /^\s*(<\?xml[^>]*>\s*)?<svg[\s>]/i.test(source);
   return PREVIEWABLE.has(l);
+}
+
+/** Show or hide the side panel (Ctrl+Shift+B, View > Toggle Side Panel). */
+export function toggleSidePanel() {
+  window.dispatchEvent(new Event("studio:side-panel"));
+}
+
+const TABS = [["code", "Code", CodeXml], ["sources", "Sources", Globe], ["files", "Files", FileText]];
+
+// The panel's index: everything in this chat that can be looked at beside it.
+function SidePanelIndex({ items, tab, setTab, onCode, onSource, onFile }) {
+  const list = items?.[tab] || [];
+  const empty = { code: "Code from answers in this chat appears here.", sources: "Web pages an answer used appear here.", files: "Files you attached or the app created appear here." }[tab];
+  return <div className="side-index">
+    <div className="side-tabs" role="tablist" aria-label="Side panel sections">
+      {TABS.map(([key, text, Icon]) => <button key={key} type="button" role="tab" aria-selected={tab === key} className={tab === key ? "is-active" : ""} onClick={() => setTab(key)}>
+        <Icon size={14} aria-hidden="true" /><span>{text}</span>{items?.[key]?.length > 0 && <small>{items[key].length}</small>}
+      </button>)}
+    </div>
+    <div className="side-list" role="tabpanel" aria-label={TABS.find(([k]) => k === tab)?.[1]}>
+      {!list.length && <p className="side-empty">{empty}</p>}
+      {tab === "code" && list.map(item => <button key={item.id} type="button" className="side-item" onClick={() => onCode(item)}>
+        <CodeXml size={15} aria-hidden="true" /><span><strong>{(item.lang || "code").toUpperCase()} · {item.lines} {item.lines === 1 ? "line" : "lines"}</strong><small>{item.preview}</small></span>
+      </button>)}
+      {tab === "sources" && list.map((item, i) => <button key={item.id} type="button" className="side-item" onClick={() => onSource(item)} title="Open the recorded source">
+        <span className="side-index-no" aria-hidden="true">{i + 1}</span><span><strong>{item.title}</strong><small>{item.domain}{item.excerpt ? " · " + item.excerpt : ""}</small></span><ExternalLink size={13} aria-hidden="true" />
+      </button>)}
+      {tab === "files" && list.map(item => <button key={item.path} type="button" className="side-item" onClick={() => onFile(item)} title={item.path}>
+        <FileText size={15} aria-hidden="true" /><span><strong>{item.name}</strong><small>{item.from === "you" ? "You attached" : "From an answer"}</small></span><ExternalLink size={13} aria-hidden="true" />
+      </button>)}
+    </div>
+  </div>;
 }
 
 /** Ask the shell to show a code artifact beside the chat. */
@@ -32,8 +64,11 @@ export function previewDocument(lang, source) {
 
 const VIEWS = [["preview", "Preview", Eye], ["code", "Code", CodeXml], ["split", "Split", Columns2]];
 
-export function ArtifactPane({ onOpen }) {
+export function ArtifactPane({ onOpen, items = null, onOpenSource, onOpenFile }) {
   const [artifact, setArtifact] = useState(null);
+  const [indexOpen, setIndexOpen] = useState(false);
+  const [tab, setTab] = useState("code");
+  const shown = useRef(false);
   const [view, setView] = useState("preview");
   const [reload, setReload] = useState(0);
   const pane = useRef(null);
@@ -48,18 +83,42 @@ export function ArtifactPane({ onOpen }) {
       onOpen?.();
       requestAnimationFrame(() => pane.current?.querySelector(".artifact-views [aria-checked=true]")?.focus());
     };
-    const hide = () => setArtifact(null);
+    const hide = () => { setArtifact(null); setIndexOpen(false); };
+    // Ctrl+Shift+B: open the index (or close whatever the panel shows).
+    const toggle = () => {
+      if (shown.current) { setArtifact(null); setIndexOpen(false); const back = returnFocus.current; if (back && document.contains(back)) requestAnimationFrame(() => back.focus()); return; }
+      returnFocus.current = document.activeElement;
+      setIndexOpen(true);
+      onOpen?.();
+      requestAnimationFrame(() => pane.current?.querySelector(".side-tabs [aria-selected=true]")?.focus());
+    };
     window.addEventListener("studio:artifact", show);
     window.addEventListener("studio:artifact-close", hide);
-    return () => { window.removeEventListener("studio:artifact", show); window.removeEventListener("studio:artifact-close", hide); };
+    window.addEventListener("studio:side-panel", toggle);
+    return () => { window.removeEventListener("studio:artifact", show); window.removeEventListener("studio:artifact-close", hide); window.removeEventListener("studio:side-panel", toggle); };
   }, [onOpen]);
+  shown.current = !!artifact || indexOpen;
   const previewable = artifact && canPreview(artifact.lang, artifact.source);
   const doc = useMemo(() => (previewable ? previewDocument(artifact.lang, artifact.source) : ""), [artifact, previewable]);
   const close = () => {
     setArtifact(null);
+    setIndexOpen(false);
     const back = returnFocus.current;
     if (back && document.contains(back)) requestAnimationFrame(() => back.focus());
   };
+  if (!artifact && indexOpen) return (
+    <aside ref={pane} className="artifact-pane side-panel" aria-label="Side panel"
+      onKeyDown={(e) => { if (e.key === "Escape" && !e.defaultPrevented) { e.preventDefault(); close(); } }}>
+      <PanelResizeHandle variable="--artifact-width" storageKey="artifactWidth" min={440} max={1100} side="left" />
+      <header className="artifact-header">
+        <div className="artifact-title"><strong>This chat</strong><small>Code, sources and files</small></div>
+        <button type="button" className="artifact-icon" onClick={close} title="Close side panel (Ctrl+Shift+B)" aria-label="Close side panel"><X size={16} /></button>
+      </header>
+      <SidePanelIndex items={items} tab={tab} setTab={setTab}
+        onCode={(item) => { setArtifact({ lang: item.lang, source: item.source, title: "", fromIndex: true }); setView(canPreview(item.lang, item.source) ? "preview" : "code"); setReload((n) => n + 1); }}
+        onSource={(item) => onOpenSource?.(item)} onFile={(item) => onOpenFile?.(item)} />
+    </aside>
+  );
   if (!artifact) return null;
   const views = previewable ? VIEWS : VIEWS.filter(([v]) => v === "code");
   const lines = artifact.source.split("\n").length;
@@ -69,6 +128,7 @@ export function ArtifactPane({ onOpen }) {
       onKeyDown={(e) => { if (e.key === "Escape" && !e.defaultPrevented) { e.preventDefault(); close(); } }}>
       <PanelResizeHandle variable="--artifact-width" storageKey="artifactWidth" min={440} max={1100} side="left" />
       <header className="artifact-header">
+        {artifact.fromIndex && <button type="button" className="artifact-icon" onClick={() => { setArtifact(null); setIndexOpen(true); }} title="Back to this chat's code, sources and files" aria-label="Back to the side panel list"><ArrowLeft size={16} /></button>}
         <div className="artifact-title">
           <strong>{artifact.title || (previewable ? "Live preview" : "Code")}</strong>
           <small>{label} · {lines} {lines === 1 ? "line" : "lines"}{previewable ? " · sandboxed, offline" : ""}</small>

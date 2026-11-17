@@ -341,3 +341,37 @@ export function lastEditableUserIndex(messages) {
   }
   return -1;
 }
+
+// Side panel (Ctrl+Shift+B): the chat's code blocks, web sources and files, newest first.
+export function sidePanelItems(messages) {
+  const code = [], sources = [], files = [], seenFiles = new Set(), seenSources = new Set();
+  const addFile = (path, from) => {
+    const p = String(path || "").trim();
+    if (!p || p === "{}" || p === "[]" || seenFiles.has(p.toLowerCase())) return;
+    seenFiles.add(p.toLowerCase());
+    files.push({ path: p, name: p.split(/[\/]/).pop(), from });
+  };
+  (Array.isArray(messages) ? messages : []).forEach((m, index) => {
+    if (!m || m.streaming) return;
+    if (m.role === "assistant") {
+      const text = String(m.content || "");
+      for (const match of text.matchAll(/```([\w+#.-]*)[^\n]*\n([\s\S]*?)```/g)) {
+        const lang = match[1].toLowerCase();
+        if (lang === "math" || !match[2].trim()) continue;
+        const source = match[2].replace(/\n$/, "");
+        code.push({ id: `${m.id}-${code.length}`, messageIndex: index, lang, source, lines: source.split("\n").length, preview: source.split("\n").find(l => l.trim())?.trim().slice(0, 80) || "" });
+      }
+      const packet = m.intelligence || m.metrics?.intelligence;
+      for (const s of packet?.sources || []) {
+        const key = (s.url || s.title || s.id || "") + "";
+        if (!key || seenSources.has(key)) continue;
+        seenSources.add(key);
+        sources.push({ id: `${packet.id}:${s.id}`, packetId: packet.id, sourceId: s.id, title: s.title || s.domain || "Source", domain: s.domain || "", excerpt: String(s.excerpt || "").slice(0, 240) });
+      }
+      if (m.attachment && /\.(pdf|docx|pptx|txt|md|rtf|csv|xlsx)$/i.test(m.attachment) && m.outputMode !== "CHAT") addFile(m.attachment, "answer");
+    } else if (m.role === "user") {
+      (Array.isArray(m.attachments) ? m.attachments : m.attachment ? [m.attachment] : []).forEach(p => addFile(typeof p === "string" ? p : p?.path, "you"));
+    }
+  });
+  return { code: code.reverse(), sources: sources.reverse(), files: files.reverse() };
+}

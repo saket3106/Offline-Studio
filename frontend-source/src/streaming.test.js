@@ -71,3 +71,18 @@ test("arrow up edits the last answered user message only", () => {
   assert.equal(lastEditableUserIndex([{ id: "local-x", role: "user" }, { id: 2, role: "assistant" }]), -1);
   assert.equal(lastEditableUserIndex([]), -1);
 });
+
+import { sidePanelItems } from "./uiLogic.js";
+
+test("side panel lists the chat's code, sources and files, newest first", () => {
+  const items = sidePanelItems([
+    { id: 1, role: "user", content: "hi", attachments: ["C:/a/report.pdf"] },
+    { id: 2, role: "assistant", content: "```python\nprint(1)\n```\n$$x$$\n```math\nx\n```", intelligence: { id: "r1", sources: [{ id: "s1", title: "Docs", domain: "example.org", excerpt: "e" }, { id: "s2", title: "Docs" }] } },
+    { id: 3, role: "assistant", content: "```js\nlet a\nlet b\n```", attachment: "C:/out/edited.docx" },
+    { id: 4, role: "assistant", content: "```sh\nhalf", streaming: true },
+  ]);
+  assert.deepEqual(items.code.map(c => [c.lang, c.lines]), [["js", 2], ["python", 1]]);
+  assert.deepEqual(items.sources.map(s => [s.packetId, s.sourceId]), [["r1", "s1"]]);
+  assert.deepEqual(items.files.map(f => [f.name, f.from]), [["edited.docx", "answer"], ["report.pdf", "you"]]);
+  assert.deepEqual(sidePanelItems(undefined), { code: [], sources: [], files: [] });
+});
