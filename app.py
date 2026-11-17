@@ -1198,6 +1198,18 @@ def regenerate_prompt(question,note):
     return str(question or '').rstrip()+'\n\n'+note
 
 
+ZOOM_STEPS=(0.5,0.67,0.75,0.8,0.9,1.0,1.1,1.25,1.5,1.75,2.0)
+
+
+def next_zoom(current,direction):
+    """View > Zoom In / Zoom Out / Actual Size: browser-style steps between 50% and 200%."""
+    try:value=float(current)
+    except (TypeError,ValueError):value=1.0
+    if direction==0:return 1.0
+    if direction>0:return next((z for z in ZOOM_STEPS if z>value+1e-6),ZOOM_STEPS[-1])
+    return next((z for z in reversed(ZOOM_STEPS) if z<value-1e-6),ZOOM_STEPS[0])
+
+
 def attachment_size(path):
     """Bytes on disk for an attachment chip; 0 when the file cannot be read."""
     try:return int(Path(path).stat().st_size)
@@ -24278,6 +24290,24 @@ class DesktopBridge(QObject):
         return True
 
 
+
+    @Slot(str,result=str)
+    def windowCommand(self,command):
+        """Window menu commands: full screen (F11) and page zoom (Ctrl =, Ctrl -, Ctrl 0). Zoom lasts for this session."""
+        try:
+            window=self.window;view=getattr(window,'view',None)
+            if command=='fullscreen':
+                if window.isFullScreen():
+                    window.showMaximized() if getattr(self,'_was_maximized',False) else window.showNormal()
+                else:
+                    self._was_maximized=window.isMaximized();window.showFullScreen()
+            elif command in ('zoomIn','zoomOut','zoomReset'):
+                if view is None:raise RuntimeError('The page view is not ready.')
+                view.setZoomFactor(next_zoom(view.zoomFactor(),{'zoomIn':1,'zoomOut':-1,'zoomReset':0}[command]))
+            elif command=='minimize':window.showMinimized()
+            else:raise ValueError('Unknown window command.')
+            return json.dumps({'ok':True,'fullScreen':bool(window.isFullScreen()),'zoom':round(float(view.zoomFactor()),2) if view is not None else 1.0})
+        except Exception as exc:return json.dumps({'ok':False,'error':str(exc)})
 
     @Slot(str,str,result=str)
     def saveTextFile(self,name,text):

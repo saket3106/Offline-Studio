@@ -52,6 +52,7 @@ import {WorkspaceMenu,PresentationContext,usePresentation,preferenceRequest,Appe
 import { SpeechEndpoint, acceptsSession, voiceDeadline } from "./voiceCapture.js";
 import {VoiceBar,VoiceInputMeter} from "./VoiceSession.jsx";
 import {ArtifactPane,openArtifact,canPreview,toggleSidePanel} from "./ArtifactPane.jsx";
+import {AppMenuBar,HelpDialog} from "./menus.jsx";
 import {startBargeInMonitor,smoothLiveState,PcmCarry} from "./bargeIn.js";
 import {createSpeechOutput} from "./speechOutput.js";
 import {AssistantCards,mergeAssistantCard,EmailSetup,TaskTray} from "./assistantCards.jsx";
@@ -5528,6 +5529,8 @@ function App() {
 
   const [sidebarOpen, setSidebarOpen] = useUIState("sidebarOpen",innerWidth>=1100);
   const [aboutOpen,setAboutOpen]=useState(false);
+  const [helpTopic,setHelpTopic]=useState("");
+  const [statusBarHidden,setStatusBarHidden]=useState(()=>{try{return localStorage.getItem("offline-studio-status-bar")==="hidden"}catch{return false}});
   const [temporary,setTemporary]=useState(false);
   const temporaryRef=useRef(false), tempChatRef=useRef("");
   const [sidebarProjects,setSidebarProjects]=useState([]);
@@ -6892,6 +6895,66 @@ function App() {
   const handleTheme = async () => { writeUI("themeMode",theme === "dark" ? "light" : "dark");writeTheme(theme === "dark" ? "light" : "dark");window.dispatchEvent(new Event("offline-studio-display"));try { await preferenceRequest(bridge,"saveAppearancePreferences",JSON.stringify({theme:theme === "dark" ? "light" : "dark"})); } catch(e) {setStatus(e.message);} };
 
   const openSettings = (section = "Chat") => { setSettingsSection(section); setSettingsOpen(true); };
+  // Back / Forward (Alt+← / Alt+→): the places you visited in this session, as views and chats.
+  const navHistory = useRef({ stack: [], index: -1, moving: false });
+  useEffect(() => {
+    const h = navHistory.current, here = { view: activeView, chat: chatId };
+    if (h.moving) { h.moving = false; return; }
+    const top = h.stack[h.index];
+    if (top && top.view === here.view && top.chat === here.chat) return;
+    h.stack = [...h.stack.slice(0, h.index + 1), here].slice(-50); h.index = h.stack.length - 1;
+  }, [activeView, chatId]);
+  const goHistory = (step) => {
+    const h = navHistory.current, target = h.stack[h.index + step];
+    if (!target || busy) return;
+    h.index += step; h.moving = true;
+    if (target.chat && target.chat !== chatId) loadChat(target.chat);
+    setActiveView(target.view);
+  };
+  const stepChat = (step) => {
+    const list = navigationChats.filter(chat => !chat.isDraftGroup);
+    if (!list.length || busy) return;
+    const at = list.findIndex(chat => chat.id === chatId);
+    const next = list[at < 0 ? 0 : Math.min(list.length - 1, Math.max(0, at + step))];
+    if (next && next.id !== chatId) { setActiveView("chat"); loadChat(next.id); }
+  };
+  const windowCommand = async (command) => {
+    if (bridge?.windowCommand) { const r = parse(await call(bridge, "windowCommand", command), {}); if (!r.ok) showToast(r.error || "That window command is unavailable."); else if (r.zoom && command.startsWith("zoom")) showToast("Zoom " + Math.round(r.zoom * 100) + "%"); return; }
+    if (command === "fullscreen") { if (document.fullscreenElement) document.exitFullscreen?.(); else document.documentElement.requestFullscreen?.(); return; }
+    const current = Number(document.body.style.zoom || 1), steps = [0.5, 0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2];
+    const next = command === "zoomReset" ? 1 : command === "zoomIn" ? (steps.find(z => z > current + 1e-6) ?? 2) : ([...steps].reverse().find(z => z < current - 1e-6) ?? 0.5);
+    document.body.style.zoom = String(next);
+  };
+  const lastEditable = useRef(null);
+  useEffect(() => {
+    const track = (e) => { const t = e.target; if (t?.closest?.(".app-menubar-wrap, .app-menu-popup")) return; if (t?.matches?.("input, textarea, [contenteditable=true]")) lastEditable.current = t; };
+    document.addEventListener("focusin", track);
+    return () => document.removeEventListener("focusin", track);
+  }, []);
+  const editCommand = (command) => {
+    const target = lastEditable.current && document.contains(lastEditable.current) ? lastEditable.current : null;
+    target?.focus();
+    let ok = false;
+    try { ok = document.execCommand(command); } catch { ok = false; }
+    if (!ok && command === "paste") showToast("Press Ctrl+V to paste.");
+  };
+  const toggleStatusBar = () => setStatusBarHidden(hidden => { const next = !hidden; try { localStorage.setItem("offline-studio-status-bar", next ? "hidden" : "shown"); } catch { /* per-viewer preference only */ } return next; });
+  const startNewProject = () => { setActiveView("projects"); requestAnimationFrame(() => requestAnimationFrame(() => document.querySelector('[aria-label="New project name"], .project-new-button, [data-new-project]')?.focus())); };
+  const appCommands = {
+    newChat: () => { setActiveView("chat"); newChat(); }, newTemporary: () => { setActiveView("chat"); toggleTemporary(); }, newProject: startNewProject, newImage: () => setActiveView("studio"),
+    openFolder: () => { if (agentInfo?.available === true) { autoAgentRef.current = false; setAgentMode(true); setActiveView("chat"); setInspectorOpen(true); } else showToast("Open Folder uses the Agent desk, which is not available on this computer."); },
+    importData: () => openSettings("Memory"), exportConversation: () => { if (chatId && messages.length) exportConversation(); else showToast("Open a conversation to export it."); },
+    closeChat: () => { setActiveView("chat"); newChat(); }, quit: () => bridge?.closeApp?.(),
+    undo: () => editCommand("undo"), redo: () => editCommand("redo"), cut: () => editCommand("cut"), copy: () => editCommand("copy"), paste: () => editCommand("paste"), delete: () => editCommand("delete"), selectAll: () => editCommand("selectAll"),
+    find: () => { setSidebarOpen(true); requestAnimationFrame(() => document.querySelector(".history-search")?.focus()); }, settings: () => setSettingsOpen(true),
+    toggleSidebar: () => setSidebarOpen(open => !open), toggleSidePanel, toggleStatusBar, commandPalette: () => setCommandOpen(true),
+    back: () => goHistory(-1), forward: () => goHistory(1), previousChat: () => stepChat(-1), nextChat: () => stepChat(1),
+    zoomIn: () => windowCommand("zoomIn"), zoomOut: () => windowCommand("zoomOut"), zoomReset: () => windowCommand("zoomReset"), fullScreen: () => windowCommand("fullscreen"),
+    themeDark: () => setThemeTo("dark"), themeLight: () => setThemeTo("light"), toggleTheme: () => setThemeTo(theme === "dark" ? "light" : "dark"),
+    helpDocs: () => setHelpTopic("docs"), shortcuts: () => setShortcutsOpen(true), helpNew: () => setHelpTopic("new"), helpTroubleshoot: () => setHelpTopic("troubleshoot"),
+    systemStatus: () => openSettings("Model Status"), helpFeedback: () => setHelpTopic("feedback"), helpUpdates: () => setHelpTopic("updates"), about: () => setAboutOpen(true),
+  };
+  const appCommandsRef = useRef(appCommands); appCommandsRef.current = appCommands;
 
   useEffect(() => {
 
@@ -6907,9 +6970,24 @@ function App() {
       // Shift Esc: back to the message box from anywhere.
       if (event.key === "Escape" && event.shiftKey && !event.ctrlKey && !event.metaKey && !event.altKey) { event.preventDefault(); setActiveView("chat"); requestAnimationFrame(() => document.querySelector('textarea[aria-label="Message input"]')?.focus()); return; }
 
+      const run = (name) => { event.preventDefault(); appCommandsRef.current[name]?.(); };
+      if (event.key === "F11" && !event.ctrlKey && !event.altKey && !event.shiftKey) { run("fullScreen"); return; }
+      const typing = event.target?.matches?.("input, textarea, [contenteditable=true]");
+      if (event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && !typing && (event.key === "ArrowLeft" || event.key === "ArrowRight")) { run(event.key === "ArrowLeft" ? "back" : "forward"); return; }
+
       if (!(event.ctrlKey || event.metaKey) || event.altKey) return;
 
       const key = event.key.toLowerCase();
+      if (event.shiftKey && (event.code === "BracketLeft" || event.code === "BracketRight")) { run(event.code === "BracketLeft" ? "previousChat" : "nextChat"); return; }
+      if (event.shiftKey && key === "p") { run("newProject"); return; }
+      if (event.shiftKey && key === "i") { run("newImage"); return; }
+      if (event.shiftKey && key === "t") { run("toggleTheme"); return; }
+      if (event.shiftKey && key === "l") { event.preventDefault(); setActiveView("chat"); requestAnimationFrame(() => document.querySelector(".model-chip")?.click()); return; }
+      if (!event.shiftKey && (key === "=" || key === "+")) { run("zoomIn"); return; }
+      if (!event.shiftKey && key === "-") { run("zoomOut"); return; }
+      if (!event.shiftKey && key === "0") { run("zoomReset"); return; }
+      if (!event.shiftKey && key === "w") { run("closeChat"); return; }
+      if (!event.shiftKey && key === "q") { run("quit"); return; }
 
       if (key === "n" && event.shiftKey) { event.preventDefault(); toggleTemporary(); }
 
@@ -7008,7 +7086,7 @@ function App() {
   const sideItems = useMemo(() => sidePanelItems(shownMessages), [shownMessages]);
   const composerProps = { autoRead, onAutoReadChange: setAutoRead, bridge, chatId, busy, onSend: send, attachment, setAttachment, voiceState, voicePartial, voiceEvent, voiceError, voiceMode, liveVoiceState, liveSession, onLiveControl:liveControl, onLiveVoiceToggle:toggleLiveVoiceMode, clearVoiceError: () => setVoiceError(""), onVoiceInserted: () => setVoiceEvent(null), onVoiceToggle: toggleVoiceCapture, dragActive, onEditLast: () => { if (busy || voiceMode) return false; const index = lastEditableUserIndex(shownMessages); if (index < 0) return false; setEditRequest(r => ({ id: shownMessages[index].id, nonce: r.nonce + 1 })); return true; }, initialText: composerPrefill, onPrefillConsumed: () => setComposerPrefill(""), agentMode, agentInfo, onAgentModeChange: null, toolbarExtras: null };
 
-  return <PresentationContext.Provider value={presentation}><MotionConfig reducedMotion={presentation.ui_motion==="reduced"?"always":"user"}><div className="app-shell">{dragActive && <div className="window-drop-overlay" role="status" aria-live="polite"><div><span className="window-drop-icon"><Plus size={22} aria-hidden="true" /></span><strong>Add anything</strong><span>Drop files here to add them to the conversation</span></div></div>}<a className="skip-link" href="#main-content" onClick={e=>{e.preventDefault();document.getElementById("main-content")?.focus();}}>Skip to content</a>
+  return <PresentationContext.Provider value={presentation}><MotionConfig reducedMotion={presentation.ui_motion==="reduced"?"always":"user"}><div className={"app-shell"+(statusBarHidden?" status-bar-hidden":"")}><AppMenuBar commands={appCommands} theme={theme}/>{dragActive && <div className="window-drop-overlay" role="status" aria-live="polite"><div><span className="window-drop-icon"><Plus size={22} aria-hidden="true" /></span><strong>Add anything</strong><span>Drop files here to add them to the conversation</span></div></div>}<a className="skip-link" href="#main-content" onClick={e=>{e.preventDefault();document.getElementById("main-content")?.focus();}}>Skip to content</a>
       <Rail activeView={activeView} onNavigate={navigateTo} onHome={newChat} sidebarOpen={sidebarOpen} onExpandSidebar={()=>setSidebarOpen(true)} profile={<ProfileMenu theme={theme} onTheme={setThemeTo} onSettings={()=>openSettings("Chat")} onModels={()=>openSettings("Model Manager")} onShortcuts={()=>setShortcutsOpen(true)} onAbout={()=>setAboutOpen(true)} onMcp={()=>setMcpManagerOpen(true)} onRuntime={()=>openSettings("Model Status")} onAgentDesk={openAgentDesk} agentAvailable={agentInfo?.available===true}/>}/>
 
       <aside id="workspace-sidebar" aria-label="Workspace navigation" className={"sidebar " + (!sidebarOpen ? "sidebar-collapsed" : "")}><PanelResizeHandle variable="--sidebar-width" storageKey="sidebarWidth" min={220} max={360} side="right"/>
@@ -7180,6 +7258,7 @@ function App() {
        ...navigationChats.filter(chat=>!chat.isDraftGroup).map(chat=>({id:"chat-"+chat.id,label:"Open chat: "+(chat.title||"New chat"),keywords:"conversation history",run:()=>loadChat(chat.id)}))
     ]}/>
     <AboutDialog open={aboutOpen} onClose={()=>setAboutOpen(false)}/>
+    <HelpDialog topic={helpTopic} onClose={()=>setHelpTopic("")} onAction={name=>appCommands[name]?.()}/>
     <ShortcutsDialog open={shortcutsOpen} onClose={()=>setShortcutsOpen(false)}/>
     <SettingsDialog bridge={bridge} open={settingsOpen} setOpen={setSettingsOpen} theme={theme} setTheme={setTheme} busy={busy} modelHealth={modelHealth} setModelHealth={setModelHealth} initialSection={settingsSection} />
 
