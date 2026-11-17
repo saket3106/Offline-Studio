@@ -53,6 +53,7 @@ export function createMockAdapter({
     timer;
   const drafts = new Map(),
     messages = new Map(),
+    forks = new Map(),
     settings = { theme: "dark", chat_backend: "bundled" };
   const prefs = {
     theme: "dark",
@@ -150,6 +151,11 @@ export function createMockAdapter({
       packet: { state: "FAILED", counts: {}, sources: [], errors: ["Synthetic failure fixture " + i] },
     })),
   ];
+  // Adds ‹ n / m › info to user messages that have other versions.
+  const decorate = (list) => list.map((m, i) => {
+    const fork = forks.get(current + ":" + i);
+    return fork && m.role === "user" ? { ...m, branch: { forkIndex: i, slot: fork.active, count: fork.tails.length } } : m;
+  });
   const reply = (callback, value) =>
     queueMicrotask(() =>
       callback?.(typeof value === "string" ? value : encode(value)),
@@ -191,7 +197,7 @@ export function createMockAdapter({
     },
     loadChat: (id, cb) => {
       current = id;
-      reply(cb, messages.get(id) || []);
+      reply(cb, decorate(messages.get(id) || []));
     },
     newChat: (cb) => {
       current = "draft-" + ++sequence;
@@ -237,6 +243,30 @@ export function createMockAdapter({
       }, 30);
     },
     editLastMessage: (text, cb) => reply(cb, String(text || "").trim() ? { ok: true } : { ok: false, error: "The message is empty." }),
+    // Branching fixture: one level of versions per edited message (the real store also keeps nested ones).
+    branchFromMessage: (sourceId, text, cb) => {
+      const list = messages.get(current) || [];
+      const at = list.findIndex((m) => String(m.sourceMessageId ?? m.id) === String(sourceId));
+      if (at < 0 || list[at].role !== "user" || !String(text || "").trim()) return reply(cb, { ok: false, error: "That message cannot be edited." });
+      const key = current + ":" + at, fork = forks.get(key) || { active: 0, tails: [null] };
+      fork.tails[fork.active] = list.slice(at);
+      fork.active = fork.tails.length;
+      fork.tails.push(null);
+      forks.set(key, fork);
+      const next = [...list.slice(0, at), { id: ++sequence + 1000, role: "user", content: String(text).trim() }, { id: ++sequence + 1000, role: "assistant", content: "Mock answer to the edited message." }];
+      messages.set(current, next);
+      reply(cb, { ok: true, forkIndex: at, count: fork.tails.length, messages: decorate(list.slice(0, at)) });
+    },
+    switchBranch: (forkIndex, slot, cb) => {
+      const list = messages.get(current) || [], fork = forks.get(current + ":" + forkIndex);
+      if (!fork || slot < 0 || slot >= fork.tails.length) return reply(cb, { ok: false, error: "That version does not exist." });
+      fork.tails[fork.active] = list.slice(forkIndex);
+      const next = [...list.slice(0, forkIndex), ...(fork.tails[slot] || [])];
+      fork.tails[slot] = null;
+      fork.active = slot;
+      messages.set(current, next);
+      reply(cb, { ok: true, messages: decorate(next) });
+    },
     stop: () => {
       clearInterval(timer);
       event.emit(encode({ type: "busy", value: false }));

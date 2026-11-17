@@ -3190,7 +3190,17 @@ const AssistantMarkdown = React.memo(function AssistantMarkdown({ content, bridg
 // The answer went to the web (queries or fetched pages), not only to saved Knowledge.
 const searchedWeb = (packet) => Boolean(packet && (packet.counts?.queries || packet.counts?.fetched));
 
-const Message = React.memo(function Message({ message: sourceMessage, bridge, voiceMode = false, onOpenLightbox, elapsedSeconds, renderClock, canRegenerate, onPrefillPrompt, onRedo = null, onEdit = null }) {
+// ‹ n / m › for an edited message: each version keeps its own answers and everything after it.
+function BranchNav({ branch, onSwitch }) {
+  const { forkIndex, slot, count } = branch;
+  return <div className="response-versions branch-versions" aria-label="Message versions">
+    <button type="button" aria-label="Previous version" disabled={!onSwitch || slot <= 0} onClick={() => onSwitch?.(forkIndex, slot - 1)}><ChevronRight size={13} style={{ transform: "rotate(180deg)" }} /></button>
+    <span>{slot + 1} / {count}</span>
+    <button type="button" aria-label="Next version" disabled={!onSwitch || slot >= count - 1} onClick={() => onSwitch?.(forkIndex, slot + 1)}><ChevronRight size={13} /></button>
+  </div>;
+}
+
+const Message = React.memo(function Message({ message: sourceMessage, bridge, voiceMode = false, onOpenLightbox, elapsedSeconds, renderClock, canRegenerate, onPrefillPrompt, onRedo = null, onEdit = null, onSwitchBranch = null }) {
 
   const [responseVersion, setResponseVersion] = useState(-1);
 
@@ -3430,7 +3440,7 @@ const Message = React.memo(function Message({ message: sourceMessage, bridge, vo
 
       {user && editing && <div className="message-edit">
         <textarea aria-label="Edit message" autoFocus value={editText} rows={Math.min(10, Math.max(2, editText.split("\n").length))} onChange={(e) => setEditText(e.target.value)} onKeyDown={(e) => { if (e.key === "Escape") { e.preventDefault(); setEditing(false); } else if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); submitEdit(); } }} />
-        <div className="message-edit-actions"><span>The answer below is replaced; the earlier one stays as a version.</span><button type="button" className="secondary-button" onClick={() => setEditing(false)}>Cancel</button><button type="button" className="primary-button" disabled={!editText.trim()} onClick={submitEdit}>Send</button></div>
+        <div className="message-edit-actions"><span>Sends as a new version. The earlier conversation stays one click away (‹ ›).</span><button type="button" className="secondary-button" onClick={() => setEditing(false)}>Cancel</button><button type="button" className="primary-button" disabled={!editText.trim()} onClick={submitEdit}>Send</button></div>
       </div>}
       {user && !editing && (() => {
         // A very long message you sent folds to a few lines; the full text is one click away.
@@ -3451,6 +3461,8 @@ const Message = React.memo(function Message({ message: sourceMessage, bridge, vo
         </button>
 
         {onEdit && <button type="button" onClick={() => { setEditText(String(message.content || "")); setEditing(true); }} title="Edit message" aria-label="Edit message"><Pencil size={14} /></button>}
+
+        {message.branch?.count > 1 && <BranchNav branch={message.branch} onSwitch={onSwitchBranch} />}
 
       </div>}
 
@@ -5338,6 +5350,7 @@ function App() {
   const [editingTitle, setEditingTitle] = useState("");
 
   const pendingChatRename = useRef(null);
+  const [branchHint, setBranchHint] = useState(null);
   const [titleEditing, setTitleEditing] = useState(false);
   const pendingTitleRename = useRef(false);
 
@@ -6002,6 +6015,7 @@ function App() {
     currentChatRef.current=id;
 
     setChatId(id);
+    setBranchHint(null);
 
     const raw = await call(bridge, "loadChat", id);
     if(navigation!==navigationEpoch.current)return;
@@ -6804,18 +6818,30 @@ function App() {
     const clean = question.replace(/^(?:please\s+)?(?:search\s+(?:the\s+)?(?:web|internet|online)|google)(?:\s+(?:about|for|on))?\s*:?\s*/i, "").replace(/\s*\(answer from what you know, without the web\)$/i, "");
     send(withWeb ? "Search the web: " + clean : clean + " (answer from what you know, without the web)", []);
   }, [messages, send]);
-  // Edit and resend the latest question (like online assistants): the question is rewritten in place and the answer
-  // below it is regenerated; the earlier answer stays reachable as a response version.
-  const editLatest = useCallback(async (text) => {
-    const target = messages[messages.length - 2];
-    if (!target || target.role !== "user") return;
-    setMessages(list => list.map(m => m.id === target.id ? { ...m, content: text } : m));
-    const result = parse(await call(bridge, "editLastMessage", text), {});
-    if (!result.ok) {
-      setMessages(list => list.map(m => m.id === target.id ? { ...m, content: target.content } : m));
-      setStatus(result.error || "This message could not be edited.");
-    }
-  }, [messages, bridge]);
+  // Edit any message you sent: the conversation from that point is kept as an earlier version (‹ n / m ›) and the
+  // new text is sent from there. Switching versions swaps everything below the edited message.
+  const editMessageAt = useCallback(async (message, text) => {
+    const sourceId = message.sourceMessageId ?? message.id;
+    const result = parse(await call(bridge, "branchFromMessage", String(sourceId), text), {});
+    if (!result.ok) { setStatus(result.error || "This message could not be edited."); return; }
+    const list = Array.isArray(result.messages) ? result.messages : [];
+    setMessages(list);
+    setBranchHint({ at: list.length, branch: { forkIndex: result.forkIndex, slot: (result.count || 2) - 1, count: result.count || 2 } });
+    send(text, []);
+  }, [bridge, send]);
+  const switchBranch = useCallback(async (forkIndex, slot) => {
+    if (busy) return;
+    const result = parse(await call(bridge, "switchBranch", forkIndex, slot), {});
+    if (!result.ok) { setStatus(result.error || "That version could not be opened."); return; }
+    setBranchHint(null);
+    setMessages(Array.isArray(result.messages) ? result.messages : []);
+  }, [bridge, busy]);
+  // Until the chat is reloaded, the message just sent from an edit shows its version number.
+  const shownMessages = useMemo(() => {
+    const at = branchHint?.at;
+    if (at == null || messages[at]?.role !== "user" || messages[at].branch) return messages;
+    return messages.map((m, i) => i === at ? { ...m, branch: branchHint.branch } : m);
+  }, [messages, branchHint]);
   const composerProps = { autoRead, onAutoReadChange: setAutoRead, bridge, chatId, busy, onSend: send, attachment, setAttachment, voiceState, voicePartial, voiceEvent, voiceError, voiceMode, liveVoiceState, liveSession, onLiveControl:liveControl, onLiveVoiceToggle:toggleLiveVoiceMode, clearVoiceError: () => setVoiceError(""), onVoiceInserted: () => setVoiceEvent(null), onVoiceToggle: toggleVoiceCapture, dragActive, initialText: composerPrefill, onPrefillConsumed: () => setComposerPrefill(""), agentMode, agentInfo, onAgentModeChange: null, toolbarExtras: null };
 
   return <PresentationContext.Provider value={presentation}><MotionConfig reducedMotion={presentation.ui_motion==="reduced"?"always":"user"}><div className="app-shell"><a className="skip-link" href="#main-content" onClick={e=>{e.preventDefault();document.getElementById("main-content")?.focus();}}>Skip to content</a>
@@ -6944,7 +6970,7 @@ function App() {
 
         <div className="conversation-scroll"><div ref={scrollViewport} onScroll={(event) => { const el = event.currentTarget; const dist = el.scrollHeight - el.scrollTop - el.clientHeight; keepAtBottom.current = dist < 120; setShowScrollBottom(dist > 200); }} className="conversation-viewport"><div className="conversation-inner">
 
-          {messages.map((message, index) => <Message key={message.id} message={message} bridge={bridge} onEdit={!busy && !voiceMode && message.role === "user" && index === messages.length-2 && messages[messages.length-1]?.role === "assistant" && !messages[messages.length-1]?.streaming ? editLatest : null} onOpenLightbox={handleOpenLightbox} canRegenerate={!busy && message === messages[messages.length-1]} onRedo={!busy && !agentMode && message.role === "assistant" && message === messages[messages.length-1] ? redoLatest : null} renderClock={message === messages[messages.length-1] ? renderClock.current : null} elapsedSeconds={message.status ? elapsedSeconds : 0} onPrefillPrompt={openImagePrompt} />)}
+          {shownMessages.map((message, index) => <Message key={message.id} message={message} bridge={bridge} onSwitchBranch={busy ? null : switchBranch} onEdit={!busy && !voiceMode && message.role === "user" && Number.isFinite(Number(message.sourceMessageId ?? message.id)) && index < messages.length-1 ? (text) => editMessageAt(message, text) : null} onOpenLightbox={handleOpenLightbox} canRegenerate={!busy && message === messages[messages.length-1]} onRedo={!busy && !agentMode && message.role === "assistant" && message === messages[messages.length-1] ? redoLatest : null} renderClock={message === messages[messages.length-1] ? renderClock.current : null} elapsedSeconds={message.status ? elapsedSeconds : 0} onPrefillPrompt={openImagePrompt} />)}
 
           {busy && !messages.some((m) => m.status || (m.streaming && String(m.content || "").trim())) && <div className="thinking" role="status"><i className="thinking-orb" aria-hidden="true" /><small className="shimmer-text">{replyPhase(status)}…</small>{elapsedSeconds >= 2 && <time>{formatDuration(elapsedSeconds)}</time>}</div>}
 

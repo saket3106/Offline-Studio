@@ -1170,6 +1170,56 @@ def ensure_thumbnail(image_path, thumb_dir=None):
 
 
 
+# ---------- Message tree (branching) ----------------------------------------------------------------------------
+# The visible path of a chat stays in `messages`, so every reader (history, memory, router, agent) keeps working.
+# A fork is a user message that was edited: the other paths from that point are stored as sibling slots, each a
+# JSON payload of the rows from the fork onward plus any deeper forks inside it. Switching swaps one tail for another.
+MESSAGE_TREE_SCHEMA=1
+_TREE_TABLES=('CREATE TABLE IF NOT EXISTS message_forks(chat_id TEXT NOT NULL,fork_index INTEGER NOT NULL,'
+              'active_slot INTEGER NOT NULL,slots INTEGER NOT NULL,PRIMARY KEY(chat_id,fork_index))',
+              'CREATE TABLE IF NOT EXISTS message_branches(chat_id TEXT NOT NULL,fork_index INTEGER NOT NULL,'
+              'slot INTEGER NOT NULL,payload TEXT NOT NULL,created REAL,PRIMARY KEY(chat_id,fork_index,slot))')
+
+
+def message_tree_migrated(con):
+    try:row=con.execute("SELECT value FROM intelligence_meta WHERE key='message_tree_schema'").fetchone()
+    except sqlite3.DatabaseError:return False
+    return bool(row and str(row[0])==str(MESSAGE_TREE_SCHEMA))
+
+
+def backup_before_message_tree(con,data_dir):
+    """Copy the whole database once, before the first message-tree migration. Returns the backup path or None."""
+    if message_tree_migrated(con):return None
+    if not con.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='messages'").fetchone():return None
+    target=Path(data_dir)/'backups'/f'pre-message-tree-{time.strftime("%Y%m%d-%H%M%S")}.sqlite3'
+    target.parent.mkdir(parents=True,exist_ok=True)
+    out=sqlite3.connect(str(target))
+    try:con.backup(out)
+    finally:out.close()
+    return target
+
+
+def migrate_message_tree(con,up=True):
+    """Up: add the fork tables (existing chats are already a one-path tree, so no row changes). Down: fold every
+    chat back to its visible path; stored sibling paths are kept in intelligence_meta 'message_tree_archive'."""
+    with con:
+        if up:
+            for sql in _TREE_TABLES:con.execute(sql)
+            con.execute("INSERT OR REPLACE INTO intelligence_meta VALUES('message_tree_schema',?)",(str(MESSAGE_TREE_SCHEMA),))
+            return True
+        exists=con.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='message_branches'").fetchone()
+        if exists:
+            rows=con.execute('SELECT chat_id,fork_index,slot,payload,created FROM message_branches').fetchall()
+            if rows:
+                old=con.execute("SELECT value FROM intelligence_meta WHERE key='message_tree_archive'").fetchone()
+                archive=json.loads(old[0]) if old else []
+                archive.extend({'chat_id':r[0],'fork_index':r[1],'slot':r[2],'payload':json.loads(r[3]),'created':r[4]} for r in rows)
+                con.execute("INSERT OR REPLACE INTO intelligence_meta VALUES('message_tree_archive',?)",(json.dumps(archive,ensure_ascii=False),))
+        con.execute('DROP TABLE IF EXISTS message_branches');con.execute('DROP TABLE IF EXISTS message_forks')
+        con.execute("DELETE FROM intelligence_meta WHERE key='message_tree_schema'")
+        return True
+
+
 class Store:
 
 
@@ -1342,6 +1392,15 @@ class Store:
         except Exception:
             pass
         try:
+            # Branching: back the database up once, then add the fork tables (no existing row changes).
+            if not message_tree_migrated(self.con):
+                with self.lock:
+                    saved=backup_before_message_tree(self.con,DB_PATH.parent)
+                    migrate_message_tree(self.con,True)
+                if saved:logger.info(f"Message tree migration done; backup at {saved}")
+        except Exception as exc:
+            logger.warning(f"Message tree migration skipped: {exc}")
+        try:
             # Temporary chats never outlive the session that made them (also after a crash).
             self.discard_temporary()
         except Exception as exc:
@@ -1369,7 +1428,7 @@ class Store:
         """Delete one temporary chat (or all of them) permanently, with its messages and memory rows."""
         ids=self.temporary_ids();targets=[i for i in ids if cid is None or i==str(cid)]
         for i in targets:
-            self.delete_chat(i)
+            self.delete_chat(i);self.drop_branches(i)
             with self.lock,self.con:
                 for table in ('history_entries','history_episodes'):self.con.execute(f'DELETE FROM {table} WHERE chat_id=?',(i,))
                 self.con.execute('DELETE FROM history_exclusions WHERE chat_id=?',(i,));self.con.execute('DELETE FROM history_dirty WHERE chat_id=?',(i,))
@@ -1377,6 +1436,88 @@ class Store:
         return len(targets)
 
 
+
+    # ---------- branching ----------
+    def _tail(self,cid,fork_index):
+        """Rows from fork_index onward, deeper forks and their slots, and bookmarks on those rows."""
+        rows=self.con.execute('SELECT id,role,content,created,attachment,metrics FROM messages WHERE chat_id=? ORDER BY id',(cid,)).fetchall()
+        tail=rows[fork_index:]
+        forks=self.con.execute('SELECT fork_index,active_slot,slots FROM message_forks WHERE chat_id=? AND fork_index>?',(cid,fork_index)).fetchall()
+        branches=self.con.execute('SELECT fork_index,slot,payload,created FROM message_branches WHERE chat_id=? AND fork_index>?',(cid,fork_index)).fetchall()
+        marks=[]
+        for r in tail:
+            got=self.con.execute('SELECT value FROM intelligence_meta WHERE key=?',('bookmark:'+str(r[0]),)).fetchone()
+            if got is not None:marks.append((r[0],got[0]))
+        offsets={r[0]:i for i,r in enumerate(tail)}
+        payload={'messages':[{'role':r[1],'content':r[2],'created':r[3],'attachment':r[4],'metrics':r[5]} for r in tail],
+                 'forks':[list(f) for f in forks],'branches':[list(b) for b in branches],
+                 'bookmarks':[[offsets[m[0]],m[1]] for m in marks]}
+        return [r[0] for r in tail],payload
+
+    def _drop_tail(self,cid,fork_index,ids):
+        for mid in ids:
+            self.con.execute('DELETE FROM messages WHERE id=? AND chat_id=?',(mid,cid))
+            self.con.execute('DELETE FROM intelligence_meta WHERE key=?',('bookmark:'+str(mid),))
+        self.con.execute('DELETE FROM message_forks WHERE chat_id=? AND fork_index>?',(cid,fork_index))
+        self.con.execute('DELETE FROM message_branches WHERE chat_id=? AND fork_index>?',(cid,fork_index))
+
+    def _restore_tail(self,cid,payload):
+        new_ids=[]
+        for m in payload.get('messages',[]):
+            new_ids.append(self.con.execute('INSERT INTO messages(chat_id,role,content,created,attachment,metrics) VALUES(?,?,?,?,?,?)',
+                                            (cid,m['role'],m['content'],m['created'],m['attachment'],m['metrics'])).lastrowid)
+        for f in payload.get('forks',[]):self.con.execute('INSERT OR REPLACE INTO message_forks VALUES(?,?,?,?)',(cid,f[0],f[1],f[2]))
+        for b in payload.get('branches',[]):self.con.execute('INSERT OR REPLACE INTO message_branches VALUES(?,?,?,?,?)',(cid,b[0],b[1],b[2],b[3]))
+        for offset,value in payload.get('bookmarks',[]):
+            if 0<=offset<len(new_ids):self.con.execute('INSERT OR REPLACE INTO intelligence_meta VALUES(?,?)',('bookmark:'+str(new_ids[offset]),value))
+        return new_ids
+
+    def forks(self,cid):
+        """{fork_index: (active_slot, slots)} for one chat."""
+        with self.lock:
+            try:return {r[0]:(r[1],r[2]) for r in self.con.execute('SELECT fork_index,active_slot,slots FROM message_forks WHERE chat_id=?',(cid,))}
+            except sqlite3.DatabaseError:return {}
+
+    def branch_at(self,cid,message_id):
+        """Edit a user message: keep the current path from it onward as a sibling and cut the visible path there.
+        The caller then sends the new text, which becomes the newest sibling. Returns the fork index."""
+        with self.lock,self.con:
+            rows=[r[0] for r in self.con.execute('SELECT id FROM messages WHERE chat_id=? ORDER BY id',(cid,))]
+            if message_id not in rows:raise ValueError('That message is no longer in this chat.')
+            fork_index=rows.index(message_id)
+            role=self.con.execute('SELECT role FROM messages WHERE id=?',(message_id,)).fetchone()[0]
+            if role!='user':raise ValueError('Only your own messages can be edited.')
+            ids,payload=self._tail(cid,fork_index)
+            fork=self.con.execute('SELECT active_slot,slots FROM message_forks WHERE chat_id=? AND fork_index=?',(cid,fork_index)).fetchone()
+            active,slots=(fork if fork else (0,1))
+            self.con.execute('INSERT OR REPLACE INTO message_branches VALUES(?,?,?,?,?)',(cid,fork_index,active,json.dumps(payload,ensure_ascii=False),time.time()))
+            self._drop_tail(cid,fork_index,ids)
+            self.con.execute('INSERT OR REPLACE INTO message_forks VALUES(?,?,?,?)',(cid,fork_index,slots,slots+1))
+        return fork_index
+
+    def switch_branch(self,cid,fork_index,slot):
+        """Show sibling `slot` at a fork: the visible tail is stored in its own slot, the chosen one restored."""
+        with self.lock,self.con:
+            fork=self.con.execute('SELECT active_slot,slots FROM message_forks WHERE chat_id=? AND fork_index=?',(cid,fork_index)).fetchone()
+            if not fork:raise ValueError('There are no other versions here.')
+            active,slots=fork
+            if not 0<=slot<slots:raise ValueError('That version does not exist.')
+            if slot==active:return False
+            target=self.con.execute('SELECT payload FROM message_branches WHERE chat_id=? AND fork_index=? AND slot=?',(cid,fork_index,slot)).fetchone()
+            if not target:raise ValueError('That version is missing.')
+            ids,payload=self._tail(cid,fork_index)
+            self.con.execute('INSERT OR REPLACE INTO message_branches VALUES(?,?,?,?,?)',(cid,fork_index,active,json.dumps(payload,ensure_ascii=False),time.time()))
+            self._drop_tail(cid,fork_index,ids)
+            self._restore_tail(cid,json.loads(target[0]))
+            self.con.execute('DELETE FROM message_branches WHERE chat_id=? AND fork_index=? AND slot=?',(cid,fork_index,slot))
+            self.con.execute('UPDATE message_forks SET active_slot=? WHERE chat_id=? AND fork_index=?',(slot,cid,fork_index))
+        return True
+
+    def drop_branches(self,cid):
+        with self.lock,self.con:
+            try:
+                self.con.execute('DELETE FROM message_forks WHERE chat_id=?',(cid,));self.con.execute('DELETE FROM message_branches WHERE chat_id=?',(cid,))
+            except sqlite3.DatabaseError:pass
 
     def cleanup_empty_trash(self):
         """Purge phantom empty deleted chats (0 messages) so Recently Deleted only shows actual conversations."""
@@ -1486,6 +1627,9 @@ class Store:
 
 
                 self.con.execute('DELETE FROM messages WHERE chat_id=?',(cid,))
+                for table in ('message_forks','message_branches'):
+                    try:self.con.execute(f'DELETE FROM {table} WHERE chat_id=?',(cid,))
+                    except sqlite3.DatabaseError:pass
 
 
 
@@ -21898,6 +22042,7 @@ class DesktopBridge(QObject):
 
 
             bookmarks={r[0] for r in self.backend.store.con.execute("SELECT key FROM intelligence_meta WHERE key LIKE 'bookmark:%'")}
+        forks=self.backend.store.forks(cid)
 
 
 
@@ -21954,6 +22099,9 @@ class DesktopBridge(QObject):
 
 
             item['bookmarked']='bookmark:'+str(item['sourceMessageId']) in bookmarks
+            if role=='user' and forks and item['sourceMessageId'] in source_ids:
+                position=source_ids.index(item['sourceMessageId'])
+                if position in forks:item['branch']={'forkIndex':position,'slot':forks[position][0],'count':forks[position][1]}
 
 
 
@@ -24103,10 +24251,26 @@ class DesktopBridge(QObject):
 
 
 
+    @Slot(str,str,result=str)
+    def branchFromMessage(self,source_id,text):
+        """Edit any of your messages: the old path from it is kept as a sibling version (‹ n / m ›) and the visible
+        path is cut there; the page then sends the new text, which becomes the newest version."""
+        text=str(text or '').strip()
+        if not text:return json.dumps({'ok':False,'error':'The message is empty.'})
+        if self.backend.busy or not self.backend.current:return json.dumps({'ok':False,'error':'Wait for the current answer to finish.'})
+        try:fork=self.backend.store.branch_at(self.backend.current,int(source_id))
+        except (ValueError,TypeError) as exc:return json.dumps({'ok':False,'error':str(exc)})
+        count=self.backend.store.forks(self.backend.current).get(fork,(0,1))[1]
+        return json.dumps({'ok':True,'forkIndex':fork,'count':count,'messages':self.messages_for(self.backend.current)},ensure_ascii=False)
+
+    @Slot(int,int,result=str)
+    def switchBranch(self,fork_index,slot):
+        if self.backend.busy or not self.backend.current:return json.dumps({'ok':False,'error':'Wait for the current answer to finish.'})
+        try:self.backend.store.switch_branch(self.backend.current,int(fork_index),int(slot))
+        except (ValueError,TypeError) as exc:return json.dumps({'ok':False,'error':str(exc)})
+        return json.dumps({'ok':True,'messages':self.messages_for(self.backend.current)},ensure_ascii=False)
+
     @Slot(str, result=str)
-
-
-
     def editLastMessage(self, text):
 
 

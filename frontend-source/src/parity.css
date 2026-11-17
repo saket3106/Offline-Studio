@@ -219,3 +219,9 @@ html { background: var(--bg-canvas) !important; }
 .profile-menu { min-width: 260px !important; }
 .profile-menu [role=menuitem] { font-size: 13.5px; }
 .plus-menu-item .plus-menu-label + .plus-menu-desc { grid-column: 2; }
+
+/* Message versions (‹ n / m ›) stay visible on an edited message; its other actions still appear on hover. */
+.conversation-inner .user-message .user-message-actions:has(.branch-versions) { opacity: 1; }
+.conversation-inner .user-message:not(:is(:hover, :focus-within)) .user-message-actions:has(.branch-versions) > :not(.branch-versions) { opacity: 0; }
+.branch-versions { color: var(--text-secondary, inherit); font-variant-numeric: tabular-nums; }
+
