@@ -38,12 +38,13 @@ describe('app shell controls (main.jsx on the mock adapter)',()=>{
  it('chat image card and lightbox: View full size, Reset zoom (0), Copy image bitmap, Save copy to disk, Show in Windows Explorer, Close (Esc)',async()=>{
   const row=[...document.querySelectorAll('a,button,[role="button"]')].find(el=>/Local research 2\b/.test(el.textContent));expect(row,'fixture image chat').toBeTruthy();
   await act(async()=>{fireEvent.click(row)});await flush(60);
-  await waitFor(()=>expect(find('View full size')).toBeTruthy(),{timeout:3000});
-  await click('Prompt and details');
-  await click('View full size');
-  for(const n of ['Reset zoom','Copy image bitmap','Save copy to disk','Show in Windows Explorer'])await click(n);
+  await waitFor(()=>expect(document.querySelector('.image-card-actions')).toBeTruthy(),{timeout:3000});
+  const overlay=document.querySelector('.image-card-actions');
+  for(const n of ['Edit','Variations','Upscale','Download','More image actions'])expect(find(n,overlay),n).toBeTruthy();
+  await click('Open',overlay);
+  for(const n of ['Reset zoom','Copy image bitmap','Image details','Save copy to disk','Show in Windows Explorer'])await click(n);
+  expect(document.querySelector('.lightbox-details'),'details panel').toBeTruthy();
   await click('Close (Esc)');
-  const variation=find('Create a variation');expect(variation).toBeTruthy();
   expect(clean()).toEqual([]);
  });
  it('library: Image gallery, Select ${promptDisplay}, Actions for ${promptDisplay}, Image actions, Clear selection, Compare Versions (${side} version), Image details, Close (Esc)',async()=>{

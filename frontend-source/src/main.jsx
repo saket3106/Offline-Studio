@@ -49,7 +49,7 @@ import "./finish.css";
 import "./design.css";
 import "./theme.css";
 import "./elevate.css";
-import { settingsMatches, imageDisplayName } from "./presentation.js";
+import { settingsMatches, imageDisplayName, humanImageTitle, imageMetaLine } from "./presentation.js";
 import {groupVersionFamilies,libraryViewState} from "./libraryView.js";
 import {ImagesPage,ImageTemplateStrip,StyleChip,imageBriefOptions} from "./images.jsx";
 import {ErrorCard} from "./errorCard.jsx";
@@ -67,6 +67,7 @@ import {Rail,ProfileMenu,StatusChip,QuickActions,ToolChip,COMPOSER_TOOLS,applyCo
 import {ThumbsUp,ThumbsDown} from "lucide-react";
 import "./parity.css";
 import "./home.css";
+import "./chat-surface.css";
 
 // E1: the first home of a session shows the time-of-day greeting; each later new chat rotates to the next variant.
 const greetingTurns = { chat: undefined, n: -1 };
@@ -1246,7 +1247,11 @@ function ImageGenerationProgress({ status = "", prompt = "", userPrompt = "", di
 
 
 
-function ImageLightbox({ imagePath, dimensions, title = "", onClose, onSave, onCopy, onReveal }) {
+function ImageLightbox({ imagePath, dimensions, title = "", prompt = "", onClose, onSave, onCopy, onReveal, onPrompt }) {
+  const [detailsOpen, setDetailsOpen] = useState(false);
+  const fileName = imageDisplayName(imagePath);
+  const human = title || humanImageTitle(prompt) || fileName;
+  const ask = (text) => { onPrompt?.(text, imagePath); onClose(); };
 
   const [zoom, setZoom] = useState(1);
 
@@ -1318,13 +1323,16 @@ function ImageLightbox({ imagePath, dimensions, title = "", onClose, onSave, onC
 
         <Dialog.Description className="sr-only">Inspect the saved image. Use zoom controls, scroll to pan, or press Escape to close.</Dialog.Description>
 
+        {detailsOpen && <dl className="lightbox-details" aria-label="Image details">
+          <div><dt>File</dt><dd><code>{fileName}</code></dd></div>
+          {dimensions && <div><dt>Size</dt><dd>{dimensions}</dd></div>}
+          {prompt && <div><dt>Request</dt><dd>{prompt}</dd></div>}
+        </dl>}
         <div className="lightbox-topbar">
 
           <div className="lightbox-info">
 
-            <span className="lightbox-filename" title={imageDisplayName(imagePath, title)}>{imageDisplayName(imagePath, title)}</span>
-
-            {dimensions && <span className="lightbox-dimensions">{dimensions}</span>}
+            <span className="lightbox-filename" title={human}>{[human, dimensions].filter(Boolean).join(" · ")}</span>
 
           </div>
 
@@ -1360,6 +1368,10 @@ function ImageLightbox({ imagePath, dimensions, title = "", onClose, onSave, onC
 
             </button>
 
+            {onPrompt && <button type="button" className="lightbox-btn" title="Edit this image" onClick={() => ask("Edit this image: ")}><Pencil size={15} /><span>Edit</span></button>}
+            {onPrompt && <button type="button" className="lightbox-btn" title="Create variations" onClick={() => ask(`Create a variation of this image with varied composition and lighting: ${prompt || ""}`)}><SlidersHorizontal size={15} /><span>Variations</span></button>}
+            {onPrompt && <button type="button" className="lightbox-btn" title="Upscale to 4K" onClick={() => ask("Upscale this image to 4K")}><Maximize2 size={15} /><span>Upscale</span></button>}
+            <button type="button" className="lightbox-btn" title="Image details" aria-expanded={detailsOpen} onClick={() => setDetailsOpen(v => !v)}><Info size={15} /><span>Details</span></button>
             <button type="button" className="lightbox-btn" title="Save copy to disk" onClick={() => onSave?.(imagePath)}>
 
               <Download size={15} />
@@ -1585,7 +1597,7 @@ function ImageResultCard({ message, bridge, onOpenLightbox, canRegenerate, onPre
 
   const dims = verifiedSize?.label || "";
 
-  const is4K = verifiedSize?.is4K === true;
+
 
   const engineLabel = message.metrics?.model || (message.imageAction === "resize_image" ? "Local image resize" : message.imageAction === "enhance_image" ? "Local image enhancement" : "Local image");
 
@@ -1597,31 +1609,13 @@ function ImageResultCard({ message, bridge, onOpenLightbox, canRegenerate, onPre
 
     <div className="image-result-card" style={imagePreviewStyle(dims || message.dimensions)}>
 
-      <div className="image-result-header">
-
-        <div className="image-result-badge-group">
-
-          <span className="model-chip"><FileImage size={13} /> {engineLabel}</span>
-
-          {is4K && <span className="format-chip">4K output</span>}
-
-          <span className="format-chip">{imageFormat}</span>
-
-          {dims && <span className="dimension-chip">{message.metrics?.native_dimensions && (message.metrics?.upscaled || dims !== message.metrics.native_dimensions) ? `${dims} (Native ${message.metrics.native_dimensions} · ${message.metrics.upscale_method||'resized'})` : dims}</span>}
-
-        </div>
-
-      </div>
-
-
-
       <div className="image-result-gallery">
 
         {paths.map((path) => (
 
           <div className="image-result-frame" key={path}>
 
-            <div className="image-preview-wrapper" style={imagePreviewStyle(imageSizes[path]?.label || message.dimensions)} onClick={() => onOpenLightbox?.(path, imageSizes[path]?.label || "")}>
+            <div className="image-preview-wrapper" style={imagePreviewStyle(imageSizes[path]?.label || message.dimensions)} onClick={() => onOpenLightbox?.(path, String(imageSizes[path]?.label || message.dimensions || "").replace(/\s*x\s*/, " × "), message.userPrompt || message.prompt || "")}>
 
               <div className="image-dot-field image-result-reveal" aria-hidden="true"><span/><i/></div>
 
@@ -1643,28 +1637,28 @@ function ImageResultCard({ message, bridge, onOpenLightbox, canRegenerate, onPre
 
               />
 
-              <div className="image-hover-overlay">
-
-                <button type="button" className="overlay-btn icon-only" title="Save as…" aria-label="Save as" onClick={(e) => { e.stopPropagation(); handleSave(path, e); }}><Download size={15} /></button>
-                <button type="button" className="overlay-btn icon-only" title="View full size" aria-label="View full size" onClick={(e) => { e.stopPropagation(); onOpenLightbox?.(path, imageSizes[path]?.label || ""); }}><Maximize2 size={15} /></button>
-
-
+              <div className="image-hover-overlay image-card-actions" onClick={(e) => e.stopPropagation()}>
+                <button type="button" className="overlay-btn" onClick={() => onOpenLightbox?.(path, String(imageSizes[path]?.label || message.dimensions || "").replace(/\s*x\s*/, " × "), message.userPrompt || message.prompt || "")}><Maximize2 size={14} aria-hidden="true" />Open</button>
+                <button type="button" className="overlay-btn" onClick={() => onPrefillPrompt?.("Edit this image: ", path)}><Pencil size={14} aria-hidden="true" />Edit</button>
+                <button type="button" className="overlay-btn" onClick={() => onPrefillPrompt?.(`Create a variation of this image with varied composition and lighting: ${message.userPrompt || message.prompt || ""}`, path)}><SlidersHorizontal size={14} aria-hidden="true" />Variations</button>
+                <button type="button" className="overlay-btn" onClick={() => onPrefillPrompt?.("Upscale this image to 4K", path)}><Maximize2 size={14} aria-hidden="true" />Upscale</button>
+                <button type="button" className="overlay-btn" onClick={(e) => handleSave(path, e)}><Download size={14} aria-hidden="true" />Download</button>
+                <ActionMenu.Root>
+                  <ActionMenu.Trigger className="overlay-btn icon-only" aria-label="More image actions" title="More"><MoreHorizontal size={15} aria-hidden="true" /></ActionMenu.Trigger>
+                  <ActionMenu.Portal><ActionMenu.Positioner side="bottom" align="end" sideOffset={6} collisionPadding={8} className="action-menu-positioner"><ActionMenu.Popup className="action-menu-popup" aria-label="More image actions">
+                    <ActionMenu.Item onClick={(e) => handleCopyImage(path, e)}>{copiedPath === path ? <Check size={15} /> : <Copy size={15} />}{copiedPath === path ? "Copied" : "Copy image"}</ActionMenu.Item>
+                    <ActionMenu.Item onClick={(e) => handleReveal(path, e)}><FolderOpen size={15} />Show in folder</ActionMenu.Item>
+                    {canRegenerate && <ActionMenu.Item onClick={() => bridge?.retryLastMessage?.()}><RotateCcw size={15} />Regenerate</ActionMenu.Item>}
+                    {promptText && <ActionMenu.Item onClick={() => setPromptOpen(o => !o)}><Info size={15} />{promptOpen ? "Hide prompt & details" : "Prompt & details"}</ActionMenu.Item>}
+                  </ActionMenu.Popup></ActionMenu.Positioner></ActionMenu.Portal>
+                </ActionMenu.Root>
               </div>
 
             </div>
 
 
 
-            <div className="image-result-toolbar">
-              <div className="image-actions-group">
-                <button type="button" className="image-action-btn icon-only" title={copiedPath === path ? "Copied" : "Copy image"} aria-label="Copy image" onClick={(e) => handleCopyImage(path, e)}>{copiedPath === path ? <Check size={15} className="text-success" /> : <Copy size={15} />}</button>
-                <button type="button" className="image-action-btn icon-only" title="Show in folder" aria-label="Show in folder" onClick={(e) => handleReveal(path, e)}><FolderOpen size={15} /></button>
-                <button type="button" className="image-action-btn icon-only" title="Create a variation" aria-label="Create a variation" onClick={() => onPrefillPrompt?.(`Create a variation of this image with varied composition and lighting: ${message.userPrompt || message.prompt || ""}`, path)}><SlidersHorizontal size={15} /></button>
-                {canRegenerate && <button type="button" className="image-action-btn icon-only" title="Regenerate" aria-label="Regenerate image" onClick={()=>bridge?.retryLastMessage?.()}><RotateCcw size={15}/></button>}
-                {promptText && <button type="button" className={`image-action-btn icon-only${promptOpen ? " active" : ""}`} title="Prompt & details" aria-label="Prompt and details" aria-expanded={promptOpen} onClick={() => setPromptOpen((o) => !o)}><Info size={15}/></button>}
-              </div>
-              <span className="image-file-dimensions">{[imageSizes[path]?.label, path === paths[0] && Number(message.duration) >= 2 ? formatDuration(Number(message.duration)) : ""].filter(Boolean).join(" · ")}</span>
-            </div>
+            <p className="image-result-meta">{imageMetaLine({dims: imageSizes[path]?.label || message.dimensions, tier: message.imageBrief?.tier || message.metrics?.image_brief?.tier || message.metrics?.quality_tier, seconds: path === paths[0] ? Number(message.duration) : 0})}</p>
 
           </div>
 
@@ -3251,12 +3245,14 @@ export function detailRouteRows(metrics) {
 function ThoughtFor({ metrics }) {
   const mode = React.useContext(PresentationContext).ui_reasoning_summary || "collapsed";
   const seconds = thoughtSeconds(metrics);
+  const [open, setOpen] = useState(mode === "expanded");
   if (mode === "hidden" || !seconds) return null;
   const effort = metrics?.reasoning_effort, tokens = Number(metrics?.reasoning_tokens) || 0;
-  return <details className="thought-for" open={mode === "expanded"}>
-    <summary>Thought for {seconds} s<ChevronRight size={13} aria-hidden="true" /></summary>
-    <p>The model reasoned on this computer before answering{effort ? ` (${effort} effort${tokens ? `, ${tokens.toLocaleString()} reasoning tokens` : ""})` : ""}. Its private reasoning is not stored.</p>
-  </details>;
+  // E2: a quiet label that opens with a smooth height animation into an inset panel.
+  return <div className={"thought-for" + (open ? " is-open" : "")}>
+    <button type="button" className="thought-for-toggle" aria-expanded={open} onClick={() => setOpen(v => !v)}>Thought for {seconds} s<ChevronRight size={13} aria-hidden="true" /></button>
+    <div className="thought-for-body" aria-hidden={!open}><div><p>The model reasoned on this computer before answering{effort ? ` (${effort} effort${tokens ? `, ${tokens.toLocaleString()} reasoning tokens` : ""})` : ""}. Its private reasoning is not stored.</p></div></div>
+  </div>;
 }
 
 function AssistantActivity({ status, activity, elapsedSeconds }) {
@@ -5750,7 +5746,7 @@ function App() {
 
   const [lightboxData, setLightboxData] = useState(null);
 
-  const handleOpenLightbox = useCallback((path, dimensions) => setLightboxData({ path, dimensions }), []);
+  const handleOpenLightbox = useCallback((path, dimensions, prompt = "") => setLightboxData({ path, dimensions, prompt }), []);
 
   const [showScrollBottom, setShowScrollBottom] = useState(false);
 
@@ -6635,7 +6631,7 @@ function App() {
 
     if (viewport && pendingScrollRestore.current != null && messages.length) { const top = pendingScrollRestore.current; pendingScrollRestore.current = null; requestAnimationFrame(() => { viewport.scrollTop = top; }); return; }
     if (viewport && keepAtBottom.current) requestAnimationFrame(() => { viewport.scrollTop = viewport.scrollHeight; });
-
+    else if (viewport && messages.length && viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight > 200) setShowScrollBottom(true);
   }, [messages]);
 
   // POLISH 1.2: switching views (Chat, Images, Library, Projects, ...) cross-fades the new view in over 120 ms.
@@ -7389,7 +7385,7 @@ function App() {
       ) : activeView === "models" ? <section className="workspace-view models-workspace"><div className="workspace-heading"><h1>Models</h1><p>Choose the intelligence that runs on your computer.</p></div><ModelManager bridge={bridge} busy={busy||voiceMode} onHealth={setModelHealth} onSelection={refreshModelHealth}/></section> : activeView === "projects" ? <ProjectWorkspace bridge={bridge} chatId={chatId} onSelectChat={loadChat} requestedProject={requestedProject}/> : activeView === "documents" ? <DocumentWorkspace view={documentsView} bridge={bridge} onPrompt={openImagePrompt} onAttach={async()=>{const files=parse(await call(bridge,"pickAttachment","document"),[]);setAttachment(Array.isArray(files)?files:[]);setActiveView("chat")}}/> : activeView === "images" ? <ImagesPage images={libraryImages} busy={busy} detail={imageDetail} onPreview={handleOpenLightbox} onOpenStudio={()=>setActiveView("studio")} onLibrary={()=>{setActiveView("library");loadLibrary(false);}} onGenerate={async(prompt,options)=>{if(busy)return;await newChat();studioOptionsRef.current=options&&(options.seed!=null||options.negative||options.brief)?options:null;setComposerAutoSend(true);setComposerPrefill(prompt);}} onEdit={async(image,request)=>{if(busy)return;await newChat();try{await materializeChat();}catch(e){showToast(e.message);return;}const r=parse(request.kind==="region"?await call(bridge,"editImageRegion",image.id,request.prompt,request.mask,request.feather||0):await call(bridge,"imageVariation",image.id,request.prompt,"edit"),{});if(!r?.ok)showToast(r?.error||"The edit could not start.");else keepAtBottom.current=true;}} onUploadPhoto={async(stylePrompt)=>{const files=parse(await call(bridge,"pickAttachment","image"),[]);if(!Array.isArray(files)||!files.length)return;await newChat();setAttachment(files.slice(0,1));setComposerPrefill(stylePrompt?"Restyle this photo as "+stylePrompt:"Edit this photo: ");}}/> : activeView === "studio" ? <div className="studio-with-references"><ImageStudio detail={imageDetail} images={libraryImages} busy={busy} status={studioStatus} onPreview={handleOpenLightbox} onPrompt={openImagePrompt} onSettings={()=>openSettings("Image Generation")} onLibrary={()=>{setActiveView("library");loadLibrary();}}/><details className="studio-references"><summary>Web references <span>Find reference photos for a real subject and use one as an edit image</span></summary><KnowledgeWorkspace referencesOnly bridge={bridge} busy={busy||voiceMode} onPrompt={openImagePrompt} onAttach={(path,prompt)=>{setAttachment([path]);openImagePrompt(prompt);setActiveView("chat")}}/></details></div> : <section className={"chat-workspace "+(messages.length?"is-active":"is-empty")}>
         {messages.length>0&&<section className="conversation">
 
-        <div className="conversation-scroll"><div ref={scrollViewport} onScroll={(event) => { const el = event.currentTarget; const dist = el.scrollHeight - el.scrollTop - el.clientHeight; keepAtBottom.current = dist < 120; setShowScrollBottom(dist > 200); if (currentChatRef.current && pendingScrollRestore.current == null) { if (dist < 120) chatScrollPositions.delete(currentChatRef.current); else chatScrollPositions.set(currentChatRef.current, el.scrollTop); } }} className="conversation-viewport"><div className="conversation-inner">
+        <div className="conversation-scroll"><div ref={scrollViewport} onScroll={(event) => { const el = event.currentTarget; const dist = el.scrollHeight - el.scrollTop - el.clientHeight; keepAtBottom.current = dist < 120; if (dist < 120) setShowScrollBottom(false); /* E2: shown only when new content arrives while scrolled up */ if (currentChatRef.current && pendingScrollRestore.current == null) { if (dist < 120) chatScrollPositions.delete(currentChatRef.current); else chatScrollPositions.set(currentChatRef.current, el.scrollTop); } }} className="conversation-viewport"><div className="conversation-inner">
 
           {shownMessages.map((message, index) => <Message key={message.id} message={message} bridge={bridge} editRequest={editRequest.id === message.id ? editRequest.nonce : 0} onSwitchBranch={busy ? null : switchBranch} onEdit={!busy && !voiceMode && message.role === "user" && Number.isFinite(Number(message.sourceMessageId ?? message.id)) && index < messages.length-1 ? (text) => editMessageAt(message, text) : null} onOpenLightbox={handleOpenLightbox} canRegenerate={!busy && message === messages[messages.length-1]} onRegenerate={!busy && !agentMode && message.role === "assistant" && bridge?.retryLastMessageStyled ? regenerateLatest : null} onRedo={!busy && !agentMode && message.role === "assistant" && message === messages[messages.length-1] ? redoLatest : null} renderClock={message === messages[messages.length-1] ? renderClock.current : null} elapsedSeconds={message.status ? elapsedSeconds : 0} onPrefillPrompt={openImagePrompt} />)}
 
@@ -7447,8 +7443,9 @@ function App() {
       <ImageLightbox
 
         imagePath={lightboxData.path}
-
         dimensions={lightboxData.dimensions}
+        prompt={lightboxData.prompt || ""}
+        onPrompt={(text, path) => openImagePrompt(text, path)}
 
         onClose={() => setLightboxData(null)}
 
