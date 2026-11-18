@@ -9,6 +9,25 @@ time; chat must resolve follow-ups and give very detailed, accurate, cited answe
 (unit + real app), install in place, final report. Older STATE history (15t..15aa): git log, DECISIONS.md,
 Documentation/OfflineStudioAudit/FINAL_STATUS_REPORT_2026-11-15.md.
 
+## STATE 2026-11-18 evening (PARITY_NEXT_PROMPT A, B, C done; D1 + D4 shipped, D2/D3 partial; D5 next)
+Installed: Route-20261118s. Chain ...n>o>p>q>r>s (c failed: never reuse). Rollback: install --name Route-20261118r.
+Next build: prepare --prior Route-20261118s --name Route-20261118t.
+Commits since p: c37899f checkpoint, 3328e33 tools/ui_inventory (walk.ps1 UIA via PowerShell 5.1, inventory/summarize/
+diff/motion.py, redaction of history names, typed values, "<verb> for <item>"), 1bcf4ff D1 metrics (parity.css block,
+sidebar 260 default via PanelResizeHandle initial), 9a57bb2 D4 curly apostrophes/ellipsis, 035d7bf + d314047 D1
+follow-ups (elevate.css `.composer-wrap > .composer-shell` !important won; plus-item grid row gap; D3 action-row fade).
+VERIFIED-REAL on s (CDP computed, scratchpad d1audit.js/menuprobe.js): header 52, chip 14/600, rail 56 / icons 20
+stroke 1.75 computed (attribute 1.8 overridden) / gap 4, sidebar 260, rows 34/r8/px10/14, group label 12/500 --text-3
+bottom-aligned in 38 px virtual slot (~16 px above), composer 52 r26 8/8/8/16 + focus border-strong + 3px .06 ring,
+profile menu items 32, plus 2-line items 36, plus menu min-width 220. Shots (titles masked): docs/parity/perf/
+D1-home-{light,dark}.png. Quick chips/tooltips: native title tooltips (not styleable) -> Partial.
+Docs (git-ignored): inventory/ (7 Offline Studio states), OFFLINE_STUDIO_INVENTORY.md, PARITY_DIFF.md (reference side
+waits for Saket's CAPTURE_CHECKLIST.md run), inventory/MOTION.md (in-page getAnimations, reference column pending),
+ARCHITECTURE.md (7 sections, 6 unused slots). Suite 2247 OK, node 66, vitest 92.
+Partial D2/D3: chat cross-fade, menu origin spring + checkmark draw, send->stop morph, per-chat scroll restore,
+sidebar row slide-in/collapse+undo toast, skeletons. D5 (phases 4 Images, 5 Surfaces, 6 Settings page, 7 Hardening)
+not started; PARITY_DIFF is the acceptance list once the reference capture exists.
+
 ## STATE 2026-11-18 late (Phase 4 closed for this pass; PARITY_NEXT_PROMPT part A done incl. A3; B, C, D next)
 Installed: Route-20261118p. Chain ...h>i>j>k>l>m>n>o>p (c failed: never reuse). Rollback: install --name Route-20261118o.
 Next build: prepare --prior Route-20261118p --name Route-20261118q.
@@ -85,9 +104,9 @@ OPEN (not fixed): local model facts can be wrong without web (Fairphone 5 year);
 react-hooks rule missing in assistantCards.jsx (config, pre-existing); Projects and Knowledge layouts unchanged (reviewed, consistent).
 
 ## NEXT STEP (exact, executable)
-Part B: write tools/ui_inventory/{inventory.py,summarize.py,diff.py} (UIA observation of any window by process name,
-standard library + ctypes/comtypes only unless the owner approves a package), outputs under docs/parity/inventory/,
-plus a capture checklist for Saket and MOTION.md. Then C ARCHITECTURE.md, D polish spec, final report.
+D3 remaining in frontend-source (main.jsx/parity.css): chat-switch 120 ms cross-fade of .conversation-inner keyed on
+chat id, send->stop icon morph, per-chat scrollTop map restored on chat switch, menu open transition from trigger
+origin. Then build t (prepare --prior Route-20261118s), re-run d1audit.js, then D5 phase 4 against PARITY_DIFF.
 
 ## TOOLS / HOW
 PY=C:/Users/mesak/Documents/OfflineGPT/Recovery/Engineering/reports/production-repair-20261021/sdk-build-input-env/Scripts/python.exe
