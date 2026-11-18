@@ -493,3 +493,6 @@ button:not(:disabled):active { transform: scale(.98); transition: transform var(
 .conversation-inner .message-row:last-child > .message-actions, .conversation-inner .message-row:last-child .message-actions:not(.user-message-actions) {
   animation: parity-action-row-in 160ms var(--ease-out, ease-out) 120ms both; }
 @media (prefers-reduced-motion: reduce) { .conversation-inner .message-row .message-actions { animation: none !important; } }
+/* D1 follow-up 2 (measured on r): the tool/action groups kept 40 px, and the plus item's 10 px grid gap applied between its two lines. */
+.composer-wrap > .composer-shell .composer-tools, .composer-wrap > .composer-shell .composer-actions { min-height: 34px !important; }
+.plus-menu-item { row-gap: 0 !important; }
