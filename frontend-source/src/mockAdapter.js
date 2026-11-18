@@ -181,6 +181,8 @@ export function createMockAdapter({
     getModelStatus: (cb) => reply(cb, status),
     getModelLibraryVersion: (cb) => reply(cb, "1"),
     getModels: (cb) => reply(cb, []),
+    getMessageFeedback: (cb) => reply(cb, { ok: true, feedback: { ...(window.__mockFeedback ||= {}) } }),
+    setMessageFeedback: (id, value, cb) => { const all = (window.__mockFeedback ||= {}); if (value) all[id] = value; else delete all[id]; reply(cb, { ok: true, value }); },
     getChatEffort: (cid, cb) => { const own = (window.__mockEffort ||= {})[cid || ""] || ""; reply(cb, { ok: true, level: own || "auto", own, default: "auto" }); },
     setChatEffort: (cid, level, cb) => { (window.__mockEffort ||= {})[cid || ""] = level === "auto" ? "" : level; reply(cb, { ok: true, level }); },
     getChatModel: (id, cb) => reply(cb, window.__mockChatModel || ""),

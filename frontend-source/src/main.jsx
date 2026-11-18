@@ -58,7 +58,7 @@ import {createSpeechOutput} from "./speechOutput.js";
 import {AssistantCards,mergeAssistantCard,EmailSetup,TaskTray} from "./assistantCards.jsx";
 import {AssistantWorkspace,RunCard,mergeRun} from "./assistantWorkspace.jsx";
 import {ChatBulkBar,ChatRenameInput} from "./sidebarControls.jsx";
-import {Rail,ProfileMenu,StatusChip,QuickActions,ToolChip,COMPOSER_TOOLS,applyComposerTool,PlusMenuList,PLUS_ICONS,EffortMenu,ProjectsSection,readFeedback,writeFeedback,MessageCircleDashed} from "./shell.jsx";
+import {Rail,ProfileMenu,StatusChip,QuickActions,ToolChip,COMPOSER_TOOLS,applyComposerTool,PlusMenuList,PLUS_ICONS,EffortMenu,ProjectsSection,useFeedback,initFeedback,writeFeedback,MessageCircleDashed} from "./shell.jsx";
 import {ThumbsUp,ThumbsDown} from "lucide-react";
 import "./parity.css";
 
@@ -3333,8 +3333,10 @@ const Message = React.memo(function Message({ message: sourceMessage, bridge, vo
   const [userExpanded, setUserExpanded] = useState(false);
   // Good / bad marks stay on this computer (no telemetry); they show which answers were useful.
   const feedbackId = String(sourceMessage?.sourceMessageId ?? sourceMessage?.id ?? "");
-  const [feedback, setFeedback] = useState(() => feedbackId ? readFeedback(feedbackId) : "");
-  const rate = (value) => { const next = feedback === value ? "" : value; setFeedback(next); if (feedbackId) writeFeedback(feedbackId, next); if (next) showToast(next === "up" ? "Thanks — marked as a good response." : "Marked as a bad response. Try Regenerate or Search web."); };
+  const savedFeedback = useFeedback(feedbackId);
+  const [unsavedFeedback, setUnsavedFeedback] = useState("");
+  const feedback = feedbackId ? savedFeedback : unsavedFeedback;
+  const rate = (value) => { const next = feedback === value ? "" : value; if (feedbackId) writeFeedback(feedbackId, next); else setUnsavedFeedback(next); if (next) showToast(next === "up" ? "Thanks — marked as a good response." : "Marked as a bad response. Try Regenerate or Search web."); };
 
   const [exportingPdf, setExportingPdf] = useState(false);
 
@@ -5533,7 +5535,8 @@ function App() {
   const [sidebarOpen, setSidebarOpen] = useUIState("sidebarOpen",innerWidth>=1100);
   const [aboutOpen,setAboutOpen]=useState(false);
   const [helpTopic,setHelpTopic]=useState("");
-  const [statusBarHidden,setStatusBarHidden]=useState(()=>{try{return localStorage.getItem("offline-studio-status-bar")==="hidden"}catch{return false}});
+  const [statusBarHidden,setStatusBarHidden]=useState(()=>presentation.ui_status_bar==="hidden");
+  useEffect(()=>{setStatusBarHidden(presentation.ui_status_bar==="hidden");},[presentation.ui_status_bar]);
   const [temporary,setTemporary]=useState(false);
   const temporaryRef=useRef(false), tempChatRef=useRef("");
   const [sidebarProjects,setSidebarProjects]=useState([]);
@@ -6890,6 +6893,7 @@ function App() {
     try { const {value} = await workspaceCall(bridge, "projectsList", {}); setSidebarProjects(Array.isArray(value?.projects) ? value.projects : Array.isArray(value) ? value : []); } catch { /* projects unavailable */ }
   }, [bridge]);
   useEffect(() => { loadSidebarProjects(); }, [loadSidebarProjects, activeView]);
+  useEffect(() => { if (bridge) initFeedback(bridge); }, [bridge]);
   useEffect(() => { const reload = () => { loadSidebarProjects(); syncChats(); }; window.addEventListener("studio:projects-changed", reload); return () => window.removeEventListener("studio:projects-changed", reload); }, [loadSidebarProjects]);
   useEffect(() => {
     const onNavigate = (event) => { const view = String(event.detail || ""); if (["projects","studio","knowledge","library","assistant","documents"].includes(view)) navigateTo(view); };
@@ -6942,7 +6946,7 @@ function App() {
     try { ok = document.execCommand(command); } catch { ok = false; }
     if (!ok && command === "paste") showToast("Press Ctrl+V to paste.");
   };
-  const toggleStatusBar = () => setStatusBarHidden(hidden => { const next = !hidden; try { localStorage.setItem("offline-studio-status-bar", next ? "hidden" : "shown"); } catch { /* per-viewer preference only */ } return next; });
+  const toggleStatusBar = () => { const next = !statusBarHidden; setStatusBarHidden(next); preferenceRequest(bridge, "saveAppearancePreferences", JSON.stringify({ ui_status_bar: next ? "hidden" : "shown" })).then(() => window.dispatchEvent(new Event("offline-studio-display"))).catch(e => { setStatusBarHidden(!next); showToast(e.message || "The status bar setting could not be saved."); }); };
   const startNewProject = () => { setActiveView("projects"); requestAnimationFrame(() => requestAnimationFrame(() => document.querySelector('[aria-label="New project name"], .project-new-button, [data-new-project]')?.focus())); };
   const appCommands = {
     newChat: () => { setActiveView("chat"); newChat(); }, newTemporary: () => { setActiveView("chat"); toggleTemporary(); }, newProject: startNewProject, newImage: () => setActiveView("studio"),

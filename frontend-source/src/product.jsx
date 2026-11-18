@@ -60,6 +60,7 @@ export const PresentationContext = React.createContext({
 
 export const PRESENTATION_DEFAULTS = {
   theme: 'dark',
+  ui_status_bar: 'shown',
   ui_accent: 'neutral',
   ui_density: 'comfortable',
   ui_chat_font_size: 15,

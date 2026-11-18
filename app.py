@@ -1629,6 +1629,22 @@ class Store:
             row=self.con.execute('SELECT level FROM chat_effort WHERE chat_id=?',(str(cid),)).fetchone()
         return normalize_effort(row[0],'') if row else ''
 
+    def message_feedback(self):
+        with self.lock:
+            self.con.execute('CREATE TABLE IF NOT EXISTS message_feedback(message_id TEXT PRIMARY KEY,value TEXT NOT NULL,updated REAL)')
+            return {str(k):v for k,v in self.con.execute('SELECT message_id,value FROM message_feedback ORDER BY updated DESC LIMIT 20000')}
+
+    def set_message_feedback(self,message_id,value):
+        message_id=str(message_id or '').strip();value=str(value or '').strip().lower()
+        if not message_id or len(message_id)>80:raise ValueError('Unknown answer.')
+        if value not in ('','up','down'):raise ValueError('Feedback is up, down or empty.')
+        with self.lock:
+            self.con.execute('CREATE TABLE IF NOT EXISTS message_feedback(message_id TEXT PRIMARY KEY,value TEXT NOT NULL,updated REAL)')
+            if value:self.con.execute('INSERT INTO message_feedback(message_id,value,updated) VALUES(?,?,?) ON CONFLICT(message_id) DO UPDATE SET value=excluded.value,updated=excluded.updated',(message_id,value,time.time()))
+            else:self.con.execute('DELETE FROM message_feedback WHERE message_id=?',(message_id,))
+            self.con.commit()
+        return value
+
     def set_chat_effort(self,cid,level):
         level=normalize_effort(level,'')
         if level=='auto':level=''
@@ -22554,6 +22570,17 @@ class DesktopBridge(QObject):
             config=load_config();config['reasoning_mode']=level;save_config(config)
             if load_config().get('reasoning_mode')!=level:raise ValueError('The effort level was not saved.')
             return json.dumps({'ok':True,'mode':level})
+        except Exception as exc:return json.dumps({'ok':False,'error':str(exc)})
+
+    @Slot(result=str)
+    def getMessageFeedback(self):
+        """Every saved 👍 / 👎, as {messageId: 'up' | 'down'}. Kept on this computer only."""
+        try:return json.dumps({'ok':True,'feedback':self.backend.store.message_feedback()})
+        except Exception as exc:return json.dumps({'ok':False,'error':str(exc)})
+
+    @Slot(str,str,result=str)
+    def setMessageFeedback(self,message_id,value):
+        try:return json.dumps({'ok':True,'value':self.backend.store.set_message_feedback(message_id,value)})
         except Exception as exc:return json.dumps({'ok':False,'error':str(exc)})
 
     @Slot(str,result=str)

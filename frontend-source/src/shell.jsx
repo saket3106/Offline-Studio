@@ -1,7 +1,7 @@
 // App shell pieces (parity pass 2026-11-18): icon rail, profile menu, runtime status chip, home quick actions,
 // sidebar Projects section and the composer tool menu. Behaviour follows common desktop chat apps; every label,
 // icon choice and style here is Offline Studio's own (lucide icons, monochrome tokens).
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Menu as ActionMenu } from "@base-ui/react/menu";
 import { Popover } from "@base-ui/react/popover";
 import {
@@ -226,18 +226,36 @@ export function ProjectsSection({ projects = [], chats = [], activeChat, onOpenP
 
 /* ---------- Response feedback (stored on this computer only) ---------------------------------------------------- */
 
+// Saved in the app database through the bridge (getMessageFeedback / setMessageFeedback): the web view's
+// localStorage is not kept between launches. Ratings saved there by older builds are moved over once.
 const FEEDBACK_KEY = "offlinegpt-ui-responseFeedback";
-export function readFeedback(id) {
-  try { return (JSON.parse(localStorage.getItem(FEEDBACK_KEY) || "{}") || {})[String(id)] || ""; } catch { return ""; }
+const feedbackCache = new Map();
+const feedbackListeners = new Set();
+let feedbackBridge = null;
+const notifyFeedback = () => feedbackListeners.forEach(listener => listener());
+const legacyFeedback = () => { try { return JSON.parse(localStorage.getItem(FEEDBACK_KEY) || "{}") || {}; } catch { return {}; } };
+export function initFeedback(bridge) {
+  feedbackBridge = bridge || null;
+  if (!bridge?.getMessageFeedback) { for (const [id, value] of Object.entries(legacyFeedback())) feedbackCache.set(id, value); notifyFeedback(); return; }
+  bridge.getMessageFeedback(raw => {
+    let saved = {};
+    try { const result = JSON.parse(raw); if (result?.ok) saved = result.feedback || {}; } catch { /* keep what we have */ }
+    for (const [id, value] of Object.entries(saved)) feedbackCache.set(id, value);
+    const legacy = legacyFeedback();
+    for (const [id, value] of Object.entries(legacy)) if (!feedbackCache.has(id) && (value === "up" || value === "down")) { feedbackCache.set(id, value); bridge.setMessageFeedback?.(id, value, () => {}); }
+    if (Object.keys(legacy).length) { try { localStorage.removeItem(FEEDBACK_KEY); } catch { /* storage unavailable */ } }
+    notifyFeedback();
+  });
 }
+export function readFeedback(id) { return feedbackCache.get(String(id)) || ""; }
 export function writeFeedback(id, value) {
-  try {
-    const all = JSON.parse(localStorage.getItem(FEEDBACK_KEY) || "{}") || {};
-    if (value) all[String(id)] = value; else delete all[String(id)];
-    const keys = Object.keys(all);
-    for (const old of keys.slice(0, Math.max(0, keys.length - 2000))) delete all[old];
-    localStorage.setItem(FEEDBACK_KEY, JSON.stringify(all));
-  } catch { /* storage unavailable: feedback simply is not kept */ }
+  const key = String(id), next = value === "up" || value === "down" ? value : "";
+  if (next) feedbackCache.set(key, next); else feedbackCache.delete(key);
+  notifyFeedback();
+  if (feedbackBridge?.setMessageFeedback) feedbackBridge.setMessageFeedback(key, next, () => {});
+  else { try { const all = legacyFeedback(); if (next) all[key] = next; else delete all[key]; localStorage.setItem(FEEDBACK_KEY, JSON.stringify(all)); } catch { /* storage unavailable */ } }
 }
+const subscribeFeedback = (listener) => { feedbackListeners.add(listener); return () => feedbackListeners.delete(listener); };
+export function useFeedback(id) { return useSyncExternalStore(subscribeFeedback, () => (id ? readFeedback(id) : "")); }
 
 export { MessageCircleDashed };
