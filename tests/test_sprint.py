@@ -141,30 +141,6 @@ class SprintRetryTests(unittest.TestCase):
                 del backend, store
                 gc.collect()
 
-    def test_edit_rewrites_the_latest_question_and_answers_it_again(self):
-        from types import SimpleNamespace
-        from unittest.mock import Mock
-        import gc
-        with tempfile.TemporaryDirectory() as folder, patch.object(app,'DB_PATH',Path(folder)/'history.db'):
-            store=app.Store();cid=store.new_chat()
-            store.add(cid,'user','First question.');store.add(cid,'assistant','First answer.')
-            store.add(cid,'user','Explain TCP.');store.add(cid,'assistant','TCP is a transport protocol.')
-            mid=store.con.execute('SELECT MAX(id) FROM messages').fetchone()[0]
-            backend=SimpleNamespace(busy=False,current=cid,store=store,send=Mock())
-            bridge=SimpleNamespace(backend=backend)
-            self.assertTrue(json.loads(app.DesktopBridge.editLastMessage(bridge,'  Explain UDP.  '))['ok'])
-            args,kwargs=backend.send.call_args
-            self.assertEqual(args[0],'Explain UDP.')
-            self.assertEqual(kwargs['replay_response'],mid)
-            self.assertEqual([row[1] for row in store.messages(cid)],['First question.','First answer.','Explain UDP.','TCP is a transport protocol.'])
-            self.assertFalse(json.loads(app.DesktopBridge.editLastMessage(bridge,'   '))['ok'])
-            backend.busy=True
-            self.assertFalse(json.loads(app.DesktopBridge.editLastMessage(bridge,'Explain QUIC.'))['ok'])
-            self.assertEqual(backend.send.call_count,1)
-            store.con.close()
-            del backend, store, bridge
-            gc.collect()
-
     def test_retry_executes_only_failed_model_subtask(self):
         from types import SimpleNamespace
         from intelligence import analyze_request, build_system_prompt

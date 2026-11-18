@@ -1,0 +1,214 @@
+# Offline Studio architecture
+
+Offline Studio is a desktop app: a Python backend (`app.py` and its sibling modules) hosts a Qt WebEngine window
+that renders the React frontend (`frontend-source/`, built into `ui/`). Everything runs on this PC; models run in a
+local `llama-server` and local image/voice runtimes.
+
+## Layers
+
+| Layer | Where | Notes |
+|---|---|---|
+| Window and bridge | `app.py` (`App`, `DesktopBridge`) | QWebChannel object `offline`; every frontend call is a slot on `DesktopBridge`. |
+| Chat backend | `app.py` (`Backend`, `Store`) | SQLite history (`history.db`), streaming workers, titles, branches. |
+| Intelligence | `intelligence_*.py`, `knowledge_engine.py`, `rag_engine.py` | Knowledge, research, citations. |
+| Images | `image_*.py` | Generation, editing, library. |
+| Voice | `voice_runtime.py`, `live_voice.py` | Dictation, Read aloud, live voice. |
+| Assistant and agent | `assistant_*.py`, `agent_*.py` | Local actions with approvals. |
+| Frontend | `frontend-source/src` | React 19 + Base UI; `dataAccess.js` is the only native boundary. |
+
+Detailed notes per area live in `docs/` (MAIN_APPLICATION.md, MODEL_RUNTIME.md, INTELLIGENCE_ENGINE.md, ...).
+
+## Bridge contract
+
+`contracts/bridge.py` is the single source of truth for every bridge method and event.
+
+- **Backend:** each public `DesktopBridge` slot carries `@checked` (`contracts/validate.py`). A call that breaks the
+  contract never reaches the slot. A development run raises; the shipped app logs it and returns
+  `{"ok": false, "contractError": true, ...}`.
+- **Frontend:** `dataAccess.js` checks each outgoing call and each incoming event against
+  `contracts.generated.js`. A development build throws; the shipped app logs through `logFrontendError` and shows
+  an error toast.
+- **Generated files:** `python tools/gen_contracts.py` writes `contracts.generated.js`, `contracts.generated.d.ts`
+  and the tables below. `tests/test_contracts.py` fails when they are stale, when `DesktopBridge` and the contract
+  disagree, or when a method or event is missing here.
+
+<!-- BEGIN GENERATED BRIDGE CONTRACT -->
+### Methods (136)
+
+| Method | Arguments | Returns | Notes |
+|---|---|---|---|
+| `addMemory` | text: str, category: str | json |  |
+| `approveAgent` | task: str, rid: str, digest: str, allow: bool | json |  |
+| `approveAgentAlways` | task: str, rid: str, digest: str | json |  |
+| `assistantCancel` | card_id: str | json |  |
+| `assistantCommand` | text: str | json |  |
+| `assistantDecide` | run_id: str, index: int, allow: bool | json |  |
+| `assistantExecute` | card_id: str, overrides: str (JSON) | json |  |
+| `assistantOpenFile` | path: str | json |  |
+| `assistantPlan` | text: str | json |  |
+| `assistantQuick` | tool: str, args: str (JSON) | json |  |
+| `assistantSettings` | - | json |  |
+| `assistantStop` | run_id: str | json |  |
+| `attachPastedImage` | data_url: str | json | Ctrl V of a picture in the message box: saved under the app's data folder and attached like a picked file. |
+| `attachPastedText` | text: str | json | A paste over 2,000 characters is attached as a "Pasted text" file the model reads like any .txt. |
+| `authorizeAgentAttachment` | path: str | json |  |
+| `authorizeAgentWorkspace` | path: str | json |  |
+| `bookmarkMessage` | message_id: str, enabled: bool | json |  |
+| `branchChat` | cid: str, message_id: str | json |  |
+| `branchFromMessage` | source_id: str, text: str | json | Edit any of your messages: the old path from it is kept as a sibling version (‹ n / m ›) and the visible |
+| `cancelAgent` | - | none |  |
+| `cancelVoiceInput` | - | none |  |
+| `cancelWorkspace` | request_id: str | none |  |
+| `choosePath` | kind: str | json |  |
+| `clearAllMemories` | - | json |  |
+| `closeApp` | - | none |  |
+| `confirmLiveVoiceCapture` | sid: str, turn: str | json |  |
+| `controlSpeech` | action: str | json |  |
+| `copyImage` | path: str | json |  |
+| `copyText` | value: str | json |  |
+| `currentChat` | - | json |  |
+| `deleteChat` | cid: str | json |  |
+| `deleteLibraryImage` | image_id: str, delete_file: bool | json |  |
+| `deleteMemory` | mid: int | json |  |
+| `discardTemporaryChat` | cid: str | json |  |
+| `draftFlushFinished` | success: bool | none |  |
+| `editImageRegion` | image_id: str, prompt: str, mask_data_url: str, feather: int | json | Image editor > Select & edit: re-render only the painted area of a Library image (FLUX reference edit + mask). |
+| `exportChat` | cid: str | json |  |
+| `exportChats` | raw_ids: str (JSON) | json |  |
+| `exportResponsePdf` | content: str | json |  |
+| `getAgentArtifacts` | - | json |  |
+| `getAgentHistory` | - | json |  |
+| `getAgentStatus` | - | json |  |
+| `getAppearancePreferences` | - | json |  |
+| `getBookmarks` | - | json |  |
+| `getChatEffort` | cid: str | json | The chip's level for this chat: its own choice, else the Settings default. |
+| `getChatModel` | cid: str | json |  |
+| `getChats` | - | json |  |
+| `getImageDetail` | - | json |  |
+| `getIntelligenceState` | - | json |  |
+| `getLibraryImages` | - | json |  |
+| `getLibraryVersions` | image_id: str | json |  |
+| `getLibraryView` | visibility: str | json |  |
+| `getMCPServers` | - | json |  |
+| `getMemories` | - | json |  |
+| `getMessageFeedback` | - | json | Every saved 👍 / 👎, as {messageId: 'up' / 'down'}. Kept on this computer only. |
+| `getModelLibraryVersion` | - | int | Model manager feature flag (always 1). |
+| `getModelResidency` | - | json |  |
+| `getModelStatus` | - | json |  |
+| `getPromptDraft` | cid: str | json |  |
+| `getSettings` | - | json |  |
+| `getSpeechStatus` | - | json |  |
+| `getTrashedChats` | - | json |  |
+| `imageVariation` | image_id: str, prompt: str, mode: str | json |  |
+| `inspectAgentArtifact` | identifier: str | json |  |
+| `inspectModel` | path: str | json |  |
+| `interruptVoice` | - | json |  |
+| `listLocalModels` | - | json |  |
+| `liveVoiceControl` | sid: str, action: str | json |  |
+| `loadChat` | cid: str | json |  |
+| `logFrontendError` | details: str | json | POLISH P0: a page that fails to render writes its error and component stack to the app log (no content). |
+| `manageChats` | raw_ids: str (JSON), restore: bool | json |  |
+| `markLiveVoiceSpeech` | sid: str, turn: str | none |  |
+| `markTemporaryChat` | cid: str | json | Temporary chat: hidden from history and memory from the first message; deleted when left. |
+| `navigateMemorySource` | cid: str, mid: int | json |  |
+| `newChat` | - | json |  |
+| `newChatWithModel` | model: str | json |  |
+| `notifyTaskComplete` | message: str | none |  |
+| `openDocumentSource` | document_id: str, page: int | json |  |
+| `openFile` | path: str | none |  |
+| `openImage` | path: str | none |  |
+| `openIntelligenceSource` | run_id: str, source_id: str | json |  |
+| `openRecycleBin` | - | json |  |
+| `pickAgentWorkspace` | - | json |  |
+| `pickAttachment` | kind: str | json |  |
+| `pickKnowledgeSources` | folder: bool | json |  |
+| `pickLibraryExportFile` | - | json |  |
+| `pickMemoryImportFile` | - | json |  |
+| `pinChat` | cid: str, pinned: bool | json |  |
+| `previewVoice` | voice: str | json |  |
+| `pushLiveVoiceAudio` | sid: str, turn: str, encoded: str, sample_rate: int | none |  |
+| `pushVoiceAudio` | encoded: str, sample_rate: int | none |  |
+| `recordAssistantTurn` | chat_id: str, request: str, reply: str | json | A PC command typed in chat is saved as an ordinary exchange, so the conversation shows what happened. |
+| `recordRendering` | raw: str (JSON) | none |  |
+| `recordVoiceTiming` | raw: str (JSON) | none |  |
+| `refreshLibrary` | force: bool | json |  |
+| `renameChat` | cid: str, title: str | json |  |
+| `resetAppearancePreferences` | - | json |  |
+| `retryLastMessage` | - | none |  |
+| `retryLastMessageStyled` | style: str | json | Regenerate menu: Shorter / Longer answer the same question again as a new version of the latest reply. |
+| `revealFile` | path: str | none |  |
+| `routeMessage` | text: str, has_files: bool | json | One smart chat box: 'agent' for multi-step file/project/code jobs, else 'chat' (web research is decided per qu |
+| `saveAppearancePreferences` | raw: str (JSON) | json |  |
+| `saveAssistantSettings` | raw: str (JSON) | json |  |
+| `saveImage` | path: str | none |  |
+| `savePromptDraft` | cid: str, raw: str (JSON) | json |  |
+| `saveSettings` | raw: str (JSON) | none |  |
+| `saveTextFile` | name: str, text: str | json | Save a code block or table from an answer: the user picks where (Downloads by default). |
+| `searchConversations` | query: str | json |  |
+| `sendMessage` | text: str, paths_json: str (JSON), client_t0: float? | none |  |
+| `sendStudioPrompt` | text: str, options_json: str (JSON) | json | Image Studio Generate: the prompt goes through chat as before, with an optional locked seed and negative promp |
+| `setAgentAutonomy` | mode: str | json | Agent permission level, saved at once: 'risky_only' (default) or 'full_access'. |
+| `setChatEffort` | cid: str, level: str | json | Effort chip / Ctrl+Shift+M. Without a chat yet, the level is kept for the chat the next message creates. |
+| `setChatModel` | cid: str, model: str | json |  |
+| `setImageDetail` | level: str | json | Detail picker: saved at once; the next new image uses it. |
+| `setIntelligenceSettings` | raw: str (JSON) | json |  |
+| `setLiveVoiceMode` | enabled: bool | json |  |
+| `setMessageFeedback` | message_id: str, value: str | json |  |
+| `setResearchApiKey` | raw: str | json |  |
+| `speakResponse` | message_id: str, content: str | json |  |
+| `speechAudioEvent` | seq: int, kind: str, value: float | none |  |
+| `speechSettings` | raw: str (JSON) | json |  |
+| `startAgent` | prompt: str | json |  |
+| `startAgentWithAttachments` | prompt: str, raw: str (JSON) | json |  |
+| `startLiveVoiceInput` | sid: str, generation: int | json |  |
+| `startReferenceImage` | ident: str, prompt: str, project: str | json |  |
+| `startVoiceInput` | - | none |  |
+| `stop` | - | none |  |
+| `stopLiveVoiceInput` | sid: str, turn: str | none |  |
+| `stopVoiceInput` | - | none |  |
+| `switchBranch` | fork_index: int, slot: int | json |  |
+| `testModel` | - | none |  |
+| `testVisionModel` | - | none |  |
+| `toggleMCPTool` | tool: str, enabled: bool | json |  |
+| `unloadModels` | - | json |  |
+| `windowCommand` | command: str | json | Window menu commands: full screen (F11) and page zoom (Ctrl =, Ctrl -, Ctrl 0). Zoom lasts for this session. |
+| `workspaceRequest` | action: str, raw: str (JSON) | json |  |
+
+### Events (33)
+
+| Event | Fields | Notes |
+|---|---|---|
+| `activity` | id: id, activity: object | Search/tool activity rows for a streaming answer. |
+| `agentStatus` | state: str, summary: any?, chatId: id? |  |
+| `appearancePreferences` | preferences: object |  |
+| `append` | id: id, text: str | Streamed answer text for message id. |
+| `assistantAction` | card: object, chatId: id? |  |
+| `assistantNotice` | message: str |  |
+| `assistantRun` | run: object |  |
+| `busy` | value: bool, status: str |  |
+| `chat` | id: id, message: any | A streamed or finished message for chat id. |
+| `chatChanged` | id: id, messages: array |  |
+| `intelligenceNotice` | chatId: id?, message: str, detail: any? |  |
+| `intelligenceResult` | chatId: id?, packet: object |  |
+| `intelligenceSettings` | value: object |  |
+| `job` | job_id: str, kind: str, state: str, seq: int | Long-job lifecycle (contracts.jobs). |
+| `libraryUpdated` | - |  |
+| `liveVoiceMode` | active: bool |  |
+| `liveVoiceSession` | - | Live voice session snapshot (fields vary by state). |
+| `localReminder` | reminder: object |  |
+| `messageUpdate` | id: id, message: any |  |
+| `messages` | messages: array |  |
+| `modelHealth` | status: object, reason: any? |  |
+| `navigateChat` | targetChatId: id, messageId: id? |  |
+| `recolorRequested` | image: any |  |
+| `reminderDismissed` | id: id? |  |
+| `speechAudio` | op: str, seq: int | Web audio sink for Read aloud (op: start/chunk/end/stop). |
+| `speechPlayback` | playback: object |  |
+| `status` | id: id, status: any, activeKind: any? |  |
+| `voiceError` | message: str, chatId: id? |  |
+| `voiceLiveState` | value: str |  |
+| `voiceState` | value: str, turnId: any?, chatId: id? |  |
+| `voiceText` | text: str, alternatives: any?, turnId: any?, chatId: id?, liveSessionId: any?, emittedEpochMs: number?, releasedEpochMs: number? |  |
+| `workspaceProgress` | requestId: id, message: str |  |
+| `workspaceResult` | requestId: id, action: str, ok: bool, value: any?, cancelled: bool?, error: any? |  |
+<!-- END GENERATED BRIDGE CONTRACT -->

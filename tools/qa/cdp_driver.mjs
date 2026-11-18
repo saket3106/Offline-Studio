@@ -13,6 +13,7 @@ export async function connect(endpoint) {
   let id = 0;
   const waiting = new Map();
   const dialogs = [];
+  const exceptions = [];
   ws.onmessage = (e) => {
     const m = JSON.parse(e.data);
     if (m.id && waiting.has(m.id)) { waiting.get(m.id)(m); waiting.delete(m.id); return; }
@@ -20,6 +21,11 @@ export async function connect(endpoint) {
     if (m.method === "Page.javascriptDialogOpening") {
       dialogs.push({ type: m.params.type, message: String(m.params.message || "").slice(0, 120) });
       ws.send(JSON.stringify({ id: ++id, method: "Page.handleJavaScriptDialog", params: { accept: true } }));
+    }
+    // Uncaught page errors (e.g. a bridge contract break, which throws in dev builds) are kept for the report.
+    if (m.method === "Runtime.exceptionThrown") {
+      const d = m.params.exceptionDetails || {};
+      exceptions.push({ screen: api.current || "", message: String(d.exception?.description || d.text || "").split("\n")[0].slice(0, 200) });
     }
     // Screencast frames (motion probe): hand to the listener, then ack so the next frame comes.
     if (m.method === "Page.screencastFrame") {
@@ -57,5 +63,5 @@ export async function connect(endpoint) {
   const close = () => ws.close();
   await send("Page.enable");
   await send("Runtime.enable");
-  return Object.assign(api, { send, evaluate, run, navigate, mouseMove, close, helpers, dialogs });
+  return Object.assign(api, { send, evaluate, run, navigate, mouseMove, close, helpers, dialogs, exceptions });
 }

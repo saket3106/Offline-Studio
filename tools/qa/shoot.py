@@ -62,6 +62,7 @@ def build_index(out):
         refcell = f'<td><img loading=lazy src="{rel_refs}/{html.escape(ref)}"><div class=cap>{html.escape(ref)}</div></td>' if ref else '<td class=miss>no reference</td>'
         rows.append(f'<tr><th>{html.escape(screen)}</th>{refcell}{cells}</tr>')
     fails = ''.join(f'<li>{html.escape(f["screen"])} ({f["theme"]}, {f["size"]}): {html.escape(f["error"])}</li>' for f in manifest['failures'])
+    errs = ''.join(f'<li>{html.escape(e["screen"])}: {html.escape(e["message"])}</li>' for e in manifest.get('exceptions', []))
     notcap = ''.join(f'<li>{html.escape(n)}</li>' for n in manifest.get('notCaptured', []))
     head = ''.join(f'<th>{t} · {z}</th>' for t, z in cols)
     page = f'''<!doctype html><meta charset=utf-8><title>QA screens · {html.escape(out.name)}</title>
@@ -69,7 +70,7 @@ def build_index(out):
 img{{width:300px;display:block}}.cap{{color:#888;font-size:11px}}.miss{{color:#a66}}th{{position:sticky;top:0;background:#111}}</style>
 <h1>{html.escape(out.name)} · {manifest["mode"]} · {len(manifest["shots"])} shots, {len(manifest["failures"])} failures</h1>
 <p>Created {html.escape(manifest["created"])}. Left column: closest reference frame.</p>
-{"<h2>Failures</h2><ul>" + fails + "</ul>" if fails else ""}{"<h2>Not captured yet</h2><ul>" + notcap + "</ul>" if notcap else ""}
+{"<h2>Failures</h2><ul>" + fails + "</ul>" if fails else ""}{"<h2>Page errors</h2><ul>" + errs + "</ul>" if errs else ""}{"<h2>Not captured yet</h2><ul>" + notcap + "</ul>" if notcap else ""}
 <table><tr><th>screen</th><th>reference</th>{head}</tr>{"".join(rows)}</table>'''
     (out / 'index.html').write_text(page, encoding='utf-8')
     return manifest

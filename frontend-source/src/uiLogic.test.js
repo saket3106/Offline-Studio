@@ -52,9 +52,10 @@ test('theme resolution follows system only for Auto',()=>{
  assert.equal(resolveTheme('auto',true),'light');assert.equal(resolveTheme('auto',false),'dark');assert.equal(resolveTheme('contrast',true),'dark');
  assert.equal(resolveTheme('dark',true),'dark');assert(commandMatches({label:'Settings Compute memory'},'memory settings'));assert(!commandMatches({label:'Models'},'voice'));
 });
-test('native adapter preserves binding, callback values and signal identity',async()=>{
- const signal={connect(){}};const native={value:42,event:signal,get(cb){cb(this.value);},throws(){throw Error('native failure');}};
- const adapter=createDesktopAdapter(native);assert.equal(adapter,createDesktopAdapter(native));assert.equal(adapter.event,signal);assert.equal(adapter.missing,undefined);
+test('native adapter preserves binding, callback values and the event signal (checked per contract)',async()=>{
+ const seen=[];const signal={fns:[],connect(fn){this.fns.push(fn)},disconnect(fn){this.fns=this.fns.filter(f=>f!==fn)}};const native={value:42,event:signal,get(cb){cb(this.value);},throws(){throw Error('native failure');}};
+ const adapter=createDesktopAdapter(native);assert.equal(adapter,createDesktopAdapter(native));assert.equal(adapter.event,adapter.event);assert.equal(adapter.missing,undefined);
+ const listener=raw=>seen.push(raw);adapter.event.connect(listener);signal.fns[0]('{"type":"libraryUpdated"}');assert.deepEqual(seen,['{"type":"libraryUpdated"}']);adapter.event.disconnect(listener);assert.equal(signal.fns.length,0);
  assert.equal(await desktopCall(adapter,'get'),42);assert.equal(await desktopCall(adapter,'missing'),null);await assert.rejects(desktopCall(adapter,'throws'),/native failure/);
 });
 

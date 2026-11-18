@@ -35,6 +35,7 @@ for (const size of sizes) {
       const file = path.join(out, theme, size.label, screen.name + ".png");
       if (process.argv.includes("--verbose")) process.stderr.write(`
 ${theme} ${size.label} ${screen.name} `);
+      c.current = screen.name;
       try {
         if (!real) {
           // Same starting state for every screen: drop remembered UI state (sidebar, tabs, scroll), keep only the theme.
@@ -72,5 +73,7 @@ await c.send("Emulation.clearDeviceMetricsOverride");
 c.close();
 mkdirSync(out, { recursive: true });
 manifest.dialogs = c.dialogs;
+// Unique uncaught page errors, with the first screen that raised each.
+manifest.exceptions = [...new Map(c.exceptions.map((e) => [e.message, e])).values()];
 writeFileSync(path.join(out, "manifest.json"), JSON.stringify(manifest, null, 1));
 console.log(`\n${manifest.shots.length} shots, ${manifest.failures.length} failures -> ${out}`);

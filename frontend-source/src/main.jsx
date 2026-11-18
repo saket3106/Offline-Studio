@@ -1,4 +1,4 @@
-import {createDesktopAdapter,desktopCall} from "./dataAccess.js";
+import {createDesktopAdapter,desktopCall,CONTRACT_ERROR_EVENT} from "./dataAccess.js";
 import {chatRunReply,collapseDraftChats,formatModelName,linkCitations,shouldShowSources,usedMemorySources,memorySourceLabel,protectDunders,readableMath,stabilizeStreamingMarkdown,thoughtSeconds,markMath,MATH_MARK,tableToMarkdown,tableToCsv,codeFileName,isLongPaste,formatFileSize,lastEditableUserIndex,sidePanelItems,supportsThinking} from "./uiLogic.js";
 import {useUIState,useVirtualGrid,applyLocalDisplay,readUI,writeUI} from "./uiState.js";
 import {ResponseDrawer,DiagnosticValue,SourceChip,ThemeSegment,PanelResizeHandle,AboutDialog,VirtualChatList} from "./upgrade.jsx";
@@ -14,6 +14,8 @@ import { AnimatePresence, motion, MotionConfig } from "motion/react";
 
 import ReactMarkdown from "react-markdown";
 import { usePresence } from "./presence.js";
+// F0: a bridge contract break in the shipped app is logged by dataAccess.js and shown here, never silent.
+if (typeof window !== "undefined") window.addEventListener(CONTRACT_ERROR_EVENT, () => showToast("Offline Studio hit an internal mismatch, so that didn’t finish. The details are in the app log."));
 
 import remarkGfm from "remark-gfm";
 

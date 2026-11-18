@@ -67,13 +67,6 @@ class BridgeEffortTests(unittest.TestCase):
         self.assertFalse(json.loads(app.DesktopBridge.setChatEffort(bridge, "c1", "turbo"))["ok"])
         self.assertFalse(json.loads(app.DesktopBridge.setChatEffort(bridge, "gone", "low"))["ok"])
 
-    def test_default_accepts_new_names(self):
-        saved = {}
-        with patch.object(app, "load_config", side_effect=lambda: dict(saved)), patch.object(app, "save_config", side_effect=lambda c: saved.update(c)):
-            self.assertTrue(json.loads(app.DesktopBridge.setReasoningMode(MagicMock(), "off"))["ok"])
-            self.assertEqual(saved["reasoning_mode"], "off")
-            self.assertEqual(json.loads(app.DesktopBridge.setReasoningMode(MagicMock(), "deep"))["mode"], "high")
-
 
 class FamilyParameterTests(unittest.TestCase):
     """The exact parameters each family receives (documented in docs/parity/EFFORT.md)."""

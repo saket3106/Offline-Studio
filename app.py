@@ -355,6 +355,7 @@ from tool_registry import ToolRegistry,CapabilityRegistry,CapabilityDispatcher,E
 
 
 
+from contracts import checked
 from router import has_document_reference, document_search_mode, route_request, get_relevant_tools, request_title, title_untitled_chats, tidy_title, sentence_case_existing_titles, recase_existing_titles
 
 
@@ -20671,6 +20672,7 @@ class DesktopBridge(QObject):
 
 
 
+    @checked
     def getAgentStatus(self):return json.dumps(self.agent.status())
 
 
@@ -20679,6 +20681,7 @@ class DesktopBridge(QObject):
 
 
 
+    @checked
     def pickAgentWorkspace(self):return json.dumps(self.agent.pick())
 
 
@@ -20687,8 +20690,10 @@ class DesktopBridge(QObject):
 
 
 
+    @checked
     def authorizeAgentWorkspace(self,path):return json.dumps(self.agent.authorize_workspace(path))
     @Slot(str,result=str)
+    @checked
     def setAgentAutonomy(self,mode):
         """Agent permission level, saved at once: 'risky_only' (default) or 'full_access'."""
         result=self.agent.set_autonomy(mode)
@@ -20702,6 +20707,7 @@ class DesktopBridge(QObject):
 
 
 
+    @checked
     def authorizeAgentAttachment(self,path):
 
 
@@ -20730,6 +20736,7 @@ class DesktopBridge(QObject):
 
 
 
+    @checked
     def startAgent(self,prompt):return json.dumps(self.agent.start(prompt))
 
 
@@ -20738,6 +20745,7 @@ class DesktopBridge(QObject):
 
 
 
+    @checked
     def startAgentWithAttachments(self,prompt,raw):
 
 
@@ -20754,6 +20762,7 @@ class DesktopBridge(QObject):
 
 
 
+    @checked
     def cancelAgent(self):self.agent.cancel()
 
 
@@ -20762,9 +20771,11 @@ class DesktopBridge(QObject):
 
 
 
+    @checked
     def approveAgent(self,task,rid,digest,allow):return json.dumps({'ok':self.agent.approve(task,rid,digest,allow)})
 
     @Slot(str,str,str,result=str)
+    @checked
     def approveAgentAlways(self,task,rid,digest):
         # "Always allow": this step runs, and the same tool (or the same exact command) runs without asking until
         # Offline Studio restarts. Reviewed-code execution always asks.
@@ -20776,6 +20787,7 @@ class DesktopBridge(QObject):
 
 
 
+    @checked
     def getMCPServers(self):
 
 
@@ -20792,6 +20804,7 @@ class DesktopBridge(QObject):
 
 
 
+    @checked
     def toggleMCPTool(self,tool,enabled):
 
 
@@ -20804,15 +20817,6 @@ class DesktopBridge(QObject):
 
 
 
-    @Slot(str,bool,result=str)
-
-
-
-    def toggleMCPServer(self,server,enabled):
-
-
-
-        return json.dumps(self.agent.toggle_mcp_server(server,enabled))
 
 
 
@@ -20820,6 +20824,7 @@ class DesktopBridge(QObject):
 
 
 
+    @checked
     def getAgentHistory(self):
 
 
@@ -20856,6 +20861,7 @@ class DesktopBridge(QObject):
 
 
 
+    @checked
     def getAgentArtifacts(self):return json.dumps(self.agent.artifacts())
 
 
@@ -20864,6 +20870,7 @@ class DesktopBridge(QObject):
 
 
 
+    @checked
     def inspectAgentArtifact(self,identifier):return json.dumps(self.agent.inspect_artifact(identifier))
 
 
@@ -20872,6 +20879,7 @@ class DesktopBridge(QObject):
 
 
 
+    @checked
     def closeApp(self):
 
 
@@ -20948,6 +20956,7 @@ class DesktopBridge(QObject):
 
 
 
+    @checked
     def workspaceRequest(self,action,raw):
 
 
@@ -21281,6 +21290,7 @@ class DesktopBridge(QObject):
 
 
 
+    @checked
     def pickMemoryImportFile(self):
 
 
@@ -21297,6 +21307,7 @@ class DesktopBridge(QObject):
 
 
 
+    @checked
     def pinChat(self,cid,pinned):
 
 
@@ -21333,6 +21344,7 @@ class DesktopBridge(QObject):
 
 
 
+    @checked
     def navigateMemorySource(self,cid,mid):
 
 
@@ -21361,6 +21373,7 @@ class DesktopBridge(QObject):
 
 
 
+    @checked
     def branchChat(self,cid,message_id):
 
 
@@ -21445,6 +21458,7 @@ class DesktopBridge(QObject):
 
 
 
+    @checked
     def cancelWorkspace(self,request_id):
 
 
@@ -21481,6 +21495,7 @@ class DesktopBridge(QObject):
         return parse_image_resolution_intent(f'{w}x{h} image',self.backend.engines.cfg)
 
     @Slot(str,str,str,result=str)
+    @checked
     def imageVariation(self,image_id,prompt,mode):
 
 
@@ -21574,6 +21589,7 @@ class DesktopBridge(QObject):
 
 
     @Slot(str,str,str,int,result=str)
+    @checked
     def editImageRegion(self,image_id,prompt,mask_data_url,feather):
         """Image editor > Select & edit: re-render only the painted area of a Library image (FLUX reference edit + mask)."""
         try:
@@ -21601,6 +21617,7 @@ class DesktopBridge(QObject):
 
 
 
+    @checked
     def openDocumentSource(self,document_id,page):
 
 
@@ -21919,6 +21936,7 @@ class DesktopBridge(QObject):
 
 
 
+    @checked
     def getSpeechStatus(self):
 
 
@@ -21984,6 +22002,7 @@ class DesktopBridge(QObject):
         except Exception:pass
 
     @Slot(str,result=str)
+    @checked
     def assistantCommand(self,text):
         text=str(text or '').strip()
         if not text:return json.dumps({'ok':False,'error':'Tell me what to do.'})
@@ -21991,26 +22010,31 @@ class DesktopBridge(QObject):
         except Exception as exc:return json.dumps({'ok':False,'error':str(exc)[:300]})
 
     @Slot(str,int,bool,result=str)
+    @checked
     def assistantDecide(self,run_id,index,allow):
         return json.dumps(self._assistant_agent().decide(run_id,index,allow))
 
     @Slot(str,result=str)
+    @checked
     def assistantStop(self,run_id):
         return json.dumps(self._assistant_agent().cancel(run_id))
 
     @Slot(str,str,result=str)
+    @checked
     def assistantQuick(self,tool,args):
         try:values=json.loads(args or '{}')
         except ValueError:values={}
         return json.dumps(self._assistant_agent().quick(tool,values))
 
     @Slot(str,result=str)
+    @checked
     def assistantOpenFile(self,path):
         # The user clicked a file the assistant found: that click is the confirmation.
         try:return json.dumps(self._assistant_agent().control.open_file(path))
         except Exception as exc:return json.dumps({'ok':False,'error':str(exc)[:300]})
 
     @Slot(str,bool,result=str)
+    @checked
     def routeMessage(self,text,has_files=False):
         """One smart chat box: 'agent' for multi-step file/project/code jobs, else 'chat' (web research is decided per question)."""
         try:
@@ -22030,6 +22054,7 @@ class DesktopBridge(QObject):
             return json.dumps({'ok':True,'route':route,'how':how})
         except Exception as exc:return json.dumps({'ok':False,'route':'chat','error':str(exc)[:300]})
     @Slot(str,result=str)
+    @checked
     def assistantPlan(self,text):
         try:
             card=self._assistant_host().plan(text,'chat')
@@ -22041,6 +22066,7 @@ class DesktopBridge(QObject):
         except Exception as exc:return json.dumps({'ok':False,'error':str(exc)[:300]})
         return json.dumps({'ok':bool(card),'card':card})
     @Slot(str,str,str,result=str)
+    @checked
     def recordAssistantTurn(self,chat_id,request,reply):
         """A PC command typed in chat is saved as an ordinary exchange, so the conversation shows what happened."""
         try:
@@ -22052,6 +22078,7 @@ class DesktopBridge(QObject):
             return json.dumps({'ok':True})
         except Exception as exc:return json.dumps({'ok':False,'error':str(exc)[:300]})
     @Slot(str,str,result=str)
+    @checked
     def assistantExecute(self,card_id,overrides):
         try:values=json.loads(overrides or '{}')
         except ValueError:values={}
@@ -22061,14 +22088,17 @@ class DesktopBridge(QObject):
         return json.dumps({'ok':True,'pending':True})
 
     @Slot(str,result=str)
+    @checked
     def assistantCancel(self,card_id):
         return json.dumps(self._assistant_host().cancel(card_id))
 
     @Slot(result=str)
+    @checked
     def assistantSettings(self):
         return json.dumps(self._assistant_host().settings())
 
     @Slot(str,result=str)
+    @checked
     def saveAssistantSettings(self,raw):
         try:
             data=json.loads(raw or '{}');host=self._assistant_host();cfg=load_config()
@@ -22099,6 +22129,7 @@ class DesktopBridge(QObject):
             return json.dumps({'ok':False,'error':str(exc)[:300]})
 
     @Slot(int,str,float)
+    @checked
     def speechAudioEvent(self,seq,kind,value):
         player=getattr(self.speech,'player',None) if self.speech else None
         if player is not None and hasattr(player,'on_web'):player.on_web(seq,kind,value)
@@ -22107,6 +22138,7 @@ class DesktopBridge(QObject):
 
 
 
+    @checked
     def speakResponse(self,message_id,content):
 
 
@@ -22139,6 +22171,7 @@ class DesktopBridge(QObject):
 
 
 
+    @checked
     def previewVoice(self,voice):
 
 
@@ -22179,6 +22212,7 @@ class DesktopBridge(QObject):
 
 
 
+    @checked
     def controlSpeech(self,action):
 
 
@@ -22215,6 +22249,7 @@ class DesktopBridge(QObject):
 
 
 
+    @checked
     def speechSettings(self,raw):
 
 
@@ -22475,6 +22510,7 @@ class DesktopBridge(QObject):
 
 
 
+    @checked
     def recordRendering(self,raw):
 
 
@@ -22599,6 +22635,7 @@ class DesktopBridge(QObject):
 
 
 
+    @checked
     def getModelResidency(self):
 
 
@@ -22643,6 +22680,7 @@ class DesktopBridge(QObject):
 
 
 
+    @checked
     def getChats(self):
 
 
@@ -22670,6 +22708,7 @@ class DesktopBridge(QObject):
         return json.dumps([{'id':cid,'title':title,'updated':updated,'pinned':cid in pins,'model':model or '','projectId':projects.get(cid,''),'empty':cid in empty} for cid,title,updated,model in rows if cid not in hidden],ensure_ascii=False)
 
     @Slot(str,result=str)
+    @checked
     def markTemporaryChat(self,cid):
         """Temporary chat: hidden from history and memory from the first message; deleted when left."""
         try:
@@ -22678,18 +22717,9 @@ class DesktopBridge(QObject):
             return json.dumps({'ok':bool(ok)} if ok else {'ok':False,'error':'Conversation no longer exists.'})
         except Exception as exc:return json.dumps({'ok':False,'error':str(exc)})
 
-    @Slot(str,result=str)
-    def setReasoningMode(self,mode):
-        """Settings default thinking effort (Auto / Off / Low / Medium / High). Chats with their own level keep it."""
-        try:
-            level=normalize_effort(mode,'')
-            if not level:raise ValueError('Unknown effort level.')
-            config=load_config();config['reasoning_mode']=level;save_config(config)
-            if load_config().get('reasoning_mode')!=level:raise ValueError('The effort level was not saved.')
-            return json.dumps({'ok':True,'mode':level})
-        except Exception as exc:return json.dumps({'ok':False,'error':str(exc)})
 
     @Slot(str,result=str)
+    @checked
     def logFrontendError(self,details):
         """POLISH P0: a page that fails to render writes its error and component stack to the app log (no content)."""
         text=str(details or '')[:8000]
@@ -22697,17 +22727,20 @@ class DesktopBridge(QObject):
         return json.dumps({'ok':True})
 
     @Slot(result=str)
+    @checked
     def getMessageFeedback(self):
         """Every saved 👍 / 👎, as {messageId: 'up' | 'down'}. Kept on this computer only."""
         try:return json.dumps({'ok':True,'feedback':self.backend.store.message_feedback()})
         except Exception as exc:return json.dumps({'ok':False,'error':str(exc)})
 
     @Slot(str,str,result=str)
+    @checked
     def setMessageFeedback(self,message_id,value):
         try:return json.dumps({'ok':True,'value':self.backend.store.set_message_feedback(message_id,value)})
         except Exception as exc:return json.dumps({'ok':False,'error':str(exc)})
 
     @Slot(str,result=str)
+    @checked
     def getChatEffort(self,cid):
         """The chip's level for this chat: its own choice, else the Settings default."""
         try:
@@ -22717,6 +22750,7 @@ class DesktopBridge(QObject):
         except Exception as exc:return json.dumps({'ok':False,'error':str(exc)})
 
     @Slot(str,str,result=str)
+    @checked
     def setChatEffort(self,cid,level):
         """Effort chip / Ctrl+Shift+M. Without a chat yet, the level is kept for the chat the next message creates."""
         try:
@@ -22730,6 +22764,7 @@ class DesktopBridge(QObject):
         except Exception as exc:return json.dumps({'ok':False,'error':str(exc)})
 
     @Slot(str,result=str)
+    @checked
     def discardTemporaryChat(self,cid):
         try:
             if cid and cid==getattr(self.backend,'current','') and self.backend.busy:raise ValueError('Stop the current answer before leaving a temporary chat.')
@@ -22746,6 +22781,7 @@ class DesktopBridge(QObject):
 
 
 
+    @checked
     def getChatModel(self,cid):
 
 
@@ -22755,6 +22791,7 @@ class DesktopBridge(QObject):
 
 
     @Slot(str,str,result=str)
+    @checked
     def setChatModel(self,cid,model):
         try:
             if getattr(self.backend,'voice_mode_active',False):raise ValueError('End Live Voice before changing its conversation model.')
@@ -22770,6 +22807,7 @@ class DesktopBridge(QObject):
 
 
     @Slot(str,result=str)
+    @checked
     def newChatWithModel(self,model):
         try:
             if getattr(self.backend,'voice_mode_active',False):raise ValueError('End Live Voice before changing its conversation model.')
@@ -22793,6 +22831,7 @@ class DesktopBridge(QObject):
 
 
 
+    @checked
     def currentChat(self):return self.backend.current or ''
 
 
@@ -22801,6 +22840,7 @@ class DesktopBridge(QObject):
 
 
 
+    @checked
     def listLocalModels(self):
 
 
@@ -22833,6 +22873,7 @@ class DesktopBridge(QObject):
 
 
 
+    @checked
     def loadChat(self,cid):
         self.backend.pending_chat_effort=''
         if getattr(self.backend,'voice_mode_active',False):self.setLiveVoiceMode(False)
@@ -22875,6 +22916,7 @@ class DesktopBridge(QObject):
 
 
 
+    @checked
     def newChat(self):
         if getattr(self.backend,'voice_mode_active',False):self.setLiveVoiceMode(False)
 
@@ -22900,6 +22942,7 @@ class DesktopBridge(QObject):
 
 
 
+    @checked
     def renameChat(self,cid,title):
 
 
@@ -22940,6 +22983,7 @@ class DesktopBridge(QObject):
 
 
 
+    @checked
     def getMemories(self):
 
 
@@ -22956,6 +23000,7 @@ class DesktopBridge(QObject):
 
 
 
+    @checked
     def addMemory(self,text,category='instruction'):
 
 
@@ -22984,6 +23029,7 @@ class DesktopBridge(QObject):
 
 
 
+    @checked
     def deleteMemory(self,mid):
 
 
@@ -23000,6 +23046,7 @@ class DesktopBridge(QObject):
 
 
 
+    @checked
     def clearAllMemories(self):
 
 
@@ -23016,6 +23063,7 @@ class DesktopBridge(QObject):
 
 
 
+    @checked
     def deleteChat(self,cid):
 
 
@@ -23052,6 +23100,7 @@ class DesktopBridge(QObject):
 
 
 
+    @checked
     def manageChats(self,raw_ids,restore=False):
 
 
@@ -23104,6 +23153,7 @@ class DesktopBridge(QObject):
 
 
 
+    @checked
     def getTrashedChats(self):
 
 
@@ -23116,6 +23166,7 @@ class DesktopBridge(QObject):
 
 
 
+    @checked
     def exportChat(self,cid):
 
 
@@ -23128,6 +23179,7 @@ class DesktopBridge(QObject):
 
 
 
+    @checked
     def exportChats(self,raw_ids):
 
 
@@ -23212,9 +23264,11 @@ class DesktopBridge(QObject):
 
 
 
+    @checked
     def sendMessage(self,text,paths_json,client_t0=None):self.backend.send(text,paths_json,client_t0=client_t0)
 
     @Slot(str,str,result=str)
+    @checked
     def sendStudioPrompt(self,text,options_json):
         """Image Studio Generate: the prompt goes through chat as before, with an optional locked seed and negative prompt."""
         if self.backend.busy:return json.dumps({'ok':False,'error':'Finish or stop the active task first.'})
@@ -23231,6 +23285,7 @@ class DesktopBridge(QObject):
 
 
 
+    @checked
     def stop(self):self.backend.cancel_current()
 
 
@@ -23239,6 +23294,7 @@ class DesktopBridge(QObject):
 
 
 
+    @checked
     def unloadModels(self):
         try:return json.dumps(self.backend.unload_models(),default=str)
         except Exception as exc:return json.dumps({'ok':False,'error':str(exc)})
@@ -23249,6 +23305,7 @@ class DesktopBridge(QObject):
 
 
 
+    @checked
     def startVoiceInput(self):self.backend.start_voice_input()
 
 
@@ -23257,6 +23314,7 @@ class DesktopBridge(QObject):
 
 
 
+    @checked
     def recordVoiceTiming(self,raw):
 
 
@@ -23305,6 +23363,7 @@ class DesktopBridge(QObject):
 
 
 
+    @checked
     def cancelVoiceInput(self):self.backend.cancel_voice_input()
 
 
@@ -23313,11 +23372,13 @@ class DesktopBridge(QObject):
 
 
 
+    @checked
     def stopVoiceInput(self):self.backend.stop_voice_input()
 
 
 
     @Slot(str,int)
+    @checked
     def pushVoiceAudio(self,encoded,sample_rate):
         # Ordinary dictation only; Live Voice uses the fenced session endpoint.
         if not getattr(self.backend,'voice_mode_active',False):self.backend.push_voice_audio(encoded,sample_rate)
@@ -23353,6 +23414,7 @@ class DesktopBridge(QObject):
             warming=bool(warm and warm.isRunning()) or snapshot.get('state')=='warming' or bool(getattr(self.speech,'warmup_id','')),speech=snapshot)
 
     @Slot(str,int,result=str)
+    @checked
     def startLiveVoiceInput(self,sid,generation):
         live=self._live_voice_session();worker=getattr(self.backend,'voice_worker',None)
         if (live.matches(sid,generation) and live.state=='listening' and self.backend.voice_recording
@@ -23368,6 +23430,7 @@ class DesktopBridge(QObject):
             return json.dumps({'ok':False,'error':str(exc)})
 
     @Slot(str,str,result=str)
+    @checked
     def confirmLiveVoiceCapture(self,sid,turn):
         live=self._live_voice_session()
         if live.matches(sid,turn=turn) and live.state in {'listening','speech_detected'} and self.backend.voice_recording and not live.paused:
@@ -23377,21 +23440,25 @@ class DesktopBridge(QObject):
         return json.dumps({'ok':False,'error':'Obsolete microphone capture.'})
 
     @Slot(str,str,str,int)
+    @checked
     def pushLiveVoiceAudio(self,sid,turn,encoded,sample_rate):
         live=self._live_voice_session()
         if live.matches(sid,turn=turn) and live.state in {'listening','speech_detected'} and not live.paused:
             self.backend.push_voice_audio(encoded,sample_rate)
 
     @Slot(str,str)
+    @checked
     def markLiveVoiceSpeech(self,sid,turn):
         self._live_voice_session().speech_detected(sid,turn)
 
     @Slot(str,str)
+    @checked
     def stopLiveVoiceInput(self,sid,turn):
         live=self._live_voice_session()
         if live.finalized(sid,turn):self.backend.stop_voice_input()
 
     @Slot(str,str,result=str)
+    @checked
     def liveVoiceControl(self,sid,action):
         live=self._live_voice_session()
         if not live.matches(sid):return json.dumps({'ok':False,'error':'Obsolete voice session.'})
@@ -23414,6 +23481,7 @@ class DesktopBridge(QObject):
         return json.dumps({'ok':False,'error':'Unknown Live Voice control.'})
 
     @Slot(bool,result=str)
+    @checked
     def setLiveVoiceMode(self,enabled):
         live=DesktopBridge._live_voice_session(self)
         if enabled and not live.active:
@@ -23471,6 +23539,7 @@ class DesktopBridge(QObject):
 
 
     @Slot(result=str)
+    @checked
     def interruptVoice(self):
         live=getattr(self.backend,'live_voice_session',None)
         if live and live.active:live.interrupt()
@@ -23499,9 +23568,6 @@ class DesktopBridge(QObject):
 
 
 
-    @Slot(result=str)
-    def getLiveVoiceState(self):
-        return json.dumps(DesktopBridge._live_voice_session(self).snapshot())
 
 
 
@@ -23509,6 +23575,7 @@ class DesktopBridge(QObject):
 
 
 
+    @checked
     def pickAttachment(self,kind):
 
 
@@ -23551,6 +23618,7 @@ class DesktopBridge(QObject):
 
         return json.dumps([{'path':p,'name':Path(p).name,'kind':Path(p).suffix.lstrip('.').upper(),'size':attachment_size(p)} for p in paths],ensure_ascii=False)
     @Slot(str,result=str)
+    @checked
     def attachPastedImage(self,data_url):
         """Ctrl V of a picture in the message box: saved under the app's data folder and attached like a picked file."""
         try:
@@ -23567,6 +23635,7 @@ class DesktopBridge(QObject):
         except Exception as exc:return json.dumps({'ok':False,'error':str(exc)})
 
     @Slot(str,result=str)
+    @checked
     def attachPastedText(self,text):
         """A paste over 2,000 characters is attached as a "Pasted text" file the model reads like any .txt."""
         try:
@@ -23581,6 +23650,7 @@ class DesktopBridge(QObject):
 
 
 
+    @checked
     def choosePath(self,kind):
 
 
@@ -23601,11 +23671,14 @@ class DesktopBridge(QObject):
 
 
 
+    @checked
     def getSettings(self):return json.dumps(load_config(),ensure_ascii=False)
     @Slot(result=str)
+    @checked
     def getImageDetail(self):
         return json.dumps({'ok':True,'value':{'level':normalize_detail_level(load_config().get('flux_detail_level')),'fast':flux_step_distilled(load_config().get('flux_model'))}})
     @Slot(str,result=str)
+    @checked
     def setImageDetail(self,level):
         """Detail picker: saved at once; the next new image uses it."""
         try:
@@ -23615,11 +23688,13 @@ class DesktopBridge(QObject):
             return json.dumps({'ok':True,'value':{'level':level,'fast':flux_step_distilled(cfg.get('flux_model'))}})
         except Exception as exc:return json.dumps({'ok':False,'error':str(exc)})
     @Slot(result=str)
+    @checked
     def getIntelligenceState(self):
         from intelligence_host import host
         try:return json.dumps({'ok':True,'value':host(self.backend).state()})
         except Exception as exc:return json.dumps({'ok':False,'error':str(exc)})
     @Slot(str,result=str)
+    @checked
     def setIntelligenceSettings(self,raw):
         from intelligence_host import host
         try:
@@ -23628,39 +23703,40 @@ class DesktopBridge(QObject):
             return json.dumps({'ok':True,'value':host(self.backend).save_settings(raw)})
         except Exception as exc:return json.dumps({'ok':False,'error':str(exc)})
     @Slot(str,str,str,result=str)
+    @checked
     def startReferenceImage(self,ident,prompt,project):
         from intelligence_host import host
         try:return json.dumps({'ok':True,'value':host(self.backend).start_reference_image(ident,prompt,project)})
         except Exception as exc:return json.dumps({'ok':False,'error':str(exc)})
     @Slot(str,result=str)
+    @checked
     def setResearchApiKey(self,raw):
         from intelligence_host import host
         try:
             host(self.backend).engine().secret.save(raw)
             return json.dumps({'ok':True,'value':host(self.backend).state()})
         except Exception as exc:return json.dumps({'ok':False,'error':str(exc)})
-    @Slot(str,result=str)
-    def testResearchProvider(self,query):
-        from intelligence_host import host
-        try:return json.dumps({'ok':True,'value':host(self.backend).probe_provider(query)})
-        except Exception as exc:return json.dumps({'ok':False,'error':str(exc)})
     @Slot(bool,result=str)
+    @checked
     def pickKnowledgeSources(self,folder):
         from intelligence_host import host
         try:return json.dumps({'ok':True,'value':host(self.backend).pick_sources(folder)})
         except Exception as exc:return json.dumps({'ok':False,'error':str(exc)})
     @Slot(str,str,result=str)
+    @checked
     def openIntelligenceSource(self,run_id,source_id):
         from intelligence_host import host
         try:return json.dumps({'ok':bool(host(self.backend).open_source(run_id,source_id))})
         except Exception as exc:return json.dumps({'ok':False,'error':str(exc)})
 
     @Slot(result=str)
+    @checked
     def getAppearancePreferences(self):
         from ui_preferences import read
         return json.dumps({'ok': True, 'preferences': read(load_config())})
 
     @Slot(str, result=str)
+    @checked
     def saveAppearancePreferences(self, raw):
         from ui_preferences import validate, read
         try:
@@ -23677,6 +23753,7 @@ class DesktopBridge(QObject):
             return json.dumps({'ok':False,'error':str(exc)})
 
     @Slot(result=str)
+    @checked
     def resetAppearancePreferences(self):
         from ui_preferences import DEFAULTS
         return self.saveAppearancePreferences(json.dumps(DEFAULTS))
@@ -23688,15 +23765,16 @@ class DesktopBridge(QObject):
 
 
 
+    @checked
     def getModelStatus(self):return json.dumps(self.backend.engines.chat_status(),ensure_ascii=False)
 
-
-
+    # Feature flag for the Model manager (models.jsx shows it only when the backend has this).
     @Slot(result=int)
-
-
-
+    @checked
     def getModelLibraryVersion(self):return 1
+
+
+
 
 
 
@@ -23704,6 +23782,7 @@ class DesktopBridge(QObject):
 
 
 
+    @checked
     def inspectModel(self,path):
 
 
@@ -23744,6 +23823,7 @@ class DesktopBridge(QObject):
 
 
 
+    @checked
     def testModel(self):self.backend.test_chat_model()
 
 
@@ -23752,6 +23832,7 @@ class DesktopBridge(QObject):
 
 
 
+    @checked
     def testVisionModel(self):self.backend.test_vision_model()
 
 
@@ -23760,6 +23841,7 @@ class DesktopBridge(QObject):
 
 
 
+    @checked
     def saveSettings(self,raw):
 
 
@@ -23887,6 +23969,7 @@ class DesktopBridge(QObject):
 
 
 
+    @checked
     def openImage(self,path):
 
 
@@ -23899,6 +23982,7 @@ class DesktopBridge(QObject):
 
 
 
+    @checked
     def openFile(self,path):
 
 
@@ -23911,6 +23995,7 @@ class DesktopBridge(QObject):
 
 
 
+    @checked
     def saveImage(self,path):
 
 
@@ -23951,6 +24036,7 @@ class DesktopBridge(QObject):
 
 
 
+    @checked
     def copyImage(self,path):
 
 
@@ -23999,6 +24085,7 @@ class DesktopBridge(QObject):
 
 
 
+    @checked
     def copyText(self,value):
 
 
@@ -24027,6 +24114,7 @@ class DesktopBridge(QObject):
 
 
 
+    @checked
     def revealFile(self,path):
 
 
@@ -24055,6 +24143,7 @@ class DesktopBridge(QObject):
 
 
 
+    @checked
     def draftFlushFinished(self,success):
 
 
@@ -24083,6 +24172,7 @@ class DesktopBridge(QObject):
 
 
 
+    @checked
     def getPromptDraft(self,cid):
 
 
@@ -24103,6 +24193,7 @@ class DesktopBridge(QObject):
 
 
 
+    @checked
     def savePromptDraft(self,cid,raw):
 
 
@@ -24155,6 +24246,7 @@ class DesktopBridge(QObject):
 
 
 
+    @checked
     def getLibraryVersions(self,image_id):
 
 
@@ -24229,6 +24321,7 @@ class DesktopBridge(QObject):
 
 
 
+    @checked
     def notifyTaskComplete(self,message):
 
 
@@ -24257,6 +24350,7 @@ class DesktopBridge(QObject):
 
 
 
+    @checked
     def pickLibraryExportFile(self):
 
 
@@ -24273,6 +24367,7 @@ class DesktopBridge(QObject):
 
 
 
+    @checked
     def bookmarkMessage(self,message_id,enabled):
 
 
@@ -24289,6 +24384,7 @@ class DesktopBridge(QObject):
 
 
 
+    @checked
     def getBookmarks(self):
 
 
@@ -24301,6 +24397,7 @@ class DesktopBridge(QObject):
 
 
 
+    @checked
     def searchConversations(self,query):
 
 
@@ -24325,6 +24422,7 @@ class DesktopBridge(QObject):
 
 
 
+    @checked
     def getLibraryImages(self):
 
 
@@ -24353,6 +24451,7 @@ class DesktopBridge(QObject):
 
 
 
+    @checked
     def getLibraryView(self,visibility):
 
 
@@ -24373,6 +24472,7 @@ class DesktopBridge(QObject):
 
 
 
+    @checked
     def openRecycleBin(self):
 
 
@@ -24401,6 +24501,7 @@ class DesktopBridge(QObject):
 
 
 
+    @checked
     def refreshLibrary(self, force=False):
 
 
@@ -24437,6 +24538,7 @@ class DesktopBridge(QObject):
 
 
 
+    @checked
     def deleteLibraryImage(self, image_id, delete_file=False):
 
 
@@ -24477,10 +24579,12 @@ class DesktopBridge(QObject):
 
 
 
+    @checked
     def retryLastMessage(self):
         DesktopBridge._retry_last(self)
 
     @Slot(str,result=str)
+    @checked
     def retryLastMessageStyled(self,style):
         """Regenerate menu: Shorter / Longer answer the same question again as a new version of the latest reply.
         The note reaches the model only; the stored question is unchanged."""
@@ -24508,6 +24612,7 @@ class DesktopBridge(QObject):
 
 
     @Slot(str,result=str)
+    @checked
     def windowCommand(self,command):
         """Window menu commands: full screen (F11) and page zoom (Ctrl =, Ctrl -, Ctrl 0). Zoom lasts for this session."""
         try:
@@ -24526,6 +24631,7 @@ class DesktopBridge(QObject):
         except Exception as exc:return json.dumps({'ok':False,'error':str(exc)})
 
     @Slot(str,str,result=str)
+    @checked
     def saveTextFile(self,name,text):
         """Save a code block or table from an answer: the user picks where (Downloads by default)."""
         clean=re.sub(r'[\\/*?:"<>|\x00-\x1f]','_',str(name or 'snippet.txt')).strip(' .')[:80] or 'snippet.txt'
@@ -24539,6 +24645,7 @@ class DesktopBridge(QObject):
         return json.dumps({'ok':True,'path':path},ensure_ascii=False)
 
     @Slot(str,str,result=str)
+    @checked
     def branchFromMessage(self,source_id,text):
         """Edit any of your messages: the old path from it is kept as a sibling version (‹ n / m ›) and the visible
         path is cut there; the page then sends the new text, which becomes the newest version."""
@@ -24551,78 +24658,13 @@ class DesktopBridge(QObject):
         return json.dumps({'ok':True,'forkIndex':fork,'count':count,'messages':self.messages_for(self.backend.current)},ensure_ascii=False)
 
     @Slot(int,int,result=str)
+    @checked
     def switchBranch(self,fork_index,slot):
         if self.backend.busy or not self.backend.current:return json.dumps({'ok':False,'error':'Wait for the current answer to finish.'})
         try:self.backend.store.switch_branch(self.backend.current,int(fork_index),int(slot))
         except (ValueError,TypeError) as exc:return json.dumps({'ok':False,'error':str(exc)})
         return json.dumps({'ok':True,'messages':self.messages_for(self.backend.current)},ensure_ascii=False)
 
-    @Slot(str, result=str)
-    def editLastMessage(self, text):
-
-
-
-        # Edit and resend (like online assistants): the last question is rewritten in place and answered again;
-
-
-
-        # the earlier answer stays as a response version, exactly as Regenerate keeps it.
-
-
-
-        text=str(text or '').strip()
-
-
-
-        if not text:return json.dumps({'ok':False,'error':'The message is empty.'})
-
-
-
-        if self.backend.busy or not self.backend.current:return json.dumps({'ok':False,'error':'Wait for the current answer to finish.'})
-
-
-
-        store=self.backend.store
-
-
-
-        with store.lock:
-
-
-
-            rows=store.con.execute('SELECT id,role,content,attachment FROM messages WHERE chat_id=? ORDER BY id',
-
-
-
-                                   (self.backend.current,)).fetchall()
-
-
-
-            if len(rows)<2 or rows[-1][1]!='assistant' or rows[-2][1]!='user':
-
-
-
-                return json.dumps({'ok':False,'error':'Only the latest message can be edited.'})
-
-
-
-            store.con.execute('UPDATE messages SET content=? WHERE id=? AND chat_id=?',(text,rows[-2][0],self.backend.current))
-
-
-
-            store.con.commit()
-
-
-
-        paths=attachment_paths(rows[-2][3])
-
-
-
-        self.backend.send(text,json.dumps(paths,ensure_ascii=False),replay_response=rows[-1][0])
-
-
-
-        return json.dumps({'ok':True})
 
 
 
@@ -24630,6 +24672,7 @@ class DesktopBridge(QObject):
 
 
 
+    @checked
     def exportResponsePdf(self, content):
 
 
@@ -24638,15 +24681,6 @@ class DesktopBridge(QObject):
 
 
 
-    @Slot(str, str, result=str)
-
-
-
-    def exportMessagePdf(self, content, message_id):
-
-
-
-        return self._export_pdf_impl(content, message_id)
 
 
 

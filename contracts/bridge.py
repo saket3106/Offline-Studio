@@ -1,0 +1,236 @@
+"""Contract for the desktop bridge (QWebChannel object ``offline``): every method the frontend may call and every
+event the backend may send on ``DesktopBridge.event``. This file is the single source of truth.
+
+- ``tools/gen_contracts.py`` writes ``frontend-source/src/contracts.generated.js`` (+ ``.d.ts``) from it; the test
+  suite fails when that output is stale (``tools/gen_contracts.py --check``).
+- ``tests/test_contracts.py`` fails when DesktopBridge's public slots and this list disagree, and when a method or
+  event is missing from ARCHITECTURE.md.
+- ``contracts.validate`` checks every incoming call (``checked`` decorator on each slot); the generated JS checks every
+  incoming event and outgoing call.
+
+Param types are the Qt slot types. ``json=True`` marks a string argument that carries JSON (an empty string is
+allowed: the slot treats it as "nothing"). Event field types: str, int, number, bool, object, array, id (str or int),
+any. A trailing ``?`` makes a field optional.
+"""
+from dataclasses import dataclass, field
+
+PARAM_TYPES = ('str', 'int', 'bool', 'float', 'object', 'dict')
+FIELD_TYPES = ('str', 'int', 'number', 'bool', 'object', 'array', 'id', 'any')
+
+
+@dataclass(frozen=True)
+class P:
+    name: str
+    type: str
+    json: bool = False
+
+    def __post_init__(self):
+        if self.type not in PARAM_TYPES:
+            raise ValueError(f'{self.name}: unknown param type {self.type!r}')
+
+
+@dataclass(frozen=True)
+class M:
+    name: str
+    params: tuple = ()
+    returns: str = 'json'          # 'json' (a JSON string), 'int', 'none'
+    min_args: int = -1             # Qt overloads may accept fewer trailing args; -1 = all required
+    doc: str = ''
+
+    @property
+    def required(self):
+        return len(self.params) if self.min_args < 0 else self.min_args
+
+
+@dataclass(frozen=True)
+class E:
+    type: str
+    fields: dict = field(default_factory=dict)   # name -> FIELD_TYPES entry, "?" suffix = optional
+    doc: str = ''
+
+    def __post_init__(self):
+        for k, v in self.fields.items():
+            if v.rstrip('?') not in FIELD_TYPES:
+                raise ValueError(f'{self.type}.{k}: unknown field type {v!r}')
+
+
+METHODS = (
+    M('getAgentStatus', (), returns='json'),
+    M('pickAgentWorkspace', (), returns='json'),
+    M('authorizeAgentWorkspace', (P('path', 'str'),), returns='json'),
+    M('setAgentAutonomy', (P('mode', 'str'),), returns='json', doc="Agent permission level, saved at once: 'risky_only' (default) or 'full_access'."),
+    M('authorizeAgentAttachment', (P('path', 'str'),), returns='json'),
+    M('startAgent', (P('prompt', 'str'),), returns='json'),
+    M('startAgentWithAttachments', (P('prompt', 'str'), P('raw', 'str', json=True)), returns='json'),
+    M('cancelAgent', (), returns='none'),
+    M('approveAgent', (P('task', 'str'), P('rid', 'str'), P('digest', 'str'), P('allow', 'bool')), returns='json'),
+    M('approveAgentAlways', (P('task', 'str'), P('rid', 'str'), P('digest', 'str')), returns='json'),
+    M('getMCPServers', (), returns='json'),
+    M('toggleMCPTool', (P('tool', 'str'), P('enabled', 'bool')), returns='json'),
+    M('getAgentHistory', (), returns='json'),
+    M('getAgentArtifacts', (), returns='json'),
+    M('inspectAgentArtifact', (P('identifier', 'str'),), returns='json'),
+    M('closeApp', (), returns='none'),
+    M('workspaceRequest', (P('action', 'str'), P('raw', 'str', json=True)), returns='json'),
+    M('pickMemoryImportFile', (), returns='json'),
+    M('pinChat', (P('cid', 'str'), P('pinned', 'bool')), returns='json'),
+    M('navigateMemorySource', (P('cid', 'str'), P('mid', 'int')), returns='json'),
+    M('branchChat', (P('cid', 'str'), P('message_id', 'str')), returns='json'),
+    M('cancelWorkspace', (P('request_id', 'str'),), returns='none'),
+    M('imageVariation', (P('image_id', 'str'), P('prompt', 'str'), P('mode', 'str')), returns='json'),
+    M('editImageRegion', (P('image_id', 'str'), P('prompt', 'str'), P('mask_data_url', 'str'), P('feather', 'int')), returns='json', doc='Image editor > Select & edit: re-render only the painted area of a Library image (FLUX reference edit + mask).'),
+    M('openDocumentSource', (P('document_id', 'str'), P('page', 'int')), returns='json'),
+    M('getSpeechStatus', (), returns='json'),
+    M('assistantCommand', (P('text', 'str'),), returns='json'),
+    M('assistantDecide', (P('run_id', 'str'), P('index', 'int'), P('allow', 'bool')), returns='json'),
+    M('assistantStop', (P('run_id', 'str'),), returns='json'),
+    M('assistantQuick', (P('tool', 'str'), P('args', 'str', json=True)), returns='json'),
+    M('assistantOpenFile', (P('path', 'str'),), returns='json'),
+    M('routeMessage', (P('text', 'str'), P('has_files', 'bool')), returns='json', doc="One smart chat box: 'agent' for multi-step file/project/code jobs, else 'chat' (web research is decided per qu"),
+    M('assistantPlan', (P('text', 'str'),), returns='json'),
+    M('recordAssistantTurn', (P('chat_id', 'str'), P('request', 'str'), P('reply', 'str')), returns='json', doc='A PC command typed in chat is saved as an ordinary exchange, so the conversation shows what happened.'),
+    M('assistantExecute', (P('card_id', 'str'), P('overrides', 'str', json=True)), returns='json'),
+    M('assistantCancel', (P('card_id', 'str'),), returns='json'),
+    M('assistantSettings', (), returns='json'),
+    M('saveAssistantSettings', (P('raw', 'str', json=True),), returns='json'),
+    M('speechAudioEvent', (P('seq', 'int'), P('kind', 'str'), P('value', 'float')), returns='none'),
+    M('speakResponse', (P('message_id', 'str'), P('content', 'str')), returns='json'),
+    M('previewVoice', (P('voice', 'str'),), returns='json'),
+    M('controlSpeech', (P('action', 'str'),), returns='json'),
+    M('speechSettings', (P('raw', 'str', json=True),), returns='json'),
+    M('recordRendering', (P('raw', 'str', json=True),), returns='none'),
+    M('getModelResidency', (), returns='json'),
+    M('getChats', (), returns='json'),
+    M('markTemporaryChat', (P('cid', 'str'),), returns='json', doc='Temporary chat: hidden from history and memory from the first message; deleted when left.'),
+    M('logFrontendError', (P('details', 'str'),), returns='json', doc='POLISH P0: a page that fails to render writes its error and component stack to the app log (no content).'),
+    M('getMessageFeedback', (), returns='json', doc="Every saved 👍 / 👎, as {messageId: 'up' | 'down'}. Kept on this computer only."),
+    M('setMessageFeedback', (P('message_id', 'str'), P('value', 'str')), returns='json'),
+    M('getChatEffort', (P('cid', 'str'),), returns='json', doc="The chip's level for this chat: its own choice, else the Settings default."),
+    M('setChatEffort', (P('cid', 'str'), P('level', 'str')), returns='json', doc='Effort chip / Ctrl+Shift+M. Without a chat yet, the level is kept for the chat the next message creates.'),
+    M('discardTemporaryChat', (P('cid', 'str'),), returns='json'),
+    M('getChatModel', (P('cid', 'str'),), returns='json'),
+    M('setChatModel', (P('cid', 'str'), P('model', 'str')), returns='json'),
+    M('newChatWithModel', (P('model', 'str'),), returns='json'),
+    M('currentChat', (), returns='json'),
+    M('listLocalModels', (), returns='json'),
+    M('loadChat', (P('cid', 'str'),), returns='json'),
+    M('newChat', (), returns='json'),
+    M('renameChat', (P('cid', 'str'), P('title', 'str')), returns='json'),
+    M('getMemories', (), returns='json'),
+    M('addMemory', (P('text', 'str'), P('category', 'str')), returns='json'),
+    M('deleteMemory', (P('mid', 'int'),), returns='json'),
+    M('clearAllMemories', (), returns='json'),
+    M('deleteChat', (P('cid', 'str'),), returns='json'),
+    M('manageChats', (P('raw_ids', 'str', json=True), P('restore', 'bool')), returns='json'),
+    M('getTrashedChats', (), returns='json'),
+    M('exportChat', (P('cid', 'str'),), returns='json'),
+    M('exportChats', (P('raw_ids', 'str', json=True),), returns='json'),
+    M('sendMessage', (P('text', 'str'), P('paths_json', 'str', json=True), P('client_t0', 'float')), returns='none', min_args=2),
+    M('sendStudioPrompt', (P('text', 'str'), P('options_json', 'str', json=True)), returns='json', doc='Image Studio Generate: the prompt goes through chat as before, with an optional locked seed and negative promp'),
+    M('stop', (), returns='none'),
+    M('unloadModels', (), returns='json'),
+    M('startVoiceInput', (), returns='none'),
+    M('recordVoiceTiming', (P('raw', 'str', json=True),), returns='none'),
+    M('cancelVoiceInput', (), returns='none'),
+    M('stopVoiceInput', (), returns='none'),
+    M('pushVoiceAudio', (P('encoded', 'str'), P('sample_rate', 'int')), returns='none'),
+    M('startLiveVoiceInput', (P('sid', 'str'), P('generation', 'int')), returns='json'),
+    M('confirmLiveVoiceCapture', (P('sid', 'str'), P('turn', 'str')), returns='json'),
+    M('pushLiveVoiceAudio', (P('sid', 'str'), P('turn', 'str'), P('encoded', 'str'), P('sample_rate', 'int')), returns='none'),
+    M('markLiveVoiceSpeech', (P('sid', 'str'), P('turn', 'str')), returns='none'),
+    M('stopLiveVoiceInput', (P('sid', 'str'), P('turn', 'str')), returns='none'),
+    M('liveVoiceControl', (P('sid', 'str'), P('action', 'str')), returns='json'),
+    M('setLiveVoiceMode', (P('enabled', 'bool'),), returns='json'),
+    M('interruptVoice', (), returns='json'),
+    M('pickAttachment', (P('kind', 'str'),), returns='json'),
+    M('attachPastedImage', (P('data_url', 'str'),), returns='json', doc="Ctrl V of a picture in the message box: saved under the app's data folder and attached like a picked file."),
+    M('attachPastedText', (P('text', 'str'),), returns='json', doc='A paste over 2,000 characters is attached as a "Pasted text" file the model reads like any .txt.'),
+    M('choosePath', (P('kind', 'str'),), returns='json'),
+    M('getSettings', (), returns='json'),
+    M('getImageDetail', (), returns='json'),
+    M('setImageDetail', (P('level', 'str'),), returns='json', doc='Detail picker: saved at once; the next new image uses it.'),
+    M('getIntelligenceState', (), returns='json'),
+    M('setIntelligenceSettings', (P('raw', 'str', json=True),), returns='json'),
+    M('startReferenceImage', (P('ident', 'str'), P('prompt', 'str'), P('project', 'str')), returns='json'),
+    M('setResearchApiKey', (P('raw', 'str'),), returns='json'),
+    M('pickKnowledgeSources', (P('folder', 'bool'),), returns='json'),
+    M('openIntelligenceSource', (P('run_id', 'str'), P('source_id', 'str')), returns='json'),
+    M('getAppearancePreferences', (), returns='json'),
+    M('saveAppearancePreferences', (P('raw', 'str', json=True),), returns='json'),
+    M('resetAppearancePreferences', (), returns='json'),
+    M('getModelStatus', (), returns='json'),
+    M('getModelLibraryVersion', (), returns='int', doc='Model manager feature flag (always 1).'),
+    M('inspectModel', (P('path', 'str'),), returns='json'),
+    M('testModel', (), returns='none'),
+    M('testVisionModel', (), returns='none'),
+    M('saveSettings', (P('raw', 'str', json=True),), returns='none'),
+    M('openImage', (P('path', 'str'),), returns='none'),
+    M('openFile', (P('path', 'str'),), returns='none'),
+    M('saveImage', (P('path', 'str'),), returns='none'),
+    M('copyImage', (P('path', 'str'),), returns='json'),
+    M('copyText', (P('value', 'str'),), returns='json'),
+    M('revealFile', (P('path', 'str'),), returns='none'),
+    M('draftFlushFinished', (P('success', 'bool'),), returns='none'),
+    M('getPromptDraft', (P('cid', 'str'),), returns='json'),
+    M('savePromptDraft', (P('cid', 'str'), P('raw', 'str', json=True)), returns='json'),
+    M('getLibraryVersions', (P('image_id', 'str'),), returns='json'),
+    M('notifyTaskComplete', (P('message', 'str'),), returns='none'),
+    M('pickLibraryExportFile', (), returns='json'),
+    M('bookmarkMessage', (P('message_id', 'str'), P('enabled', 'bool')), returns='json'),
+    M('getBookmarks', (), returns='json'),
+    M('searchConversations', (P('query', 'str'),), returns='json'),
+    M('getLibraryImages', (), returns='json'),
+    M('getLibraryView', (P('visibility', 'str'),), returns='json'),
+    M('openRecycleBin', (), returns='json'),
+    M('refreshLibrary', (P('force', 'bool'),), returns='json'),
+    M('deleteLibraryImage', (P('image_id', 'str'), P('delete_file', 'bool')), returns='json'),
+    M('retryLastMessage', (), returns='none'),
+    M('retryLastMessageStyled', (P('style', 'str'),), returns='json', doc='Regenerate menu: Shorter / Longer answer the same question again as a new version of the latest reply.'),
+    M('windowCommand', (P('command', 'str'),), returns='json', doc='Window menu commands: full screen (F11) and page zoom (Ctrl =, Ctrl -, Ctrl 0). Zoom lasts for this session.'),
+    M('saveTextFile', (P('name', 'str'), P('text', 'str')), returns='json', doc='Save a code block or table from an answer: the user picks where (Downloads by default).'),
+    M('branchFromMessage', (P('source_id', 'str'), P('text', 'str')), returns='json', doc='Edit any of your messages: the old path from it is kept as a sibling version (‹ n / m ›) and the visible'),
+    M('switchBranch', (P('fork_index', 'int'), P('slot', 'int')), returns='json'),
+    M('exportResponsePdf', (P('content', 'str'),), returns='json'),
+
+)
+
+# Events on DesktopBridge.event (a JSON string with a "type"). Long jobs use the job lifecycle in contracts.jobs.
+EVENTS = (
+    E('activity', {'id': 'id', 'activity': 'object'}, 'Search/tool activity rows for a streaming answer.'),
+    E('append', {'id': 'id', 'text': 'str'}, 'Streamed answer text for message id.'),
+    E('agentStatus', {'state': 'str', 'summary': 'any?', 'chatId': 'id?'}),
+    E('appearancePreferences', {'preferences': 'object'}),
+    E('assistantAction', {'card': 'object', 'chatId': 'id?'}),
+    E('assistantNotice', {'message': 'str'}),
+    E('assistantRun', {'run': 'object'}),
+    E('busy', {'value': 'bool', 'status': 'str'}),
+    E('chat', {'id': 'id', 'message': 'any'}, 'A streamed or finished message for chat id.'),
+    E('chatChanged', {'id': 'id', 'messages': 'array'}),
+    E('intelligenceNotice', {'chatId': 'id?', 'message': 'str', 'detail': 'any?'}),
+    E('intelligenceResult', {'chatId': 'id?', 'packet': 'object'}),
+    E('intelligenceSettings', {'value': 'object'}),
+    E('job', {'job_id': 'str', 'kind': 'str', 'state': 'str', 'seq': 'int'}, 'Long-job lifecycle (contracts.jobs).'),
+    E('libraryUpdated', {}),
+    E('liveVoiceMode', {'active': 'bool'}),
+    E('liveVoiceSession', {}, 'Live voice session snapshot (fields vary by state).'),
+    E('localReminder', {'reminder': 'object'}),
+    E('messageUpdate', {'id': 'id', 'message': 'any'}),
+    E('messages', {'messages': 'array'}),
+    E('modelHealth', {'status': 'object', 'reason': 'any?'}),
+    E('navigateChat', {'targetChatId': 'id', 'messageId': 'id?'}),
+    E('recolorRequested', {'image': 'any'}),
+    E('reminderDismissed', {'id': 'id?'}),
+    E('speechAudio', {'op': 'str', 'seq': 'int'}, 'Web audio sink for Read aloud (op: start/chunk/end/stop).'),
+    E('speechPlayback', {'playback': 'object'}),
+    E('status', {'id': 'id', 'status': 'any', 'activeKind': 'any?'}),
+    E('voiceError', {'message': 'str', 'chatId': 'id?'}),
+    E('voiceLiveState', {'value': 'str'}),
+    E('voiceState', {'value': 'str', 'turnId': 'any?', 'chatId': 'id?'}),
+    E('voiceText', {'text': 'str', 'alternatives': 'any?', 'turnId': 'any?', 'chatId': 'id?', 'liveSessionId': 'any?',
+                    'emittedEpochMs': 'number?', 'releasedEpochMs': 'number?'}),
+    E('workspaceProgress', {'requestId': 'id', 'message': 'str'}),
+    E('workspaceResult', {'requestId': 'id', 'action': 'str', 'ok': 'bool', 'value': 'any?', 'cancelled': 'bool?', 'error': 'any?'}),
+)
+
+METHOD_BY_NAME = {m.name: m for m in METHODS}
+EVENT_BY_TYPE = {e.type: e for e in EVENTS}

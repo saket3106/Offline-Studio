@@ -67,7 +67,7 @@ export function createMockAdapter({
     ui_message_details: "minimal",
     ui_code_wrap: false,
   };
-  messages.set(chats[2].id, [
+  if (chats[2]) messages.set(chats[2].id, [
     { id: 11, role: "user", content: "Generate an image of a red fox sitting in snow at sunset, photorealistic" },
     { id: 12, role: "assistant", type: "image", images: [location.origin + "/src/fixtures/sample-image.jpg"], attachment: location.origin + "/src/fixtures/sample-image.jpg",
       dimensions: "1600 x 900", duration: 55, userPrompt: "Generate an image of a red fox sitting in snow at sunset, photorealistic",
@@ -242,7 +242,7 @@ export function createMockAdapter({
       event.emit(
         encode({
           type: "chat",
-          chatId: current,
+          id: 100,
           message: { id: 100, role: "assistant", content: "", streaming: true },
         }),
       );
@@ -258,13 +258,12 @@ export function createMockAdapter({
         i += 5;
         if (i >= words.length) {
           clearInterval(timer);
-          event.emit(encode({ type: "busy", value: false }));
+          event.emit(encode({ type: "busy", value: false, status: "Ready" }));
         }
       }, 30);
     },
     // Long paste fixture: answers after a short delay so the chip shows its progress state.
     attachPastedText: (text, cb) => setTimeout(() => reply(cb, { ok: true, file: { path: "C:/mock/pasted-text-" + Date.now() + ".txt", name: "pasted-text.txt", kind: "Pasted text", size: new Blob([String(text)]).size, lines: String(text).split("\n").length, chars: String(text).length } }), 600),
-    editLastMessage: (text, cb) => reply(cb, String(text || "").trim() ? { ok: true } : { ok: false, error: "The message is empty." }),
     // Agent approval fixture (?approval): an inline card asks to write one file.
     approveAgent: (task, rid, digest, allow, cb) => { reply(cb, { ok: true }); event.emit(encode({ type: "agentStatus", chatId: current, taskId: task, state: allow ? "EXECUTING_TOOL" : "PROCESSING_RESULT", traces: [] })); },
     approveAgentAlways: (task, rid, digest, cb) => { reply(cb, { ok: true }); event.emit(encode({ type: "agentStatus", chatId: current, taskId: task, state: "EXECUTING_TOOL", traces: [] })); },
@@ -294,7 +293,7 @@ export function createMockAdapter({
     },
     stop: () => {
       clearInterval(timer);
-      event.emit(encode({ type: "busy", value: false }));
+      event.emit(encode({ type: "busy", value: false, status: "Ready" }));
     },
     getIntelligenceState: (cb) => reply(cb, { ok: true, value: intelligence }),
     setIntelligenceSettings: (raw, cb) => {
@@ -378,6 +377,7 @@ export function createMockAdapter({
             encode({
               type: "workspaceResult",
               requestId: id,
+              action,
               ok: false,
               error: "Unavailable in the read-only UI fixture: " + action,
             }),
@@ -385,7 +385,7 @@ export function createMockAdapter({
           return;
         }
         event.emit(
-          encode({ type: "workspaceResult", requestId: id, ok: true, value }),
+          encode({ type: "workspaceResult", requestId: id, action, ok: true, value }),
         );
       }, 20);
     },
