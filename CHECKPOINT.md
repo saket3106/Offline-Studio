@@ -189,9 +189,7 @@ OPEN (not fixed): local model facts can be wrong without web (Fairphone 5 year);
 react-hooks rule missing in assistantCards.jsx (config, pre-existing); Projects and Knowledge layouts unchanged (reviewed, consistent).
 
 ## NEXT STEP (exact, executable)
-1) F0.3 happy-path tests for the 81 untested bridge methods (batches; real temp Store where possible). 2) F0.4 job
-lifecycle: contracts.jobs queued->started->progress*->terminal with one job_id; tests for cancel mid-job, two jobs, reload
-resubscribe. 3) F0.5 docs/parity/qa/CONTROL_MAP.md (one row per visible control, each with a test). 4) F1-F6.
+1) F0.3 happy-path tests for the 81 untested bridge methods (batches; real temp Store where possible). 2) F0.4 DONE cb6990d (contracts/jobs.py JobBoard, getJobs slot, frontend jobs.js + useJob adopt-after-reload; workspace jobs only, chat/image/voice runs still use their own events). 3) F0.5 docs/parity/qa/CONTROL_MAP.md (one row per visible control, each with a test). 4) F1-F6.
 5) POLISH Step 2: fix every review.md P0/P1 + motion gaps, re-shoot, re-review (separate reviewer). 6) Release y
 (contracts package in build), real-app verify, Steps 3-4, combined report.
 
