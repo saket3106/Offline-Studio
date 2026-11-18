@@ -9,6 +9,19 @@ time; chat must resolve follow-ups and give very detailed, accurate, cited answe
 (unit + real app), install in place, final report. Older STATE history (15t..15aa): git log, DECISIONS.md,
 Documentation/OfflineStudioAudit/FINAL_STATUS_REPORT_2026-11-15.md.
 
+## STATE 2026-11-18 night (D3 motion shipped on u; D5 next)
+Installed: Route-20261118u. Chain ...q>r>s>t>u. Rollback: install --name Route-20261118t (s = D1 only).
+Next build: prepare --prior Route-20261118u --name Route-20261118v.
+Commits: e872cce D3 motion (chat cross-fade 120 ms via Element.animate on .conversation-inner keyed on chatId, per-chat
+scroll Map chatScrollPositions + pendingScrollRestore, Send/Stop icon remount morph, menu spring --ease-spring 180 ms
+from trigger origin, checkmark stroke draw 160 ms, toast action {label, run} + Undo after chat delete via
+manageChats(ids, true)); 84dafb5 loadChat path restores scroll too. New test frontend-source/src/motion.vitest.jsx.
+VERIFIED-REAL on u/t (CDP, scratchpad d3probe.js/d3scroll.js, positions and animation names only): plus menu
+parity-menu-in 180 ms, effort menu scale spring transition, Send morph span present, toast Undo clickable and runs
+once, cross-fade 120 ms, scroll 300 -> other chat -> back = 300. UNIT-TESTED: checkmark draw (effort on Auto shows no
+check). Vitest 98, node 66. Still Partial: sidebar row slide-in/collapse (virtual list remounts rows on scroll),
+list skeletons, tooltips (native title).
+
 ## STATE 2026-11-18 evening (PARITY_NEXT_PROMPT A, B, C done; D1 + D4 shipped, D2/D3 partial; D5 next)
 Installed: Route-20261118s. Chain ...n>o>p>q>r>s (c failed: never reuse). Rollback: install --name Route-20261118r.
 Next build: prepare --prior Route-20261118s --name Route-20261118t.
@@ -104,9 +117,9 @@ OPEN (not fixed): local model facts can be wrong without web (Fairphone 5 year);
 react-hooks rule missing in assistantCards.jsx (config, pre-existing); Projects and Knowledge layouts unchanged (reviewed, consistent).
 
 ## NEXT STEP (exact, executable)
-D3 remaining in frontend-source (main.jsx/parity.css): chat-switch 120 ms cross-fade of .conversation-inner keyed on
-chat id, send->stop icon morph, per-chat scrollTop map restored on chat switch, menu open transition from trigger
-origin. Then build t (prepare --prior Route-20261118s), re-run d1audit.js, then D5 phase 4 against PARITY_DIFF.
+D5 phase 4 (Images) against docs/parity/PARITY_DIFF.md once Saket has run inventory/CAPTURE_CHECKLIST.md; without the
+reference capture, start D2 list skeletons (history, library grid) and the sidebar row animation with a non-virtual
+first page. Build v with prepare --prior Route-20261118u.
 
 ## TOOLS / HOW
 PY=C:/Users/mesak/Documents/OfflineGPT/Recovery/Engineering/reports/production-repair-20261021/sdk-build-input-env/Scripts/python.exe
