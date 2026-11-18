@@ -20881,7 +20881,7 @@ class DesktopBridge(QObject):
 
 
 
-            allowed={'documents','collection','index','remove','search','question','backup','restore','diagnostics','imageEdit','project','patchPreview','patchApply','codeCheck','memoryImport','memoryStatus','memorySearch','memoryEnable','memoryExclude','memoryRebuild','memoryEpisodes','memoryCorrect','memoryExport','projectsList','projectSave','projectAssign','projectNote','projectDetails','reminderCreate','remindersList','reminderDismiss'}
+            allowed={'documents','collection','index','remove','search','question','backup','restore','diagnostics','imageEdit','project','patchPreview','patchApply','codeCheck','memoryImport','memoryStatus','memorySearch','memoryEnable','memoryExclude','memoryRebuild','memoryEpisodes','memoryCorrect','memoryExport','projectsList','projectSave','projectAssign','projectNote','projectDetails','projectDelete','reminderCreate','remindersList','reminderDismiss'}
 
 
 

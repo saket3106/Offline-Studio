@@ -45,5 +45,20 @@ class ProjectDeleteTests(unittest.TestCase):
             memory_action(self.mem, 'projectDelete', {})
 
 
+class BridgeAllowsMemoryActionsTests(unittest.TestCase):
+    """Every project/memory action the backend implements must also pass DesktopBridge.workspaceRequest's allow-list.
+    (projectDelete first shipped without it: the real app answered 'Unsupported workspace operation.')"""
+
+    def test_project_actions_are_allowed_by_the_bridge(self):
+        import re
+        root = Path(__file__).resolve().parents[1]
+        memory = (root / 'conversation_memory.py').read_text(encoding='utf-8')
+        handled = set(re.findall(r"if action=='((?:project|reminder)[A-Za-z]*)'", memory))
+        app = (root / 'app.py').read_text(encoding='utf-8')
+        allowed = set(re.findall(r"'([A-Za-z]+)'", re.search(r"allowed=\{([^}]*)\}", app).group(1)))
+        self.assertIn('projectDelete', handled)
+        self.assertEqual(sorted(handled - allowed), [])
+
+
 if __name__ == '__main__':
     unittest.main()
