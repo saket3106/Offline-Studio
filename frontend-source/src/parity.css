@@ -472,3 +472,24 @@ html { background: var(--bg-canvas) !important; }
 .conversation-inner .markdown-body p { margin-block: 0 12px; }
 .conversation-inner .markdown-body p:last-child { margin-bottom: 0; }
 button:not(:disabled):active { transform: scale(.98); transition: transform var(--motion-instant) var(--ease-standard); }
+/* PARITY D1 follow-up: elevate.css `.composer-wrap > .composer-shell` (!important, 0-2-0) won over the block above;
+   group labels sit in fixed 38 px virtual-list slots, so the 16 px top space comes from bottom alignment. */
+.composer-wrap > .composer-shell, .composer-wrap > .composer-shell.is-compact { min-height: 52px !important; border-radius: 26px !important;
+  padding: 8px 8px 8px 16px !important; }
+.composer-wrap > .composer-shell.is-expanded, .composer-wrap > .composer-shell.has-attachments { border-radius: 22px !important; }
+.composer-wrap > .composer-shell > textarea { min-height: 34px !important; padding: 5px 4px !important; }
+.composer-wrap > .composer-shell .icon-button, .composer-wrap > .composer-shell .send-button,
+.composer-wrap > .composer-shell .voice-entry { height: 34px !important; }
+.composer-wrap > .composer-shell .icon-button, .composer-wrap > .composer-shell .send-button { width: 34px !important; border-radius: 17px !important; }
+.composer-wrap > .composer-shell:focus-within { border-color: rgb(var(--border-strong)) !important;
+  box-shadow: 0 0 0 3px var(--focus-ring-soft), 0 1px 2px rgb(18 18 18 / .05) !important; }
+.sidebar .history-category-title, .sidebar .history-category-title:first-child { margin-top: 0 !important; height: 100% !important;
+  align-items: flex-end !important; padding: 0 10px 6px !important; line-height: 16px; }
+.action-menu-popup [role="menuitem"], .profile-menu [role="menuitem"] { min-height: 32px !important; padding: 6px 10px !important; line-height: 20px !important; }
+.plus-menu-item { min-height: 36px !important; padding: 2px 10px !important; line-height: 1.2 !important; }
+.plus-menu-item .plus-menu-desc { margin-top: 0 !important; line-height: 1.2 !important; }
+/* PARITY D3: the finished answer's action row fades in 120 ms after the stream ends (the row mounts when streaming stops). */
+@keyframes parity-action-row-in { from { opacity: 0; } to { opacity: 1; } }
+.conversation-inner .message-row:last-child > .message-actions, .conversation-inner .message-row:last-child .message-actions:not(.user-message-actions) {
+  animation: parity-action-row-in 160ms var(--ease-out, ease-out) 120ms both; }
+@media (prefers-reduced-motion: reduce) { .conversation-inner .message-row .message-actions { animation: none !important; } }
