@@ -543,3 +543,10 @@ button:not(:disabled):active { transform: scale(.98); transition: transform var(
 html.theme-view-fade::view-transition-old(root), html.theme-view-fade::view-transition-new(root) { animation-duration: 200ms; animation-timing-function: var(--ease-out, ease-out); }
 html.theme-fading, html.theme-fading body, html.theme-fading body * { transition: background-color 200ms var(--ease-out, ease-out), border-color 200ms var(--ease-out, ease-out), color 200ms var(--ease-out, ease-out) !important; }
 @media (prefers-reduced-motion: reduce) { html.theme-fading, html.theme-fading body, html.theme-fading body * { transition: none !important; } }
+
+/* POLISH 1.2: shared motion presets. Route 120 ms, overlay 180 ms (scrim fades, panel scales .98 -> 1), theme 200 ms. */
+:root { --motion-route: 120ms; --motion-overlay: 180ms; --motion-theme: 200ms; }
+.dialog-overlay { transition: opacity var(--motion-overlay) var(--ease-out, ease-out) !important; }
+.settings-dialog { transition: opacity var(--motion-overlay) var(--ease-out, ease-out), scale var(--motion-overlay) var(--ease-spring, cubic-bezier(.2,.9,.3,1.1)) !important; }
+.settings-dialog[data-starting-style], .settings-dialog[data-ending-style] { opacity: 0; scale: .98; translate: none !important; }
+@media (prefers-reduced-motion: reduce) { .dialog-overlay, .settings-dialog { transition: none !important; } }

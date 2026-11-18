@@ -58,3 +58,16 @@ describe('sidebar rows and skeletons',()=>{
     expect(main).toMatch(/className="library-skeleton" aria-busy="true"/);
   });
 });
+
+describe('POLISH 1.2 route and overlay motion',()=>{
+  const css2=readFileSync('src/parity.css','utf8');
+  it('views cross-fade over 120 ms on switch',()=>{
+    expect(main).toMatch(/\}, \[activeView\]\);/);
+    expect(main).toMatch(/el\.animate\?\.\(\[\{ opacity: 0 \}, \{ opacity: 1 \}\], \{ duration: 120/);
+  });
+  it('settings scrim fades and the panel scales from .98',()=>{
+    expect(css2).toMatch(/--motion-overlay: 180ms/);
+    expect(css2).toMatch(/\.dialog-overlay \{ transition: opacity var\(--motion-overlay\)/);
+    expect(css2).toMatch(/\.settings-dialog\[data-starting-style\], \.settings-dialog\[data-ending-style\] \{ opacity: 0; scale: \.98/);
+  });
+});

@@ -6557,6 +6557,15 @@ function App() {
 
   }, [messages]);
 
+  // POLISH 1.2: switching views (Chat, Images, Library, Projects, ...) cross-fades the new view in over 120 ms.
+  const routeFadeReady = useRef(false);
+  useEffect(() => {
+    if (!routeFadeReady.current) { routeFadeReady.current = true; return; }
+    if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
+    const main = document.getElementById("main-content");
+    [...(main?.children || [])].filter(el => !el.matches("header, .topbar, aside, [hidden]")).forEach(el => el.animate?.([{ opacity: 0 }, { opacity: 1 }], { duration: 120, easing: "ease-out" }));
+  }, [activeView]);
+
   // PARITY D3: switching chats cross-fades the message list (120 ms) without remounting it.
   useEffect(() => {
     const inner = scrollViewport.current?.querySelector(".conversation-inner");
