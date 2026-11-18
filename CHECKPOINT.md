@@ -9,27 +9,63 @@ time; chat must resolve follow-ups and give very detailed, accurate, cited answe
 (unit + real app), install in place, final report. Older STATE history (15t..15aa): git log, DECISIONS.md,
 Documentation/OfflineStudioAudit/FINAL_STATUS_REPORT_2026-11-15.md.
 
-## STATE 2026-11-18 afternoon (POLISH Step 1 P0 shipped on x; Step 0 harness next)
-Briefs: docs/parity/review-20261118/{POLISH_PASS_PROMPT,FUNCTIONAL_INTEGRITY_PROMPT}.md. Order: Polish 0 harness, Polish 1
-P0, FUNCTIONAL F0-F6, Polish 2-4, one combined report. Feature freeze.
-Installed: Route-20261118x. Chain ...v>w>x. Rollback: install --name Route-20261118w.
-Next build: prepare --prior Route-20261118x --name Route-20261118y.
-Commits: c042c34 editor crash (strokes in ref, rAF paint, undo/redo, 200-stroke test); 2003628 1.4 recase_title +
-recase_existing_titles (meta title_case_migration_v2, backup title_case_backup_v2; 246 of 951 titles changed on x,
-backup has 246); 9665e59 1.3 getChats empty flag, sidebar hides unpinned empty chats, New chat on empty chat = focus
-only, index idx_messages_chat; 3b7794d 1.5 Black/Paper/System + fadeTheme (view transition 200 ms); a5cb4da 1.2 route
-fade 120 ms (App effect on activeView animates main children), Settings scrim 180 ms + panel scale .98.
-VERIFIED-REAL on x (scratchpad p1probe.js, p1set.js; labels/durations only): 0 New chat rows in Recents; New chat
-twice keeps row count, stays empty, input focused; route animations [180,120]; settings dialog opacity:180 scale:180,
-overlay opacity:180; theme radios Black/Paper/System; startViewTransition available.
-Editor on x: NOT yet verified real. Real CDP mouse strokes (new qa/cdp.mjs "mouse" command) threw no errors but landed
-on .lightbox-image (a viewer opened by my probe covered the editor), then editor and viewer closed and the view went
-to an empty chat without my input -> owner likely active; I stopped driving the app. DB check: 0 messages/30 min, one
-empty draft row 1db550e7 (15:53, launch), nothing else. Re-run p1edit with the lightbox closed when the app is idle.
-Finding P1: lightbox icon buttons have no aria-label/title (fix in the Step 2 tooltip sweep).
-Line endings: Python write_text writes CRLF here; tests that match newlines must use ?
-.
-
+## STATE 2026-11-18 evening 2 (POLISH Step 0 done; F0.1-3 contracts committed, not yet installed; x installed)
+- Commits: 902c7f9 QA harness (tools/qa: shoot.py/shoot.mjs/screens.mjs/qa_helpers.js/cdp_driver.mjs, motion.mjs +
+  motion_diff.py; mock ?empty), a0ec5be model popover unclipped (refinement.css .topbar-left overflow visible) + plus/model/
+  mode menus fade out (presence.js), 1756149 F0 contracts (contracts/, tools/gen_contracts.py, ARCHITECTURE.md tables,
+  @checked on all 136 public slots, dataAccess.js call/event checks, 6 unused slots removed, tests/test_contracts.py).
+- Evidence: docs/parity/qa/Route-20261118x/ (256 shots 0 failures, index.html, motion.md 12/20, review.md: 7/64 screens
+  pass, P0 10 / P1 135 / P2 83). Mock dev-mode run: 0 contract errors (docs/parity/qa/contracts-probe).
+- Review P0s (to triage in Step 2; some may be mock-only): lightbox title shows data: URL; model rows "NaN GiB"; image
+  request shows no placeholder/progress; undo toast not visible after delete; projects_empty raw "Workspace bridge
+  unavailable."; settings Memory shows fixture string; Email account stuck "Loading..."; plus menu clipped at 1280x800.
+- Motion gaps (Step 2): no styled tooltip (native title); composer height jump; route_home_to_images 368 ms and
+  route_chat_switch 266 ms (double animation); dialog open 282 ms; segmented 148 vs 200.
+- Release note: contracts/ is a new package -> added to NEW_FILES and inplace.spec hiddenimports; verify the next build.
+- 81/136 bridge methods have no behaviour test referencing them (list via the snippet in test_contracts idea).
+
+## STATE 2026-11-18 afternoon (POLISH Step 1 P0 shipped on x; Step 0 harness next)
+
+Briefs: docs/parity/review-20261118/{POLISH_PASS_PROMPT,FUNCTIONAL_INTEGRITY_PROMPT}.md. Order: Polish 0 harness, Polish 1
+
+P0, FUNCTIONAL F0-F6, Polish 2-4, one combined report. Feature freeze.
+
+Installed: Route-20261118x. Chain ...v>w>x. Rollback: install --name Route-20261118w.
+
+Next build: prepare --prior Route-20261118x --name Route-20261118y.
+
+Commits: c042c34 editor crash (strokes in ref, rAF paint, undo/redo, 200-stroke test); 2003628 1.4 recase_title +
+
+recase_existing_titles (meta title_case_migration_v2, backup title_case_backup_v2; 246 of 951 titles changed on x,
+
+backup has 246); 9665e59 1.3 getChats empty flag, sidebar hides unpinned empty chats, New chat on empty chat = focus
+
+only, index idx_messages_chat; 3b7794d 1.5 Black/Paper/System + fadeTheme (view transition 200 ms); a5cb4da 1.2 route
+
+fade 120 ms (App effect on activeView animates main children), Settings scrim 180 ms + panel scale .98.
+
+VERIFIED-REAL on x (scratchpad p1probe.js, p1set.js; labels/durations only): 0 New chat rows in Recents; New chat
+
+twice keeps row count, stays empty, input focused; route animations [180,120]; settings dialog opacity:180 scale:180,
+
+overlay opacity:180; theme radios Black/Paper/System; startViewTransition available.
+
+Editor on x: NOT yet verified real. Real CDP mouse strokes (new qa/cdp.mjs "mouse" command) threw no errors but landed
+
+on .lightbox-image (a viewer opened by my probe covered the editor), then editor and viewer closed and the view went
+
+to an empty chat without my input -> owner likely active; I stopped driving the app. DB check: 0 messages/30 min, one
+
+empty draft row 1db550e7 (15:53, launch), nothing else. Re-run p1edit with the lightbox closed when the app is idle.
+
+Finding P1: lightbox icon buttons have no aria-label/title (fix in the Step 2 tooltip sweep).
+
+Line endings: Python write_text writes CRLF here; tests that match newlines must use 
+?
+.
+
+
+
 ## STATE 2026-11-18 late night (D2 skeletons + D3 sidebar rows shipped on w; D5 next)
 Installed: Route-20261118w. Chain ...u>v>w. Rollback: install --name Route-20261118v.
 Next build: prepare --prior Route-20261118w --name Route-20261118x.
@@ -153,10 +189,11 @@ OPEN (not fixed): local model facts can be wrong without web (Fairphone 5 year);
 react-hooks rule missing in assistantCards.jsx (config, pre-existing); Projects and Knowledge layouts unchanged (reviewed, consistent).
 
 ## NEXT STEP (exact, executable)
-1) When the app is idle: verify the editor on x (open My images > Edit image with no lightbox open, cdp.mjs mouse
-strokes, then undo/redo; expect painted > 0, no errors). 2) POLISH Step 0: tools/qa/shoot.py (CDP
-Emulation.setDeviceMetricsOverride via qa/cdp.mjs viewport, Black+Paper, 1280x800 and 2560x1600@150%, mask titles and
-user images), tools/qa/motion probe -> motion.md, reviewer subagent -> review.md. 3) FUNCTIONAL F0-F6. 4) Polish 2-4.
+1) F0.3 happy-path tests for the 81 untested bridge methods (batches; real temp Store where possible). 2) F0.4 job
+lifecycle: contracts.jobs queued->started->progress*->terminal with one job_id; tests for cancel mid-job, two jobs, reload
+resubscribe. 3) F0.5 docs/parity/qa/CONTROL_MAP.md (one row per visible control, each with a test). 4) F1-F6.
+5) POLISH Step 2: fix every review.md P0/P1 + motion gaps, re-shoot, re-review (separate reviewer). 6) Release y
+(contracts package in build), real-app verify, Steps 3-4, combined report.
 
 ## TOOLS / HOW
 PY=C:/Users/mesak/Documents/OfflineGPT/Recovery/Engineering/reports/production-repair-20261021/sdk-build-input-env/Scripts/python.exe
@@ -188,7 +225,7 @@ text or titles). chat_context stays 4096.
 - Owner rules: improve generally, never patch for tested questions, use held-out sets; owner web rule DECISIONS line 60.
 
 ## PRE-EXISTING FAILURES
-Flaky: test_handoff_acceptance timing, test_agent_approved_execution output bound, test_model_runtime under RAM pressure.
+Flaky: test_helper_process_guard live-parent case under heavy load (passes alone), test_handoff_acceptance timing, test_agent_approved_execution output bound, test_model_runtime under RAM pressure.
 
 ## QUEUE / OPEN
 1 Real-speaker barge-in UNTESTED (internal-only rule). 2 Screen-by-screen visual polish; voice/multimodal; performance
