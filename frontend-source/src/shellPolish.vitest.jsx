@@ -16,6 +16,8 @@ describe('rail',()=>{
     expect(document.querySelectorAll('.rail-indicator').length).toBe(1);
     expect(document.querySelector('.rail-indicator').className).toContain('is-visible');
     expect(css).toMatch(/\.app-rail \.rail-button\.nav-item\.selected[^{]*\{[^}]*box-shadow: none !important/);
+    // The sidebar's .side-primary .nav-item height (38px !important) must not stretch the 36x36 rail square.
+    expect(css).toMatch(/\.app-rail \.rail-button \{[^}]*height: 36px !important/);
   });
   it('keeps one sidebar toggle: the rail button, with its shortcut',()=>{
     render(<Rail activeView="chat" onNavigate={()=>{}} onHome={()=>{}} sidebarOpen={false} onExpandSidebar={()=>{}} profile={null}/>);

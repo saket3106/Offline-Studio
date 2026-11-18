@@ -60,7 +60,7 @@ html { background: var(--bg-canvas) !important; }
 }
 .rail-top, .rail-bottom { display: flex; flex-direction: column; align-items: center; gap: 4px; }
 .app-rail .rail-button {
-  position: relative; display: grid; place-items: center; width: 36px; height: 36px; min-height: 36px; padding: 0; margin: 0;
+  position: relative; display: grid; place-items: center; width: 36px; height: 36px !important; min-height: 36px; padding: 0; margin: 0;
   border: 0; border-radius: 10px; background: transparent; color: var(--text-secondary); cursor: pointer;
   transition: background-color var(--motion-fast) var(--ease-standard), color var(--motion-fast) var(--ease-standard);
 }
@@ -218,7 +218,7 @@ html { background: var(--bg-canvas) !important; }
 }
 @media (max-width: 560px) {
   :root { --rail-width: 48px; }
-  .app-rail .rail-button { width: 34px; height: 34px; min-height: 34px; }
+  .app-rail .rail-button { width: 34px; height: 34px !important; min-height: 34px; }
   .status-chip { max-width: 140px; }
   .redo-route-label { display: none; }
 }
