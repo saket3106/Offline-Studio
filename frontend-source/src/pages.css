@@ -80,3 +80,38 @@
 .assistant-workspace > :not(.assistant-quick):not(.assistant-feed) { max-width: 768px; width: 100%; margin-inline: auto; box-sizing: border-box; }
 @media (min-width: 1181px) { .assistant-workspace > .assistant-quick { width: max-content; max-width: none; justify-self: center; } }
 .assistant-quick .assistant-tile { width: auto !important; min-width: 0 !important; max-width: none !important; justify-content: flex-start !important; }
+
+/* E5 Settings (Polish 2.8): 1040 x 720 animated dialog, sticky header, one row style, advanced sections collapsed. */
+.settings-dialog { width: min(1040px, calc(100vw - 40px)) !important; height: min(720px, calc(100vh - 40px)) !important; }
+.settings-dialog .dialog-top { position: sticky; top: 0; z-index: 2; background: var(--bg-canvas); }
+.settings-dialog .setting-field, .settings-dialog .settings-row { min-height: 56px; box-sizing: border-box; }
+.settings-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 8px 0; }
+.settings-row > div { display: grid; gap: 2px; }
+.settings-row small { color: var(--text-muted); font-size: 12.5px; }
+.settings-default-model .secondary-button { display: inline-flex; align-items: center; gap: 6px; height: 32px; max-width: 320px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.settings-disclosure { margin-top: 12px; border: 1px solid var(--border-hairline); border-radius: 12px; background: var(--bg-surface-1); overflow: hidden; }
+.settings-disclosure-toggle { display: flex; width: 100%; min-height: 56px; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 16px; border: 0;
+  background: transparent; color: var(--text-primary); text-align: left; cursor: pointer; }
+.settings-disclosure-toggle:hover { background: var(--hover-bg); }
+.settings-disclosure-toggle strong { display: block; font: 500 14px/1.3 var(--font-sans); }
+.settings-disclosure-toggle small { display: block; margin-top: 2px; color: var(--text-muted); font: 400 12.5px/1.4 var(--font-sans); }
+.settings-disclosure-toggle svg { flex: none; transition: transform 200ms cubic-bezier(.2, .8, .2, 1); }
+.settings-disclosure.is-open .settings-disclosure-toggle svg { transform: rotate(180deg); }
+.settings-disclosure-body { padding: 4px 16px 12px; border-top: 1px solid var(--border-hairline); animation: dialog-in 180ms cubic-bezier(.2, .8, .2, 1) both; }
+.settings-disclosure-body > .settings-section { padding: 0; border: 0; background: none; }
+.settings-dialog .pref-switch.is-on, .assistant-setting-row .pref-switch.is-on { background: var(--send-bg); }
+.settings-dialog .pref-switch.is-on > span, .assistant-setting-row .pref-switch.is-on > span { background: var(--send-fg); }
+.settings-dialog input[type="range"] + output, .settings-dialog .range-value { font-variant-numeric: tabular-nums; }
+/* Model cards: name, a one-line description, size, capability icons, status dot plus word, one primary action. */
+.model-manager-item .model-name-group { display: grid; gap: 4px; }
+.model-manager-item .model-badges-group { display: inline-flex; align-items: center; gap: 6px; }
+.model-size { color: var(--text-secondary); font: 500 12px/1 var(--font-sans); font-variant-numeric: tabular-nums; }
+.model-cap { display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 6px; color: var(--text-secondary); background: var(--bg-surface-2); }
+.model-blurb { color: var(--text-muted); font: 400 12.5px/1.4 var(--font-sans); }
+.model-state-label { display: inline-flex; align-items: center; gap: 6px; color: var(--text-secondary); font: 500 12.5px/1 var(--font-sans); }
+.model-state-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--text-muted); }
+.model-state-label.is-loaded .model-state-dot { background: #22C55E; }
+.model-state-label.is-ready .model-state-dot { background: var(--text-secondary); }
+.model-state-label.is-missing .model-state-dot { background: #EF4444; }
+.model-manager-actions .primary-button { display: inline-flex; align-items: center; gap: 6px; }
+@media (prefers-reduced-motion: reduce) { .settings-disclosure-body, .settings-disclosure-toggle svg { animation: none; transition: none; } }

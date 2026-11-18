@@ -99,6 +99,8 @@ describe('app shell controls (main.jsx on the mock adapter)',()=>{
  it('Settings dialog: SettingField edits autosave and Escape closes',async()=>{
   await act(async()=>{fireEvent.keyDown(document.body,{key:',',ctrlKey:true})});await flush(80);
   await waitFor(()=>expect(document.querySelector('.settings-dialog')).toBeTruthy(),{timeout:3000});const dialog=document.querySelector('.settings-dialog');
+  // E5: engineer rows live under "Model files (advanced)"; open it to reach a text field.
+  const adv=dialog.querySelector('.settings-disclosure-toggle[aria-expanded="false"]');if(adv)await act(async()=>{fireEvent.click(adv)});
   const field=[...dialog.querySelectorAll('input[type="text"],input:not([type]),input[type="number"]')].find(el=>!el.disabled&&el.getAttribute('aria-hidden')!=='true'&&!/search/i.test(el.getAttribute('aria-label')||el.placeholder||''));expect(field,'a setting field').toBeTruthy();
   const fieldName=el=>el.getAttribute('aria-label')||el.id||el.closest('label')?.textContent.trim()||el.closest('.field,.setting-field')?.querySelector('label,.field-label')?.textContent.trim(),name=fieldName(field),final=field.type==='number'?'3':'QA value 2';
   expect(name,'the field has a label').toBeTruthy();
@@ -109,6 +111,7 @@ describe('app shell controls (main.jsx on the mock adapter)',()=>{
   // Autosave waits 900 ms after the last edit; reopen and the edit is there without pressing a Save button.
   await act(async()=>{fireEvent.keyDown(document.body,{key:',',ctrlKey:true})});await flush(120);
   await waitFor(()=>expect(document.querySelector('.settings-dialog')).toBeTruthy(),{timeout:3000});
+  {const adv2=document.querySelector('.settings-dialog .settings-disclosure-toggle[aria-expanded="false"]');if(adv2)await act(async()=>{fireEvent.click(adv2)});}
   const again=[...document.querySelectorAll('.settings-dialog input')].find(el=>el.getAttribute('aria-hidden')!=='true'&&fieldName(el)===name);
   expect(again?.value,'autosaved value after reopening').toBe(final);
   await act(async()=>{fireEvent.keyDown(document.querySelector('.settings-dialog'),{key:'Escape'})});await flush(200);

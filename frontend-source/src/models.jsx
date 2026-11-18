@@ -1,10 +1,19 @@
 import {formatModelName,friendlyState} from "./uiLogic.js";
 import React,{useEffect,useRef,useState} from 'react';
-import {Cpu,HardDrive,ArrowDownToLine} from 'lucide-react';
+import {Cpu,HardDrive,ArrowDownToLine,MessageSquare,Eye,Brain,Check} from 'lucide-react';
 import {workspaceCall} from './workspace.jsx';
 const parse=v=>{try{return JSON.parse(v)??{}}catch{return {}}};
 const call=(b,m,...a)=>new Promise(r=>b?.[m] ? b[m](...a,r):r(null));
 const gib=n=>`${(n/1024**3).toFixed(1)} GB`;
+// E5: a one-line plain description and capability icons for a model card.
+export function modelBlurb(m={}){const t=(String(m.name||'')+' '+String(m.architecture||'')).toLowerCase();
+ if(/vl\b|vision|llava|mmproj/.test(t))return 'Reads images and scanned pages';
+ if(/gpt[-_ ]?oss/.test(t))return 'Reasoning with adjustable thinking effort';
+ if(/qwen/.test(t))return 'Everyday chat, writing and reasoning';
+ if(/llama|mistral|gemma|phi/.test(t))return 'General chat and writing';
+ return 'Local chat model';}
+export function modelCapabilities(m={}){const t=(String(m.name||'')+' '+String(m.architecture||'')).toLowerCase();
+ return [['chat','Chat',MessageSquare],/vl\b|vision|llava/.test(t)&&['vision','Reads images',Eye],/gpt[-_ ]?oss|qwen3|r1|think/.test(t)&&['reasoning','Thinks before answering',Brain]].filter(Boolean);}
 // A failed refresh must retain the last successful registry for this bridge.
 const registryCache=new WeakMap();
 
@@ -31,8 +40,8 @@ export function ModelManager({bridge,busy,onSelection,onHealth}){
  const visible=models.filter(m=>(m.name+' '+m.path+' '+m.architecture).toLowerCase().includes(query.toLowerCase()));
  if(!bridge?.getModelLibraryVersion)return <section className="model-manager"><p>This application backend does not provide Model Manager. Keep using the existing Models &amp; chat settings until a matching backend update is installed.</p></section>;
  return <section className="model-manager" aria-label="Model Manager" aria-busy={!!running}>
-  <div className="model-manager-toolbar"><button type="button" className="primary-button" disabled={!!running||busy} onClick={browse}>Import GGUF</button><button type="button" className="secondary-button" disabled={!!running||busy} onClick={async()=>{const result=parse(await call(bridge,'choosePath','directory'));if(result?.path)run({operation:'discover',directory:result.path})}}>Find in folder</button><button type="button" className="secondary-button" disabled={!!running} onClick={()=>run({operation:'list'})}>Refresh</button>{(status.runtimeLoaded??status.loaded)?<button type="button" className="secondary-button" disabled={!!running||busy} title="Free the memory used by the loaded model" onClick={()=>run({operation:'unload'})}>Unload model</button>:<button type="button" className="secondary-button" disabled={!!running||busy||!status.modelExists||!status.runtimePresent} title="Load the default model now so the first answer starts faster" onClick={()=>run({operation:'load'})}>Load default</button>}</div>
-  <p className="model-manager-guidance" role="status">Default: {status.modelName||(loaded?'No model selected':'Reading registry…')} · Loaded: {(status.runtimeLoaded??status.loaded)?(status.runtimeModelName||status.modelName):'None'}. Conversation overrides remain separate.</p>
+  <div className="model-manager-toolbar"><button type="button" className="primary-button" disabled={!!running||busy} onClick={browse}>Add a model file</button><button type="button" className="secondary-button" disabled={!!running||busy} onClick={async()=>{const result=parse(await call(bridge,'choosePath','directory'));if(result?.path)run({operation:'discover',directory:result.path})}}>Find in folder</button><button type="button" className="secondary-button" disabled={!!running} onClick={()=>run({operation:'list'})}>Refresh</button>{(status.runtimeLoaded??status.loaded)?<button type="button" className="secondary-button" disabled={!!running||busy} title="Free the memory used by the loaded model" onClick={()=>run({operation:'unload'})}>Unload model</button>:<button type="button" className="secondary-button" disabled={!!running||busy||!status.modelExists||!status.runtimePresent} title="Load the default model now so the first answer starts faster" onClick={()=>run({operation:'load'})}>Load default</button>}</div>
+  <p className="model-manager-guidance" role="status">Default: {status.modelName||(loaded?'No model selected':'Reading registry…')} ·Loaded: {(status.runtimeLoaded??status.loaded)?(status.runtimeModelName||status.modelName):'None'}</p>
   <details className="model-compatibility-note"><summary>Compatibility & file safety</summary><p>Import references existing files; weights are never copied or deleted here. Metadata does not verify native, vision or Agent capabilities.</p></details>
   <input className="model-manager-search" aria-label="Search installed models" placeholder="Search models or paths…" value={query} onChange={e=>setQuery(e.target.value)}/>
   {(running||notice)&&<div className="model-manager-feedback" role="status"><span>{notice||'Reading local models…'}</span>{running&&<button type="button" onClick={()=>bridge?.cancelWorkspace?.(pending.current)}>Cancel</button>}</div>}
@@ -50,18 +59,16 @@ export function ModelManager({bridge,busy,onSelection,onHealth}){
           <div className="model-name-group">
             <strong>{formatModelName(m.name).name}</strong>
             <div className="model-badges-group">
-              {isLoaded && <span className="status-badge is-loaded"><Cpu size={12}/> Loaded in Memory</span>}
-              {isDefault && <span className="status-badge is-default"><HardDrive size={12}/> Default Model</span>}
-              <span className="status-badge is-memory"><HardDrive size={12}/> {gib(m.fileBytes)}</span>
-              {envelope && <span className="status-badge is-envelope">RAM: ~{gib(envelope)}</span>}
+              <span className="model-size">{gib(m.fileBytes)}</span>
+              {modelCapabilities(m).map(([id,label,Icon])=><span key={id} className="model-cap" title={label} aria-label={label}><Icon size={13} aria-hidden="true"/></span>)}
             </div>
+            <small className="model-blurb">{modelBlurb(m)}</small>
           </div>
-          <span className="model-state-label">{friendlyState(m.fileState)}</span>
+          <span className={`model-state-label is-${isLoaded?'loaded':m.fileState==='present'?'ready':'missing'}`}><span className="model-state-dot" aria-hidden="true"/>{isLoaded?'Loaded':m.fileState==='present'?'Ready':friendlyState(m.fileState)}</span>
         </div>
-        <div className="model-manager-meta">{m.architecture} · {m.quantizationLabel} · {gib(m.fileBytes)} file · {m.contextMetadata ? `${m.contextMetadata.toLocaleString()} declared context` : 'Context unknown'}</div>
    
-   <div className="model-manager-actions">{isDefault?<button type="button" className="secondary-button is-current" disabled aria-label={`${formatModelName(m.name).name} is the current default model`}>Current default</button>:<button type="button" className="secondary-button" disabled={!!running||busy||!m.selectable||m.fileState!=='present'} onClick={()=>run({operation:'select',id:m.id})}>Select as default</button>}<button type="button" className="secondary-button" onClick={()=>setDetails(details===m.id?'':m.id)} aria-expanded={details===m.id}>Details</button>{details===m.id&&<><button type="button" className="secondary-button" disabled={!!running||busy||!m.selectable||m.fileState!=='present'} onClick={()=>run({operation:'estimate',id:m.id,context:2048})}>Hardware estimate</button><button type="button" className="secondary-button" disabled={!!running||busy} onClick={()=>{if(window.confirm('Remove this reference from Model Manager? The model file stays on disk.'))run({operation:'remove',id:m.id})}}>Remove reference</button></>}</div>
-   {details===m.id&&<><p className="model-manager-path" title={m.path}>{m.path}</p><dl className="model-manager-details"><dt>Native capabilities verified</dt><dd>{m.executionVerified?.join(', ')||'None recorded for these exact inputs'}</dd><dt>Backend support</dt><dd>Not established for this exact binary</dd><dt>Selection</dt><dd>{m.selectionWarning}</dd><dt>Identity</dt><dd>Header and file observation only; tensor integrity unverified.</dd></dl></>}
+   <div className="model-manager-actions">{isDefault?<button type="button" className="primary-button is-current" disabled aria-label={`${formatModelName(m.name).name} is the default model`}>Default <Check size={14} aria-hidden="true"/></button>:<button type="button" className="primary-button" disabled={!!running||busy||!m.selectable||m.fileState!=='present'} onClick={()=>run({operation:'select',id:m.id})}>Use as default</button>}<button type="button" className="secondary-button" onClick={()=>setDetails(details===m.id?'':m.id)} aria-expanded={details===m.id}>Details</button>{details===m.id&&<><button type="button" className="secondary-button" disabled={!!running||busy||!m.selectable||m.fileState!=='present'} onClick={()=>run({operation:'estimate',id:m.id,context:2048})}>Hardware estimate</button><button type="button" className="secondary-button" disabled={!!running||busy} onClick={()=>{if(window.confirm('Remove this reference from Model Manager? The model file stays on disk.'))run({operation:'remove',id:m.id})}}>Remove reference</button></>}</div>
+   {details===m.id&&<><div className="model-manager-meta">{m.architecture} · {m.quantizationLabel} · {gib(m.fileBytes)} file · {m.contextMetadata ? `${m.contextMetadata.toLocaleString()} declared context` : 'Context unknown'}{envelope?` · about ${gib(envelope)} of memory`:''}</div><p className="model-manager-path" title={m.path}>{m.path}</p><dl className="model-manager-details"><dt>Native capabilities verified</dt><dd>{m.executionVerified?.join(', ')||'None recorded for these exact inputs'}</dd><dt>Backend support</dt><dd>Not established for this exact binary</dd><dt>Selection</dt><dd>{m.selectionWarning}</dd><dt>Identity</dt><dd>Header and file observation only; tensor integrity unverified.</dd></dl></>}
    {fit[m.id]&&<p className="model-manager-fit" role="status">Advisory CPU envelope: {fit[m.id].cpuEnvelopeBytes?gib(fit[m.id].cpuEnvelopeBytes):'unknown for this allocation architecture'}. {fit[m.id].cpuLikelyFits===false?'Exceeds current free RAM. ':''}GPU/hybrid allocations require measured validation. This estimate does not authorize loading.</p>}
       </article>
     );

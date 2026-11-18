@@ -80,7 +80,7 @@ const PRODUCT_NAME = "Offline Studio";
 // PARITY D3: scroll position per chat for this session (absent = follow the newest message).
 const chatScrollPositions = new Map();
 
-import { ThemedSelect, SelectField, MenuButton } from "./controls.jsx";
+import { SettingsDisclosure, ThemedSelect, SelectField, MenuButton } from "./controls.jsx";
 import {DETAIL_LEVELS,InternetSettings,useImageDetail,ResearchPanel,KnowledgeWorkspace} from "./Intelligence.jsx";
 
 import { AgentWorkspacePanel, MCPServersManagerPanel, AgentExecutionTraceView, AgentLiveSteps } from "./agent.jsx";
@@ -4745,13 +4745,14 @@ export function idleUnloadOptions(current) {
 }
 const LIFECYCLE_OPTIONS = [
 
-  ["balanced", "Balanced · unload after idle (Recommended)"],
+  ["balanced", "Balanced · recommended"],
 
-  ["low_ram", "Low RAM · unload immediately after response"],
+  ["fast", "Fast · keeps the model ready"],
 
-  ["fast", "Fast · keep model resident across chats"]
+  ["low_ram", "Low memory · frees memory after each answer"]
 
 ];
+
 
 const BACKEND_OPTIONS = [
 
@@ -5369,27 +5370,32 @@ const SettingsDialog = memo(function SettingsDialog({ bridge, open, setOpen, the
 
             {activeSection === "Chat" && <section className="settings-section"><div className="section-kicker"><Activity size={15} /> Local chat</div>
 
-              {field("Chat engine", "chat_backend", { options: CHAT_BACKEND_OPTIONS, hint: "Offline Studio runs your selected compatible GGUF model through its bundled local runtime." })}
+              <div className="settings-row settings-default-model"><div><span className="field-label">Default model</span><small>New chats use this model.</small></div><button type="button" className="secondary-button" onClick={() => setActiveSection("Model Manager")}>{modelDisplayName(modelHealth) || "Choose a model"}<ChevronRight size={14} aria-hidden="true" /></button></div>
 
-              {field("Model file", "gpt_oss_gguf", { browseKind: "file", hint: "Choose a model file on this computer. Use Test this model to check it works." })}
+              {field("Performance profile", "model_lifecycle_mode", { options: LIFECYCLE_OPTIONS, hint: "Balanced frees memory when you stop chatting. Fast keeps the model ready. Low memory frees it after every answer." })}
 
-              {field("Hardware execution profile", "hardware_profile", { options: HARDWARE_PROFILE_OPTIONS, hint: "Sets how much memory and processor the assistant may use." })}
-
-              {field("Model memory mode", "model_lifecycle_mode", { options: LIFECYCLE_OPTIONS, hint: "Balanced keeps the selected chat model resident between turns and unloads when idle or memory is low. Low RAM saves memory for other apps." })}
 
               {settings.model_lifecycle_mode !== "low_ram" && field("Load model at startup", "model_warm_start", { options: [["on", "On · ready when Offline Studio opens"], ["off", "Off · load with the first message"]], hint: "Loads the chat model in the background after start so the first answer begins without the load wait. The idle timeout starts after your first answer." })}
               {(settings.model_lifecycle_mode || "balanced") === "balanced" && field("Unload after idle", "model_keepalive_seconds", { options: idleUnloadOptions(settings.model_keepalive_seconds), hint: "How long the chat model stays loaded after your last answer. Never keeps it ready but holds its memory." })}
 
               {field("Default thinking effort", "reasoning_mode", {options:[["auto","Auto · chosen per question"],["off","Off · answer straight away"],["low","Low"],["medium","Medium"],["high","High · thinks longer"]],hint:"New chats start here; the effort chip (Ctrl Shift M) changes it for one chat. Qwen 3 thinks only on High; GPT-OSS sends reasoning_effort low/medium/high."})}
 
-              {field("Context window", "chat_context", { type: "number", hint: "The built-in engine balances context size with available GPU and system memory." })}
+              <SettingsDisclosure title="Model files (advanced)" hint="Engine, file paths, context size and processor placement.">
 
-              {field("Chat compute placement", "chat_gpu", {options:[["auto","Automatic GPU placement"],["cpu","CPU only"]],hint:"Processor only is slower but works without a graphics card."})}
+              {field("Chat engine", "chat_backend", { options: CHAT_BACKEND_OPTIONS, hint: "Runs the chosen model with the engine built into Offline Studio." })}
 
-              {field("System prompt file", "chat_system_prompt_path", { browseKind: "file", hint: "A local Markdown file that defines Offline Studio’s main assistant behavior." })}
+              {field("Model file", "gpt_oss_gguf", { browseKind: "file", hint: "The model file on this computer." })}
 
+              {field("Hardware profile", "hardware_profile", { options: HARDWARE_PROFILE_OPTIONS, hint: "How much memory and processor the assistant may use." })}
 
-              <div className="model-placement-note"><strong>Automatic local placement</strong><small>The built-in engine loads the selected chat model with a memory-aware GPU profile, streams answers, and releases GPU memory before image or vision work.</small></div>
+              {field("Context window", "chat_context", { type: "number", hint: "How much of the conversation the model reads at once." })}
+
+              {field("Chat compute placement", "chat_gpu", {options:[["auto","Automatic GPU placement"],["cpu","Processor only"]],hint:"Processor only is slower but works without a graphics card."})}
+
+              {field("System prompt file", "chat_system_prompt_path", { browseKind: "file", hint: "A Markdown file that sets how the assistant behaves." })}
+
+              </SettingsDisclosure>
+
 
             </section>}
 
@@ -5460,26 +5466,27 @@ const SettingsDialog = memo(function SettingsDialog({ bridge, open, setOpen, the
 
             </section>}
 
-            {activeSection === "Model Manager" && <section className="settings-section" id="settings-model-files"><div className="section-kicker"><Activity size={15} /> Model files</div>
+            {activeSection === "Model Manager" && <section className="settings-section" id="settings-model-files"><SettingsDisclosure title="Model files (advanced)" hint="Vision, projector, image model, VAE and engine paths.">
 
 
-              {field("Qwen3-VL model file", "vision_model", { browseKind: "file", hint: "The built-in vision engine reads images and scanned PDF pages from this local GGUF." })}
 
-              {field("Qwen3-VL projector", "vision_projector", { browseKind: "file", hint: "Use the matching mmproj GGUF for this vision model." })}
+              {field("Vision model file", "vision_model", { browseKind: "file", hint: "Reads images and scanned PDF pages." })}
 
-              {field("Qwen3-VL context window", "vision_context", { type: "number", hint: "4096 is a practical starting point for an 8 GB laptop GPU. The model is unloaded after vision/OCR work." })}
+              {field("Vision projector", "vision_projector", { browseKind: "file", hint: "The matching projector file for the vision model." })}
 
-              {field("FLUX.2 Klein model", "flux_model", { browseKind: "file" })}
+              {field("Vision context window", "vision_context", { type: "number", hint: "4096 suits an 8 GB graphics card. The model unloads after image reading." })}
 
-              {field("Qwen text encoder", "flux_encoder", { browseKind: "file" })}
+              {field("Image model", "flux_model", { browseKind: "file", hint: "The model that draws new images." })}
 
-              {field("FLUX VAE", "flux_vae", { browseKind: "file" })}
+              {field("Image text encoder", "flux_encoder", { browseKind: "file", hint: "Turns your prompt into something the image model understands." })}
 
-              {field("sd-cli.exe", "sd_cli", { browseKind: "file" })}
+              {field("Image VAE", "flux_vae", { browseKind: "file", hint: "Turns the drawing into the final pixels." })}
 
-            </section>}
+              {field("Image engine (sd-cli)", "sd_cli", { browseKind: "file", hint: "The bundled image engine." })}
 
-            {activeSection === "Model Manager" && <ModelStatusSection modelHealth={modelHealth} busy={busy} bridge={bridge} />}
+            </SettingsDisclosure></section>}
+
+            {activeSection === "Model Manager" && <section className="settings-section settings-diagnostics"><SettingsDisclosure title="Diagnostics" hint="Test & benchmark, test local vision + OCR, and free up memory."><ModelStatusSection modelHealth={modelHealth} busy={busy} bridge={bridge} /></SettingsDisclosure></section>}
             {activeSection === "Compute & RAM" && <section className="settings-section"><div className="section-kicker"><Activity size={15} /> Image compute</div>
 
               {field("Compute backend", "flux_backend", { options: BACKEND_OPTIONS, hint: "Automatic selects an available accelerator. NVIDIA CUDA uses your RTX 4060 when selected." })}

@@ -1,6 +1,7 @@
 import React, { Children, isValidElement, useId, useLayoutEffect, useRef, useState } from "react";
 import { Select } from "@base-ui/react/select";
 import { Menu } from "@base-ui/react/menu";
+import { readUI } from "./uiState.js";
 
 /** E5: one tabs component with a sliding indicator (Knowledge and other pages). */
 export function SlidingTabs({ label, value, options, onChange, className = "" }) {
@@ -145,4 +146,15 @@ export function SelectField({
       />
     </span>
   );
+}
+
+/** E5: advanced settings stay collapsed unless Developer details is on or the user opens them. */
+export function SettingsDisclosure({ title, hint = "", children }) {
+  const [open, setOpen] = useState(() => readUI("developer", false) === true);
+  return <section className={"settings-disclosure" + (open ? " is-open" : "")}>
+    <button type="button" className="settings-disclosure-toggle" aria-expanded={open} onClick={() => setOpen(v => !v)}>
+      <span><strong>{title}</strong>{hint && <small>{hint}</small>}</span><ChevronDown size={16} aria-hidden="true" />
+    </button>
+    {open && <div className="settings-disclosure-body">{children}</div>}
+  </section>;
 }

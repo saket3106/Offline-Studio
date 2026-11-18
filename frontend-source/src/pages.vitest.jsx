@@ -64,3 +64,28 @@ describe('Knowledge and Assistant',()=>{
     expect(src).not.toMatch(/<RefreshCw size=\{15\}\/>Refresh<\/button>/);
   });
 });
+
+describe('Settings de-engineering',()=>{
+  it('advanced rows sit in a collapsed disclosure; Diagnostics holds the tests',async()=>{
+    const {SettingsDisclosure}=await import('./controls.jsx');
+    localStorage.removeItem('offlinegpt-ui-developer');
+    render(<SettingsDisclosure title="Model files (advanced)"><p>path row</p></SettingsDisclosure>);
+    const t=screen.getByRole('button',{name:/Model files \(advanced\)/});
+    expect(t.getAttribute('aria-expanded')).toBe('false');expect(screen.queryByText('path row')).toBeNull();
+    fireEvent.click(t);expect(screen.getByText('path row')).toBeTruthy();
+    cleanup();localStorage.setItem('offlinegpt-ui-developer','true');
+    render(<SettingsDisclosure title="Diagnostics"><p>diag</p></SettingsDisclosure>);
+    expect(screen.getByText('diag')).toBeTruthy();localStorage.removeItem('offlinegpt-ui-developer');
+    const main=readFileSync('src/main.jsx','utf8');
+    expect(main).toMatch(/SettingsDisclosure title="Diagnostics"[^\n]*<ModelStatusSection/);
+    expect(main).toMatch(/field\("Performance profile", "model_lifecycle_mode"/);
+    expect(main).not.toMatch(/field\("Qwen3-VL/);
+  });
+  it('model cards use plain copy and one primary action',async()=>{
+    const {modelBlurb,modelCapabilities}=await import('./models.jsx');
+    expect(modelBlurb({name:'Qwen3-VL-8B'})).toBe('Reads images and scanned pages');
+    expect(modelCapabilities({name:'gpt-oss-20b'}).map(c=>c[0])).toEqual(['chat','reasoning']);
+    const src=readFileSync('src/models.jsx','utf8');
+    expect(src).toMatch(/>Use as default</);expect(src).not.toMatch(/Loaded in Memory|Select as default|Import GGUF/);
+  });
+});
