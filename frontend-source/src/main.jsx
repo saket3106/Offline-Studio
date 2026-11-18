@@ -69,6 +69,7 @@ import "./parity.css";
 import "./home.css";
 import "./chat-surface.css";
 import "./images-page.css";
+import "./shell.css";
 
 // E1: the first home of a session shows the time-of-day greeting; each later new chat rotates to the next variant.
 const greetingTurns = { chat: undefined, n: -1 };
@@ -5620,6 +5621,7 @@ function App() {
   const [messages, setMessages] = useState([]);
 
   const [query, setQuery] = useState("");
+  const [filterOpen, setFilterOpen] = useState(false); // E4: the sidebar filter opens from the search icon only
 
   const [searchIds,setSearchIds]=useState(null);
 
@@ -6839,6 +6841,12 @@ function App() {
 
   };
 
+  const exportAllChats = async () => {
+    const ids = navigationChats.map(c => c.id);
+    if (!ids.length) return;
+    const result=parse(await call(bridge,"exportChats",JSON.stringify(ids)),{});
+    if (!result.cancelled) setStatus(result.ok ? `${result.count} conversations exported locally.` : result.error || "Export failed.");
+  };
   const exportSelected = async () => {
 
     const result=parse(await call(bridge,"exportChats",JSON.stringify(selectedChatIds)),{});
@@ -7268,7 +7276,7 @@ function App() {
 
       <aside id="workspace-sidebar" aria-label="Workspace navigation" className={"sidebar " + (!sidebarOpen ? "sidebar-collapsed" : "")}><PanelResizeHandle variable="--sidebar-width" storageKey="sidebarWidth" min={220} initial={260} max={360} side="right"/>
 
-        <div className="brand-row"><div className="brand-leading"><span className="brand-title-clean">Offline Studio</span></div><IconButton className="sidebar-close" title="Collapse sidebar" aria-expanded={sidebarOpen} aria-controls="workspace-sidebar" onClick={() => setSidebarOpen(false)}><PanelLeftClose size={17} /></IconButton></div>
+        <div className="brand-row"><span className="brand-spacer" aria-hidden="true"/><IconButton className="sidebar-search-toggle" title="Search chats · Ctrl K" aria-expanded={filterOpen||!!query} aria-controls="history-filter" onClick={()=>{if(filterOpen&&!query){setFilterOpen(false);return;}setFilterOpen(true);setTimeout(()=>document.getElementById("history-filter")?.focus(),0);}}><Search size={18} /></IconButton><IconButton className="sidebar-close" title="Collapse sidebar" aria-expanded={sidebarOpen} aria-controls="workspace-sidebar" onClick={() => setSidebarOpen(false)}><PanelLeftClose size={18} /></IconButton></div>
 
         <button className="new-chat-button" onClick={newChat} title="New chat" aria-keyshortcuts="Control+N Meta+N"><Plus size={16} /><span>New chat</span><span className="shortcut">Ctrl N</span></button>
 
@@ -7276,9 +7284,11 @@ function App() {
         <div className="history-head"><span>{trashMode?"Recently deleted":"Recents"}</span><WorkspaceMenu label="Conversation management" items={[
           {id:"select-chats",label:"Select conversations",Icon:Check,disabled:busy,run:()=>{setSelectingChats(true);setSelectedChatIds([])}},
           {id:"bookmarks",label:"Bookmarked responses",Icon:Bookmark,run:openBookmarks},
+          {id:"export-all",label:"Export all conversations",Icon:Download,disabled:busy||trashMode||!navigationChats.length,run:exportAllChats},
           {id:"deleted-chats",label:"Recently deleted",Icon:Trash2,disabled:busy,run:openTrash}
         ]}/></div>
-        <div className="history-search-wrap"><Search size={15}/><input aria-label="Filter chats" className="history-search" value={query} onChange={e=>setQuery(e.target.value)} placeholder="Filter chats"/></div>
+        {(filterOpen||!!query)&&<div className="history-search-wrap is-inline"><Search size={15} aria-hidden="true"/><input id="history-filter" aria-label="Filter chats" className="history-search" value={query} onChange={e=>setQuery(e.target.value)} placeholder="Search chats"
+          onKeyDown={e=>{if(e.key==="Escape"){e.preventDefault();e.stopPropagation();setQuery("");setFilterOpen(false);}}} onBlur={e=>{if(!e.currentTarget.value)setFilterOpen(false);}}/></div>}
 
         {selectingChats && <ChatBulkBar count={selectedChatIds.length} total={visibleChats.length} busy={busy} trashMode={trashMode} onSelectAll={() => setSelectedChatIds(visibleChats.map(c => c.id))} onClear={() => setSelectedChatIds([])} onDelete={manageSelected} onExport={exportSelected} onCancel={cancelSelection} />}
 

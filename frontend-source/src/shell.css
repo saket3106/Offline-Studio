@@ -1,0 +1,39 @@
+/* E4 (marathon 2026-11-18): shell polish from Polish 2.1. Loaded after images-page.css. */
+
+/* Sidebar top row: no second "Offline Studio" heading (the title bar has it); search and collapse instead. */
+.sidebar .brand-row { display: flex; align-items: center; justify-content: flex-end; gap: 4px; height: 52px !important; min-height: 52px !important; }
+.sidebar .brand-spacer { flex: 1; }
+.sidebar .brand-row .icon-button { width: 32px; height: 32px; min-width: 32px; border-radius: 8px; }
+
+/* The filter opens only from the search icon (or Ctrl K's chat results), animating in. */
+@keyframes history-filter-in { from { opacity: 0; height: 0; margin-block: 0; } to { opacity: 1; height: 32px; } }
+.sidebar .history-search-wrap.is-inline { height: 32px; overflow: hidden; animation: history-filter-in 160ms cubic-bezier(.2, .8, .2, 1) both; }
+
+/* Rows: flat, 34 / radius 8, active fill without a border in both themes, titles fade instead of "…". */
+.sidebar .history-row > .history-item, .sidebar .history-row.active > .history-item { border: 0 !important; box-shadow: none !important; }
+.sidebar .history-row:hover > .history-item { background: rgb(var(--bg-hover)); }
+.sidebar .history-row.active > .history-item { background: rgb(var(--bg-active)) !important; color: var(--text-primary); }
+.sidebar .history-row > .history-item > span {
+  text-overflow: clip !important;
+  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent);
+  mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent);
+}
+
+/* Paper: flat like Black; sidebar and rail share one surface; a single hairline against the canvas. */
+:root[data-theme="light"] .sidebar .new-chat-button { background: transparent !important; border: 0 !important; box-shadow: none !important; }
+:root[data-theme="light"] .sidebar .new-chat-button:hover { background: rgb(var(--bg-hover)) !important; }
+:root[data-theme="light"] .sidebar, :root[data-theme="light"] .app-rail { background: var(--bg-surface-1) !important; }
+:root[data-theme="light"] .app-rail { border-right: 0 !important; box-shadow: none !important; }
+:root[data-theme="light"] .sidebar { border-right: 1px solid var(--border-hairline) !important; box-shadow: none !important; }
+
+/* Header: [Temporary] [status] [Search] [⋯], 18 px icons at stroke 1.75 in 32 × 32 hit areas, 4 px apart. */
+.topbar-right { display: flex; align-items: center; gap: 4px !important; }
+.topbar-right > .icon-button, .topbar-right > .workspace-menu-trigger, .topbar-right > button.icon-button {
+  width: 32px !important; height: 32px !important; min-width: 32px !important; padding: 0 !important; margin: 0 !important; border-radius: 8px !important;
+  display: inline-grid; place-items: center;
+}
+.topbar-right svg, .sidebar .brand-row svg { stroke-width: 1.75; }
+.topbar-right > .icon-button svg { width: 18px; height: 18px; }
+.temporary-toggle.is-on, .temporary-toggle[aria-pressed="true"] { background: rgb(var(--bg-active)) !important; color: var(--text-primary) !important; }
+
+@media (prefers-reduced-motion: reduce) { .sidebar .history-search-wrap.is-inline { animation: none; } }
