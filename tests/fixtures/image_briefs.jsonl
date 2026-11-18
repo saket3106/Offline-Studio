@@ -1,0 +1,133 @@
+{"text": "generate a forest image in 4k", "chips": {"aspect": "1:1", "tier": "fast"}, "expect": {"subject": "a forest", "aspect": "1:1", "tier": "ultra", "intent": "generate"}}
+{"text": "4k image of a snowy mountain", "chips": {"aspect": "1:1", "tier": "fast"}, "expect": {"subject": "a snowy mountain", "aspect": "1:1", "tier": "ultra", "intent": "generate"}}
+{"text": "create a 4K picture of a lion", "chips": {"aspect": "1:1", "tier": "fast"}, "expect": {"subject": "a lion", "aspect": "1:1", "tier": "ultra", "intent": "generate"}}
+{"text": "make an ultra hd photo of a waterfall", "chips": {"aspect": "1:1", "tier": "fast"}, "expect": {"subject": "a waterfall", "aspect": "1:1", "tier": "ultra", "intent": "generate"}}
+{"text": "draw a castle on a hill in 8k", "chips": {"aspect": "1:1", "tier": "fast"}, "expect": {"subject": "a castle on a hill", "aspect": "1:1", "tier": "ultra", "intent": "generate"}}
+{"text": "a desert at dusk, 2160p", "chips": {"aspect": "1:1", "tier": "fast"}, "expect": {"subject": "a desert at dusk", "aspect": "1:1", "tier": "ultra", "intent": "generate"}}
+{"text": "render a spaceship interior uhd", "chips": {"aspect": "1:1", "tier": "fast"}, "expect": {"subject": "a spaceship interior", "aspect": "1:1", "tier": "ultra", "intent": "generate"}}
+{"text": "4k wallpaper of a galaxy", "chips": {"aspect": "1:1", "tier": "fast"}, "expect": {"subject": "a galaxy", "aspect": "16:9", "tier": "ultra", "intent": "generate"}}
+{"text": "generate a city skyline in 1080p", "chips": {"aspect": "1:1", "tier": "fast"}, "expect": {"subject": "a city skyline", "aspect": "1:1", "tier": "quality", "intent": "generate"}}
+{"text": "full hd image of a beach", "chips": {"aspect": "1:1", "tier": "fast"}, "expect": {"subject": "a beach", "aspect": "1:1", "tier": "quality", "intent": "generate"}}
+{"text": "2k picture of a red car", "chips": {"aspect": "1:1", "tier": "fast"}, "expect": {"subject": "a red car", "aspect": "1:1", "tier": "quality", "intent": "generate"}}
+{"text": "make a 1440p render of a robot", "chips": {"aspect": "1:1", "tier": "fast"}, "expect": {"subject": "a robot", "aspect": "1:1", "tier": "quality", "intent": "generate"}}
+{"text": "a cozy cabin interior in 2K", "chips": {"aspect": "1:1", "tier": "fast"}, "expect": {"subject": "a cozy cabin interior", "aspect": "1:1", "tier": "quality", "intent": "generate"}}
+{"text": "qhd image of autumn leaves", "chips": {"aspect": "1:1", "tier": "fast"}, "expect": {"subject": "autumn leaves", "aspect": "1:1", "tier": "quality", "intent": "generate"}}
+{"text": "draw 3 versions of a cat astronaut 1920x1080", "chips": {"aspect": "1:1", "aspect_changed": true, "tier": "fast", "tier_changed": true}, "expect": {"subject": "a cat astronaut", "aspect": "16:9", "tier": "quality", "intent": "generate", "count": 3}}
+{"text": "a sunset over the sea 1024x1024", "chips": {"aspect": "1:1", "aspect_changed": true, "tier": "fast", "tier_changed": true}, "expect": {"subject": "a sunset over the sea", "aspect": "1:1", "tier": "fast", "intent": "generate"}}
+{"text": "generate a lighthouse at night 3840x2160", "chips": {"aspect": "1:1", "aspect_changed": true, "tier": "fast", "tier_changed": true}, "expect": {"subject": "a lighthouse at night", "aspect": "16:9", "tier": "ultra", "intent": "generate"}}
+{"text": "create a tall tower 1080x1920 px", "chips": {"aspect": "1:1", "aspect_changed": true, "tier": "fast", "tier_changed": true}, "expect": {"subject": "a tall tower", "aspect": "9:16", "tier": "quality", "intent": "generate"}}
+{"text": "an old map 2048 x 1536", "chips": {"aspect": "1:1", "aspect_changed": true, "tier": "fast", "tier_changed": true}, "expect": {"subject": "an old map", "aspect": "4:3", "tier": "quality", "intent": "generate"}}
+{"text": "a panorama of hills 2560×1080", "chips": {"aspect": "1:1", "aspect_changed": true, "tier": "fast", "tier_changed": true}, "expect": {"subject": "a panorama of hills", "aspect": "21:9", "tier": "quality", "intent": "generate"}}
+{"text": "make me a phone wallpaper of a neon city", "chips": {"aspect": "1:1", "tier": "fast"}, "expect": {"subject": "a neon city", "aspect": "9:16", "tier": "quality", "intent": "generate"}}
+{"text": "mobile wallpaper with a calm lake", "chips": {"aspect": "1:1", "tier": "fast"}, "expect": {"subject": "a calm lake", "aspect": "9:16", "tier": "quality", "intent": "generate"}}
+{"text": "desktop wallpaper of a misty forest", "chips": {"aspect": "1:1", "tier": "fast"}, "expect": {"subject": "a misty forest", "aspect": "16:9", "tier": "ultra", "intent": "generate"}}
+{"text": "create a youtube thumbnail of a gaming setup", "chips": {"aspect": "1:1", "tier": "fast"}, "expect": {"subject": "a gaming setup", "aspect": "16:9", "tier": "fast", "intent": "generate"}}
+{"text": "instagram story image of a coffee cup", "chips": {"aspect": "1:1", "tier": "fast"}, "expect": {"subject": "a coffee cup", "aspect": "9:16", "tier": "quality", "intent": "generate"}}
+{"text": "an instagram post of fresh strawberries", "chips": {"aspect": "1:1", "tier": "fast"}, "expect": {"subject": "fresh strawberries", "aspect": "1:1", "tier": "quality", "intent": "generate"}}
+{"text": "ultrawide image of a mountain range", "chips": {"aspect": "1:1", "tier": "fast"}, "expect": {"subject": "a mountain range", "aspect": "21:9", "tier": "fast", "intent": "generate"}}
+{"text": "widescreen shot of a race track", "chips": {"aspect": "1:1", "tier": "fast"}, "expect": {"subject": "a race track", "aspect": "16:9", "tier": "fast", "intent": "generate"}}
+{"text": "a square image of a donut", "chips": {"aspect": "1:1", "tier": "fast"}, "expect": {"subject": "a donut", "aspect": "1:1", "tier": "fast", "intent": "generate"}}
+{"text": "vertical image of a waterfall", "chips": {"aspect": "1:1", "tier": "fast"}, "expect": {"subject": "a waterfall", "aspect": "3:4", "tier": "fast", "intent": "generate"}}
+{"text": "generate image of mountains in landscape mode high quality", "chips": {"aspect": "1:1", "tier": "fast"}, "expect": {"subject": "mountains", "aspect": "16:9", "tier": "fast", "intent": "generate"}}
+{"text": "a city street in portrait orientation", "chips": {"aspect": "1:1", "tier": "fast"}, "expect": {"subject": "a city street", "aspect": "3:4", "tier": "fast", "intent": "generate"}}
+{"text": "a temple in 16:9", "chips": {"aspect": "1:1", "tier": "fast"}, "expect": {"subject": "a temple", "aspect": "16:9", "tier": "fast", "intent": "generate"}}
+{"text": "a tall cactus 9:16", "chips": {"aspect": "1:1", "tier": "fast"}, "expect": {"subject": "a tall cactus", "aspect": "9:16", "tier": "fast", "intent": "generate"}}
+{"text": "draw a bookshelf, 4:3", "chips": {"aspect": "1:1", "tier": "fast"}, "expect": {"subject": "a bookshelf", "aspect": "4:3", "tier": "fast", "intent": "generate"}}
+{"text": "a tree house 3:4 please", "chips": {"aspect": "1:1", "tier": "fast"}, "expect": {"subject": "a tree house", "aspect": "3:4", "tier": "fast", "intent": "generate"}}
+{"text": "an a4 poster of a jazz night", "chips": {"aspect": "1:1", "tier": "fast"}, "expect": {"subject": "a jazz night", "aspect": "5:7", "tier": "ultra", "intent": "generate"}}
+{"text": "make a horizontal image of a train", "chips": {"aspect": "1:1", "tier": "fast"}, "expect": {"subject": "a train", "aspect": "16:9", "tier": "fast", "intent": "generate"}}
+{"text": "a portrait of an old fisherman", "chips": {"aspect": "1:1", "tier": "fast"}, "expect": {"subject": "a portrait of an old fisherman", "aspect": "1:1", "tier": "fast", "intent": "generate"}}
+{"text": "generate a portrait of a woman with red hair", "chips": {"aspect": "1:1", "tier": "fast"}, "expect": {"subject": "a portrait of a woman with red hair", "aspect": "1:1", "tier": "fast", "intent": "generate"}}
+{"text": "paint a landscape painting of rolling hills", "chips": {"aspect": "1:1", "tier": "fast"}, "expect": {"subject": "a landscape painting of rolling hills", "aspect": "1:1", "tier": "fast", "intent": "generate"}}
+{"text": "Please can you create an image of a red fox in the snow", "chips": {"aspect": "1:1", "tier": "fast"}, "expect": {"subject": "a red fox in the snow", "aspect": "1:1", "tier": "fast", "intent": "generate"}}
+{"text": "can you please generate a picture of a dragon", "chips": {"aspect": "1:1", "tier": "fast"}, "expect": {"subject": "a dragon", "aspect": "1:1", "tier": "fast", "intent": "generate"}}
+{"text": "I want an image of a cherry blossom tree", "chips": {"aspect": "1:1", "tier": "fast"}, "expect": {"subject": "a cherry blossom tree", "aspect": "1:1", "tier": "fast", "intent": "generate"}}
+{"text": "give me a photo of a golden retriever puppy", "chips": {"aspect": "1:1", "tier": "fast"}, "expect": {"subject": "a golden retriever puppy", "aspect": "1:1", "tier": "fast", "intent": "generate"}}
+{"text": "show me an image of the northern lights", "chips": {"aspect": "1:1", "tier": "fast"}, "expect": {"subject": "the northern lights", "aspect": "1:1", "tier": "fast", "intent": "generate"}}
+{"text": "genrate a imgae of a ship in a storm", "chips": {"aspect": "1:1", "tier": "fast"}, "expect": {"subject": "a ship in a storm", "aspect": "1:1", "tier": "fast", "intent": "generate"}}
+{"text": "creat image of a futuristic car", "chips": {"aspect": "1:1", "tier": "fast"}, "expect": {"subject": "a futuristic car", "aspect": "1:1", "tier": "fast", "intent": "generate"}}
+{"text": "hey, make a picture of a bowl of ramen please", "chips": {"aspect": "1:1", "tier": "fast"}, "expect": {"subject": "a bowl of ramen", "aspect": "1:1", "tier": "fast", "intent": "generate"}}
+{"text": "could you draw a samurai under a cherry tree for me", "chips": {"aspect": "1:1", "tier": "fast"}, "expect": {"subject": "a samurai under a cherry tree", "aspect": "1:1", "tier": "fast", "intent": "generate"}}
+{"text": "I'd like a beautiful image of a lavender field", "chips": {"aspect": "1:1", "tier": "fast"}, "expect": {"subject": "a lavender field", "aspect": "1:1", "tier": "fast", "intent": "generate"}}
+{"text": "generate an image of a steampunk owl thanks", "chips": {"aspect": "1:1", "tier": "fast"}, "expect": {"subject": "a steampunk owl", "aspect": "1:1", "tier": "fast", "intent": "generate"}}
+{"text": "make me an illustration of a tiny dragon", "chips": {"aspect": "1:1", "tier": "fast"}, "expect": {"subject": "a tiny dragon", "aspect": "1:1", "tier": "fast", "intent": "generate"}}
+{"text": "let's create a picture of a floating island", "chips": {"aspect": "1:1", "tier": "fast"}, "expect": {"subject": "a floating island", "aspect": "1:1", "tier": "fast", "intent": "generate"}}
+{"text": "imagine a city made of glass", "chips": {"aspect": "1:1", "tier": "fast"}, "expect": {"subject": "a city made of glass", "aspect": "1:1", "tier": "fast", "intent": "generate"}}
+{"text": "visualize a quiet library at night", "chips": {"aspect": "1:1", "tier": "fast"}, "expect": {"subject": "a quiet library at night", "aspect": "1:1", "tier": "fast", "intent": "generate"}}
+{"text": "please draw a cat", "chips": {"aspect": "1:1", "tier": "fast"}, "expect": {"subject": "a cat", "aspect": "1:1", "tier": "fast", "intent": "generate"}}
+{"text": "a dog surfing a wave", "chips": {"aspect": "1:1", "tier": "fast"}, "expect": {"subject": "a dog surfing a wave", "aspect": "1:1", "tier": "fast", "intent": "generate"}}
+{"text": "render a cyber samurai", "chips": {"aspect": "1:1", "tier": "fast"}, "expect": {"subject": "a cyber samurai", "aspect": "1:1", "tier": "fast", "intent": "generate"}}
+{"text": "produce an image showing a busy market in Marrakech", "chips": {"aspect": "1:1", "tier": "fast"}, "expect": {"subject": "a busy market in Marrakech", "aspect": "1:1", "tier": "fast", "intent": "generate"}}
+{"text": "Generate: a lone tree in a field", "chips": {"aspect": "1:1", "tier": "fast"}, "expect": {"subject": "a lone tree in a field", "aspect": "1:1", "tier": "fast", "intent": "generate"}}
+{"text": "ok so make an image of a pirate ship", "chips": {"aspect": "1:1", "tier": "fast"}, "expect": {"subject": "a pirate ship", "aspect": "1:1", "tier": "fast", "intent": "generate"}}
+{"text": "can you make a pic of a rainy window", "chips": {"aspect": "1:1", "tier": "fast"}, "expect": {"subject": "a rainy window", "aspect": "1:1", "tier": "fast", "intent": "generate"}}
+{"text": "I need a picture of a mountain lake for me", "chips": {"aspect": "1:1", "tier": "fast"}, "expect": {"subject": "a mountain lake", "aspect": "1:1", "tier": "fast", "intent": "generate"}}
+{"text": "would you paint a bouquet of sunflowers", "chips": {"aspect": "1:1", "tier": "fast"}, "expect": {"subject": "a bouquet of sunflowers", "aspect": "1:1", "tier": "fast", "intent": "generate"}}
+{"text": "ek jungle ki image banao", "chips": {"aspect": "1:1", "tier": "fast"}, "expect": {"subject": "jungle", "aspect": "1:1", "tier": "fast", "intent": "generate"}}
+{"text": "ek sunset ki photo bana do", "chips": {"aspect": "1:1", "tier": "fast"}, "expect": {"subject": "sunset", "aspect": "1:1", "tier": "fast", "intent": "generate"}}
+{"text": "mujhe ek tiger ki image chahiye", "chips": {"aspect": "1:1", "tier": "fast"}, "expect": {"subject": "tiger", "aspect": "1:1", "tier": "fast", "intent": "generate"}}
+{"text": "pahadon ki tasveer banao", "chips": {"aspect": "1:1", "tier": "fast"}, "expect": {"subject": "pahadon", "aspect": "1:1", "tier": "fast", "intent": "generate"}}
+{"text": "ek car ka photo banao", "chips": {"aspect": "1:1", "tier": "fast"}, "expect": {"subject": "car", "aspect": "1:1", "tier": "fast", "intent": "generate"}}
+{"text": "a red fox in the snow, watercolor style", "chips": {"aspect": "1:1", "tier": "fast"}, "expect": {"subject": "a red fox in the snow", "aspect": "1:1", "tier": "fast", "intent": "generate", "style": "watercolour"}}
+{"text": "pixel art of a knight", "chips": {"aspect": "1:1", "tier": "fast"}, "expect": {"subject": "a knight", "aspect": "1:1", "tier": "fast", "intent": "generate", "style": "16-bit pixel art"}}
+{"text": "a castle as a pencil sketch", "chips": {"aspect": "1:1", "tier": "fast"}, "expect": {"subject": "a castle", "aspect": "1:1", "tier": "fast", "intent": "generate", "style": "pencil sketch"}}
+{"text": "anime style girl with a sword", "chips": {"aspect": "1:1", "tier": "fast"}, "expect": {"subject": "girl with a sword", "aspect": "1:1", "tier": "fast", "intent": "generate", "style": "anime illustration"}}
+{"text": "an oil painting of a harbor", "chips": {"aspect": "1:1", "tier": "fast"}, "expect": {"subject": "a harbor", "aspect": "1:1", "tier": "fast", "intent": "generate", "style": "oil painting"}}
+{"text": "low poly fox", "chips": {"aspect": "1:1", "tier": "fast"}, "expect": {"subject": "fox", "aspect": "1:1", "tier": "fast", "intent": "generate", "style": "low-poly 3D"}}
+{"text": "photorealistic image of a tiger", "chips": {"aspect": "1:1", "tier": "fast"}, "expect": {"subject": "a tiger", "aspect": "1:1", "tier": "fast", "intent": "generate", "style": "photorealistic photograph"}}
+{"text": "a cyberpunk street at night", "chips": {"aspect": "1:1", "tier": "fast"}, "expect": {"subject": "a street at night", "aspect": "1:1", "tier": "fast", "intent": "generate", "style": "cyberpunk"}}
+{"text": "a robot in 3D render style", "chips": {"aspect": "1:1", "tier": "fast"}, "expect": {"subject": "a robot", "aspect": "1:1", "tier": "fast", "intent": "generate", "style": "3D render"}}
+{"text": "comic book panel of a superhero landing", "chips": {"aspect": "1:1", "tier": "fast"}, "expect": {"subject": "a superhero landing", "aspect": "1:1", "tier": "fast", "intent": "generate", "style": "comic panel"}}
+{"text": "an impressionist garden", "chips": {"aspect": "1:1", "tier": "fast"}, "expect": {"subject": "a garden", "aspect": "1:1", "tier": "fast", "intent": "generate", "style": "impressionist painting"}}
+{"text": "generate a cinematic shot of a desert road", "chips": {"aspect": "1:1", "tier": "fast"}, "expect": {"subject": "a desert road", "aspect": "1:1", "tier": "fast", "intent": "generate", "style": "cinematic still"}}
+{"text": "a mountain village in watercolour", "chips": {"aspect": "1:1", "tier": "fast"}, "expect": {"subject": "a mountain village", "aspect": "1:1", "tier": "fast", "intent": "generate", "style": "watercolour"}}
+{"text": "8-bit image of a spaceship", "chips": {"aspect": "1:1", "tier": "fast"}, "expect": {"subject": "a spaceship", "aspect": "1:1", "tier": "fast", "intent": "generate", "style": "16-bit pixel art"}}
+{"text": "acrylic painting of poppies", "chips": {"aspect": "1:1", "tier": "fast"}, "expect": {"subject": "poppies", "aspect": "1:1", "tier": "fast", "intent": "generate", "style": "acrylic painting"}}
+{"text": "flat vector illustration of a bicycle", "chips": {"aspect": "1:1", "tier": "fast"}, "expect": {"subject": "a bicycle", "aspect": "1:1", "tier": "fast", "intent": "generate", "style": "flat vector illustration"}}
+{"text": "generate 4 images of a lighthouse", "chips": {"aspect": "1:1", "tier": "fast"}, "expect": {"subject": "a lighthouse", "aspect": "1:1", "tier": "fast", "intent": "generate", "count": 4}}
+{"text": "two variations of a logo for a bakery", "chips": {"aspect": "1:1", "tier": "fast"}, "expect": {"subject": "a logo for a bakery", "aspect": "1:1", "tier": "fast", "intent": "generate", "count": 2}}
+{"text": "make 3 options of a cozy bedroom", "chips": {"aspect": "1:1", "tier": "fast"}, "expect": {"subject": "a cozy bedroom", "aspect": "1:1", "tier": "fast", "intent": "generate", "count": 3}}
+{"text": "one image of a red apple", "chips": {"aspect": "1:1", "tier": "fast"}, "expect": {"subject": "a red apple", "aspect": "1:1", "tier": "fast", "intent": "generate", "count": 1}}
+{"text": "give me 2 pictures of a koala", "chips": {"aspect": "1:1", "tier": "fast"}, "expect": {"subject": "a koala", "aspect": "1:1", "tier": "fast", "intent": "generate", "count": 2}}
+{"text": "poster with the headline \"SUMMER JAM\" for a beach party, no people", "chips": {"aspect": "1:1", "tier": "fast"}, "expect": {"subject": "poster for a beach party", "aspect": "1:1", "tier": "fast", "intent": "generate", "text": ["SUMMER JAM"], "negative": ["people"]}}
+{"text": "a coffee shop sign that says \"OPEN LATE\"", "chips": {"aspect": "1:1", "tier": "fast"}, "expect": {"subject": "a coffee shop sign", "aspect": "1:1", "tier": "fast", "intent": "generate", "text": ["OPEN LATE"]}}
+{"text": "a birthday card reading \"Happy 30th\"", "chips": {"aspect": "1:1", "tier": "fast"}, "expect": {"subject": "a birthday card", "aspect": "1:1", "tier": "fast", "intent": "generate", "text": ["Happy 30th"]}}
+{"text": "a forest without fog", "chips": {"aspect": "1:1", "tier": "fast"}, "expect": {"subject": "a forest", "aspect": "1:1", "tier": "fast", "intent": "generate", "negative": ["fog"]}}
+{"text": "a beach with no people and no boats", "chips": {"aspect": "1:1", "tier": "fast"}, "expect": {"subject": "a beach", "aspect": "1:1", "tier": "fast", "intent": "generate", "negative": ["people", "boats"]}}
+{"text": "a book cover titled \"The Quiet Sea\"", "chips": {"aspect": "1:1", "tier": "fast"}, "expect": {"subject": "a book cover", "aspect": "1:1", "tier": "fast", "intent": "generate", "text": ["The Quiet Sea"]}}
+{"text": "a forest in 4k", "chips": {"aspect": "9:16", "aspect_changed": true, "tier": "fast", "tier_changed": true}, "expect": {"subject": "a forest", "aspect": "9:16", "tier": "fast", "intent": "generate"}}
+{"text": "a forest in landscape", "chips": {"aspect": "3:4", "aspect_changed": true, "tier": "fast"}, "expect": {"subject": "a forest", "aspect": "3:4", "tier": "fast", "intent": "generate"}}
+{"text": "a forest in landscape", "chips": {"aspect": "3:4", "tier": "fast"}, "expect": {"subject": "a forest", "aspect": "16:9", "tier": "fast", "intent": "generate"}}
+{"text": "a forest", "chips": {"aspect": "21:9", "aspect_changed": true, "tier": "quality", "tier_changed": true}, "expect": {"subject": "a forest", "aspect": "21:9", "tier": "quality", "intent": "generate"}}
+{"text": "a forest", "chips": {"aspect": "1:1", "tier": "fast"}, "expect": {"subject": "a forest", "aspect": "9:16", "tier": "fast", "intent": "generate"}, "template": {"id": "tarot-card", "aspect": "9:16"}}
+{"text": "a forest", "chips": {"aspect": "1:1", "aspect_changed": true, "tier": "fast"}, "expect": {"subject": "a forest", "aspect": "1:1", "tier": "fast", "intent": "generate"}, "template": {"id": "tarot-card", "aspect": "9:16"}}
+{"text": "a forest 16:9", "chips": {"aspect": "1:1", "tier": "fast"}, "expect": {"subject": "a forest", "aspect": "16:9", "tier": "fast", "intent": "generate"}, "template": {"id": "tarot-card", "aspect": "9:16"}}
+{"text": "a quiet lake", "chips": {}, "expect": {"subject": "a quiet lake", "aspect": "16:9", "tier": "fast", "intent": "generate"}}
+{"text": "a quiet lake", "chips": {"aspect": "4:3", "tier": "ultra"}, "expect": {"subject": "a quiet lake", "aspect": "4:3", "tier": "ultra", "intent": "generate"}}
+{"text": "a quiet lake in 4k", "chips": {"aspect": "1:1", "tier": "quality", "tier_changed": false}, "expect": {"subject": "a quiet lake", "aspect": "1:1", "tier": "ultra", "intent": "generate"}}
+{"text": "a quiet lake in hd", "chips": {"aspect": "1:1", "tier": "ultra"}, "expect": {"subject": "a quiet lake", "aspect": "1:1", "tier": "fast", "intent": "generate"}}
+{"text": "a quiet lake in 1080p", "chips": {"aspect": "1:1", "tier": "ultra", "tier_changed": true}, "expect": {"subject": "a quiet lake", "aspect": "1:1", "tier": "ultra", "intent": "generate"}}
+{"text": "a quiet lake", "chips": {"aspect": "1:1", "tier": "detailed"}, "expect": {"subject": "a quiet lake", "aspect": "1:1", "tier": "quality", "intent": "generate"}}
+{"text": "a quiet lake", "chips": {"aspect": "1:1", "tier": "extreme"}, "expect": {"subject": "a quiet lake", "aspect": "1:1", "tier": "ultra", "intent": "generate"}}
+{"text": "upscale this", "chips": {"aspect": "1:1", "tier": "fast", "has_image": true}, "expect": {"intent": "upscale", "aspect": "1:1", "tier": "fast"}}
+{"text": "make it sharper", "chips": {"aspect": "1:1", "tier": "fast", "has_image": true}, "expect": {"intent": "upscale", "aspect": "1:1", "tier": "fast"}}
+{"text": "enhance this photo", "chips": {"aspect": "1:1", "tier": "fast", "has_image": true}, "expect": {"intent": "upscale", "aspect": "1:1", "tier": "fast"}}
+{"text": "turn this into a watercolour painting", "chips": {"aspect": "1:1", "tier": "fast", "has_image": true}, "expect": {"intent": "restyle", "aspect": "1:1", "tier": "fast"}}
+{"text": "make this a pencil sketch", "chips": {"aspect": "1:1", "tier": "fast", "has_image": true}, "expect": {"intent": "restyle", "aspect": "1:1", "tier": "fast"}}
+{"text": "remove the person on the left", "chips": {"aspect": "1:1", "tier": "fast", "has_image": true}, "expect": {"intent": "edit", "aspect": "1:1", "tier": "fast"}}
+{"text": "change the sky to sunset", "chips": {"aspect": "1:1", "tier": "fast", "has_image": true}, "expect": {"intent": "edit", "aspect": "1:1", "tier": "fast"}}
+{"text": "add a hat to the dog", "chips": {"aspect": "1:1", "tier": "fast", "has_image": true}, "expect": {"intent": "edit", "aspect": "1:1", "tier": "fast"}}
+{"text": "make more like this", "chips": {"aspect": "1:1", "tier": "fast", "has_image": true}, "expect": {"intent": "variation", "aspect": "1:1", "tier": "fast"}}
+{"text": "give me variations of this", "chips": {"aspect": "1:1", "tier": "fast", "has_image": true}, "expect": {"intent": "variation", "aspect": "1:1", "tier": "fast"}}
+{"text": "replace the background with a beach", "chips": {"aspect": "1:1", "tier": "fast", "has_image": true, "has_mask": true}, "expect": {"intent": "inpaint", "aspect": "1:1", "tier": "fast"}}
+{"text": "add a rainbow over a waterfall", "chips": {"aspect": "1:1", "tier": "fast"}, "expect": {"subject": "add a rainbow over a waterfall", "aspect": "1:1", "tier": "fast", "intent": "generate"}}
+{"text": "a dog removing its collar", "chips": {"aspect": "1:1", "tier": "fast"}, "expect": {"subject": "a dog removing its collar", "aspect": "1:1", "tier": "fast", "intent": "generate"}}
+{"text": "generate a photo booth in a mall", "chips": {"aspect": "1:1", "tier": "fast"}, "expect": {"subject": "a photo booth in a mall", "aspect": "1:1", "tier": "fast", "intent": "generate"}}
+{"text": "a picture frame on a wall", "chips": {"aspect": "1:1", "tier": "fast"}, "expect": {"subject": "a picture frame on a wall", "aspect": "1:1", "tier": "fast", "intent": "generate"}}
+{"text": "an image consultant at work", "chips": {"aspect": "1:1", "tier": "fast"}, "expect": {"subject": "an image consultant at work", "aspect": "1:1", "tier": "fast", "intent": "generate"}}
+{"text": "a highly detailed dragon", "chips": {"aspect": "1:1", "tier": "fast"}, "expect": {"subject": "a highly detailed dragon", "aspect": "1:1", "tier": "fast", "intent": "generate"}}
+{"text": "dragon, highly detailed", "chips": {"aspect": "1:1", "tier": "fast"}, "expect": {"subject": "highly detailed dragon", "aspect": "1:1", "tier": "fast", "intent": "generate"}}
+{"text": "a crisp autumn morning", "chips": {"aspect": "1:1", "tier": "fast"}, "expect": {"subject": "a crisp autumn morning", "aspect": "1:1", "tier": "fast", "intent": "generate"}}
+{"text": "a sharp knife on a cutting board", "chips": {"aspect": "1:1", "tier": "fast"}, "expect": {"subject": "a sharp knife on a cutting board", "aspect": "1:1", "tier": "fast", "intent": "generate"}}
+{"text": "create a forest detailed", "chips": {"aspect": "1:1", "tier": "fast"}, "expect": {"subject": "a detailed forest", "aspect": "1:1", "tier": "fast", "intent": "generate"}}
+{"text": "a hd tv on a stand", "chips": {"aspect": "1:1", "tier": "fast"}, "expect": {"subject": "a tv on a stand", "aspect": "1:1", "tier": "fast", "intent": "generate"}}

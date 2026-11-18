@@ -426,7 +426,7 @@ def manifest_inputs(canonical):
 
 # Reviewed runtime packages under Source (one level deep). Their modules are approved like root modules:
 # contracts/__init__.py -> 'contracts', contracts/bridge.py -> 'contracts.bridge'.
-RUNTIME_PACKAGES={'contracts'}
+RUNTIME_PACKAGES={'contracts','imaging'}
 
 def runtime_modules(canonical,entries=None):
     entries=manifest_inputs(canonical) if entries is None else entries

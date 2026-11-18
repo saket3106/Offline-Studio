@@ -45,7 +45,7 @@ from in_place_packaging import digest, manifest_inputs  # noqa: E402
 
 NEW_FILES = [
     # F0 bridge contract package (imported by app.py) and its generated frontend tables.
-    'contracts/__init__.py', 'contracts/bridge.py', 'contracts/validate.py', 'contracts/jobs.py',
+    'contracts/__init__.py', 'contracts/bridge.py', 'contracts/validate.py', 'contracts/jobs.py', 'imaging/__init__.py', 'imaging/brief.py', 'imaging/compose.py',
     'frontend-source/src/contracts.generated.js', 'frontend-source/src/presence.js', 'frontend-source/src/jobs.js',
     'frontend-source/src/polish.css', 'frontend-source/src/studio.css',
     # Local assistant actions (imported by app.py; bundled as root modules).
