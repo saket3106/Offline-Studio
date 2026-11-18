@@ -518,3 +518,19 @@ button:not(:disabled):active { transform: scale(.98); transition: transform var(
   color: inherit; font: 600 13px/1.4 var(--font-sans); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
 .studio-toast-action:hover { background: rgb(128 128 128 / .2); }
 .studio-toast-action:focus-visible { outline: 2px solid currentColor; outline-offset: 1px; }
+/* PARITY D2 skeletons and D3 sidebar rows: a new chat row grows in (0 -> 34, base duration); a deleted row collapses. */
+@keyframes parity-skeleton { 0%, 100% { opacity: .55; } 50% { opacity: 1; } }
+@keyframes parity-row-in { from { opacity: 0; max-height: 0; transform: translateY(-4px); } to { opacity: 1; max-height: 34px; transform: none; } }
+@keyframes parity-row-out { from { opacity: 1; max-height: 34px; } to { opacity: 0; max-height: 0; } }
+.list-skeleton { display: flex; flex-direction: column; gap: 4px; padding: 4px 0; }
+.list-skeleton .skeleton-row { display: block; height: 34px; border-radius: 8px; background: var(--hover, rgb(128 128 128 / .12));
+  animation: parity-skeleton 1.4s ease-in-out infinite; }
+.list-skeleton .skeleton-row:nth-child(3n+2) { width: 82%; } .list-skeleton .skeleton-row:nth-child(3n) { width: 64%; }
+.library-skeleton { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 8px; padding: 8px; }
+.library-skeleton .skeleton-tile { aspect-ratio: 1; border-radius: 12px; background: var(--hover, rgb(128 128 128 / .12));
+  animation: parity-skeleton 1.4s ease-in-out infinite; }
+.sidebar .history-row.is-new { overflow: hidden; animation: parity-row-in var(--motion-base, 200ms) var(--ease-out, ease-out) both; }
+.sidebar .history-row.is-removing { overflow: hidden; pointer-events: none; animation: parity-row-out 160ms var(--ease-standard, ease) both; }
+@media (prefers-reduced-motion: reduce) {
+  .list-skeleton .skeleton-row, .library-skeleton .skeleton-tile, .sidebar .history-row.is-new, .sidebar .history-row.is-removing { animation: none !important; }
+}

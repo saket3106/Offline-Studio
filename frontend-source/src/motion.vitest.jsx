@@ -46,3 +46,15 @@ describe('motion wiring',()=>{
     expect(css).toMatch(/prefers-reduced-motion: reduce\) \{\n  \.plus-menu-panel/);
   });
 });
+
+describe('sidebar rows and skeletons',()=>{
+  it('rows new since the first load slide in and a deleted row collapses before the delete call',()=>{
+    expect(main).toMatch(/seenChatIds\.current && !seenChatIds\.current\.has\(chat\.id\) \? "is-new "/);
+    expect(main).toMatch(/setRemovingChatId\(chat\.id\); await new Promise\(r => setTimeout\(r, 160\)\); \}\s*const raw = await call\(bridge, "deleteChat"/);
+    expect(css).toMatch(/\.sidebar \.history-row\.is-new \{[^}]*parity-row-in/);
+  });
+  it('lists show skeletons while loading',()=>{
+    expect(main).toMatch(/empty=\{!chatsLoaded\?<div className="list-skeleton"/);
+    expect(main).toMatch(/className="library-skeleton" aria-busy="true"/);
+  });
+});

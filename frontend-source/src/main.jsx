@@ -2532,8 +2532,9 @@ function ImageLibrary({ images = [], loading = false, onRefresh, bridge, onSelec
       <div className="library-range-summary sr-only" role="status">{filteredImages.length.toLocaleString()} images shown</div>
       <div className="library-grid-scroll" ref={gridScroll} onScroll={event=>{libraryViewState.scrollTop=event.currentTarget.scrollTop;}} tabIndex={0} aria-label="Image gallery" onKeyDown={event=>{if(event.target!==event.currentTarget)return;if(event.key==='Home'){event.preventDefault();event.currentTarget.scrollTop=0;}if(event.key==='End'){event.preventDefault();event.currentTarget.scrollTop=event.currentTarget.scrollHeight;}}}>
 
-        {filteredImages.length === 0 ? (
-
+        {filteredImages.length === 0 && (loading || viewLoading) && !searchQuery ? (
+          <div className="library-skeleton" aria-busy="true" aria-label="Loading images">{Array.from({length:12},(_,i)=><span key={i} className="skeleton-tile"/>)}</div>
+        ) : filteredImages.length === 0 ? (
           <div className="library-empty">
 
             <FileImage size={42} style={{ opacity: 0.4 }} />
@@ -5515,6 +5516,10 @@ function App() {
   useEffect(() => { if (agentInfo && agentInfo.available !== true) setAgentMode(false); }, [agentInfo]);
 
   const [chats, setChats] = useState([]);
+  // PARITY D2/D3: skeleton until the first list arrives; rows new since then slide in; a deleted row collapses first.
+  const [chatsLoaded, setChatsLoaded] = useState(false);
+  const [removingChatId, setRemovingChatId] = useState("");
+  const seenChatIds = useRef(null);
 
   const [chatId, setChatId] = useState("");
   const navigationEpoch=useRef(0);
@@ -6161,8 +6166,14 @@ function App() {
     const raw = await call(bridge, "getChats");
 
     if (raw) setChats(parse(raw, []));
-
+    setChatsLoaded(true);
   };
+  useEffect(() => {
+    if (!chatsLoaded) return;
+    if (!seenChatIds.current) { seenChatIds.current = new Set(chats.map(c => c.id)); return; }
+    const frame = requestAnimationFrame(() => { for (const c of chats) seenChatIds.current.add(c.id); });
+    return () => cancelAnimationFrame(frame);
+  }, [chats, chatsLoaded]);
 
   const refreshModelHealth = async () => {
 
@@ -6628,7 +6639,7 @@ function App() {
     return (
       <div
         key={chat.id}
-        className={"history-row " + (chat.id === chatId ? "active " : "") + (selectingChats ? "selection-active " : "") + (isSelected ? "row-selected" : "")}
+        className={"history-row " + (seenChatIds.current && !seenChatIds.current.has(chat.id) ? "is-new " : "") + (removingChatId === chat.id ? "is-removing " : "") + (chat.id === chatId ? "active " : "") + (selectingChats ? "selection-active " : "") + (isSelected ? "row-selected" : "")}
         onClick={selectingChats ? () => setSelectedChatIds(ids => ids.includes(chat.id) ? ids.filter(id => id !== chat.id) : [...ids, chat.id]) : undefined}
       >
         {selectingChats ? (
@@ -6685,13 +6696,13 @@ function App() {
 
     if (busy || !window.confirm(`Delete “${chat.title || "New chat"}”? It will move to Recently deleted; attachments are preserved.`)) return;
 
+    if (!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) { setRemovingChatId(chat.id); await new Promise(r => setTimeout(r, 160)); }
     const raw = await call(bridge, "deleteChat", chat.id);
 
     const result = typeof raw === "string" ? parse(raw, {}) : raw;
 
-    if (!result?.ok) { setStatus(result?.error || "Could not delete this chat."); return; }
-
-    await syncChats();
+    if (!result?.ok) { setRemovingChatId(""); setStatus(result?.error || "Could not delete this chat."); return; }
+    await syncChats(); setRemovingChatId("");
     showToast("Moved to Recently deleted", { label: "Undo", run: async () => {
       const back = parse(await call(bridge, "manageChats", JSON.stringify([chat.id]), true), {});
       if (!back?.ok) setStatus(back?.error || "Could not restore this chat."); await syncChats();
@@ -7165,7 +7176,7 @@ function App() {
 
         {selectingChats && <ChatBulkBar count={selectedChatIds.length} total={visibleChats.length} busy={busy} trashMode={trashMode} onSelectAll={() => setSelectedChatIds(visibleChats.map(c => c.id))} onClear={() => setSelectedChatIds([])} onDelete={manageSelected} onExport={exportSelected} onCancel={cancelSelection} />}
 
-        <VirtualChatList groups={groupedChats} chats={visibleChats} filter={query.trim()} renderRow={renderChatRow} empty={trashMode?"No deleted conversations.":"Your conversations will appear here."}/>
+        <VirtualChatList groups={groupedChats} chats={visibleChats} filter={query.trim()} renderRow={renderChatRow} empty={!chatsLoaded?<div className="list-skeleton" aria-busy="true" aria-label="Loading chats">{Array.from({length:8},(_,i)=><span key={i} className="skeleton-row"/>)}</div>:trashMode?"No deleted conversations.":"Your conversations will appear here."}/>
 
       </aside>
 
