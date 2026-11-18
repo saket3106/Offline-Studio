@@ -6168,12 +6168,7 @@ function App() {
     if (raw) setChats(parse(raw, []));
     setChatsLoaded(true);
   };
-  useEffect(() => {
-    if (!chatsLoaded) return;
-    if (!seenChatIds.current) { seenChatIds.current = new Set(chats.map(c => c.id)); return; }
-    const frame = requestAnimationFrame(() => { for (const c of chats) seenChatIds.current.add(c.id); });
-    return () => cancelAnimationFrame(frame);
-  }, [chats, chatsLoaded]);
+
 
   const refreshModelHealth = async () => {
 
@@ -6619,6 +6614,13 @@ function App() {
   // placeholder row landed mid-history (inside "Previous 30 Days") and only
   // duplicated the New chat button. The current draft remains listed.
   const navigationChats = useMemo(() => trashMode ? trashedChats : collapseDraftChats(chats, chatId).filter(chat => !chat.isDraftGroup), [chats, chatId, trashMode, trashedChats]);
+  // Rows count as seen once shown (drafts stay hidden until their first message), so a chat that appears grows in.
+  useEffect(() => {
+    if (!chatsLoaded || trashMode) return;
+    if (!seenChatIds.current) { seenChatIds.current = new Set(navigationChats.map(c => c.id)); return; }
+    const timer = setTimeout(() => { for (const c of navigationChats) seenChatIds.current.add(c.id); }, 400);
+    return () => clearTimeout(timer);
+  }, [navigationChats, chatsLoaded, trashMode]);
 
   const visibleChats = useMemo(() => navigationChats.filter((c) => !query.trim() || (c.title || "New chat").toLowerCase().includes(query.toLowerCase()) || searchIds?.includes(c.id)), [navigationChats, query, searchIds]);
 
