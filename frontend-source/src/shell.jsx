@@ -7,7 +7,7 @@ import { Popover } from "@base-ui/react/popover";
 import {
   BookOpen, Bot, Check, ChevronDown, ChevronRight, CircleUserRound, Cpu, FolderOpen, Globe, House, ImagePlus, Images,
   Info, Keyboard, Library, MessageCircleDashed, Moon, Paperclip, PanelLeftOpen, PowerOff, Search, Server,
-  Settings2, ShieldCheck, Sun, Volume2, WandSparkles, X, Activity, Gauge,
+  Settings2, ShieldCheck, Sun, Volume2, WandSparkles, X, Activity, Gauge, FileText,
 } from "lucide-react";
 import { measuredGiB } from "./presentation.js";
 import { formatModelName } from "./uiLogic.js";
@@ -130,7 +130,8 @@ export function StatusChip({ modelHealth = {}, busy, status, elapsedSeconds, mes
 
 export const QUICK_ACTIONS = [
   { id: "image", label: "Create an image", Icon: ImagePlus },
-  { id: "write", label: "Help me write", Icon: WandSparkles },
+  { id: "write", label: "Write or edit", Icon: WandSparkles },
+  { id: "file", label: "Analyze a file", Icon: FileText },
   { id: "web", label: "Look something up", Icon: Globe },
 ];
 
@@ -138,10 +139,28 @@ export function requestComposerTool(tool, text = "") {
   window.dispatchEvent(new CustomEvent("studio:composer-tool", { detail: { tool, text } }));
 }
 
+// E1: the clicked chip glides into the composer (a ghost copy; the real tool chip appears inside the composer).
+function flyChip(chip) {
+  try {
+    const target = document.querySelector(".composer-wrap > .composer-shell");
+    if (!chip || !target || matchMedia("(prefers-reduced-motion: reduce)").matches || !chip.animate) return;
+    const from = chip.getBoundingClientRect(), to = target.getBoundingClientRect();
+    const ghost = chip.cloneNode(true);
+    ghost.classList.add("home-quick-action-ghost"); ghost.setAttribute("aria-hidden", "true");
+    Object.assign(ghost.style, { position: "fixed", left: from.left + "px", top: from.top + "px", width: from.width + "px", margin: 0, pointerEvents: "none", zIndex: 60 });
+    document.body.appendChild(ghost);
+    const dx = to.left + 52 - from.left, dy = to.top + (to.height - from.height) / 2 - from.top;
+    const run = ghost.animate([{ transform: "translate(0,0) scale(1)", opacity: 1 }, { transform: `translate(${dx}px,${dy}px) scale(.86)`, opacity: 0 }],
+      { duration: 220, easing: "cubic-bezier(.2,.8,.2,1)" });
+    run.onfinish = run.oncancel = () => ghost.remove();
+    setTimeout(() => ghost.remove(), 320);  // background windows may never fire onfinish
+  } catch { /* decorative only */ }
+}
+
 export function QuickActions() {
   return <div className="home-quick-actions" role="group" aria-label="Quick actions">
     {QUICK_ACTIONS.map(({ id, label, Icon }) => <button key={id} type="button" className="home-quick-action"
-      onClick={() => requestComposerTool(id)}>
+      onClick={(event) => { flyChip(event.currentTarget); requestComposerTool(id); }}>
       <Icon size={16} strokeWidth={1.8} /><span>{label}</span></button>)}
   </div>;
 }
@@ -151,7 +170,7 @@ export function QuickActions() {
 export const COMPOSER_TOOLS = {
   web: { label: "Web search", Icon: Globe, placeholder: "Search the web…" },
   image: { label: "Create image", Icon: ImagePlus, placeholder: "Describe an image…" },
-  write: { label: "Help me write", Icon: WandSparkles, placeholder: "What should I write? Who is it for?" },
+  write: { label: "Write or edit", Icon: WandSparkles, placeholder: "What should I write or edit? Who is it for?" },
 };
 
 /** Text the backend routes on: the web prefix the chat route already honours, and an image request. */

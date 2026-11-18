@@ -53,7 +53,7 @@ import { settingsMatches, imageDisplayName } from "./presentation.js";
 import {groupVersionFamilies,libraryViewState} from "./libraryView.js";
 import {ImagesPage,ImageTemplateStrip,StyleChip,imageBriefOptions} from "./images.jsx";
 import {ErrorCard} from "./errorCard.jsx";
-import {WorkspaceMenu,PresentationContext,usePresentation,preferenceRequest,AppearancePreferences,ContextInspector,CommandPalette,ImageStudio,HeaderTelemetry,ToastHost,showToast,ShortcutsDialog,timeGreeting} from "./product.jsx";
+import {WorkspaceMenu,PresentationContext,usePresentation,preferenceRequest,AppearancePreferences,ContextInspector,CommandPalette,ImageStudio,HeaderTelemetry,ToastHost,showToast,ShortcutsDialog,timeGreeting,homeGreeting} from "./product.jsx";
 import { SpeechEndpoint, acceptsSession, voiceDeadline } from "./voiceCapture.js";
 import {VoiceBar,VoiceInputMeter} from "./VoiceSession.jsx";
 import {ArtifactPane,openArtifact,canPreview,toggleSidePanel} from "./ArtifactPane.jsx";
@@ -66,6 +66,11 @@ import {ChatBulkBar,ChatRenameInput} from "./sidebarControls.jsx";
 import {Rail,ProfileMenu,StatusChip,QuickActions,ToolChip,COMPOSER_TOOLS,applyComposerTool,PlusMenuList,PLUS_ICONS,EffortMenu,ProjectsSection,HoverTooltips,useFeedback,initFeedback,writeFeedback,MessageCircleDashed} from "./shell.jsx";
 import {ThumbsUp,ThumbsDown} from "lucide-react";
 import "./parity.css";
+import "./home.css";
+
+// E1: the first home of a session shows the time-of-day greeting; each later new chat rotates to the next variant.
+const greetingTurns = { chat: undefined, n: -1 };
+function greetingTurnFor(chatId) { if (greetingTurns.chat !== chatId) { greetingTurns.chat = chatId; greetingTurns.n += 1; } return greetingTurns.n; }
 
 const PRODUCT_NAME = "Offline Studio";
 // PARITY D3: scroll position per chat for this session (absent = follow the newest message).
@@ -527,7 +532,7 @@ function ModelSelector({ modelHealth, currentChat, bridge, busy = false, onRefre
 
     <button type="button" className="model-chip" title={`Active: ${currentDisplay} (Loaded: ${loadedModelName})`} aria-label={`Current model: ${currentDisplay}`} aria-haspopup="dialog" aria-expanded={open} onClick={() => { const next = !open; setOpen(next); if (next) { fetchModels(); onRefresh?.(); } }}>
 
-      <span className={`model-indicator state-${health.tone}`} />
+
 
       <span>{currentDisplay}</span>{(()=>{const q=formatModelName(activeModel?.path||chatModel||modelHealth.modelPath||modelHealth.modelName||"").quant;return q?<span className="model-quant" title={`Quantization ${q}`}>{q}</span>:null})()}<ChevronDown size={13} />
 
@@ -4320,6 +4325,7 @@ function Composer({ autoRead = false, onAutoReadChange, bridge, chatId, busy, on
   useEffect(() => {
     const onTool = (event) => {
       const { tool: next = null, text: prefill = "" } = event.detail || {};
+      if (next === "file") { chooseFile("all"); return; }
       if (next && !COMPOSER_TOOLS[next]) return;
       setTool(next);
       if (next === "image") setStripHidden(false);
@@ -4615,7 +4621,7 @@ function Composer({ autoRead = false, onAutoReadChange, bridge, chatId, busy, on
 
       {(attachment.length > 0 || uploads.length > 0) && <div className="attachment-strip">{attachment.map((file) => <FilePill key={file.path} file={file} onRemove={() => setAttachment((files) => files.filter((old) => old.path !== file.path))} />)}{uploads.map((file) => <FilePill key={file.id} file={file} onRemove={() => { cancelledUploads.current.add(file.id); setUploads(items => items.filter(item => item.id !== file.id)); }} />)}</div>}
 
-      <textarea ref={input} value={text} onChange={(e) => { clearVoiceError?.(); if (!voiceActive) voiceRange.current = null; setTranscriptOptions([]); draftDirty.current=true;setText(e.target.value); }} onPaste={handlePaste} onKeyDown={(e) => { if (e.key === "Escape" && tool === "image" && showImageStrip && !stripHidden) { e.preventDefault(); setStripHidden(true); return; } if (e.key === "Backspace" && tool && !text && !e.ctrlKey) { e.preventDefault(); setTool(null); return; } if (e.key === "ArrowUp" && !text && !attachment.length && !uploads.length && !e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey && !e.nativeEvent.isComposing && onEditLast?.()) { e.preventDefault(); return; } const action = composerKeyAction(e); if (action === "send") { e.preventDefault(); if (!busy) send(); } else if (action === "indent") { e.preventDefault(); const textarea = input.current; if (textarea) { const start = textarea.selectionStart ?? 0; const end = textarea.selectionEnd ?? 0; const nextVal = text.substring(0, start) + "    " + text.substring(end); setText(nextVal); requestAnimationFrame(() => { textarea.selectionStart = textarea.selectionEnd = start + 4; }); } } }} placeholder={(tool === "image" && imageStyle ? "Subject…" : "") || COMPOSER_TOOLS[tool]?.placeholder || (attachment.length ? "Tell Offline Studio what to do with this file…" : "Message Offline Studio…")} rows={1} aria-label="Message input" aria-describedby="composer-shortcuts" />
+      <textarea ref={input} value={text} onChange={(e) => { clearVoiceError?.(); if (!voiceActive) voiceRange.current = null; setTranscriptOptions([]); draftDirty.current=true;setText(e.target.value); }} onPaste={handlePaste} onKeyDown={(e) => { if (e.key === "Escape" && tool === "image" && showImageStrip && !stripHidden) { e.preventDefault(); setStripHidden(true); return; } if (e.key === "Backspace" && tool && !text && !e.ctrlKey) { e.preventDefault(); setTool(null); return; } if (e.key === "ArrowUp" && !text && !attachment.length && !uploads.length && !e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey && !e.nativeEvent.isComposing && onEditLast?.()) { e.preventDefault(); return; } const action = composerKeyAction(e); if (action === "send") { e.preventDefault(); if (!busy) send(); } else if (action === "indent") { e.preventDefault(); const textarea = input.current; if (textarea) { const start = textarea.selectionStart ?? 0; const end = textarea.selectionEnd ?? 0; const nextVal = text.substring(0, start) + "    " + text.substring(end); setText(nextVal); requestAnimationFrame(() => { textarea.selectionStart = textarea.selectionEnd = start + 4; }); } } }} placeholder={(tool === "image" && imageStyle ? "Subject…" : "") || COMPOSER_TOOLS[tool]?.placeholder || (attachment.length ? "Tell Offline Studio what to do with this file…" : "Ask anything")} rows={1} aria-label="Message input" aria-describedby="composer-shortcuts" />
 
       <div className="composer-toolbar">
 
@@ -5645,6 +5651,7 @@ function App() {
   const [settingsSection, setSettingsSection] = useState("Chat");
 
   const [theme, setTheme] = useState(readTheme);
+  const [userName, setUserName] = useState("");
 
   const [sidebarOpen, setSidebarOpen] = useUIState("sidebarOpen",innerWidth>=1100);
   const [aboutOpen,setAboutOpen]=useState(false);
@@ -6314,7 +6321,7 @@ function App() {
 
     // The image list (hundreds of KB) loads when Library or Image Studio opens, not on every start.
 
-    call(bridge, "getSettings").then((raw) => { const cfg = parse(raw, {}) || {}; if (cfg.theme === "dark" || cfg.theme === "light") { setTheme(cfg.theme); writeTheme(cfg.theme); } });
+    call(bridge, "getSettings").then((raw) => { const cfg = parse(raw, {}) || {}; setUserName(String(cfg.ui_user_name || "")); if (cfg.theme === "dark" || cfg.theme === "light") { setTheme(cfg.theme); writeTheme(cfg.theme); } });
 
     call(bridge, "currentChat").then((id) => { if (id) loadChat(id); });
 
@@ -6410,6 +6417,7 @@ function App() {
       if(event.type==='reminderDismissed'){setLocalReminders(v=>v.filter(r=>r.id!==event.id));return;}
 
       if (event.type === "modelHealth") setModelHealth(event.status || {});
+      if (event.type === "appearancePreferences" && event.preferences) setUserName(String(event.preferences.ui_user_name || ""));
 
       if (event.type === "busy") {
 
@@ -7398,14 +7406,15 @@ function App() {
         <div className="chat-composer-slot">
           {!messages.length && (
             <>
-              <h1 className="chat-greeting">{temporary?"Temporary chat":timeGreeting()}</h1>
-              <p className="chat-editorial-subtitle">{temporary?"Not saved to history or memory. Deleted when you leave it.":"Your ideas, your models. Everything stays on this computer."}</p>
+              <h1 className="chat-greeting">{temporary?"Temporary chat":homeGreeting(userName,new Date(),greetingTurnFor(chatId))}</h1>
+              {temporary&&<p className="chat-editorial-subtitle">Not saved to history or memory. Deleted when you leave it.</p>}
             </>
           )}
           {!messages.length&&(modelHealth.modelSelectionState==="missing-model"||modelHealth.loadState==="missing-model")&&<p className="chat-model-hint">Choose a compatible local model to begin. <button onClick={()=>openSettings("Model Manager")}>Choose model</button></p>}
           <Composer key={chatId||"new"} {...composerProps}/>
           {!messages.length && !voiceMode && <QuickActions/>}
         </div>
+        {!messages.length && !temporary && !voiceMode && <p className="home-footer">Everything stays on this computer.</p>}
       </section>}</ViewBoundary>
 
     </main>

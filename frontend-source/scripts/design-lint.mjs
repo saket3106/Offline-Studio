@@ -7,7 +7,7 @@ import path from "node:path";
 
 const SRC = path.resolve(import.meta.dirname, "../src");
 const files = readdirSync(SRC).filter((f) => /\.(css|jsx|js)$/.test(f) && !/\.(test|vitest)\.|generated|mockAdapter|qa/.test(f));
-const RADIUS = new Set([0, 1, 2, 3, 4, 6, 8, 12, 14, 20, 999]);
+const RADIUS = new Set([0, 1, 2, 3, 4, 6, 8, 12, 14, 20, 28, 999]); // 28: the E1 composer (marathon 2026-11-18)
 const HEIGHT = new Set([28, 32, 36, 44]);
 const out = { radius: [], height: [], weight: [], ellipsis: [], exclamation: [] };
 const at = (file, src, idx) => `${file}:${src.slice(0, idx).split("\n").length}`;

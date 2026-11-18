@@ -29,18 +29,18 @@ describe('rail',()=>{
 
 describe('composer chips',()=>{
   it('Help me write is a removable chip that sends a writing request',()=>{
-    expect(COMPOSER_TOOLS.write.label).toBe('Help me write');
+    expect(COMPOSER_TOOLS.write.label).toBe('Write or edit');
     expect(applyComposerTool('write','a note to my landlord')).toBe('Help me write: a note to my landlord');
     expect(applyComposerTool('write','Help me write: already tagged')).toBe('Help me write: already tagged');
     let removed=false;
     render(<ToolChip tool="write" onRemove={()=>{removed=true;}}/>);
-    fireEvent.click(screen.getByRole('button',{name:'Remove Help me write'}));
+    fireEvent.click(screen.getByRole('button',{name:'Remove Write or edit'}));
     expect(removed).toBe(true);
   });
   it('home quick actions request their tool instead of inserting text',()=>{
     const seen=[];const on=e=>seen.push(e.detail);window.addEventListener('studio:composer-tool',on);
     render(<QuickActions/>);
-    fireEvent.click(screen.getByRole('button',{name:/Help me write/}));
+    fireEvent.click(screen.getByRole('button',{name:/Write or edit/}));
     fireEvent.click(screen.getByRole('button',{name:/Create an image/}));
     window.removeEventListener('studio:composer-tool',on);
     expect(seen).toEqual([{tool:'write',text:''},{tool:'image',text:''}]);

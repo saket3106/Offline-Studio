@@ -70,7 +70,8 @@ export const PRESENTATION_DEFAULTS = {
   ui_motion: 'system',
   ui_message_details: 'minimal',
   ui_code_wrap: false,
-  ui_reasoning_summary: 'collapsed'
+  ui_reasoning_summary: 'collapsed',
+  ui_user_name: ''
 };
 
 export function applyPresentationToDOM(preferences = PRESENTATION_DEFAULTS) {
@@ -140,6 +141,9 @@ function PrefSegment({ label, value, options, onChange }) {
   return <div className="pref-segment" role="radiogroup" aria-label={label}>
     {options.map(([v, text]) => <button key={v} type="button" role="radio" aria-checked={value === v} className={value === v ? 'is-active' : ''} onClick={() => onChange(v)}>{text}</button>)}
   </div>;
+}
+function PrefInput({ label, value, placeholder, maxLength = 40, onChange }) {
+  return <input className="pref-input" type="text" aria-label={label} value={value || ''} placeholder={placeholder} maxLength={maxLength} onChange={e => onChange(e.target.value)} />;
 }
 function PrefSwitch({ label, checked, onChange }) {
   return <button type="button" role="switch" aria-label={label} aria-checked={!!checked} className={`pref-switch${checked ? ' is-on' : ''}`} onClick={() => onChange(!checked)}><span /></button>;
@@ -226,6 +230,9 @@ export function AppearancePreferences({ bridge, onSaved, themeControl = null }) 
         </PrefRow>
 
         <h3 className="pref-group">Chat</h3>
+        <PrefRow label="Your name" hint="Used in the greeting on a new chat.">
+          <PrefInput label="Your name" value={draft.ui_user_name} placeholder="Optional" onChange={v => update('ui_user_name', v)} />
+        </PrefRow>
         <PrefRow label="Text size" hint="Messages and answers.">
           <PrefSlider label="Text size" value={draft.ui_chat_font_size} min={13} max={20} step={1} unit=" px" onChange={v => update('ui_chat_font_size', v)} />
         </PrefRow>
@@ -252,6 +259,20 @@ export function AppearancePreferences({ bridge, onSaved, themeControl = null }) 
       {error && <p role="alert" className="settings-feedback is-error">{error}</p>}
     </section>
   );
+}
+
+// E1: the home greeting. The time-of-day line first, then rotating variants on later new chats; the name is
+// what the user typed in Settings ▸ Appearance (never guessed from the Windows account).
+export function homeGreeting(name = "", date = new Date(), turn = 0) {
+  const who = String(name || "").trim();
+  const base = timeGreeting(date);
+  const night = base === "Hello, night owl";
+  const variants = [
+    night ? (who ? `Up late, ${who}?` : "Hello, night owl.") : `${base}${who ? `, ${who}` : ""}.`,
+    who ? `What’s on your mind, ${who}?` : "What’s on your mind?",
+    who ? `Where should we start, ${who}?` : "Where should we start?",
+  ];
+  return variants[Math.abs(Number(turn) || 0) % variants.length];
 }
 
 // Home greeting by local time of day.
