@@ -23,6 +23,8 @@ from workspace_services import library_integrity  # noqa: E402  (the same check 
 
 def check(db_path):
     db_path = Path(db_path)
+    if not db_path.is_file():
+        raise SystemExit(f'No database at {db_path}; pass --db.')
     con = sqlite3.connect(f'file:{db_path.as_posix()}?mode=ro', uri=True)
     try:
         report = library_integrity(con, db_path.parent)
@@ -38,7 +40,9 @@ def main(argv=None):
     args = ap.parse_args(argv)
     if args.db is None:
         from app import DB_PATH  # noqa: E402  (imports the app's path resolution only)
-        args.db = DB_PATH
+        # Run from Source, the app resolves its data folder next to Source; the installed app keeps it in ../UserData.
+        shared = Path(__file__).resolve().parents[3] / 'UserData' / 'offline_gpt.sqlite3'
+        args.db = DB_PATH if Path(DB_PATH).is_file() else shared
     r = check(args.db)
     if args.json:
         print(json.dumps(r, indent=1))
