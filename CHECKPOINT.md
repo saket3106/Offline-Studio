@@ -9,6 +9,21 @@ time; chat must resolve follow-ups and give very detailed, accurate, cited answe
 (unit + real app), install in place, final report. Older STATE history (15t..15aa): git log, DECISIONS.md,
 Documentation/OfflineStudioAudit/FINAL_STATUS_REPORT_2026-11-15.md.
 
+## STATE 2026-11-18 late night (D2 skeletons + D3 sidebar rows shipped on w; D5 next)
+Installed: Route-20261118w. Chain ...u>v>w. Rollback: install --name Route-20261118v.
+Next build: prepare --prior Route-20261118w --name Route-20261118x.
+Commits: 2b25804 chat-list skeleton (chatsLoaded) + library skeleton (loading||viewLoading), new row grows in
+(.history-row.is-new, parity-row-in), deleted row collapses 160 ms before deleteChat (removingChatId); 36a262f new rows
+detected against navigationChats (drafts hidden until first message). Vitest 100.
+VERIFIED-REAL on w (scratchpad d3rows.js, d3rows4.js): real send from an empty chat -> active row is-new with
+parity-row-in; delete -> is-removing + parity-row-out, row gone, toast Undo restores it. Skeleton not observed live
+(list loads before CDP attaches) -> UNIT-TESTED.
+INCIDENT (fixed): probe d3rows3 clicked the first sidebar row thinking it was New chat and sent one QA message into
+the owner's most recent chat (ea295889…). With the app closed I backed up the DB to
+UserData/offline_gpt.pre-qa-turn-cleanup-20261118.sqlite3, deleted exactly that user message (exact QA string) and its
+reply (ids 3679, 3680), reset chats.updated to the previous message; history_entries had no rows for them, chat marked
+dirty by trigger. Rule: a probe that sends must first assert .chat-workspace.is-empty, no .message-row and no active row.
+
 ## STATE 2026-11-18 night (D3 motion shipped on u; D5 next)
 Installed: Route-20261118u. Chain ...q>r>s>t>u. Rollback: install --name Route-20261118t (s = D1 only).
 Next build: prepare --prior Route-20261118u --name Route-20261118v.
@@ -117,9 +132,9 @@ OPEN (not fixed): local model facts can be wrong without web (Fairphone 5 year);
 react-hooks rule missing in assistantCards.jsx (config, pre-existing); Projects and Knowledge layouts unchanged (reviewed, consistent).
 
 ## NEXT STEP (exact, executable)
-D5 phase 4 (Images) against docs/parity/PARITY_DIFF.md once Saket has run inventory/CAPTURE_CHECKLIST.md; without the
-reference capture, start D2 list skeletons (history, library grid) and the sidebar row animation with a non-virtual
-first page. Build v with prepare --prior Route-20261118u.
+D5 phase 4 (Images) against docs/parity/PARITY_DIFF.md once Saket has run inventory/CAPTURE_CHECKLIST.md. Without the
+capture: D2 empty states (icon, title, hint, one action) for chat history and Library, then build x
+(prepare --prior Route-20261118w).
 
 ## TOOLS / HOW
 PY=C:/Users/mesak/Documents/OfflineGPT/Recovery/Engineering/reports/production-repair-20261021/sdk-build-input-env/Scripts/python.exe
