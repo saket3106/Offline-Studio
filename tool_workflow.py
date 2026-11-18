@@ -69,8 +69,10 @@ class ToolWorkflowBudget:
         self.max_rounds = 4
         self.max_seconds = 180
         self.final_reserve_seconds = 45
-        self.final_reserve_tokens = max(1024, min(1600, int(output_tokens)))
-        self.max_output_tokens = max(2400, min(8000, int(output_tokens) * 4))
+        # A3: the answer always keeps at least 2k tokens, whatever thinking and tool rounds used.
+        self.final_reserve_tokens = max(2048, min(3072, int(output_tokens)))
+        self.max_output_tokens = max(4800, min(10000, int(output_tokens) * 4))
+        self.answer_reserve_granted = False
         self.rounds = 0
         self.calls = 0
         self.generated_tokens = 0
@@ -103,6 +105,16 @@ class ToolWorkflowBudget:
         if self.tokens_left <= self.final_reserve_tokens:
             return 'tokens_reserved_for_answer'
         return ''
+
+    def grant_answer_reserve(self):
+        """A3: once per request, when the budget is spent with nothing visible yet, add a guaranteed answer reserve and
+        move to the final answer (no tools, no thinking) instead of failing the turn."""
+        if self.answer_reserve_granted:
+            return False
+        self.answer_reserve_granted = True
+        self.max_output_tokens = self.generated_tokens + self.final_reserve_tokens
+        self.finalize('tokens_reserved_for_answer')
+        return True
 
     def finalize(self, reason):
         if not self.final_reason:

@@ -297,6 +297,9 @@ def _extract_quoted_or_listed(
 
 
 
+AGENT_REQUEST = re.compile(r"\b(?:use|using|with|via|through)\s+(?:the\s+|your\s+|any\s+|some\s+|all\s+)?(?:local\s+)?(?:tools?|agent)\b|\b(?:agent|agentic)\s+mode\b|\bas\s+an?\s+agent\b|\bagentic(?:ally)?\b|\bautonomous(?:ly)?\b|\bsolve\s+with\s+tools?\b|\bmulti[- ]step\s+(?:task|job|workflow)\b", re.I)
+
+
 def route_request(text: str, has_document: bool = False, rag_context: str = "") -> dict[str, Any]:
     """Classify the user request, select generation profile, detect tools and constraints."""
     original = str(text or "")
@@ -317,7 +320,9 @@ def route_request(text: str, has_document: bool = False, rag_context: str = "") 
     wants_system_info = not classification_only and bool(re.search(r"\b(?:system info|specs?|ram status|how much (?:free\s+)?(?:ram|vram|memory)|v?ram (?:is )?(?:free|left|available|usage)|vram|gpu (?:memory|usage|status|load)|hardware specs?|pc specs?)\b", low))
     # "What are your capabilities?" is conversation; it injected every tool schema (2,145-token
     # prompt, 2.4 s before the first spoken word in Live Voice).
-    wants_agent = not classification_only and bool(re.search(r"\b(?:agent|agentic|autonomous|multi[- ]step|tools?|solve\s+with\s+tools?)\b", low))
+    # A1: only an explicit request to use tools or the agent; "what tools does a carpenter use", "what is an AI agent"
+    # and "explain step by step" are questions for direct chat.
+    wants_agent = not classification_only and bool(re.search(AGENT_REQUEST, low))
     wants_code = bool(re.search(r"\b(?:python|javascript|typescript|c\+\+|java|rust|golang|code|function|class|method|script|debug|traceback|exception|bug|syntaxerror|runtimeerror|compile)\b|\bin go\b", low))
     # Measured 2026-11-14: "plan my day: ... study Python for an hour" was answered with a Python script.
     # A language named as a subject to study, with no code request, is not a coding task.
@@ -653,7 +658,7 @@ def get_relevant_tools(analysis: dict[str, Any] | None = None, prompt_text: str 
         return []
 
     # Check for general agentic or multi-tool directive
-    if analysis.get("wants_agent") or bool(re.search(r"\b(?:agent|agentic|autonomous|step[- ]by[- ]step|tools?)\b", p_low)):
+    if analysis.get("wants_agent") or bool(re.search(AGENT_REQUEST, p_low)):
         all_tools = ["calculator", "datetime", "file_search", "python_runner", "system_info"]
         print(f"[ROUTER] Agentic mode detected -> Target: {route_target} | Tools: {all_tools}")
         return all_tools
@@ -1245,3 +1250,46 @@ def title_untitled_chats(con):
             changed += con.execute("UPDATE chats SET title=? WHERE id=? AND title='New chat'", (request_title(first), cid)).rowcount
     if changed: con.commit()
     return changed
+
+
+# A1: one routing decision per message, with the reason, for Response details and the router test set.
+# chat: answered directly by the model (no tool schemas, no tools loop). tools: a capability is needed (web, the PC,
+# calculator, clock, system info). agent: a multi-step job on files, folders or code. image: make or change a picture.
+def route_decision(text: str, has_files: bool = False, attached_image: bool = False, recent_image: bool = False,
+                   web_mode: str = "auto") -> dict[str, Any]:
+    value = str(text or "").strip()
+    image = image_turn_intent(value, attached_image, recent_image)
+    if image not in ("none", "chat", "unsure", "describe"):
+        return {"route": "image", "reason": f"image request ({image})", "tools": []}
+    agent = agent_route(value, has_files)
+    if agent == "agent":
+        return {"route": "agent", "reason": "a job on files, folders or code", "tools": []}
+    try:
+        from pc_control import quick_command
+        pc = quick_command(value)
+    except Exception:
+        pc = None
+    if pc:
+        names = sorted({str(c.get("tool") or c.get("action") or "pc") for c in pc if isinstance(c, dict)})
+        return {"route": "tools", "reason": "PC action: " + (", ".join(names) or "pc"), "tools": ["pc"]}
+    try:
+        from intelligence_engine import needs_web
+        web = needs_web(value, web_mode)
+    except Exception:
+        web = False
+    if web:
+        return {"route": "tools", "reason": "needs the web (live data or a search was asked for)", "tools": ["web"]}
+    try:
+        from assistant_actions import action_candidate
+        launch = action_candidate(value)
+    except Exception:
+        launch = False
+    if launch:
+        return {"route": "tools", "reason": "PC action (open or play; the model confirms the target)", "tools": ["pc"]}
+    analysis = route_request(value, has_document=has_files)
+    tools = get_relevant_tools(analysis, value) or []
+    if tools:
+        return {"route": "tools", "reason": "needs " + ", ".join(tools), "tools": tools}
+    if agent == "maybe":
+        return {"route": "chat", "reason": "question about files; the model confirms", "tools": []}
+    return {"route": "chat", "reason": "knowledge, writing or explanation: answered directly", "tools": []}

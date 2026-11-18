@@ -7516,7 +7516,7 @@ class ChatWorker(CancelableWorker):
 
 
 
-                    if workflow.tokens_left<128:
+                    if workflow.tokens_left<128 and not (not retained_visible and workflow.grant_answer_reserve()):
                         if retained_visible:
                             self.analysis['response_incomplete']=True
                             return retained_visible,retained_visible
@@ -9934,6 +9934,9 @@ class ChatWorker(CancelableWorker):
 
 
                 'reasoning_effort':self.analysis.get('reasoning_effort'),
+                'route_decision':self.analysis.get('route_decision'),
+                'effort_label':self.analysis.get('effort_label'),
+                'reasoning_capped':any(d.get('reasoning_capped') for d in generation_diagnostics),
 
 
 
@@ -16646,6 +16649,12 @@ class App(QMainWindow):
         if profile['mode']=='deep' and configured_effort=='auto' and research and research.get('chatId')==getattr(self,'current','') and research.get('context') and research.get('sources'):
             profile={'mode':'standard','effort':'medium'}
         analysis['reasoning_mode']=profile['mode'];analysis['reasoning_effort']=profile['effort']
+        # A1/A2: the routing decision and the effort choice, with reasons, for Response details.
+        try:
+            from router import route_decision
+            analysis['route_decision']=route_decision(text,has_files=bool(analysis.get('has_document')))
+        except Exception as exc:analysis['route_decision']={'route':'chat','reason':'router error: '+type(exc).__name__,'tools':[]}
+        analysis['effort_label']=('Auto → ' if effort_level=='auto' else '')+{'off':'Off','quick':'Low','standard':'Medium','deep':'High'}.get(profile['mode'],str(profile['mode']).title())
 
 
 

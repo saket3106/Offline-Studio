@@ -163,7 +163,17 @@ class ToolWorkflowTests(unittest.TestCase):
         self.assertEqual(budget.seconds_left,44)
         budget.finalize(budget.stop_reason());budget.calls=2;budget.rounds=2
         budget.record_generation({'generated_token_count':2600})
-        self.assertEqual(budget.tokens_left,600);self.assertEqual(budget.calls,2)
+        self.assertEqual(budget.tokens_left,2200);self.assertEqual(budget.calls,2)
+
+    def test_a3_answer_reserve_is_granted_once_when_the_budget_is_spent(self):
+        budget=ToolWorkflowBudget(1200)
+        self.assertGreaterEqual(budget.final_reserve_tokens,2048)
+        budget.record_generation({'generated_token_count':budget.max_output_tokens})
+        self.assertEqual(budget.tokens_left,0)
+        self.assertTrue(budget.grant_answer_reserve())
+        self.assertGreaterEqual(budget.tokens_left,2048)
+        self.assertEqual(budget.stop_reason(),'tokens_reserved_for_answer')
+        self.assertFalse(budget.grant_answer_reserve())
 
     def test_exact_document_searches_not_conflated(self):
         self.assertNotEqual(equivalent_key('document_search',{'query':'Test A','exact':True}),equivalent_key('document_search',{'query':'test a','exact':True}))

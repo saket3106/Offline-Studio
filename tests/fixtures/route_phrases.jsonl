@@ -1,0 +1,80 @@
+{"text": "explain me about LLM and SLM in short in table format", "route": "chat"}
+{"text": "explain about llm model in briefly detailed way", "route": "chat"}
+{"text": "what is photosynthesis", "route": "chat"}
+{"text": "define entropy in simple words", "route": "chat"}
+{"text": "summarize the french revolution in 5 bullets", "route": "chat"}
+{"text": "explain how TCP congestion control works step by step", "route": "chat"}
+{"text": "why is the sky blue", "route": "chat"}
+{"text": "compare SQL and NoSQL databases in a table", "route": "chat"}
+{"text": "write a short poem about the monsoon", "route": "chat"}
+{"text": "write a cover letter for a junior data analyst role", "route": "chat"}
+{"text": "what tools does a carpenter use", "route": "chat"}
+{"text": "what is an AI agent", "route": "chat"}
+{"text": "explain the difference between RAM and ROM", "route": "chat"}
+{"text": "give me 5 tips for better sleep", "route": "chat"}
+{"text": "how does a transformer neural network work", "route": "chat"}
+{"text": "translate good morning into Hindi", "route": "chat"}
+{"text": "tell me a joke about programmers", "route": "chat"}
+{"text": "what are the main causes of inflation", "route": "chat"}
+{"text": "explain recursion like I am ten", "route": "chat"}
+{"text": "write an email asking my manager for a day off", "route": "chat"}
+{"text": "list the planets in order from the sun", "route": "chat"}
+{"text": "what is the capital of Australia", "route": "chat"}
+{"text": "rewrite this sentence to sound more formal: we gotta finish this soon", "route": "chat"}
+{"text": "explain quantum entanglement in detail", "route": "chat"}
+{"text": "pros and cons of electric cars", "route": "chat"}
+{"text": "what is the difference between a virus and bacteria", "route": "chat"}
+{"text": "how do I make masala chai", "route": "chat"}
+{"text": "explain the water cycle with a table of stages", "route": "chat"}
+{"text": "write a python function to reverse a string", "route": "chat"}
+{"text": "what does HTTP 404 mean", "route": "chat"}
+{"text": "give me a study plan for learning statistics in 4 weeks", "route": "chat"}
+{"text": "what is the meaning of the word serendipity", "route": "chat"}
+{"text": "explain LLM vs SLM in short", "route": "chat"}
+{"text": "how does compound interest work", "route": "chat"}
+{"text": "describe the plot of Romeo and Juliet briefly", "route": "chat"}
+{"text": "what is machine learning", "route": "chat"}
+{"text": "suggest names for a bakery", "route": "chat"}
+{"text": "what is the best way to learn guitar", "route": "chat"}
+{"text": "explain big O notation with examples", "route": "chat"}
+{"text": "make a table of the first 10 elements and their symbols", "route": "chat"}
+{"text": "what tools do I need to start woodworking", "route": "chat"}
+{"text": "explain how an agent based model works in economics", "route": "chat"}
+{"text": "hi", "route": "chat"}
+{"text": "thanks, that helped", "route": "chat"}
+{"text": "what is 2+2", "route": "tools"}
+{"text": "calculate 18% of 4500", "route": "tools"}
+{"text": "what time is it now", "route": "tools"}
+{"text": "what's today's date", "route": "tools"}
+{"text": "how much RAM does my PC have", "route": "tools"}
+{"text": "what's the weather in Pune today", "route": "tools"}
+{"text": "search the web for the latest Windows 11 update", "route": "tools"}
+{"text": "latest news about the Indian stock market", "route": "tools"}
+{"text": "usd to inr exchange rate today", "route": "tools"}
+{"text": "open notepad", "route": "tools"}
+{"text": "turn the volume down", "route": "tools"}
+{"text": "take a screenshot", "route": "tools"}
+{"text": "set a timer for 10 minutes", "route": "tools"}
+{"text": "open my downloads folder", "route": "tools"}
+{"text": "when is Diwali this year", "route": "tools"}
+{"text": "google the price of an RTX 4070", "route": "tools"}
+{"text": "summarize https://example.com/article", "route": "tools"}
+{"text": "use tools to check my system info", "route": "tools"}
+{"text": "generate 4k image of detailed forest", "route": "image"}
+{"text": "draw a cat wearing a space helmet", "route": "image"}
+{"text": "create a poster for a jazz night", "route": "image"}
+{"text": "make a picture of a red fox in the snow", "route": "image"}
+{"text": "generate an image of a sunset over the sea", "route": "image"}
+{"text": "paint a watercolour of a lighthouse", "route": "image"}
+{"text": "create a logo for my coffee shop", "route": "image"}
+{"text": "generate a wallpaper of mountains at night", "route": "image"}
+{"text": "imagine a futuristic city skyline", "route": "image"}
+{"text": "organize the files in my project folder", "route": "agent"}
+{"text": "rename all the jpg files in this folder by date", "route": "agent"}
+{"text": "run the tests in this repo and fix any failures", "route": "agent"}
+{"text": "create a README for this project", "route": "agent"}
+{"text": "refactor app.py to split the database code into its own module", "route": "agent"}
+{"text": "find all TODO comments in my codebase", "route": "agent"}
+{"text": "run npm test", "route": "agent"}
+{"text": "describe what is in the image assets/logo.jpg", "route": "agent"}
+{"text": "which files in this folder are Python files?", "route": "agent"}

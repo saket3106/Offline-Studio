@@ -158,6 +158,44 @@ class ModelBehavior:
                 'reasoning_budget_tokens':min(output//3,{'low':0,'medium':256,'high':512}.get(effort,128))}
 
 
+# A3: hidden thinking is capped per effort level and the answer gets its own reserve. Measured on Qwen3-8B Q4_K_M
+# (RTX 4060, ~38 tok/s): uncapped High thinking ran 2400-2700 tokens (62-68 s) and then had no room left for the
+# answer in a 4k context. 1280 thinking tokens is ~34 s and still reaches a good plan for hard questions.
+REASONING_CAPS={'off':0,'low':256,'medium':768,'high':1280}
+ANSWER_RESERVE_MIN=2048
+
+
+def reasoning_cap(effort,max_tokens):
+    """Thinking tokens allowed before the answer is forced. None when the effort level does not think."""
+    base=REASONING_CAPS.get(str(effort or '').lower())
+    if not base:return None
+    try:limit=int(max_tokens)
+    except (TypeError,ValueError):limit=base+64
+    return max(128,min(base,limit-64))
+
+
+def answer_reserve(max_tokens):
+    """Answer tokens guaranteed after thinking stops: at least 2k, scaled up for long requests."""
+    try:limit=int(max_tokens)
+    except (TypeError,ValueError):limit=0
+    return max(ANSWER_RESERVE_MIN,min(3072,limit))
+
+
+def capped_answer_messages(messages,notes):
+    """The same request plus the thinking so far as private notes, asking for the final answer only."""
+    notes=' '.join(str(notes or '').split())
+    if len(notes)>3200:notes=notes[:1200]+' … '+notes[-2000:]
+    tail=('\n\n[Private working notes from your thinking so far; do not repeat or mention them]\n'+notes+
+          '\n\nNow write the complete final answer for the user, in the format they asked for.')
+    out=[dict(m) for m in messages]
+    for m in reversed(out):
+        if m.get('role')=='user' and isinstance(m.get('content'),str):
+            m['content']=m['content']+tail
+            return out
+    out.append({'role':'user','content':tail.strip()})
+    return out
+
+
 class TemplateContentStream:
     """Filter explicit think spans, without interpreting Harmony role tokens.
 

@@ -40,6 +40,7 @@ ASK_WEB=re.compile(r"""
         \b(?:on|from|across|using|via|through|in|over|the)?\s*(?:the\s+)?(?:web|internet|online|google|websites?)\b
   | \b(?:web|internet|online|google)\s+(?:search|research|reference|references|sources?|results?|info(?:rmation)?)\b
   | \bgoogle\s+(?:it|this|that|for|about)\b
+  | ^\W*google\s+(?:the\s+|a\s+|an\s+)?\w
   | \b(?:reference|references|sources?|info(?:rmation)?|details|data)\s+(?:from|on|off)\s+(?:the\s+)?(?:web|internet|online|google|websites?)\b
   | \bwith\s+(?:web\s+)?(?:sources|citations)\b
   | \b(?:look\s+it\s+up|search\s+it|search\s+for\s+it)\b
@@ -262,6 +263,8 @@ def comparison_items(text):
         items=[re.sub(r"^(?:the|a|an)\s+|\s+(?:phones?|models?)$",'',item.strip(" .'\""),flags=re.I) for item in first+[match.group(2)]]
         items=[_ITEM_CATEGORY.sub('',_ITEM_TOPIC.sub('',item)).strip() or item for item in items]
         items=[_aspect_prefix(item) for item in items]
+        # "a table of the first 10 elements and their symbols": a possessive second part is an attribute, not an item.
+        if any(re.match(r'(?:their|its|his|her|our|my|your)\b',item,re.I) for item in items):return []
         items=[item for item in items if item and len(item.split())<=6 and not re.fullmatch(r'(?:it|them|this|that|these|those|others?)',item,re.I)]
         if 2<=len(items)<=3 and len({item.casefold() for item in items})==len(items):return items
     return []

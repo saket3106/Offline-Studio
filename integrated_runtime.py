@@ -4811,6 +4811,29 @@ class _LocalLlamaServer:
 
 
     def complete(self, messages, context, max_tokens, temperature, cancel_event, on_token, progress, memory_profile=None, connection_callback=None, top_p=None, allowed_tools=None, reasoning_effort=None, response_schema=None):
+        """A3: one generation with a reasoning cap. When hidden thinking reaches the cap for this effort level the stream
+        is closed and the answer is written from the notes so far, with its own guaranteed answer reserve."""
+        from model_runtime import reasoning_cap,answer_reserve,capped_answer_messages
+        self._reasoning_cap=reasoning_cap(reasoning_effort,max_tokens)
+        self._capped_reasoning=None
+        try:
+            return self._complete_once(messages, context, max_tokens, temperature, cancel_event, on_token, progress, memory_profile, connection_callback, top_p, allowed_tools, reasoning_effort, response_schema)
+        except EmptyVisibleResponseError:
+            notes=self._capped_reasoning
+            if notes is None:raise
+        finally:
+            self._reasoning_cap=None
+        first=dict(self.last_generation_diagnostics or {})
+        progress('Writing the answer…')
+        self._capped_reasoning=None
+        result=self._complete_once(capped_answer_messages(messages,notes), context, answer_reserve(max_tokens), temperature, cancel_event, on_token, progress, memory_profile, connection_callback, top_p, None, 'low', response_schema)
+        second=self.last_generation_diagnostics=dict(self.last_generation_diagnostics or {})
+        second['reasoning_capped']=True;second['reasoning_cap_tokens']=first.get('reasoning_cap_tokens')
+        second['reasoning_tokens']=first.get('reasoning_tokens') or first.get('reasoning_delta_count')
+        used=[d.get('generated_token_count') or d.get('reasoning_delta_count') for d in (first,second)]
+        if all(isinstance(u,int) for u in used):second['generated_token_count']=sum(used)
+        return result
+    def _complete_once(self, messages, context, max_tokens, temperature, cancel_event, on_token, progress, memory_profile=None, connection_callback=None, top_p=None, allowed_tools=None, reasoning_effort=None, response_schema=None):
 
 
 
@@ -4934,7 +4957,9 @@ class _LocalLlamaServer:
 
 
 
+            cap = getattr(self, "_reasoning_cap", None)
             def read_stream():
+                reasoning_parts = []
 
 
 
@@ -5212,6 +5237,14 @@ class _LocalLlamaServer:
 
 
                             diagnostics["reasoning_present"] = True
+                        if isinstance(delta.get("reasoning_content"), str) and delta["reasoning_content"]:
+                            reasoning_parts.append(delta["reasoning_content"])
+                            diagnostics["reasoning_delta_count"] = len(reasoning_parts)
+                            if cap and len(reasoning_parts) >= cap and not diagnostics["raw_output_parts"]:
+                                # A3: thinking reached its cap; close it here and write the answer separately.
+                                diagnostics["reasoning_capped"] = True; diagnostics["reasoning_cap_tokens"] = cap
+                                self._capped_reasoning = "".join(reasoning_parts)
+                                break
 
 
 
