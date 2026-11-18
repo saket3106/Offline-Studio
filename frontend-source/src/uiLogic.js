@@ -78,6 +78,9 @@ export function virtualRows({
 // record is deleted or mutated.
 export function collapseDraftChats(chats = [], currentId = "") {
   if (!Array.isArray(chats)) return [];
+  // POLISH 1.3: a chat with no messages (backend flag "empty") never shows in Recents, the current one included;
+  // it appears once its first message is sent. Pinned chats always show.
+  chats = chats.filter(chat => chat && (chat.pinned || !chat.empty));
   const drafts = chats.filter(
     chat =>
       chat &&

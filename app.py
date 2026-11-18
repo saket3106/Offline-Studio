@@ -1317,6 +1317,8 @@ class Store:
 
 
         self.con.execute('''CREATE TABLE IF NOT EXISTS messages(id INTEGER PRIMARY KEY AUTOINCREMENT,chat_id TEXT,role TEXT,content TEXT,created REAL,attachment TEXT,metrics TEXT)''')
+        # POLISH 1.3 / F6: per-chat lookups (empty drafts, first message, chat load) were full scans without this index.
+        self.con.execute('CREATE INDEX IF NOT EXISTS idx_messages_chat ON messages(chat_id,id)')
 
 
 
@@ -22661,7 +22663,11 @@ class DesktopBridge(QObject):
             with self.backend.store.lock:projects=dict(self.backend.store.con.execute('SELECT chat_id,project_id FROM assistant_project_chats').fetchall())
         except sqlite3.DatabaseError:projects={}
 
-        return json.dumps([{'id':cid,'title':title,'updated':updated,'pinned':cid in pins,'model':model or '','projectId':projects.get(cid,'')} for cid,title,updated,model in rows if cid not in hidden],ensure_ascii=False)
+        # POLISH 1.3: a chat with no messages yet is an unsent draft; the sidebar leaves it out of Recents.
+        try:
+            with self.backend.store.lock:empty={r[0] for r in self.backend.store.con.execute('SELECT c.id FROM chats c WHERE NOT EXISTS (SELECT 1 FROM messages m WHERE m.chat_id=c.id)')}
+        except sqlite3.DatabaseError:empty=set()
+        return json.dumps([{'id':cid,'title':title,'updated':updated,'pinned':cid in pins,'model':model or '','projectId':projects.get(cid,''),'empty':cid in empty} for cid,title,updated,model in rows if cid not in hidden],ensure_ascii=False)
 
     @Slot(str,result=str)
     def markTemporaryChat(self,cid):

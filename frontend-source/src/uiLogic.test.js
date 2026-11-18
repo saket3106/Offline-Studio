@@ -116,3 +116,9 @@ test('python dunder names stay literal instead of turning bold', async () => {
   assert.equal(protectDunders('This is __really__ important'), '`__really__` important'.replace(/^/, 'This is '));
   assert.equal(protectDunders('a **bold** word and snake_case_name'), 'a **bold** word and snake_case_name');
 });
+
+test('POLISH 1.3: unsent empty chats never show in Recents, even the current one', () => {
+ const chats=[{id:'a',title:'Trip ideas'},{id:'draft',title:'New chat',empty:true},{id:'pin',title:'New chat',empty:true,pinned:true},{id:'sent',title:'New chat',empty:false}];
+ const shown=collapseDraftChats(chats,'draft').map(c=>c.id);
+ assert.deepEqual(shown,['a','pin','sent']);
+});

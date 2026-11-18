@@ -115,6 +115,10 @@ class TestChatModelSelection(unittest.TestCase):
                 matched = [c for c in chats_json if c["id"] == cid]
                 self.assertEqual(len(matched), 1)
                 self.assertEqual(matched[0]["model"], "model-y")
+                # POLISH 1.3: an unsent chat is flagged empty so Recents can leave it out until its first message.
+                self.assertTrue(matched[0]["empty"])
+                store.add(cid, "user", "QA draft flag check")
+                self.assertFalse(next(c for c in json.loads(bridge.getChats()) if c["id"] == cid)["empty"])
             finally:
                 store.con.close()
 

@@ -6847,6 +6847,9 @@ function App() {
 
     if (busy) return;
 
+    // POLISH 1.3: New chat while already on an empty, unsent chat does nothing except focus the input.
+    if (activeView === "chat" && !messages.length && !tempChatRef.current) { requestAnimationFrame(()=>document.querySelector("[aria-label=\"Message input\"]")?.focus()); return; }
+
     if (tempChatRef.current) { discardTemporary(); temporaryRef.current = false; setTemporary(false); }
 
     completedDuration.current = null;
