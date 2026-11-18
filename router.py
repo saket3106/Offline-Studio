@@ -328,7 +328,7 @@ def route_request(text: str, has_document: bool = False, rag_context: str = "") 
         re.search(r"\b(?:run|execute|test|evaluate)\s+(?:(?:this|the|a|an|the\s+following|following)\s+)*python(?:\s+(?:code|script|program))?\b|\bpython\s+(?:execution|run|eval)\b", low)
     )
     wants_summarize = bool(re.search(r"\b(?:summarize|summary|condense|tldr|tl;dr)\b", low))
-    wants_writing = bool(re.search(r"\b(?:email|letter|rewrite|draft|essay|article|blog post|cover letter|announcement)\b", low))
+    wants_writing = bool(re.search(r"\b(?:email|letter|rewrite|draft|essay|article|blog post|cover letter|announcement)\b", low) or re.match(r"\s*help me write\s*:", low))
     wants_creative = bool(re.search(r"\b(?:story|poem|creative|imagine|fiction|novel|lyrics|roleplay|dialogue)\b", low))
     wants_document = not classification_only and has_document_reference(original, has_document=has_document)
 
@@ -1077,7 +1077,108 @@ AGENT_ROUTE_SCHEMA = {"type": "object", "properties": {"route": {"type": "string
 def request_title(text):
     """First title for a chat: the user's own request, trimmed (the rule chat turns use; Agent turns share it)."""
     clean = re.sub(r'^(please\s+|can you\s+|could you\s+|help me\s+|how to\s+|tell me about\s+)', '', ' '.join(str(text or '').split()), flags=re.I).strip()
-    return clean[:45].rstrip('.?!,;:') or 'Chat'
+    clean = clean[:45].rstrip('.?!,;:')
+    return (clean[:1].upper() + clean[1:]) if clean else 'Chat'
+
+
+# PARITY A2 chat titles: sentence case, 2-6 words, no filler. Names keep their capitals: known product, model and
+# place names, acronyms (PDF, GPU), mixed-case or numbered words (iPhone, Qwen3.5), and any word the user's own
+# message capitalised mid-sentence.
+_TITLE_FILLER = {'initial', 'exchange', 'inquiry', 'enquiry', 'interaction', 'conversation'}
+_TITLE_SMALL = {'a', 'an', 'the', 'and', 'or', 'of', 'for', 'to', 'in', 'on', 'at', 'with', 'by', 'from', 'vs', 'about'}
+_PROPER_WORDS = {
+    'qwen', 'llama', 'gemma', 'mistral', 'phi', 'flux', 'whisper', 'gpt-oss', 'deepseek', 'claude', 'gemini', 'copilot',
+    'pixel', 'samsung', 'galaxy', 'iphone', 'ipad', 'apple', 'google', 'android', 'windows', 'linux', 'macos', 'microsoft',
+    'nvidia', 'amd', 'intel', 'rtx', 'geforce', 'xbox', 'playstation', 'nintendo', 'oneplus', 'xiaomi', 'iqoo', 'vivo', 'oppo',
+    'realme', 'motorola', 'nokia', 'sony', 'lenovo', 'dell', 'asus', 'acer', 'excel', 'powerpoint', 'python',
+    'javascript', 'typescript', 'java', 'rust', 'react', 'github', 'youtube', 'instagram', 'whatsapp', 'amazon',
+    'netflix', 'spotify', 'tesla', 'bitcoin', 'india', 'indian', 'english', 'hindi', 'marathi', 'tamil', 'telugu', 'bengali',
+    'kannada', 'gujarati', 'urdu', 'french', 'german', 'spanish', 'japanese', 'chinese', 'mumbai', 'pune', 'delhi',
+    'bangalore', 'bengaluru', 'chennai', 'kolkata', 'hyderabad', 'london', 'paris', 'america', 'europe', 'diwali', 'holi',
+    'christmas', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday', 'january', 'february',
+    'april', 'june', 'july', 'august', 'september', 'october', 'november', 'december', 'japan', 'china', 'usa', 'uk',
+    'canada', 'australia', 'pakistan', 'nepal', 'bangladesh', 'sri', 'lanka', 'dubai', 'singapore', 'germany', 'france',
+    'italy', 'spain', 'russia', 'korea', 'tokyo', 'new', 'york', 'goa', 'kerala', 'maharashtra', 'karnataka', 'gujarat',
+    'rajasthan', 'punjab', 'himalayas', 'europe', 'africa', 'asia', 'earth', 'mars', 'moon', 'sun',
+}
+
+
+def _keeps_capitals(word, source_caps):
+    bare = word.strip('"\'()[],.:;!?')
+    if not bare: return False
+    low = bare.lower()
+    if low in _PROPER_WORDS or low in source_caps: return True
+    if len(bare) >= 2 and bare.isupper() and any(c.isalpha() for c in bare): return True   # PDF, GPU, AI
+    if any(c.isdigit() for c in bare): return True                                         # Qwen3.5, S24, 4K
+    return any(c.isupper() for c in bare[1:])                                               # iPhone, McDonald, GPT-OSS
+
+
+def _source_capitals(source):
+    tokens = str(source or '').split()
+    return {t.strip('"\'()[],.:;!?').lower() for i, t in enumerate(tokens)
+            if i and t[:1].isupper() and not tokens[i - 1].endswith(('.', '?', '!', ':'))}
+
+
+def sentence_case_title(title, source=''):
+    """'Initial Greeting Exchange' -> 'Greeting'; 'Samsung Phone Battery Tips' -> 'Samsung phone battery tips'."""
+    words = [w for w in ' '.join(str(title or '').split()).split(' ') if w]
+    if not words: return ''
+    words = [w for w in words if w.lower().strip('"\'.,:;!?') not in _TITLE_FILLER] or words
+    while len(words) > 1 and words[-1].lower() in _TITLE_SMALL: words.pop()
+    words = words[:6]
+    caps = _source_capitals(source)
+    out = []
+    for i, word in enumerate(words):
+        if _keeps_capitals(word, caps): out.append(word)
+        elif i == 0: out.append(word[:1].upper() + word[1:].lower())
+        else: out.append(word.lower())
+    return ' '.join(out)
+
+
+def tidy_title(title, source=''):
+    """A model-written title: Title Case becomes sentence case; otherwise the model's own capitals are kept (it was
+    asked for sentence case and may know a name we do not) and only joining words are lowered."""
+    if looks_title_case(title, source): return sentence_case_title(title, source)
+    words = [w for w in ' '.join(str(title or '').split()).split(' ') if w]
+    if not words: return ''
+    words = [w for w in words if w.lower().strip('"\'.,:;!?') not in _TITLE_FILLER] or words
+    words = words[:6]
+    out = [words[0][:1].upper() + words[0][1:]]
+    out += [w.lower() if w.lower() in _TITLE_SMALL else w for w in words[1:]]
+    return ' '.join(out)
+
+
+def looks_title_case(title, source=''):
+    """Every content word after the first is capitalised (two or more of them), and at least one is a common word:
+    an older Title Case title. One capitalised word ("Trip to Lonavala") may be a name, so it is left alone."""
+    words = str(title or '').split()
+    rest = [w for w in words[1:] if w[:1].isalpha() and w.lower() not in _TITLE_SMALL]
+    if len(rest) < 2 or not all(w[:1].isupper() for w in rest): return False
+    caps = _source_capitals(source)
+    return any(not _keeps_capitals(w, caps) for w in rest)
+
+
+def sentence_case_existing_titles(con):
+    """One-time migration (PARITY A2): older Title Case titles become sentence case. Each old title is kept in
+    intelligence_meta 'title_case_backup' ({chat id: old title}) so the change can be undone."""
+    import json
+    try:
+        if con.execute("SELECT 1 FROM intelligence_meta WHERE key='title_case_migration'").fetchone(): return 0
+    except Exception:
+        return 0
+    rows = con.execute("SELECT c.id,c.title,(SELECT m.content FROM messages m WHERE m.chat_id=c.id AND m.role='user' ORDER BY m.id LIMIT 1) "
+                       "FROM chats c WHERE c.title IS NOT NULL AND c.title!='New chat'").fetchall()
+    backup = {}
+    for cid, title, first in rows:
+        if not looks_title_case(title, first or ''): continue
+        new = sentence_case_title(title, first or '')
+        if new and new != title:
+            backup[cid] = title
+            con.execute("UPDATE chats SET title=? WHERE id=?", (new, cid))
+    con.execute("INSERT OR REPLACE INTO intelligence_meta(key,value) VALUES('title_case_backup',?)", (json.dumps(backup, ensure_ascii=False),))
+    con.execute("INSERT OR REPLACE INTO intelligence_meta(key,value) VALUES('title_case_migration','1')")
+    con.commit()
+    return len(backup)
 
 
 def title_untitled_chats(con):

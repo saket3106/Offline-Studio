@@ -29,7 +29,7 @@ import {
 
   Plus, PowerOff, RotateCcw, Search, Settings2, ShieldCheck, SlidersHorizontal, Sparkles, Square, Sun, Trash2,
 
-  WandSparkles, X, ZoomIn, ZoomOut, Cpu, Volume2, VolumeX, Play, Pause, Pin, Bookmark, Bell, Globe, WifiOff, PanelLeftOpen, Mail, WrapText,
+  WandSparkles, X, ZoomIn, ZoomOut, Cpu, Volume2, VolumeX, Play, Pause, Pin, Bookmark, BookmarkCheck, Bell, Globe, WifiOff, PanelLeftOpen, Mail, WrapText,
 
   Keyboard
 } from "lucide-react";
@@ -3278,14 +3278,20 @@ function BranchNav({ branch, onSwitch }) {
 
 // Regenerate menu: Try again / Use a different model › / Shorter / Longer. Each makes a new version of the latest
 // reply (‹ n / m › on the answer); a different model also becomes this chat's model, as the model menu would.
-function RegenerateMenu({ bridge, onRegenerate }) {
+function RegenerateMenu({ bridge, onRegenerate, onRedo = null, usedWeb = false }) {
   const [models, setModels] = useState(null);
+  const [webAllowed, setWebAllowed] = useState(false);
+  const loadPolicy = async () => {
+    if (!onRedo || usedWeb || !bridge?.getIntelligenceState) return;
+    const state = parse(await call(bridge, "getIntelligenceState"), {});
+    setWebAllowed((state?.value?.settings?.intelligence_mode || "offline") !== "offline");
+  };
   const loadModels = async () => {
     if (!bridge?.listLocalModels) { setModels([]); return; }
     const res = parse(await call(bridge, "listLocalModels"), {});
     setModels(Array.isArray(res.models) ? res.models.filter(m => m.selectable !== false && (m.fileState || "present") === "present") : []);
   };
-  return <ActionMenu.Root onOpenChange={open => { if (open) loadModels(); }}>
+  return <ActionMenu.Root onOpenChange={open => { if (open) { loadModels(); loadPolicy(); } }}>
     <ActionMenu.Trigger className="regenerate-trigger" title="Regenerate" aria-label="Regenerate response"><RotateCcw size={14} /><ChevronDown size={11} aria-hidden="true" /></ActionMenu.Trigger>
     <ActionMenu.Portal><ActionMenu.Positioner side="bottom" align="start" sideOffset={6} collisionPadding={8} className="action-menu-positioner"><ActionMenu.Popup className="action-menu-popup regenerate-menu" aria-label="Regenerate">
       <ActionMenu.Item onClick={() => onRegenerate("retry")}><RotateCcw size={15} />Try again</ActionMenu.Item>
@@ -3300,6 +3306,9 @@ function RegenerateMenu({ bridge, onRegenerate }) {
       <ActionMenu.Separator className="menu-separator" />
       <ActionMenu.Item onClick={() => onRegenerate("shorter")}><Minimize2 size={15} />Shorter</ActionMenu.Item>
       <ActionMenu.Item onClick={() => onRegenerate("longer")}><Maximize2 size={15} />Longer</ActionMenu.Item>
+      {onRedo && (usedWeb || webAllowed) && <ActionMenu.Separator className="menu-separator" />}
+      {onRedo && usedWeb && <ActionMenu.Item onClick={() => onRedo(false)}><WifiOff size={15} />Try again without web search</ActionMenu.Item>}
+      {onRedo && !usedWeb && webAllowed && <ActionMenu.Item onClick={() => onRedo(true)}><Globe size={15} />Try again with web search</ActionMenu.Item>}
     </ActionMenu.Popup></ActionMenu.Positioner></ActionMenu.Portal>
   </ActionMenu.Root>;
 }
@@ -3610,20 +3619,24 @@ const Message = React.memo(function Message({ message: sourceMessage, bridge, vo
         <button type="button" className={"feedback-button"+(feedback==="up"?" is-on":"")} title={feedback==="up"?"Marked as a good response":"Good response"} aria-label="Good response" aria-pressed={feedback==="up"} onClick={()=>rate("up")}><ThumbsUp size={14}/></button>
         <button type="button" className={"feedback-button"+(feedback==="down"?" is-on":"")} title={feedback==="down"?"Marked as a bad response":"Bad response"} aria-label="Bad response" aria-pressed={feedback==="down"} onClick={()=>rate("down")}><ThumbsDown size={14}/></button>
 
-        {sourceMessage.sourceMessageId!=null&&<button type="button" title={bookmarked?'Remove bookmark':'Bookmark response'} aria-label={bookmarked?'Remove bookmark':'Bookmark response'} aria-pressed={bookmarked} onClick={async()=>{const result=parse(await call(bridge,'bookmarkMessage',String(sourceMessage.sourceMessageId),!bookmarked),{});if(result.ok){setBookmarked(result.bookmarked);setBookmarkError('');}else setBookmarkError(result.error||'Bookmark could not be saved.');}}><Bookmark size={14}/></button>}
-
-        {bookmarkError&&<span role="alert">{bookmarkError}</span>}
+        <button type="button" title="Read aloud · offline" aria-label="Read aloud offline" onClick={readAloud}><Volume2 size={15}/></button>
 
         {canRegenerate && (onRegenerate
-          ? <RegenerateMenu bridge={bridge} onRegenerate={(kind, model, name) => { setResponseVersion(-1); onRegenerate(kind, model, name); }} />
+          ? <RegenerateMenu bridge={bridge} onRedo={onRedo} usedWeb={searchedWeb(message.intelligence || message.metrics?.intelligence)} onRegenerate={(kind, model, name) => { setResponseVersion(-1); onRegenerate(kind, model, name); }} />
           : <button type="button" title="Regenerate latest response" aria-label="Regenerate latest response" onClick={() => {setResponseVersion(-1);bridge?.retryLastMessage?.();}}><RotateCcw size={14}/></button>)}
-        {onRedo && (searchedWeb(message.intelligence || message.metrics?.intelligence)
-          ? <button type="button" className="redo-route" title="Answer again from what the model knows, without the web" aria-label="Redo without web" onClick={() => onRedo(false)}><WifiOff size={14}/><span className="redo-route-label">Without web</span></button>
-          : <button type="button" className="redo-route" title="Search the web for this and answer with sources" aria-label="Search the web for this" onClick={() => onRedo(true)}><Globe size={14}/><span className="redo-route-label">Search web</span></button>)}
+        {!canRegenerate && onRedo && (searchedWeb(message.intelligence || message.metrics?.intelligence)
+          ? <button type="button" className="redo-route" title="Answer again from what the model knows, without the web" aria-label="Redo without web" onClick={() => onRedo(false)}><WifiOff size={14}/></button>
+          : null)}
 
-        <button type="button" title="Read aloud offline" aria-label="Read aloud offline" onClick={readAloud}><Volume2 size={15}/></button>
+        <ActionMenu.Root>
+          <ActionMenu.Trigger className="message-more-trigger" title="More" aria-label="More actions"><MoreHorizontal size={15}/></ActionMenu.Trigger>
+          <ActionMenu.Portal><ActionMenu.Positioner side="bottom" align="start" sideOffset={6} collisionPadding={8} className="action-menu-positioner"><ActionMenu.Popup className="action-menu-popup" aria-label="More actions">
+            {sourceMessage.sourceMessageId!=null&&<ActionMenu.Item onClick={async()=>{const result=parse(await call(bridge,'bookmarkMessage',String(sourceMessage.sourceMessageId),!bookmarked),{});if(result.ok){setBookmarked(result.bookmarked);setBookmarkError('');}else setBookmarkError(result.error||'Bookmark could not be saved.');}}>{bookmarked?<BookmarkCheck size={15}/>:<Bookmark size={15}/>}{bookmarked?"Remove bookmark":"Bookmark"}</ActionMenu.Item>}
+            <ActionMenu.Item onClick={() => setShowDetails(true)}><Info size={15}/>Response details</ActionMenu.Item>
+          </ActionMenu.Popup></ActionMenu.Positioner></ActionMenu.Portal>
+        </ActionMenu.Root>
 
-        <button type="button" title="Response details" aria-label="Response details" aria-expanded={showDetails} onClick={() => setShowDetails(!showDetails)}><MoreHorizontal size={15}/></button>
+        {bookmarkError&&<span role="alert">{bookmarkError}</span>}
 
         {versions.length > 1 && <div className="response-versions" aria-label="Response versions"><button aria-label="Previous response version" disabled={versionIndex<=0} onClick={()=>setResponseVersion(versionIndex-1)}><ChevronRight size={13} style={{transform:"rotate(180deg)"}}/></button><span>{versionIndex+1} / {versions.length}</span><button aria-label="Next response version" disabled={versionIndex>=versions.length-1} onClick={()=>setResponseVersion(versionIndex+1)}><ChevronRight size={13}/></button></div>}
 
@@ -3633,7 +3646,7 @@ const Message = React.memo(function Message({ message: sourceMessage, bridge, vo
 
           {(performanceMode || detailedPresentation) && speedText && <span className="meta-chip">{speedText} decode</span>}
 
-          {message.duration != null && Number.isFinite(Number(message.duration)) && Number(message.duration) >= 2 ? <span className="message-duration" title="Time to finish this answer">{formatDuration(Number(message.duration))}</span> : null}
+          {(performanceMode || detailedPresentation) && message.duration != null && Number.isFinite(Number(message.duration)) && Number(message.duration) >= 2 ? <span className="message-duration" title="Time to finish this answer">{formatDuration(Number(message.duration))}</span> : null}
 
         </div>
 
@@ -4248,6 +4261,7 @@ function Composer({ autoRead = false, onAutoReadChange, bridge, chatId, busy, on
       const { tool: next = null, text: prefill = "" } = event.detail || {};
       if (next && !COMPOSER_TOOLS[next]) return;
       setTool(next);
+      if (next === "image") setStripHidden(false);
       if (prefill) setText(value => value || prefill);
       requestAnimationFrame(() => { const field = input.current; if (field) { field.focus(); const end = field.value.length; field.setSelectionRange?.(end, end); } });
     };
@@ -7134,11 +7148,10 @@ function App() {
 
     {sidebarOpen && <button type="button" className="sidebar-scrim" aria-label="Close navigation" onClick={() => setSidebarOpen(false)} />}
 
-    <main id="main-content" tabIndex={-1} className="main-panel">
+    <main id="main-content" tabIndex={-1} className={"main-panel"+(temporary?" is-temporary":"")}>
 
       <header className="topbar">
         <div className="topbar-left">
-          {!sidebarOpen&&<IconButton title="Expand sidebar" onClick={()=>setSidebarOpen(true)}><Menu size={18}/></IconButton>}
           {activeView!=="chat"?<span className="workspace-title">{VIEW_TITLES[activeView]}</span>:messages.length>0&&(()=>{
             // The conversation title is also its menu: pin, rename, branch, export, delete — without opening the sidebar.
             const current=chats.find(c=>c.id===chatId), title=current?.title||"Chat";
@@ -7157,7 +7170,7 @@ function App() {
           })()}
           {activeView==="chat"&&<ModelSelector modelHealth={modelHealth} currentChat={chatId} bridge={bridge} busy={busy||voiceMode} onRefresh={refreshModelHealth} onOpenChat={loadChat} onOpenSettings={()=>openSettings("Chat")}/>}
         </div>
-        <div className="topbar-right">{activeView==="chat"&&<IconButton className={"temporary-toggle"+(temporary?" is-on":"")} title={temporary?"Temporary chat is on · Ctrl Shift N":"Temporary chat · Ctrl Shift N"} aria-pressed={temporary} onClick={toggleTemporary}><MessageCircleDashed size={18}/></IconButton>}<StatusChip modelHealth={modelHealth} busy={busy} status={status} elapsedSeconds={elapsedSeconds} messages={messages} voiceMode={voiceMode} onRuntime={()=>openSettings("Model Status")} onUnload={async()=>{const r=parse(await call(bridge,"unloadModels"),{});if(!r.ok)throw new Error(r.error||"Unload failed");refreshModelHealth?.();}}/><TaskTray cards={assistantCards} runs={assistantRuns.filter(r => r.source === "chat" || r.source === "voice").slice(0, 10)} renderRun={run => <RunCard run={run} onDecide={(runId, index, allow) => call(bridge, "assistantDecide", runId, index, !!allow)} onCancel={runId => call(bridge, "assistantStop", runId)} onOpenFile={async path => { const r = parse(await call(bridge, "assistantOpenFile", path), {}); setStatus(r?.ok ? r.message : (r?.error || "Could not open that file.")); }}/>} onExecute={(id, overrides) => { setAssistantCards(cards => mergeAssistantCard(cards, {id, status: "running", error: ""})); call(bridge, "assistantExecute", id, JSON.stringify(overrides || {})); }} onCancel={async id => { const r = parse(await call(bridge, "assistantCancel", id), {}); setAssistantCards(cards => r?.card ? mergeAssistantCard(cards, r.card) : cards.filter(c => c.id !== id)); }} onDismiss={id => setAssistantCards(cards => cards.filter(c => c.id !== id))} onHideToast={id => setAssistantCards(cards => cards.map(c => c.id === id ? {...c, toastHidden: true} : c))} onSaveEmail={async data => parse(await call(bridge, "saveAssistantSettings", JSON.stringify(data)), {})} onStopRun={runId => call(bridge, "assistantStop", runId)} onDismissRun={runId => setAssistantRuns(runs => runs.filter(r => r.id !== runId))}/><IconButton title="Search commands" onClick={()=>setCommandOpen(true)}><Search size={18}/></IconButton><IconButton title="Workspace context" aria-expanded={inspectorOpen} onClick={()=>setInspectorOpen(v=>!v)}><SlidersHorizontal size={18}/></IconButton><WorkspaceMenu label="Workspace actions" items={[
+        <div className="topbar-right">{activeView==="chat"&&<IconButton className={"temporary-toggle"+(temporary?" is-on":"")} title={temporary?"Temporary chat is on · Ctrl Shift N":"Temporary chat · Ctrl Shift N"} aria-pressed={temporary} onClick={toggleTemporary}><MessageCircleDashed size={18}/></IconButton>}<StatusChip modelHealth={modelHealth} busy={busy} status={status} elapsedSeconds={elapsedSeconds} messages={messages} voiceMode={voiceMode} onRuntime={()=>openSettings("Model Status")} onUnload={async()=>{const r=parse(await call(bridge,"unloadModels"),{});if(!r.ok)throw new Error(r.error||"Unload failed");refreshModelHealth?.();}}/><TaskTray cards={assistantCards} runs={assistantRuns.filter(r => r.source === "chat" || r.source === "voice").slice(0, 10)} renderRun={run => <RunCard run={run} onDecide={(runId, index, allow) => call(bridge, "assistantDecide", runId, index, !!allow)} onCancel={runId => call(bridge, "assistantStop", runId)} onOpenFile={async path => { const r = parse(await call(bridge, "assistantOpenFile", path), {}); setStatus(r?.ok ? r.message : (r?.error || "Could not open that file.")); }}/>} onExecute={(id, overrides) => { setAssistantCards(cards => mergeAssistantCard(cards, {id, status: "running", error: ""})); call(bridge, "assistantExecute", id, JSON.stringify(overrides || {})); }} onCancel={async id => { const r = parse(await call(bridge, "assistantCancel", id), {}); setAssistantCards(cards => r?.card ? mergeAssistantCard(cards, r.card) : cards.filter(c => c.id !== id)); }} onDismiss={id => setAssistantCards(cards => cards.filter(c => c.id !== id))} onHideToast={id => setAssistantCards(cards => cards.map(c => c.id === id ? {...c, toastHidden: true} : c))} onSaveEmail={async data => parse(await call(bridge, "saveAssistantSettings", JSON.stringify(data)), {})} onStopRun={runId => call(bridge, "assistantStop", runId)} onDismissRun={runId => setAssistantRuns(runs => runs.filter(r => r.id !== runId))}/><IconButton title="Search · Ctrl K" aria-label="Search commands" onClick={()=>setCommandOpen(true)}><Search size={18}/></IconButton><IconButton title="Workspace context" aria-expanded={inspectorOpen} onClick={()=>setInspectorOpen(v=>!v)}><SlidersHorizontal size={18}/></IconButton><WorkspaceMenu label="Workspace actions" items={[
           {id:"export-chat",label:"Export conversation",Icon:Download,hint:"Ctrl E",disabled:!chatId||!messages.length,run:exportConversation},
           {id:"appearance",label:"Appearance",Icon:Sun,run:()=>openSettings("Appearance")},
           {id:"about",label:"About Offline Studio",Icon:Info,run:()=>setAboutOpen(true)},

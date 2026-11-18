@@ -20,8 +20,11 @@ class VoiceTitleTests(unittest.TestCase):
         self.assertEqual(answer_title("I don't have access to your project folder."), '')
         for bad in ('No File System Access', 'No Access To Project', 'Unable To Access Files', 'Feature Not Available', 'Lack of Internet Access'):
             self.assertEqual(clean_model_title('{"title": "%s"}' % bad), '', bad)
-        for good in ('Capital Of Japan', 'Python Script Review', 'Access Control Lists Explained', 'No-Code App Builders'):
-            self.assertEqual(clean_model_title('{"title": "%s"}' % good), good, good)
+        # PARITY A2: titles are sentence case; names keep their capitals.
+        for good, shown in (('Capital Of Japan', 'Capital of Japan'), ('Python Script Review', 'Python script review'),
+                            ('Access Control Lists Explained', 'Access control lists explained'), ('No-Code App Builders', 'No-Code app builders'),
+                            ('Capital of Japan', 'Capital of Japan'), ('Trip to Lonavala', 'Trip to Lonavala')):
+            self.assertEqual(clean_model_title('{"title": "%s"}' % good), shown, good)
 
     def test_short_spoken_answers_by_default(self):
         policy = voice_response_policy('what is machine learning', 900)

@@ -1,11 +1,11 @@
 // App shell pieces (parity pass 2026-11-18): icon rail, profile menu, runtime status chip, home quick actions,
 // sidebar Projects section and the composer tool menu. Behaviour follows common desktop chat apps; every label,
 // icon choice and style here is Offline Studio's own (lucide icons, monochrome tokens).
-import React, { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Menu as ActionMenu } from "@base-ui/react/menu";
 import { Popover } from "@base-ui/react/popover";
 import {
-  BookOpen, Bot, Check, ChevronRight, CircleUserRound, Cpu, FolderOpen, Globe, House, ImagePlus, Images,
+  BookOpen, Bot, Check, ChevronDown, ChevronRight, CircleUserRound, Cpu, FolderOpen, Globe, House, ImagePlus, Images,
   Info, Keyboard, Library, MessageCircleDashed, Moon, Paperclip, PanelLeftOpen, PowerOff, Search, Server,
   Settings2, ShieldCheck, Sun, Volume2, WandSparkles, X, Activity, Gauge,
 } from "lucide-react";
@@ -25,9 +25,17 @@ export const RAIL_DESTINATIONS = [
 
 export function Rail({ activeView, onNavigate, onHome, sidebarOpen, onExpandSidebar, profile }) {
   const current = activeView === "documents" ? "library" : activeView === "studio" ? "images" : activeView;
+  // One edge indicator slides between destinations (A2); focus-visible keeps its own ring.
+  const top = useRef(null);
+  const [mark, setMark] = useState(null);
+  useLayoutEffect(() => {
+    const item = top.current?.querySelector(".rail-button.nav-item.selected");
+    setMark(item ? { y: item.offsetTop + item.offsetHeight / 2 - 9 } : null);
+  }, [current, sidebarOpen]);
   return <nav className="app-rail side-primary" aria-label="Primary destinations">
-    <div className="rail-top">
-      {!sidebarOpen && <button type="button" className="rail-button rail-expand" title="Open sidebar · Ctrl B" aria-label="Open sidebar" onClick={onExpandSidebar}><PanelLeftOpen size={18} /></button>}
+    <div className="rail-top" ref={top}>
+      <span className={"rail-indicator" + (mark ? " is-visible" : "")} aria-hidden="true" style={mark ? { transform: `translateY(${mark.y}px)` } : undefined} />
+      {!sidebarOpen && <button type="button" className="rail-button rail-expand" title="Open sidebar · Ctrl+B" aria-label="Open sidebar" onClick={onExpandSidebar}><PanelLeftOpen size={18} /></button>}
       {RAIL_DESTINATIONS.map(({ view, label, hint, Icon }) => (
         <button key={view} type="button" className={"rail-button nav-item" + (current === view ? " selected" : "")} aria-current={current === view ? "page" : undefined}
           title={label} aria-label={label} data-hint={hint} onClick={() => (view === "chat" ? onHome() : onNavigate(view))}>
@@ -117,7 +125,7 @@ export function requestComposerTool(tool, text = "") {
 export function QuickActions() {
   return <div className="home-quick-actions" role="group" aria-label="Quick actions">
     {QUICK_ACTIONS.map(({ id, label, Icon }) => <button key={id} type="button" className="home-quick-action"
-      onClick={() => id === "write" ? requestComposerTool(null, "Help me write ") : requestComposerTool(id)}>
+      onClick={() => requestComposerTool(id)}>
       <Icon size={16} strokeWidth={1.8} /><span>{label}</span></button>)}
   </div>;
 }
@@ -127,12 +135,14 @@ export function QuickActions() {
 export const COMPOSER_TOOLS = {
   web: { label: "Web search", Icon: Globe, placeholder: "Search the web…" },
   image: { label: "Create image", Icon: ImagePlus, placeholder: "Describe an image…" },
+  write: { label: "Help me write", Icon: WandSparkles, placeholder: "What should I write? Who is it for?" },
 };
 
 /** Text the backend routes on: the web prefix the chat route already honours, and an image request. */
 export function applyComposerTool(tool, value) {
   const text = String(value || "").trim();
   if (!text) return text;
+  if (tool === "write") return /^help me write\s*:/i.test(text) ? text : "Help me write: " + text;
   if (tool === "web") return /^search\s+the\s+web\b/i.test(text) ? text : "Search the web: " + text;
   if (tool === "image") return /^(?:create|generate|draw|make|paint|render|design)\b.*\b(?:image|picture|photo|illustration|drawing|logo|poster|wallpaper|art)\b/i.test(text) ? text : "Create an image of " + text.replace(/^(?:an?\s+image\s+of\s+)/i, "");
   return text;
@@ -192,7 +202,7 @@ const EFFORT_LABEL = { auto: "Auto", off: "Off", low: "Low", medium: "Medium", h
 export function EffortMenu({ value, own = "", defaultLevel = "auto", onChange, disabled }) {
   const label = EFFORT_LABEL[value] || "Auto";
   return <ActionMenu.Root>
-    <ActionMenu.Trigger className="effort-chip" disabled={disabled} title="Thinking effort · Ctrl Shift M" aria-label={`Thinking effort: ${label}`}><span>{label}</span><ChevronRight size={12} className="effort-chip-caret" aria-hidden="true" /></ActionMenu.Trigger>
+    <ActionMenu.Trigger className="effort-chip" disabled={disabled} title="Thinking effort · Ctrl Shift M" aria-label={`Thinking effort: ${label}`}><span>{label}</span><ChevronDown size={12} className="effort-chip-caret" aria-hidden="true" /></ActionMenu.Trigger>
     <ActionMenu.Portal><ActionMenu.Positioner side="top" align="end" sideOffset={8} collisionPadding={10} className="action-menu-positioner"><ActionMenu.Popup className="action-menu-popup effort-menu" aria-label="Thinking effort">
       <div className="effort-menu-head">Thinking effort</div>
       {EFFORT_LEVELS.map(([id, text, note]) => <ActionMenu.Item key={id} onClick={() => onChange(id)} className={id === value ? "is-current" : ""}>

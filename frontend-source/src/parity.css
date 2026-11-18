@@ -66,7 +66,15 @@ html { background: var(--bg-canvas) !important; }
 }
 .app-rail .rail-button > span:not(.rail-tip):not(.profile-menu-avatar) { display: none; }
 .app-rail .rail-button:hover { background: var(--hover-bg); color: var(--text-primary); }
-.app-rail .rail-button.selected, .app-rail .rail-button[aria-current="page"] { background: var(--selected-bg); color: var(--text-primary); }
+.app-rail .rail-button.nav-item.selected, .app-rail .rail-button.nav-item[aria-current="page"] { background: var(--selected-bg) !important; color: var(--text-primary); box-shadow: none !important; font-weight: inherit !important; }
+.app-rail .rail-button:focus-visible { outline: 2px solid var(--focus-ring, var(--text-primary)); outline-offset: 2px; }
+.rail-top { position: relative; }
+.rail-indicator {
+  position: absolute; left: -12px; top: 0; width: 2px; height: 18px; border-radius: 0 2px 2px 0; background: var(--text-primary);
+  opacity: 0; pointer-events: none; transition: transform var(--motion-medium, 220ms) var(--ease-standard), opacity var(--motion-fast) var(--ease-standard);
+}
+.rail-indicator.is-visible { opacity: 1; }
+@media (prefers-reduced-motion: reduce) { .rail-indicator { transition: none; } }
 .app-rail .rail-button:active { transform: scale(.96); }
 .rail-tip {
   position: absolute; left: calc(100% + 10px); top: 50%; z-index: 60; transform: translate(-4px, -50%); opacity: 0; pointer-events: none;
@@ -186,7 +194,8 @@ html { background: var(--bg-canvas) !important; }
 }
 .effort-chip:hover, .effort-chip[data-popup-open] { background: var(--hover-bg); color: var(--text-primary); }
 .effort-chip:disabled { opacity: .5; cursor: default; }
-.effort-chip-caret { color: var(--text-muted); }
+.effort-chip-caret { color: var(--text-muted); transition: transform var(--motion-fast) var(--ease-standard); }
+.effort-chip[data-popup-open] .effort-chip-caret { transform: rotate(180deg); }
 .effort-menu-head { padding: 8px 10px 4px; font: 600 12.5px/1 var(--font-sans); color: var(--text-muted); }
 .effort-menu-label small { display: block; margin-top: 2px; font-size: 12px; color: var(--text-muted); }
 .effort-menu-note { padding: 6px 10px 8px; max-width: 260px; font-size: 12px; line-height: 1.4; color: var(--text-muted); }
@@ -229,6 +238,7 @@ html { background: var(--bg-canvas) !important; }
 .thought-for { margin: 0 0 10px; color: var(--text-tertiary, var(--text-secondary)); font-size: 13.5px; }
 .thought-for > summary { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; list-style: none; border-radius: 6px; padding: 2px 4px 2px 0; user-select: none; }
 .thought-for > summary::-webkit-details-marker { display: none; }
+.thought-for > summary::before { content: none !important; display: none !important; } /* A2: finish.css draws a CSS chevron on every details; this row has its own icon */
 .thought-for > summary:hover { color: var(--text-primary); }
 .thought-for > summary svg { transition: transform var(--motion-fast, 150ms) cubic-bezier(.2,0,0,1); }
 .thought-for[open] > summary svg { transform: rotate(90deg); }
@@ -428,3 +438,9 @@ html { background: var(--bg-canvas) !important; }
 .image-editor-prompt { width: 100%; }
 .image-editor-prompt input { flex: 1; min-width: 0; height: 36px; border: 0 !important; outline: 0 !important; background: transparent !important; color: var(--text-primary); font: 400 15px/1 var(--font-sans); box-shadow: none !important; }
 .images-page { position: relative; }
+
+/* A2 header: the Tasks tray shows only when there is background work (it had no clear meaning when empty). */
+.task-tray-button.is-empty { display: none; }
+/* A2 temporary chat: the mode is visible without reading — pressed header button and a dashed composer. */
+.temporary-toggle.is-on { box-shadow: inset 0 0 0 1px var(--border-strong, var(--popover-border)) !important; }
+.main-panel.is-temporary .composer-shell { border-style: dashed !important; border-color: var(--border-strong, var(--popover-border)) !important; }

@@ -278,7 +278,7 @@ class AgentChatTitles(unittest.TestCase):
     """Real app 13zd: Agent-only chats kept "New chat" and vanished from the sidebar after a restart."""
     def test_request_title_matches_the_chat_rule(self):
         from router import request_title
-        self.assertEqual(request_title('Please look through my project folder and tell me what this project does.'), 'look through my project folder and tell me wh')
+        self.assertEqual(request_title('Please look through my project folder and tell me what this project does.'), 'Look through my project folder and tell me wh')  # PARITY A2: sentence case
         self.assertEqual(request_title('Delete tmp.log, it is not needed.'), 'Delete tmp.log, it is not needed')
         self.assertEqual(request_title('  '), 'Chat')
 

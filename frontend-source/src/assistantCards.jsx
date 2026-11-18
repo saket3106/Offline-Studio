@@ -213,8 +213,8 @@ export function TaskTray({ cards = [], runs = [], renderRun, onExecute, onCancel
   const toasts = open ? [] : cards.filter((c) => isToast(c) && !c.toastHidden);
   return (
     <div className="task-tray" ref={root}>
-      <button type="button" className={`icon-button task-tray-button${attention ? " needs-you" : active ? " is-active" : ""}`} aria-expanded={open} aria-haspopup="dialog" aria-label="Tasks"
-        title={attention ? `${attention} task${attention > 1 ? "s" : ""} need${attention > 1 ? "" : "s"} you` : active ? `${active} task${active > 1 ? "s" : ""} running` : "Tasks"}
+      <button type="button" className={`icon-button task-tray-button${attention ? " needs-you" : active ? " is-active" : ""}${!items.length && !open ? " is-empty" : ""}`} aria-expanded={open} aria-haspopup="dialog" aria-label="Tasks"
+        title={attention ? `${attention} task${attention > 1 ? "s" : ""} need${attention > 1 ? "" : "s"} you` : active ? `${active} task${active > 1 ? "s" : ""} running` : "Background tasks"}
         onClick={() => setOpen((v) => !v)}>
         <ListChecks size={18} strokeWidth={1.75}/>
         {(attention || active) > 0 && <span className="task-tray-badge" aria-hidden="true">{attention || active}</span>}

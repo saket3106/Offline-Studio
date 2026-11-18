@@ -78,6 +78,8 @@ _SUMMARY = re.compile(r"^\W*(?:please\s+)?(?:summari[sz]e|sum\s+up|give\s+(?:me\
 _SHOPPING = re.compile(r"\b(?:best|recommend\w*|suggest\w*|good|which|top|buy|should i get|worth buying)\b", re.I)
 _BUDGET_ASK = re.compile(r"\b(?:under|below|within|less than|up ?to|around|budget(?: of)?|max(?:imum)?)\s*(?:(?:₹|rs\.?\s*|inr\s*|\$|usd\s*)\d[\d,]*|\d[\d,.]*\s*(?:k|lakhs?|rupees|rs|inr|dollars)\b|\d{1,3}(?:,\d{2,3})+|\d{4,})", re.I)
 _LIST = re.compile(r"\b(?:write|make|create|give|prepare|draw\s+up)\s+(?:me\s+)?(?:a|an|my)\s+(?:\w+\s+){0,3}?(?:shopping|grocery|packing|to-?do|check|reading|bucket|task)\s?lists?\b|\bchecklist\b", re.I)
+# Composer "Help me write" chip (PARITY A2): the request arrives as "Help me write: …".
+_HELP_WRITE = re.compile(r"^\s*help me write\s*:", re.I)
 _WRITING = re.compile(r"\b(?:draft|write|compose|prepare|rewrite|reword|proofread)\b.{0,50}?\b(?:e-?mail|mail|letter|message|note|reply|response|post|caption|bio|cover letter|application|announcement|invitation|resume|cv|essay|article|blog|proposal|statement|review|description|complaint|request|notice|memo|newsletter|tweet|apology|thank-you note)s?\b", re.I | re.S)
 _PLANNING = re.compile(r"\b(?:plan|schedule|organi[sz]e|timetable|itinerary|agenda)\s+(?:out\s+)?(?:my|a|the|our|for)\b.{0,40}?\b(?:day|days|week|weekend|month|trip|tasks?|study|studies|morning|evening|workouts?|meals?|diet|holiday|vacation|visit|exams?|routine)\b|\b(?:daily|weekly|study|workout|meal)\s+(?:plan|schedule|routine|timetable)\b", re.I | re.S)
 _VENT = re.compile(r"\b(?:ugh|lol|lmao|rough day|tired|stressed|bored|annoyed|frustrated|sad|happy|excited)\b", re.I)
@@ -178,6 +180,12 @@ def response_plan(text: str, analysis: dict[str, Any] | None = None, history_tur
                     "Question about one Offline Studio feature: answer in one to three sentences using only that feature's line "
                     "in the feature list and its Where: text. Do not describe buttons, menus or steps the list does not name, "
                     "and never mention the list itself.")
+    if _HELP_WRITE.match(value) and not _CODE.search(value):
+        return plan("writing", "medium",
+                    "Writing help: write the finished text itself, ready to use. Aim for clarity, a tone that fits the reader, "
+                    "and a clear structure (short paragraphs; headings or bullets only if the piece needs them). Use "
+                    "[square-bracket placeholders] only for details you do not know, and never invent the user's facts, "
+                    "results or numbers. Do not add advice or alternative versions unless asked.")
     if history_turns and _PUSHBACK.search(value) and words <= 30:
         return plan("correction", "short",
                     "The user is questioning your earlier answer. Re-check the fact. Say the user is right only if their claim "

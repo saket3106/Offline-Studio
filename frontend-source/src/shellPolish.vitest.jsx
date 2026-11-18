@@ -1,0 +1,72 @@
+// PARITY A2 shell polish: rail indicator, effort chevron, Help me write chip, action row, temporary chat, thought row.
+import React from 'react';
+import {readFileSync} from 'node:fs';
+import {describe,it,expect,afterEach} from 'vitest';
+import {render,screen,cleanup,fireEvent} from '@testing-library/react';
+import {Rail,QuickActions,COMPOSER_TOOLS,applyComposerTool,ToolChip,EffortMenu} from './shell.jsx';
+afterEach(cleanup);
+
+const main=readFileSync('src/main.jsx','utf8');
+const css=readFileSync('src/parity.css','utf8');
+
+describe('rail',()=>{
+  it('marks the current destination with a filled square and one edge indicator',()=>{
+    render(<Rail activeView="library" onNavigate={()=>{}} onHome={()=>{}} sidebarOpen={true} onExpandSidebar={()=>{}} profile={null}/>);
+    expect(screen.getByRole('button',{name:'Library'}).getAttribute('aria-current')).toBe('page');
+    expect(document.querySelectorAll('.rail-indicator').length).toBe(1);
+    expect(document.querySelector('.rail-indicator').className).toContain('is-visible');
+    expect(css).toMatch(/\.app-rail \.rail-button\.nav-item\.selected[^{]*\{[^}]*box-shadow: none !important/);
+  });
+  it('keeps one sidebar toggle: the rail button, with its shortcut',()=>{
+    render(<Rail activeView="chat" onNavigate={()=>{}} onHome={()=>{}} sidebarOpen={false} onExpandSidebar={()=>{}} profile={null}/>);
+    expect(screen.getByRole('button',{name:'Open sidebar'}).title).toBe('Open sidebar · Ctrl+B');
+    expect(main).not.toContain('<IconButton title="Expand sidebar"');
+  });
+});
+
+describe('composer chips',()=>{
+  it('Help me write is a removable chip that sends a writing request',()=>{
+    expect(COMPOSER_TOOLS.write.label).toBe('Help me write');
+    expect(applyComposerTool('write','a note to my landlord')).toBe('Help me write: a note to my landlord');
+    expect(applyComposerTool('write','Help me write: already tagged')).toBe('Help me write: already tagged');
+    let removed=false;
+    render(<ToolChip tool="write" onRemove={()=>{removed=true;}}/>);
+    fireEvent.click(screen.getByRole('button',{name:'Remove Help me write'}));
+    expect(removed).toBe(true);
+  });
+  it('home quick actions request their tool instead of inserting text',()=>{
+    const seen=[];const on=e=>seen.push(e.detail);window.addEventListener('studio:composer-tool',on);
+    render(<QuickActions/>);
+    fireEvent.click(screen.getByRole('button',{name:/Help me write/}));
+    fireEvent.click(screen.getByRole('button',{name:/Create an image/}));
+    window.removeEventListener('studio:composer-tool',on);
+    expect(seen).toEqual([{tool:'write',text:''},{tool:'image',text:''}]);
+    expect(main).toContain('if (next === "image") setStripHidden(false);');
+  });
+  it('the effort chip uses a down chevron and opens upward',()=>{
+    render(<EffortMenu value="auto" onChange={()=>{}}/>);
+    const chip=screen.getByRole('button',{name:'Thinking effort: Auto'});
+    expect(chip.querySelector('.lucide-chevron-down')).not.toBeNull();
+    expect(chip.querySelector('.lucide-chevron-right')).toBeNull();
+  });
+});
+
+describe('message actions and states',()=>{
+  it('keeps Copy, ratings, Read aloud, Regenerate and More visible; Bookmark and details move into More',()=>{
+    const row=main.slice(main.indexOf('<div className="message-actions">'),main.indexOf('<div className="message-meta-info">'));
+    const order=['Copy response','Good response','Bad response','Read aloud offline','<RegenerateMenu','aria-label="More actions"'].map(s=>row.indexOf(s));
+    expect(order.every(i=>i>=0)).toBe(true);
+    expect([...order].sort((a,b)=>a-b)).toEqual(order);
+    expect(row).toContain('"Remove bookmark":"Bookmark"');
+    expect(row).toContain('Response details</ActionMenu.Item>');
+    expect(row).not.toContain('aria-label="Search the web for this"');
+    expect(main).toContain('Try again with web search');
+    expect(main).toMatch(/\(performanceMode \|\| detailedPresentation\) && message\.duration != null/);
+  });
+  it('temporary chat shows a pressed button and a dashed composer; the thought row has one chevron',()=>{
+    expect(main).toContain('className={"main-panel"+(temporary?" is-temporary":"")}');
+    expect(css).toContain('.main-panel.is-temporary .composer-shell { border-style: dashed');
+    expect(css).toContain('.thought-for > summary::before { content: none !important');
+    expect(css).toContain('.task-tray-button.is-empty { display: none; }');
+  });
+});
