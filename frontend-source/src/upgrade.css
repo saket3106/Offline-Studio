@@ -282,7 +282,7 @@ input[type="radio"]:checked:before {
   min-width: 0;
   word-break: break-all;
 }
-:root:not([data-developer="true"]) .response-drawer dl > div:nth-child(n + 4) {
+:root:not([data-developer="true"]) .response-drawer dl > div:nth-child(n + 4):not(.detail-stage) {
   display: none;
 }
 :root:not([data-developer="true"]) .response-drawer .details-actions label {

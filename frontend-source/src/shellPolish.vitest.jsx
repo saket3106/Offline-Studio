@@ -66,6 +66,12 @@ describe('message actions and states',()=>{
     expect(main).toContain('Try again with web search');
     expect(main).toMatch(/\(performanceMode \|\| detailedPresentation\) && message\.duration != null/);
   });
+  it('Response details shows stage timings to everyone; identity hashes stay developer-only',()=>{
+    const upgrade=readFileSync('src/upgrade.css','utf8');
+    expect(upgrade).toContain('dl > div:nth-child(n + 4):not(.detail-stage)');
+    for(const row of ['Total time','Model load','Retrieval','Prompt prefill','First answer visible']) expect(main).toMatch(new RegExp('DETAIL_STAGE_ROWS = new Set\\([^)]*"'+row+'"'));
+    expect(main).toContain('className={DETAIL_STAGE_ROWS.has(k)?"detail-stage":undefined}');
+  });
   it('temporary chat shows a pressed button and a dashed composer; the thought row has one chevron',()=>{
     expect(main).toContain('className={"main-panel"+(temporary?" is-temporary":"")}');
     expect(css).toContain('.main-panel.is-temporary .composer-shell { border-style: dashed');
