@@ -9,9 +9,22 @@ time; chat must resolve follow-ups and give very detailed, accurate, cited answe
 (unit + real app), install in place, final report. Older STATE history (15t..15aa): git log, DECISIONS.md,
 Documentation/OfflineStudioAudit/FINAL_STATUS_REPORT_2026-11-15.md.
 
+## STATE 2026-11-18 late (Phase 4 closed for this pass; PARITY_NEXT_PROMPT part A done; B, C, D next)
+Installed: Route-20261118n. Chain ...h>i>j>k>l>m>n (c failed: never reuse). Rollback: install --name Route-20261118m.
+Next build: prepare --prior Route-20261118n --name Route-20261118o.
+Commits: 51fb4e5 1e40bf4 7109fab (Phase 4b/4c editor, whole-image canvas, edit chat titles), 8721bf7 A1 warm load,
+5bda5bf A2 shell polish + sentence-case titles (migration backup in intelligence_meta 'title_case_backup', 409 rows),
+4a26355 rail 36x36, 378907e one sidebar toggle, f3004d2 live metrics into message.metrics, c3522f6 stage rows visible.
+VERIFIED-REAL on j-n: warm_start rows 3.4-4.8 s; first token short turns 1.17-1.26 s, cached 0.35 s, fresh chat with
+~1,900-token prompt 2.0 s; action row/menus, temporary dashed composer, Help me write chip, image strip 16 cards, rail
+indicator, collapsed sidebar one toggle, whole-image edit 1024x1024 from 2160 square. Docs: docs/parity/perf/A1.md
+(+ webp recording), AUDIT "Part A status", PROGRESS. QA chats trashed. Suite 2232 OK, node 66, vitest 92.
+Owner may use the app during sessions: check busy/draft over CDP before closing it for an install.
+Remaining: part B tools/ui_inventory (observe only; installing uiautomation/pywinauto needs owner approval), C
+docs/parity/ARCHITECTURE.md, D polish spec D1-D5, final report (Shipped/Partial/Blocked/Files/Manual test/Perf/Risks).
+
 ## STATE 2026-11-18 (parity brief docs/parity: Phases 0-3 closed, Phase 4a in progress)
-Installed: Route-20261118h (Never clamp + Images page). Chain b>d>e>f>g>h (c failed: never reuse). Rollback: install
---name Route-20261118g. Next build: prepare --prior Route-20261118h --name Route-20261118i.
+Installed then: Route-20261118h (Never clamp + Images page).
 Phase 3 closing commits: cb56ad4 c5dbd03 6c5b8ad de53ec2 59a27cc d6850d8 50a2c3a 49c8c82 (3a-3g, §13 menus, View>Theme,
 Ctrl Shift T), 6b2b62d effort chip, ccdfe1d retry/self-correction regressions + katex NEW_FILES, df3d0cc Delete project
 (two-click), e508560 projectDelete in app.py allowed set + guard test, b585257 thumbs + status bar persisted in DB
@@ -69,9 +82,9 @@ OPEN (not fixed): local model facts can be wrong without web (Fairphone 5 year);
 react-hooks rule missing in assistantCards.jsx (config, pre-existing); Projects and Knowledge layouts unchanged (reviewed, consistent).
 
 ## NEXT STEP (exact, executable)
-Commit Phase 4b (thumbnails + CSS fixes) after tools/make_template_thumbs.py finishes and vitest passes; vite build;
-prepare/build/install Route-20261118i --prior Route-20261118h; verify cards show previews (both themes, screens/phase-4).
-Then continue Phase 4 items listed above, then PARITY_NEXT_PROMPT.md part A.
+Part B: write tools/ui_inventory/{inventory.py,summarize.py,diff.py} (UIA observation of any window by process name,
+standard library + ctypes/comtypes only unless the owner approves a package), outputs under docs/parity/inventory/,
+plus a capture checklist for Saket and MOTION.md. Then C ARCHITECTURE.md, D polish spec, final report.
 
 ## TOOLS / HOW
 PY=C:/Users/mesak/Documents/OfflineGPT/Recovery/Engineering/reports/production-repair-20261021/sdk-build-input-env/Scripts/python.exe
