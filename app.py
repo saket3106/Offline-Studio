@@ -21429,7 +21429,7 @@ class DesktopBridge(QObject):
 
 
 
-                    self.backend.store.con.execute('INSERT INTO chats VALUES(?,?,?)',(new_id,(title[0]+' · branch')[:70],time.time()))
+                    self.backend.store.con.execute('INSERT INTO chats(id,title,updated) VALUES(?,?,?)',(new_id,(title[0]+' · branch')[:70],time.time()))
 
 
 
@@ -24347,7 +24347,7 @@ class DesktopBridge(QObject):
 
 
 
-            self.completion_tray.showMessage('OfflineGPT',str(message)[:160],QSystemTrayIcon.Information,5000)
+            self.completion_tray.showMessage('Offline Studio',str(message)[:160],QSystemTrayIcon.Information,5000)
 
 
 

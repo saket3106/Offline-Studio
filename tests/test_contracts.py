@@ -75,6 +75,12 @@ class CallValidation(unittest.TestCase):
                     bad = list(args); bad[i] = '{not json'
                     self.assertIn('not valid JSON', check_call(m.name, bad), f'{m.name}.{p.name} bad JSON')
 
+    def test_every_method_has_a_named_happy_path_test(self):
+        import re
+        texts = [p.read_text(encoding='utf-8', errors='ignore') for p in (ROOT / 'tests').glob('test_*.py') if p.name != 'test_contracts.py']
+        untested = [m.name for m in METHODS if not any(re.search(r'\b' + m.name + r'\b', t) for t in texts)]
+        self.assertEqual(untested, [], 'bridge methods with no test that calls them by name')
+
     def test_unknown_method_is_refused(self):
         self.assertIn('not in the bridge contract', check_call('noSuchMethod', []))
 
