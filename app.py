@@ -21429,6 +21429,16 @@ class DesktopBridge(QObject):
 
 
 
+    def _name_new_chat(self,text):
+        """Image edits start in a chat the UI created as "New chat"; the sidebar hides that placeholder, so name it
+        from the request now (the same title the startup repair, router.title_untitled_chats, would give it later)."""
+        try:
+            store=self.backend.store;cid=self.backend.current
+            row=store.con.execute('SELECT title FROM chats WHERE id=?',(cid,)).fetchone()
+            if row and row[0]=='New chat' and str(text or '').strip():
+                store.title(cid,request_title(text));self.backend.refresh_history()
+        except Exception:logger.debug('Naming the edit chat failed',exc_info=True)
+
     def _source_canvas(self,path):
         """Resolution plan with the source's own shape (at most 1024 px, multiples of 16); a different
         size or shape makes FLUX compose a new picture instead of editing this one."""
@@ -21494,6 +21504,7 @@ class DesktopBridge(QObject):
 
 
             self.backend.store.add(self.backend.current,'user',prompt,attachment=image['path'] if mode=='reference' else '')
+            self._name_new_chat(prompt)
 
 
 
@@ -21545,6 +21556,7 @@ class DesktopBridge(QObject):
             if str(image.get('seed') or '').isdigit():overrides['flux_seed']=int(image['seed'])
             if not self.backend.current:self.backend.current=self.backend.store.new_chat('Image edit')
             self.backend.store.add(self.backend.current,'user',text,attachment=image['path'])
+            self._name_new_chat(text)
             self.backend.push_messages();self.backend.set_busy(True,'Preparing image edit')
             self.backend.variation_parent=image_id;self.backend.variation_overrides=overrides
             # Same canvas as the source: a different size or shape makes FLUX compose a new picture.

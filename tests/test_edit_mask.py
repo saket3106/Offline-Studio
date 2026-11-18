@@ -65,5 +65,31 @@ class EditMaskTests(unittest.TestCase):
         self.assertIn('"imageVariation",image.id,request.prompt,"edit"', ui)
 
 
+
+class EditChatTitleTests(unittest.TestCase):
+    """Real app 2026-11-18: editor chats stayed "New chat", which the sidebar hides, until the next restart."""
+
+    def test_new_edit_chat_is_named_from_the_request_and_renamed_chats_are_kept(self):
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        import app
+        tmp = tempfile.TemporaryDirectory(); self.addCleanup(tmp.cleanup); root = Path(tmp.name)
+        with patch.object(app, 'DB_PATH', root / 'db.sqlite3'), patch.object(app, 'DATA_DIR', root):
+            store = app.Store()
+            try:
+                refreshed = []
+                backend = SimpleNamespace(store=store, current=store.new_chat(), refresh_history=lambda: refreshed.append(1))
+                bridge = SimpleNamespace(backend=backend)
+                store.add(backend.current, 'user', 'a flock of white seagulls in the sky')
+                app.DesktopBridge._name_new_chat(bridge, 'a flock of white seagulls in the sky')
+                title = store.con.execute('SELECT title FROM chats WHERE id=?', (backend.current,)).fetchone()[0]
+                self.assertNotEqual(title, 'New chat'); self.assertTrue(title.strip()); self.assertEqual(refreshed, [1])
+                store.title(backend.current, 'My lighthouse')
+                app.DesktopBridge._name_new_chat(bridge, 'something else')
+                self.assertEqual(store.con.execute('SELECT title FROM chats WHERE id=?', (backend.current,)).fetchone()[0], 'My lighthouse')
+            finally:
+                store.con.close()
+
+
 if __name__ == '__main__':
     unittest.main()
