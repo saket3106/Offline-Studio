@@ -1,0 +1,51 @@
+// A6: one clean error card for chat, image and tool errors.
+import React from 'react';
+import {readFileSync} from 'node:fs';
+import {describe,it,expect,afterEach,vi} from 'vitest';
+import {render,screen,cleanup,fireEvent} from '@testing-library/react';
+import {ErrorCard,describeError} from './errorCard.jsx';
+afterEach(cleanup);
+
+const BUDGET = 'Error: The local model exhausted its response budget. Diagnostic: tools-6dae6de77e60';
+
+describe('describeError',()=>{
+  it('turns the recorded budget error into a title, one human line and a diagnostic ID',()=>{
+    const info = describeError(BUDGET);
+    expect(info.title).toBe('Couldn’t finish the answer');
+    expect(info.explanation).toBe('The answer ran out of room before it finished.');
+    expect(info.diagnostic).toBe('tools-6dae6de77e60');
+    expect(info.explanation).not.toMatch(/^Error:/);
+  });
+  it('names image and tool errors by what failed',()=>{
+    expect(describeError('Image engine error: CUDA out of memory').title).toBe('Couldn’t make the image');
+    expect(describeError('Image engine error: CUDA out of memory').explanation).toMatch(/enough free memory/);
+    expect(describeError('That took too long and was stopped. Try again.','tool').title).toBe('Couldn’t finish that step');
+  });
+  it('keeps an unknown message as one sentence',()=>{
+    expect(describeError('Error: The folder is read-only. Pick another one.').explanation).toBe('The folder is read-only.');
+  });
+});
+
+describe('ErrorCard',()=>{
+  it('puts the icon and title in one row, with Try again and Details inline',()=>{
+    const retry = vi.fn();
+    const {container} = render(<ErrorCard text={BUDGET} onRetry={retry}/>);
+    const head = container.querySelector('.error-card-head');
+    expect(head.querySelectorAll('svg').length).toBe(1);
+    expect(head.querySelector('strong').textContent).toBe('Couldn’t finish the answer');
+    expect(container.textContent).not.toMatch(/Error:/);
+    expect(container.querySelectorAll('.error-card svg').length).toBeLessThanOrEqual(3);
+    fireEvent.click(screen.getByText('Try again'));
+    expect(retry).toHaveBeenCalledOnce();
+    expect(container.querySelector('.error-card-id')).toBeNull();
+    fireEvent.click(screen.getByText('Details'));
+    expect(container.querySelector('.error-card-id code').textContent).toBe('tools-6dae6de77e60');
+    expect(screen.getByLabelText('Copy diagnostic ID')).toBeTruthy();
+  });
+  it('is the one component used by chat failures and workspace/tool panels',()=>{
+    const main = readFileSync('src/main.jsx','utf8'), ws = readFileSync('src/workspace.jsx','utf8');
+    expect(main).toMatch(/isFailure && <ErrorCard text=\{message\.content\}/);
+    expect(main).not.toMatch(/task-error-card|Task could not finish/);
+    expect(ws).toMatch(/<ErrorCard text=\{friendlyError\(message\)\} kind="tool"/);
+  });
+});

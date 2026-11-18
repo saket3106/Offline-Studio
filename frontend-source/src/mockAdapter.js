@@ -117,6 +117,11 @@ export function createMockAdapter({
       },
       duration: 12,
     },
+    // A6 fixture (?mock&error): the error card for a chat failure with a diagnostic ID.
+    ...(new URLSearchParams(location.search).has("error") ? [
+      { id: 7, role: "user", content: "Explain LLM and SLM in a short table." },
+      { id: 8, role: "assistant", error: true, content: "Error: The local model exhausted its response budget. Diagnostic: tools-6dae6de77e60" },
+    ] : []),
     // Rendering fixture (?mock&render): KaTeX math, a long code block with line numbers, a table toolbar.
     ...(new URLSearchParams(location.search).has("render") ? [
       { id: 5, role: "user", content: "Show math, a long function and a table." },

@@ -52,6 +52,7 @@ import "./elevate.css";
 import { settingsMatches, imageDisplayName } from "./presentation.js";
 import {groupVersionFamilies,libraryViewState} from "./libraryView.js";
 import {ImagesPage,ImageTemplateStrip,StyleChip,imageBriefOptions} from "./images.jsx";
+import {ErrorCard} from "./errorCard.jsx";
 import {WorkspaceMenu,PresentationContext,usePresentation,preferenceRequest,AppearancePreferences,ContextInspector,CommandPalette,ImageStudio,HeaderTelemetry,ToastHost,showToast,ShortcutsDialog,timeGreeting} from "./product.jsx";
 import { SpeechEndpoint, acceptsSession, voiceDeadline } from "./voiceCapture.js";
 import {VoiceBar,VoiceInputMeter} from "./VoiceSession.jsx";
@@ -3636,7 +3637,7 @@ const Message = React.memo(function Message({ message: sourceMessage, bridge, vo
 
       {assistant && !message.streaming && !message.status && responseText && <ThoughtFor metrics={message.metrics} />}
 
-      {assistant && isFailure && <div className="task-error-card" role="alert"><AlertCircle size={17} /><div><strong>Task could not finish</strong><p>{message.content}</p>{errorRecovery(message.content) && <button type="button" onClick={() => window.dispatchEvent(new CustomEvent("studio:open-settings", { detail: errorRecovery(message.content).section }))}>{errorRecovery(message.content).label}</button>}{canRegenerate && <button type="button" onClick={() => {setResponseVersion(-1);bridge?.retryLastMessage?.();}}><RotateCcw size={13} /> Retry</button>}</div></div>}
+      {assistant && isFailure && <ErrorCard text={message.content} onRetry={canRegenerate ? () => {setResponseVersion(-1);bridge?.retryLastMessage?.();} : null} extra={errorRecovery(message.content) && <button type="button" className="error-card-button" onClick={() => window.dispatchEvent(new CustomEvent("studio:open-settings", { detail: errorRecovery(message.content).section }))}>{errorRecovery(message.content).label}</button>} />}
 
       {/* Codex-style: what the Agent read, edited and ran comes before its answer. */}
       {assistant && message.metrics?.agent_traces?.length > 0 && (

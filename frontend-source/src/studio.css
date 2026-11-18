@@ -534,3 +534,26 @@ select.brief-chip { padding-right:6px; cursor:pointer; }
 .brief-chip.is-static { color:var(--text-muted, rgb(var(--muted))); }
 .brief-regenerate { height:28px; padding:0 10px; border-radius:999px; border:0; background:var(--surface-raised, rgb(var(--panel))); color:var(--text-primary, rgb(var(--ink))); font:inherit; font-size:12px; font-weight:500; display:inline-flex; align-items:center; gap:6px; cursor:pointer; }
 .brief-regenerate:disabled { opacity:.5; cursor:default; }
+
+/* A6: one error card for chat, image and tool errors: icon and title in one row, one sentence, inline actions. */
+.error-card { display: grid; gap: 6px; max-width: 640px; margin: 8px 0; padding: 12px 14px; border-radius: 14px;
+  border: 1px solid rgb(var(--danger) / .32); background: rgb(var(--danger) / .07); color: var(--text-primary); }
+.error-card.is-compact { padding: 10px 12px; border-radius: 12px; }
+.error-card-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.error-card-head > svg { flex: none; color: var(--danger-text); }
+.error-card-head > strong { font-size: 14px; font-weight: 600; line-height: 1.35; }
+.error-card-text { margin: 0 0 0 24px; font-size: 13.5px; line-height: 1.45; color: var(--text-secondary); }
+.error-card-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 4px 0 0 24px; }
+.error-card-button { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border-radius: 8px;
+  border: 1px solid var(--border-control); background: transparent; color: var(--text-primary);
+  font: inherit; font-size: 12.5px; cursor: pointer; transition: background-color 120ms ease; }
+.error-card-button:hover { background: var(--hover, rgb(128 128 128 / .12)); }
+.error-card-button:focus-visible { outline: 2px solid var(--focus-ring, currentColor); outline-offset: 2px; }
+.error-card-button.is-primary { background: rgb(var(--accent)); color: rgb(var(--accent-ink)); border-color: transparent; }
+.error-card-button.is-primary:hover { background: rgb(var(--accent-hover)); }
+.error-card-button svg.is-open { transform: rotate(180deg); }
+.error-card-details { margin: 2px 0 0 24px; display: grid; gap: 6px; font-size: 12.5px; color: var(--text-secondary); }
+.error-card-details p { margin: 0; }
+.error-card-id { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.error-card-id code { font-family: var(--font-mono, ui-monospace, monospace); font-size: 12px; user-select: all; }
+@media (prefers-reduced-motion: reduce) { .error-card-button { transition: none; } }

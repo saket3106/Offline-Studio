@@ -20,6 +20,8 @@ import {
   Trash2
 } from 'lucide-react';
 
+import {ErrorCard} from './errorCard.jsx';
+
 const parse=(v,f={})=>{try{return JSON.parse(v)??f}catch{return f}};
 
 const call=(b,m,...a)=>new Promise(r=>b?.[m] ? b[m](...a,r) : r(null));
@@ -32,9 +34,10 @@ export function friendlyError(message){
   if(/timed out/i.test(m))return 'That took too long and was stopped. Try again.';
   return m||'Something went wrong.';
 }
+// A6: workspace and tool panels use the same error card as chat and images.
 export function InlineError({message,onRetry,className=''}){
   if(!message)return null;
-  return <div className={('inline-error '+className).trim()} role="alert"><span>{friendlyError(message)}</span>{onRetry&&<button type="button" className="inline-error-retry" onClick={onRetry}>Try again</button>}</div>;
+  return <ErrorCard text={friendlyError(message)} kind="tool" onRetry={onRetry||null} compact className={className}/>;
 }
 
 const fileUrl=p=>'file:///'+String(p).replace(/\\/g,'/').split('/').map((v,i)=>i?encodeURIComponent(v):v).join('/');
