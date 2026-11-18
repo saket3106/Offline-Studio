@@ -9,6 +9,20 @@ time; chat must resolve follow-ups and give very detailed, accurate, cited answe
 (unit + real app), install in place, final report. Older STATE history (15t..15aa): git log, DECISIONS.md,
 Documentation/OfflineStudioAudit/FINAL_STATUS_REPORT_2026-11-15.md.
 
+## STATE 2026-11-18 night (FUNCTIONAL F0-F6 + POLISH 2-4 done at unit/mock tier; z2 installed)
+- Installed: Route-20261118z2 (chain x > z > z2; y build refused, folder left as evidence). Rollback: install --name
+  Route-20261118z (or Route-20261118x for pre-pass). Next: prepare --prior Route-20261118z2 --name Route-20261119a.
+- Commits this pass: 7a9babb F0.5 control map/smoke, a91e615 F1-F3, 8448471 UI fixes, 188dcdf F5 atomic writes + named
+  model errors, 25a80b6 F6 perf, 898dfb2 reviewer test fixes, 8aa7376 F3 Repair library, packaging RUNTIME_PACKAGES
+  (contracts/ approved), integrity default DB, screens.mjs Knowledge tab, 64f26c2 POLISH 3 design lint + sweep.
+- Evidence: docs/parity/qa/Route-20261118y-mock (252 shots, 4 fail = stale tab name, re-shot -recheck 4/4),
+  Route-20261118z-sweep (motion 16/20; rerun: dialog_settings_open 221/241 vs 180 and segmented_theme 158 vs 200 still
+  miss), perf.md (all 4 mock budgets pass), FINAL_REPORT_20261118.md in docs/parity/review-20261118.
+- Live DB (read-only): 369 library images, 15 missing files, nothing else. Repair NOT run: owner decides
+  (Settings > Backup & recovery > Check library > Repair library moves them to Trash).
+- Not run (needs real models / long runs): F1 VL tier, F4 real-app suite, F6 first token + FLUX timings + 45-min soak,
+  renderer-kill/cancel, reviewer re-score >= 8/10, 2-minute tour video.
+
 ## STATE 2026-11-18 evening 2 (POLISH Step 0 done; F0.1-3 contracts committed, not yet installed; x installed)
 - Commits: 902c7f9 QA harness (tools/qa: shoot.py/shoot.mjs/screens.mjs/qa_helpers.js/cdp_driver.mjs, motion.mjs +
   motion_diff.py; mock ?empty), a0ec5be model popover unclipped (refinement.css .topbar-left overflow visible) + plus/model/
