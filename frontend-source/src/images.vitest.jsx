@@ -168,6 +168,35 @@ describe("image editor (brief §8.5)", () => {
     getContext.mockRestore(); toDataURL.mockRestore();
   });
 
+  it("survives 200 strokes (P0 crash on the second stroke) with undo/redo and bounded memory", async () => {
+    const { ImageEditor } = await import("./images.jsx");
+    const getContext = vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(() => fakeContext());
+    const errors = []; const onErr = e => errors.push(e); window.addEventListener("error", onErr);
+    render(<ImageEditor image={{ id: "img1", path: "C:/x/a.png" }} onApply={() => {}} onClose={() => {}} />);
+    const img = screen.getByAltText("Image being edited");
+    Object.defineProperty(img, "naturalWidth", { value: 1024 }); Object.defineProperty(img, "naturalHeight", { value: 1024 });
+    fireEvent.load(img);
+    const mask = screen.getByLabelText("Selection");
+    mask.getBoundingClientRect = () => ({ left: 0, top: 0, width: 400, height: 400 });
+    const before = process.memoryUsage().heapUsed;
+    for (let s = 0; s < 200; s++) {
+      fireEvent.pointerDown(mask, { clientX: s % 400, clientY: 10, pointerId: 1 });
+      for (let m = 0; m < 12; m++) fireEvent.pointerMove(mask, { clientX: (s + m * 7) % 400, clientY: 10 + m * 9, pointerId: 1 });
+      // pointer-up and a late move in the same tick: the old code appended null here and the next draw threw
+      fireEvent.pointerUp(mask, { pointerId: 1 }); fireEvent.pointerMove(mask, { clientX: 5, clientY: 5, pointerId: 1 });
+    }
+    await new Promise(r => setTimeout(r, 40));
+    expect(errors).toEqual([]);
+    expect(process.memoryUsage().heapUsed - before).toBeLessThan(64 * 1024 * 1024);
+    expect(screen.getByLabelText("Undo stroke").disabled).toBe(false);
+    expect(screen.getByLabelText("Redo stroke").disabled).toBe(true);
+    fireEvent.click(screen.getByLabelText("Undo stroke"));
+    expect(screen.getByLabelText("Redo stroke").disabled).toBe(false);
+    fireEvent.click(screen.getByLabelText("Redo stroke"));
+    expect(screen.getByLabelText("Redo stroke").disabled).toBe(true);
+    window.removeEventListener("error", onErr); getContext.mockRestore();
+  });
+
   it("edits the whole image without a selection, and closes on Esc", async () => {
     const { ImageEditor } = await import("./images.jsx");
     const getContext = vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(() => fakeContext());

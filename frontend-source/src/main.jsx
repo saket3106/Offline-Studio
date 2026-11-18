@@ -1420,9 +1420,15 @@ function isInspectableModelSetting(name, value) {
 
 // One page failing must never blank the whole window: show a calm recovery card instead.
 class ViewBoundary extends React.Component {
-  constructor(props) { super(props); this.state = { failed: false }; }
+  constructor(props) { super(props); this.state = { failed: false, details: "" }; }
   static getDerivedStateFromError() { return { failed: true }; }
-  componentDidCatch(error, info) { console.error("View failed to render", error, info?.componentStack); }
+  componentDidCatch(error, info) {
+    // POLISH P0: never fail silently; the stack goes to the app log and can be copied from the recovery card.
+    const details = `${error?.name || "Error"}: ${error?.message || error}\n${error?.stack || ""}\nComponent stack:${info?.componentStack || ""}`.slice(0, 8000);
+    this.setState({ details });
+    console.error("View failed to render", error, info?.componentStack);
+    try { window.offlineBridge?.logFrontendError?.(details, () => {}); } catch { /* logging must not throw */ }
+  }
   render() {
     if (!this.state.failed) return this.props.children;
     return <section className="view-recovery" role="alert">
@@ -1432,7 +1438,9 @@ class ViewBoundary extends React.Component {
       <div className="view-recovery-actions">
         <button type="button" className="primary-button" onClick={() => this.setState({ failed: false })}>Try again</button>
         <button type="button" className="text-action" onClick={() => { this.setState({ failed: false }); this.props.onHome?.(); }}>Back to chat</button>
+        {this.state.details && <button type="button" className="text-action" onClick={() => { navigator.clipboard?.writeText(this.state.details).then(() => showToast("Error details copied"), () => showToast("The clipboard is unavailable.")); }}>Copy details</button>}
       </div>
+      {this.state.details && <p className="view-recovery-note">The details were saved to the app log.</p>}
     </section>;
   }
 }

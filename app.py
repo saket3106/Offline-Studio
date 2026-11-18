@@ -22681,6 +22681,13 @@ class DesktopBridge(QObject):
             return json.dumps({'ok':True,'mode':level})
         except Exception as exc:return json.dumps({'ok':False,'error':str(exc)})
 
+    @Slot(str,result=str)
+    def logFrontendError(self,details):
+        """POLISH P0: a page that fails to render writes its error and component stack to the app log (no content)."""
+        text=str(details or '')[:8000]
+        logger.error('Frontend view failed: %s',text)
+        return json.dumps({'ok':True})
+
     @Slot(result=str)
     def getMessageFeedback(self):
         """Every saved 👍 / 👎, as {messageId: 'up' | 'down'}. Kept on this computer only."""

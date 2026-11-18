@@ -5,7 +5,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   Camera, Dices, Image as ImageIcon, Images, Lock, LockOpen, Palette, PenTool, Search, SlidersHorizontal,
-  Sparkles, Mountain, Upload, X, ArrowUp, Brush, Eraser, Pencil, RotateCcw,
+  Sparkles, Mountain, Upload, X, ArrowUp, Brush, Eraser, Pencil, RotateCcw, Undo2, Redo2,
 } from "lucide-react";
 import { DETAIL_LEVELS } from "./Intelligence.jsx";
 
@@ -140,6 +140,7 @@ export function drawMask(canvas, strokes, width, height) {
   ctx.fillStyle = "#000"; ctx.fillRect(0, 0, width, height);
   ctx.lineCap = "round"; ctx.lineJoin = "round";
   for (const s of strokes) {
+    if (!s?.points?.length) continue;
     ctx.strokeStyle = ctx.fillStyle = s.erase ? "#000" : "#fff";
     ctx.lineWidth = s.r * 2 * width;
     ctx.beginPath();
@@ -156,30 +157,57 @@ export function ImageEditor({ image, busy = false, onApply, onClose }) {
   const [size, setSize] = useState(40);
   const [feather, setFeather] = useState(4);
   const [erase, setErase] = useState(false);
-  const [strokes, setStrokes] = useState([]);
+  // POLISH P0 (editor crash): strokes live in a ref as vector paths and the overlay canvas is redrawn at most once per
+  // animation frame. React state changes only on stroke start/end, so pointer moves never queue state updaters (the
+  // old updater read drawing.current lazily and could append null after pointer-up, which threw on the next draw).
+  const strokesRef = useRef([]), redoRef = useRef([]), frame = useRef(0);
+  const [strokes, setStrokesState] = useState([]);
   const [natural, setNatural] = useState(null);
   const overlay = useRef(null), picture = useRef(null), drawing = useRef(null);
-  useEffect(() => {
+  const paint = () => {
+    frame.current = 0;
     const canvas = overlay.current, img = picture.current;
-    if (!canvas || !img || !natural) return;
-    const box = img.getBoundingClientRect();
-    drawMask(canvas, strokes, Math.max(1, Math.round(box.width)), Math.max(1, Math.round(box.height)));
-    // Shown as a translucent highlight over the picture.
+    if (!canvas || !img) return;
+    const box = img.getBoundingClientRect(), w = Math.max(1, Math.round(box.width)), h = Math.max(1, Math.round(box.height));
+    if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
     const ctx = canvas.getContext("2d");
-    const data = ctx.getImageData(0, 0, canvas.width, canvas.height);
-    for (let i = 0; i < data.data.length; i += 4) { const on = data.data[i] > 127; data.data[i] = 120; data.data[i + 1] = 170; data.data[i + 2] = 255; data.data[i + 3] = on ? 120 : 0; }
-    ctx.putImageData(data, 0, 0);
-  }, [strokes, natural, mode]);
+    if (!ctx) return;
+    ctx.clearRect(0, 0, w, h);
+    ctx.lineCap = "round"; ctx.lineJoin = "round";
+    const all = drawing.current ? [...strokesRef.current, drawing.current] : strokesRef.current;
+    for (const s of all) {
+      if (!s?.points?.length) continue;
+      ctx.globalCompositeOperation = s.erase ? "destination-out" : "source-over";
+      ctx.strokeStyle = ctx.fillStyle = "#fff";
+      ctx.lineWidth = s.r * 2 * w;
+      ctx.beginPath();
+      if (s.points.length === 1) { ctx.arc(s.points[0][0] * w, s.points[0][1] * h, s.r * w, 0, Math.PI * 2); ctx.fill(); continue; }
+      s.points.forEach(([x, y], i) => (i ? ctx.lineTo(x * w, y * h) : ctx.moveTo(x * w, y * h)));
+      ctx.stroke();
+    }
+    ctx.globalCompositeOperation = "source-over";
+  };
+  const schedule = () => { if (!frame.current) frame.current = (window.requestAnimationFrame || (fn => setTimeout(fn, 16)))(paint); };
+  const commit = (next) => { strokesRef.current = next; setStrokesState(next); schedule(); };
+  const setStrokes = (next) => { redoRef.current = []; commit(typeof next === "function" ? next(strokesRef.current) : next); };
+  const undo = () => { const s = strokesRef.current; if (!s.length) return; redoRef.current = [...redoRef.current, s[s.length - 1]].slice(-50); commit(s.slice(0, -1)); };
+  const redo = () => { const r = redoRef.current; if (!r.length) return; redoRef.current = r.slice(0, -1); commit([...strokesRef.current, r[r.length - 1]]); };
+  useEffect(() => { schedule(); }, [natural, mode]);
+  useEffect(() => () => { if (frame.current) (window.cancelAnimationFrame || clearTimeout)(frame.current); }, []);
   const point = e => { const r = overlay.current.getBoundingClientRect(); return [Math.min(1, Math.max(0, (e.clientX - r.left) / (r.width || 1))), Math.min(1, Math.max(0, (e.clientY - r.top) / (r.height || 1)))]; };
   const down = e => {
-    if (mode !== "select") return;
+    if (mode !== "select" || drawing.current) return;
     e.currentTarget.setPointerCapture?.(e.pointerId);
     const r = overlay.current.getBoundingClientRect();
     drawing.current = { erase, r: size / 2 / (r.width || 1), points: [point(e)] };
-    setStrokes(s => [...s, drawing.current]);
+    schedule();
   };
-  const move = e => { if (!drawing.current) return; drawing.current = { ...drawing.current, points: [...drawing.current.points, point(e)] }; setStrokes(s => [...s.slice(0, -1), drawing.current]); };
-  const up = () => { drawing.current = null; };
+  const move = e => { if (!drawing.current) return; drawing.current.points.push(point(e)); schedule(); };
+  const up = () => {
+    const stroke = drawing.current;
+    drawing.current = null;
+    if (stroke?.points?.length) setStrokes(s => [...s, stroke]);
+  };
   const painted = strokes.some(s => !s.erase);
   const ready = !busy && !!prompt.trim() && (mode === "whole" || (painted && !!natural));
   const apply = () => {
@@ -190,7 +218,10 @@ export function ImageEditor({ image, busy = false, onApply, onClose }) {
     drawMask(canvas, strokes, Math.max(1, Math.round(natural.w * scale)), Math.max(1, Math.round(natural.h * scale)));
     onApply?.({ kind: "region", prompt: prompt.trim(), mask: canvas.toDataURL("image/png"), feather });
   };
-  return <div className="image-editor" role="dialog" aria-modal="true" aria-label="Edit image" onKeyDown={e => { if (e.key === "Escape") { e.stopPropagation(); onClose?.(); } }}>
+  return <div className="image-editor" role="dialog" aria-modal="true" aria-label="Edit image" onKeyDown={e => {
+    if (e.key === "Escape") { e.stopPropagation(); onClose?.(); return; }
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z" && e.target.tagName !== "INPUT") { e.preventDefault(); e.shiftKey ? redo() : undo(); }
+  }}>
     <div className="image-editor-head">
       <div className="images-tabs" role="tablist" aria-label="Edit mode">
         {[["select", "Select & edit"], ["whole", "Edit whole image"]].map(([id, name]) =>
@@ -202,7 +233,7 @@ export function ImageEditor({ image, busy = false, onApply, onClose }) {
       <div className="image-editor-frame">
         <img ref={picture} src={fileUrl(image.path)} alt="Image being edited" draggable={false} onLoad={e => setNatural({ w: e.currentTarget.naturalWidth, h: e.currentTarget.naturalHeight })} />
         <canvas ref={overlay} className={"image-editor-mask" + (mode === "select" ? " is-active" : "")} aria-label="Selection" role="img"
-          onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerLeave={up} />
+          onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onLostPointerCapture={up} />
       </div>
     </div>
     {mode === "select" && <div className="image-editor-tools" role="toolbar" aria-label="Selection tools">
@@ -210,6 +241,8 @@ export function ImageEditor({ image, busy = false, onApply, onClose }) {
       <button type="button" className={"filter-chip" + (erase ? " is-active" : "")} aria-pressed={erase} onClick={() => setErase(true)}><Eraser size={13} /> Eraser</button>
       <label className="image-editor-range">Size<input type="range" min="8" max="160" value={size} onChange={e => setSize(Number(e.target.value))} aria-label="Brush size" /></label>
       <label className="image-editor-range">Feather<input type="range" min="0" max="20" value={feather} onChange={e => setFeather(Number(e.target.value))} aria-label="Edge feather" /></label>
+      <button type="button" className="filter-chip" disabled={!strokes.length} onClick={undo} aria-label="Undo stroke" title="Undo · Ctrl Z"><Undo2 size={13} /></button>
+      <button type="button" className="filter-chip" disabled={!redoRef.current.length} onClick={redo} aria-label="Redo stroke" title="Redo · Ctrl Shift Z"><Redo2 size={13} /></button>
       <button type="button" className="filter-chip" disabled={!strokes.length} onClick={() => setStrokes([])}><RotateCcw size={13} /> Clear</button>
     </div>}
     <form className="images-composer-box image-editor-prompt" onSubmit={e => { e.preventDefault(); apply(); }}>

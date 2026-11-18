@@ -534,3 +534,7 @@ button:not(:disabled):active { transform: scale(.98); transition: transform var(
 @media (prefers-reduced-motion: reduce) {
   .list-skeleton .skeleton-row, .library-skeleton .skeleton-tile, .sidebar .history-row.is-new, .sidebar .history-row.is-removing { animation: none !important; }
 }
+/* POLISH P0/2.5: the mask overlay is drawn in white once per frame; the canvas opacity gives one even tint (no
+   double-darkening where strokes overlap). Black: white at .35; Paper: inverted to black at .25. */
+.image-editor-mask { opacity: .35; }
+:root[data-theme="light"] .image-editor-mask { filter: invert(1); opacity: .25; }
