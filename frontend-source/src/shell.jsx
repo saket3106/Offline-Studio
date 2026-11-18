@@ -62,7 +62,7 @@ export function ProfileMenu({ theme, onTheme, onSettings, onModels, onShortcuts,
       <ActionMenu.Item onClick={() => onTheme(dark ? "light" : "dark")} title={dark ? "Switch to light theme" : "Switch to dark theme"}>{dark ? <Sun size={15} /> : <Moon size={15} />}{dark ? "Paper theme" : "Black theme"}</ActionMenu.Item>
       <ActionMenu.Separator className="action-menu-separator" />
       {agentAvailable && <ActionMenu.Item onClick={onAgentDesk}><ShieldCheck size={15} />Agent desk</ActionMenu.Item>}
-      <ActionMenu.Item onClick={onMcp}><Server size={15} />Local tools (MCP)</ActionMenu.Item>
+      <ActionMenu.Item onClick={onMcp}><Server size={15} />Connected tools</ActionMenu.Item>
       <ActionMenu.Item onClick={onRuntime}><Activity size={15} />Runtime status</ActionMenu.Item>
       <ActionMenu.Separator className="action-menu-separator" />
       <ActionMenu.Item onClick={onShortcuts}><Keyboard size={15} />Keyboard shortcuts<span className="menu-hint">Ctrl /</span></ActionMenu.Item>
@@ -195,6 +195,7 @@ export const PLUS_ICONS = { Paperclip, ImagePlus, Globe, FolderOpen, WandSparkle
 
 // Per chat; Settings > Models & chat holds the default (which may be Auto: chosen per question).
 export const EFFORT_LEVELS = [
+  ["auto", "Auto", "Chosen for each question"],
   ["off", "Off", "Answers straight away"],
   ["low", "Low", "Shortest thinking"],
   ["medium", "Medium", "Balanced"],
@@ -203,23 +204,26 @@ export const EFFORT_LEVELS = [
 const EFFORT_LABEL = { auto: "Auto", off: "Off", low: "Low", medium: "Medium", high: "High" };
 
 export function EffortMenu({ value, own = "", defaultLevel = "auto", onChange, disabled }) {
-  const label = EFFORT_LABEL[value] || "Auto";
+  // The trigger always names the option that carries the check mark.
+  const current = EFFORT_LABEL[value] ? value : "auto";
+  const label = EFFORT_LABEL[current];
   return <ActionMenu.Root>
     <ActionMenu.Trigger className="effort-chip" disabled={disabled} title="Thinking effort · Ctrl Shift M" aria-label={`Thinking effort: ${label}`}><span>{label}</span><ChevronDown size={12} className="effort-chip-caret" aria-hidden="true" /></ActionMenu.Trigger>
     <ActionMenu.Portal><ActionMenu.Positioner side="top" align="end" sideOffset={8} collisionPadding={10} className="action-menu-positioner"><ActionMenu.Popup className="action-menu-popup effort-menu" aria-label="Thinking effort">
       <div className="effort-menu-head">Thinking effort</div>
-      {EFFORT_LEVELS.map(([id, text, note]) => <ActionMenu.Item key={id} onClick={() => onChange(id)} className={id === value ? "is-current" : ""}>
-        <span className="effort-menu-label">{text}<small>{note}</small></span>{id === value && <Check size={15} aria-hidden="true" />}
+      {/* "auto" clears this chat's own level, so it is listed only when the default itself is Auto. */}
+      {EFFORT_LEVELS.filter(([id]) => id !== "auto" || defaultLevel === "auto").map(([id, text, note]) => <ActionMenu.Item key={id} onClick={() => onChange(id)} className={id === current ? "is-current" : ""}>
+        <span className="effort-menu-label">{text}<small>{note}</small></span>{id === current && <Check size={15} aria-hidden="true" />}
       </ActionMenu.Item>)}
-      {own && <ActionMenu.Item onClick={() => onChange("auto")} className="effort-menu-default"><span className="effort-menu-label">Use default<small>{EFFORT_LABEL[defaultLevel] || "Auto"} · set in Settings</small></span></ActionMenu.Item>}
-      <p className="effort-menu-note">Saved for this chat. Qwen 3 thinks only on High; GPT-OSS always reasons a little.</p>
+      {own && defaultLevel !== "auto" && <ActionMenu.Item onClick={() => onChange("auto")} className="effort-menu-default"><span className="effort-menu-label">Use default<small>{EFFORT_LABEL[defaultLevel] || "Auto"} · set in Settings</small></span></ActionMenu.Item>}
+      <p className="effort-menu-note">Saved for this chat. Some models always think a little.</p>
     </ActionMenu.Popup></ActionMenu.Positioner></ActionMenu.Portal>
   </ActionMenu.Root>;
 }
 
 /* ---------- Sidebar Projects section ----------------------------------------------------------------------------- */
 
-export function ProjectsSection({ projects = [], chats = [], activeChat, onOpenProject, onOpenChat, onAllProjects }) {
+export function ProjectsSection({ projects = [], chats = [], activeChat, activeProject = "", onOpenProject, onOpenChat, onAllProjects }) {
   const [open, setOpen] = useState(() => { try { return localStorage.getItem("offlinegpt-ui-sidebarProjects") !== "false"; } catch { return true; } });
   useEffect(() => { try { localStorage.setItem("offlinegpt-ui-sidebarProjects", String(open)); } catch { /* storage unavailable */ } }, [open]);
   if (!projects.length) return null;
@@ -229,7 +233,7 @@ export function ProjectsSection({ projects = [], chats = [], activeChat, onOpenP
     <button type="button" className="sidebar-section-head" aria-expanded={open} onClick={() => setOpen(v => !v)}><span>Projects</span><ChevronRight size={13} className="sidebar-section-caret" aria-hidden="true" /></button>
     {open && <div className="sidebar-project-list">
       {projects.slice(0, 6).map(project => <div key={project.id} className="sidebar-project">
-        <button type="button" className="sidebar-project-row" onClick={() => onOpenProject(project.id)} title={project.name}><FolderOpen size={15} aria-hidden="true" /><span className="truncate">{project.name}</span></button>
+        <button type="button" className={"sidebar-project-row" + (project.id === activeProject ? " active" : "")} aria-current={project.id === activeProject ? "page" : undefined} onClick={() => onOpenProject(project.id)} title={project.name}><FolderOpen size={15} aria-hidden="true" /><span className="truncate">{project.name}</span></button>
         {(byProject.get(project.id) || []).slice(0, 3).map(chat => <button key={chat.id} type="button" className={"sidebar-project-chat" + (chat.id === activeChat ? " active" : "")} onClick={() => onOpenChat(chat.id)} title={chat.title || "New chat"}><span className="truncate">{chat.title || "New chat"}</span></button>)}
       </div>)}
       {projects.length > 6 && <button type="button" className="sidebar-project-more" onClick={onAllProjects}>All projects</button>}
@@ -272,3 +276,41 @@ const subscribeFeedback = (listener) => { feedbackListeners.add(listener); retur
 export function useFeedback(id) { return useSyncExternalStore(subscribeFeedback, () => (id ? readFeedback(id) : "")); }
 
 export { MessageCircleDashed };
+
+/* ---------- Hover tooltips --------------------------------------------------------------------------------------- */
+
+// POLISH 2: icon-only buttons get one shared tooltip that fades in (120 ms) after a short hover, instead of the
+// browser's unstyled title box. The title moves to data-tip while shown and comes back on leave, so screen
+// readers and tests still see it. Keyboard focus shows it too.
+const TIP_SELECTOR = ".icon-button[title], .rail-button[title], .lightbox-btn[title], .image-action-btn.icon-only[title], .composer-tool-button[title]";
+export function HoverTooltips() {
+  const [tip, setTip] = useState(null);
+  useEffect(() => {
+    let timer = 0, owner = null;
+    const restore = () => { if (owner?.dataset.tip !== undefined) { owner.setAttribute("title", owner.dataset.tip); delete owner.dataset.tip; } owner = null; };
+    const hide = () => { clearTimeout(timer); restore(); setTip(null); };
+    const show = (el, delay) => {
+      if (el === owner) return;
+      hide();
+      const text = el.getAttribute("title");
+      if (!text) return;
+      owner = el; el.dataset.tip = text; el.removeAttribute("title");
+      timer = setTimeout(() => {
+        if (owner !== el || !el.isConnected) return;
+        const r = el.getBoundingClientRect();
+        const below = r.bottom + 40 < innerHeight;
+        setTip({ text, x: Math.min(innerWidth - 12, Math.max(12, r.left + r.width / 2)), y: below ? r.bottom + 6 : r.top - 6, below });
+      }, delay);
+    };
+    const over = e => { const el = e.target.closest?.(TIP_SELECTOR) || (owner && e.target.closest?.("[data-tip]") === owner ? owner : null); if (el) show(el, 450); else if (owner) hide(); };
+    const focus = e => { const el = e.target.closest?.(TIP_SELECTOR); if (el && el.matches(":focus-visible")) show(el, 0); };
+    document.addEventListener("pointerover", over, true);
+    document.addEventListener("focusin", focus, true);
+    document.addEventListener("focusout", hide, true);
+    document.addEventListener("pointerdown", hide, true);
+    window.addEventListener("blur", hide);
+    return () => { hide(); document.removeEventListener("pointerover", over, true); document.removeEventListener("focusin", focus, true); document.removeEventListener("focusout", hide, true); document.removeEventListener("pointerdown", hide, true); window.removeEventListener("blur", hide); };
+  }, []);
+  if (!tip) return null;
+  return <div className={"hover-tip" + (tip.below ? " is-below" : " is-above")} role="tooltip" style={{ left: tip.x, top: tip.y }}>{tip.text}</div>;
+}

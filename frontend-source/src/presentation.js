@@ -19,7 +19,7 @@ export function imageDisplayName(path, title = "") {
 export function measuredGiB(value) {
   if (value === null || value === undefined || value === '') return null;
   const n = Number(value);
-  return Number.isFinite(n) && n >= 0 ? `${(n / 1024 ** 3).toFixed(1)} GiB` : null;
+  return Number.isFinite(n) && n >= 0 ? `${(n / 1024 ** 3).toFixed(1)} GB` : null;
 }
 
 export function settingsMatches(row, query) {

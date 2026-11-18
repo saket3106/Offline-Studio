@@ -62,7 +62,7 @@ import {createSpeechOutput} from "./speechOutput.js";
 import {AssistantCards,mergeAssistantCard,EmailSetup,TaskTray} from "./assistantCards.jsx";
 import {AssistantWorkspace,RunCard,mergeRun} from "./assistantWorkspace.jsx";
 import {ChatBulkBar,ChatRenameInput} from "./sidebarControls.jsx";
-import {Rail,ProfileMenu,StatusChip,QuickActions,ToolChip,COMPOSER_TOOLS,applyComposerTool,PlusMenuList,PLUS_ICONS,EffortMenu,ProjectsSection,useFeedback,initFeedback,writeFeedback,MessageCircleDashed} from "./shell.jsx";
+import {Rail,ProfileMenu,StatusChip,QuickActions,ToolChip,COMPOSER_TOOLS,applyComposerTool,PlusMenuList,PLUS_ICONS,EffortMenu,ProjectsSection,HoverTooltips,useFeedback,initFeedback,writeFeedback,MessageCircleDashed} from "./shell.jsx";
 import {ThumbsUp,ThumbsDown} from "lucide-react";
 import "./parity.css";
 
@@ -211,9 +211,9 @@ const SETTINGS_SECTIONS = [
 
   ["Enhancement", "Enhancement", ImagePlus, "Local upscaling and image enhancement."],
 
-  ["Internet", "Internet & privacy", Globe, "When answers may search the web, and whether to ask first."],
+  ["Internet", "Internet & privacy", Globe, "When answers may use the internet."],
 
-  ["Email", "Email account", Mail, "Connect your email so scheduled emails send automatically."],
+  ["Email", "Email account", Mail, "Optional. Only used when you schedule an email; everything else stays offline."],
 
   ["Backup & Diagnostics", "Backup & recovery", ShieldCheck, "Protect local data and inspect recovery information."],
 
@@ -367,9 +367,9 @@ function modelHealthSummary(modelHealth = {}) {
 
   if (modelHealth.loaded) return { label: "Model ready", tone: "ready" };
 
-  if (modelHealth.runtimePresent === false) return { label: "Runtime unavailable", tone: "error" };
+  if (modelHealth.runtimePresent === false) return { label: "Engine missing", tone: "error" };
 
-  if (modelHealth.runtimePresent) return { label: "Runtime available", tone: "idle" };
+  if (modelHealth.runtimePresent) return { label: "Not loaded yet", tone: "idle" };
 
   return { label: "Checking local model", tone: "idle" };
 
@@ -422,7 +422,7 @@ function ModelSelector({ modelHealth, currentChat, bridge, busy = false, onRefre
 
   const health = modelHealthSummary(modelHealth);
 
-  const loadedModelName = modelHealth.runtimeLoaded ? (modelHealth.runtimeModelName || "Loaded local model") : modelHealth.loaded ? modelDisplayName(modelHealth) : "None";
+  const loadedModelName = modelHealth.runtimeLoaded ? (modelHealth.runtimeModelName || "Loaded local model") : modelHealth.loaded ? modelDisplayName(modelHealth) : "Not loaded yet";
 
   const stateText = modelHealth.loadState ? String(modelHealth.loadState).replace(/[-_]+/g, " ") : health.label;
 
@@ -538,7 +538,7 @@ function ModelSelector({ modelHealth, currentChat, bridge, busy = false, onRefre
 
           <strong>{currentDisplay}</strong>
 
-          <small>{chatModel ? "Conversation model override" : (modelHealth.engineName || "Global default model")}</small>
+          <small>{chatModel ? "Chosen for this chat" : "Default for new chats"}</small>
 
         </div>
 
@@ -548,11 +548,11 @@ function ModelSelector({ modelHealth, currentChat, bridge, busy = false, onRefre
 
       <div className="popover-details">
 
-        <div><span>Loaded in memory</span><strong>{loadedModelName}</strong></div>
+        <div><span>In memory now</span><strong>{loadedModelName}</strong></div>
 
-        <div><span>Default model state</span><strong>{stateText}</strong></div>
+        <div><span>Status</span><strong>{stateText.charAt(0).toUpperCase() + stateText.slice(1)}</strong></div>
 
-        {context > 0 && <div><span>Context window</span><strong>{context.toLocaleString()} tokens</strong></div>}
+        {context > 0 && <div><span>Conversation length limit</span><strong>{context.toLocaleString()} tokens</strong></div>}
 
       </div>
 
@@ -577,7 +577,7 @@ function ModelSelector({ modelHealth, currentChat, bridge, busy = false, onRefre
 
         >
 
-          <span>Use Global Default ({modelHealth.modelName || "No model selected"})</span>
+          <span className="truncate">Use default ({modelHealth.modelName ? modelDisplayName(modelHealth) : "none chosen"})</span>
 
           {!chatModel && <Check size={13} />}
 
@@ -604,7 +604,7 @@ function ModelSelector({ modelHealth, currentChat, bridge, busy = false, onRefre
 
             >
 
-              <span style={{fontWeight: isSelected ? '600' : '400'}}>{m.name}</span>
+              <span style={{fontWeight: isSelected ? '600' : '400'}}>{formatModelName(m.name || m.path || "").name || m.name}</span>
 
               <small style={{fontSize: "12px", color: 'var(--text-muted, #888)'}}>{[m.architecture, m.quantizationLabel, Number(m.fileBytes) > 0 ? `${(Number(m.fileBytes) / 1024 ** 3).toFixed(1)} GB` : ""].filter(Boolean).join(" · ")}</small>
 
@@ -884,9 +884,9 @@ function groupChatsByDate(chatList) {
 
   if (groups.yesterday.length) sections.push({ title: "Yesterday", items: groups.yesterday });
 
-  if (groups.previous7Days.length) sections.push({ title: "Previous 7 Days", items: groups.previous7Days });
+  if (groups.previous7Days.length) sections.push({ title: "Previous 7 days", items: groups.previous7Days });
 
-  if (groups.previous30Days.length) sections.push({ title: "Previous 30 Days", items: groups.previous30Days });
+  if (groups.previous30Days.length) sections.push({ title: "Previous 30 days", items: groups.previous30Days });
 
   if (groups.older.length) sections.push({ title: "Older", items: groups.older });
 
@@ -1356,7 +1356,7 @@ function ImageLightbox({ imagePath, dimensions, title = "", onClose, onSave, onC
 
               <Download size={15} />
 
-              <span>Save As</span>
+              <span>Save as…</span>
 
             </button>
 
@@ -1386,7 +1386,7 @@ function ImageLightbox({ imagePath, dimensions, title = "", onClose, onSave, onC
 
             src={fileUrl(imagePath)}
 
-            alt={imagePath.split(/[\\/]/).pop()}
+            alt={imageDisplayName(imagePath, title)}
 
             style={{ transform: `scale(${zoom})`, transition: "transform 0.15s ease-out" }}
 
@@ -1503,9 +1503,9 @@ function ImageResultCard({ message, bridge, onOpenLightbox, canRegenerate, onPre
 
         feedbackTimers.current.copy = window.setTimeout(() => setCopiedPath(null), 1500);
 
-      } else setActionError(res?.error || "The image could not be copied. Try Save As instead.");
+      } else setActionError(res?.error || "The image could not be copied. Try Save as instead.");
 
-    } catch { setActionError("The image could not be copied. Try Save As instead."); }
+    } catch { setActionError("The image could not be copied. Try Save as instead."); }
 
   };
 
@@ -1613,7 +1613,7 @@ function ImageResultCard({ message, bridge, onOpenLightbox, canRegenerate, onPre
 
                 onLoad={(e)=>{const size=imageSizeFromPixels(e.currentTarget.naturalWidth,e.currentTarget.naturalHeight);if(size)setImageSizes(old=>({...old,[path]:size}));e.currentTarget.classList.add("image-loaded");e.currentTarget.parentElement.classList.add("image-revealed");if(!imagePaintReported.current){imagePaintReported.current=true;requestAnimationFrame(()=>requestAnimationFrame(()=>bridge?.recordRendering?.(JSON.stringify({requestId:message.requestId||message.id,imageRenderDelayMs:performance.now()-imageArrival.current}))));}}}
 
-                onError={e=>{e.currentTarget.parentElement.classList.add("image-revealed");setActionError("The saved image could not be read. Check its location with Open Folder.");}}
+                onError={e=>{e.currentTarget.parentElement.classList.add("image-revealed");setActionError("The saved image could not be read. Use Show in folder to find it.");}}
 
                 className="image-preview"
 
@@ -1923,7 +1923,7 @@ function ImageDetailsViewer({ image, onClose, bridge, onSelectChat, onPrefillPro
 
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}>
 
-              <div className="details-section-title" style={{ margin: 0 }}>Creative Director Prompt</div>
+              <div className="details-section-title" style={{ margin: 0 }}>Prompt style</div>
 
               <button type="button" className="details-btn" style={{ padding: "2px 8px", fontSize: 11 }} onClick={handleCopyPrompt}>
 
@@ -2053,7 +2053,7 @@ function ImageDetailsViewer({ image, onClose, bridge, onSelectChat, onPrefillPro
 
             <Download size={14} />
 
-            <span>Save As…</span>
+            <span>Save as…</span>
 
           </button>
 
@@ -2420,7 +2420,7 @@ function ImageLibrary({ images = [], loading = false, onRefresh, bridge, onSelec
 
         <div className="library-controls">
 
-          <SelectField aria-label="Library visibility" className="library-sort-select" value={visibility} disabled={!!bulkJob} onChange={event=>{setVisibility(event.target.value);setSelectedIds([]);setSelectionMode(false);setSelectedImage(null);setBulkMessage('');}}><option value="active">Visible images</option><option value="hidden">Trash</option></SelectField>
+          <SelectField aria-label="Library visibility" className="library-sort-select" value={visibility} disabled={!!bulkJob} onChange={event=>{setVisibility(event.target.value);setSelectedIds([]);setSelectionMode(false);setSelectedImage(null);setBulkMessage('');}}><option value="active">In library</option><option value="hidden">Trash</option></SelectField>
 
           <WorkspaceMenu label="Image management" items={[
             {id:"image-recovery",label:`Recovery (${recovery.pendingCount||0})`,run:()=>setShowRecovery(v=>!v)},
@@ -2461,7 +2461,7 @@ function ImageLibrary({ images = [], loading = false, onRefresh, bridge, onSelec
 
 
 
-          <SelectField aria-label="Image type" className="library-sort-select" value={kindFilter} onChange={e=>setKindFilter(e.target.value)}><option value="all">All images</option><option value="generated">Generated</option><option value="edited">Edited</option></SelectField>
+          <SelectField aria-label="Image type" className="library-sort-select" value={kindFilter} onChange={e=>setKindFilter(e.target.value)}><option value="all">All types</option><option value="generated">Generated</option><option value="edited">Edited</option></SelectField>
 
           <button type="button" className="details-btn" onClick={()=>{loadCurrentView();onRefresh?.();}} disabled={loading||viewLoading||!!bulkJob} title="Refresh library">
 
@@ -2551,7 +2551,7 @@ function ImageLibrary({ images = [], loading = false, onRefresh, bridge, onSelec
 
             <FileImage size={42} style={{ opacity: 0.4 }} />
 
-            <p>{searchQuery ? "No images match your search query." : visibility==='hidden'?'Trash is empty.':'Generated images will automatically appear in your local library.'}</p>
+            <p>{searchQuery ? "No images match your search query." : visibility==='hidden'?'Trash is empty.':'Images you create appear here.'}</p>{!searchQuery && visibility!=='hidden' && onPrefillPrompt && <button type="button" className="empty-cta" onClick={()=>onPrefillPrompt("")}>Create an image</button>}
 
           </div>
 
@@ -3312,7 +3312,7 @@ function RegenerateMenu({ bridge, onRegenerate, onRedo = null, usedWeb = false }
     setModels(Array.isArray(res.models) ? res.models.filter(m => m.selectable !== false && (m.fileState || "present") === "present") : []);
   };
   return <ActionMenu.Root onOpenChange={open => { if (open) { loadModels(); loadPolicy(); } }}>
-    <ActionMenu.Trigger className="regenerate-trigger" title="Regenerate" aria-label="Regenerate response"><RotateCcw size={14} /><ChevronDown size={11} aria-hidden="true" /></ActionMenu.Trigger>
+    <ActionMenu.Trigger className="regenerate-trigger" title="Regenerate" aria-label="Regenerate response"><RotateCcw size={14} /></ActionMenu.Trigger>
     <ActionMenu.Portal><ActionMenu.Positioner side="bottom" align="start" sideOffset={6} collisionPadding={8} className="action-menu-positioner"><ActionMenu.Popup className="action-menu-popup regenerate-menu" aria-label="Regenerate">
       <ActionMenu.Item onClick={() => onRegenerate("retry")}><RotateCcw size={15} />Try again</ActionMenu.Item>
       <ActionMenu.SubmenuRoot>
@@ -4176,9 +4176,13 @@ function Composer({ autoRead = false, onAutoReadChange, bridge, chatId, busy, on
     const side=stacked?(shell.querySelector('.composer-tools')?.offsetWidth||0)+(shell.querySelector('.composer-actions')?.offsetWidth||0)+8:0;
     const room=field.clientWidth-parseFloat(style.paddingLeft)-parseFloat(style.paddingRight)-side;
     const width=composerTextWidth(field.value,style);
+    // POLISH 2 motion: measure with transitions off, then animate from the old height to the new one (120 ms).
+    const previous=field.style.height;field.style.transition='none';
     field.style.height='0px';
     const multiline=field.value.includes("\n")||(width===null?field.scrollHeight>line*1.7+padding:width>room-2);
     const height=field.value?Math.min(field.scrollHeight,cap):Math.max(parseFloat(style.minHeight)||40,line+padding);
+    if(previous&&previous!==height+'px'){field.style.height=previous;void field.offsetHeight;}
+    field.style.transition='';
     field.style.height=height+'px';field.style.overflowY=field.scrollHeight>cap?'auto':'hidden';
     setExpanded(multiline);
   },[]);
@@ -4652,21 +4656,21 @@ function Composer({ autoRead = false, onAutoReadChange, bridge, chatId, busy, on
 
 const PROMPT_MODE_OPTIONS = [
 
-  ["creative", "Creative Direction · Cinematic scene composition & professional photography (Recommended)"],
+  ["creative", "Creative (recommended)"],
 
-  ["smart_enhance", "Smart Enhance · Polish details, lighting, and textures"],
+  ["smart_enhance", "Enhance details"],
 
-  ["original", "Original Prompt · Direct generation without expansion"]
+  ["original", "Use my words as written"]
 
 ];
 
 const QUALITY_PRESET_OPTIONS = [
 
-  ["balanced", "Balanced · 20 steps, crisp fidelity (Default)"],
+  ["balanced", "Balanced (default)"],
 
-  ["quality", "Quality · 28 steps, high detail"],
+  ["quality", "Best quality · slower"],
 
-  ["fast", "Fast · 14 steps, rapid draft"]
+  ["fast", "Fast · quick drafts"]
 
 ];
 
@@ -4686,13 +4690,13 @@ const CHAT_BACKEND_OPTIONS = [
 
 const HARDWARE_PROFILE_OPTIONS = [
 
-  ["eco", "Eco · Context ≤ 2048, 2 threads, 50% usable VRAM budget"],
+  ["eco", "Eco · lightest on memory"],
 
-  ["balanced", "Balanced · Context 4096, 4 threads, 80% usable VRAM (Recommended)"],
+  ["balanced", "Balanced (recommended)"],
 
-  ["performance", "Performance · Context 8192, 8 threads, full VRAM headroom"],
+  ["performance", "Performance · longest conversations"],
 
-  ["custom", "Custom · User-configured context, threads, and GPU layer offload"]
+  ["custom", "Custom · you choose each setting"]
 
 ];
 
@@ -4778,6 +4782,15 @@ const TRANSCRIPTION_MODE_OPTIONS = [
 
 
 
+export function settingPlaceholder(hint = "", type = "text", browseKind = null) {
+  const text = String(hint || "");
+  const m = text.match(/(\d[\d,.]*)\s+default\b/i) || text.match(/\bdefault(?::|\s+is)?\s*(\d[\d,.]*|[A-Za-z][^).;,]{0,24})/i);
+  if (m && m[1]) return "Default: " + m[1].trim();
+  if (/0\s*=\s*automatic|leave at 0/i.test(text)) return "Automatic";
+  if (browseKind) return browseKind === "directory" || browseKind === "folder" ? "Not set · choose a folder" : "Not set · choose a file";
+  return type === "number" ? "Automatic" : "";
+}
+
 const SettingField = memo(function SettingField({
 
   label,
@@ -4802,11 +4815,15 @@ const SettingField = memo(function SettingField({
 
   onInspect = null,
 
-  inspection = null
+  inspection = null,
+
+placeholder = ""
 
 }) {
 
   const currentValue = options ? (value !== undefined ? value : options[0]?.[0] ?? "") : (value ?? "");
+  // POLISH 2: an empty field shows what it will use, never a blank box.
+  const shownPlaceholder = placeholder || settingPlaceholder(hint, type, browseKind);
 
   return (
 
@@ -4831,6 +4848,7 @@ const SettingField = memo(function SettingField({
             type={type}
 
             value={currentValue}
+            placeholder={shownPlaceholder}
 
             onChange={(e) =>
 
@@ -4968,13 +4986,13 @@ const ModelStatusSection = memo(function ModelStatusSection({ modelHealth = {}, 
 
         <div className="model-health-card"><small>Chat engine</small><strong>{modelHealth.runtimePresent ? "Offline Studio engine available" : "Not found"}</strong><span>{modelHealth.gpuBackendPresent ? "Bundled llama.cpp runtime · automatic placement" : "Bundled runtime files are incomplete"}</span></div>
 
-        <div className="model-health-card"><small>Free system RAM</small><strong>{size(modelHealth.freeRamBytes)}</strong><span>of {size(modelHealth.totalRamBytes)} · {size(modelHealth.pagefileAvailableBytes)} paging headroom</span></div>
+        <div className="model-health-card"><small>Free system RAM</small><strong>{size(modelHealth.freeRamBytes)}</strong><span>of {size(modelHealth.totalRamBytes)} · {size(modelHealth.pagefileAvailableBytes)} extra memory on disk</span></div>
 
         <div className="model-health-card"><small>Free GPU memory</small><strong>{size(modelHealth.freeGpuBytes)}</strong><span>The chat model, vision model, and FLUX release the GPU before the next model loads.</span></div>
 
         <div className="model-health-card"><small>Memory lifecycle mode</small><strong>{modelHealth.lifecycleMode === "low_ram" ? "Low RAM" : modelHealth.lifecycleMode === "fast" ? "Fast resident" : "Balanced (Auto)"}</strong><span>{modelHealth.lifecycleMode === "low_ram" ? "Unloads immediately after each turn" : modelHealth.lifecycleMode === "fast" ? "Retained across chats when memory safety allows" : `Idle keep-alive timeout: ${modelHealth.keepaliveSeconds ?? 90}s`}</span></div>
 
-        <div className="model-health-card"><small>Current model state</small><strong>{missing ? "NO MODEL SELECTED" : checking ? "LOADING" : failed ? "ERROR" : modelHealth.loaded ? "LOADED" : "UNLOADED"}</strong><span>{missing ? modelHealth.modelSelectionMessage : modelHealth.loaded ? "Reused across messages and chats" : (modelHealth.lastUnloadReason || "Idle or waiting for request")}</span></div>
+        <div className="model-health-card"><small>Current model state</small><strong>{missing ? "No model chosen" : checking ? "Loading" : failed ? "Needs attention" : modelHealth.loaded ? "Loaded" : "Not loaded"}</strong><span>{missing ? modelHealth.modelSelectionMessage : modelHealth.loaded ? "Reused across messages and chats" : (modelHealth.lastUnloadReason || "Idle or waiting for request")}</span></div>
 
         <div className="model-health-card"><small>Inference settings</small><strong>{activeLayers}</strong><span>{layerDetail}</span></div>
 
@@ -4986,7 +5004,7 @@ const ModelStatusSection = memo(function ModelStatusSection({ modelHealth = {}, 
 
       {modelHealth.visionTestTime && <div className="model-health-last-test"><span>Last vision + OCR test · {modelHealth.visionTestState}</span><time>{modelHealth.visionTestTime}</time><p>{modelHealth.visionTestMessage}</p>{modelHealth.visionTestAnswer && <p>{modelHealth.visionTestAnswer}</p>}</div>}
 
-      <div className="model-health-actions"><button type="button" className="primary-button" disabled={busy || checking || !modelHealth.modelExists || !modelHealth.runtimePresent} onClick={() => bridge?.testModel?.()}>{checking ? <><LoaderCircle size={15} className="spin" /> Testing locally…</> : "Test & Benchmark Model"}</button><button type="button" className="secondary-button" disabled={busy || visionChecking || !modelHealth.visionAvailable} onClick={() => bridge?.testVisionModel?.()}>{visionChecking ? <><LoaderCircle size={15} className="spin" /> Testing image input + OCR…</> : "Test local vision + OCR"}</button><button type="button" className="secondary-button" disabled={busy} title="Unload the chat and vision model and speech recognition now" onClick={async () => { const r = parse(await call(bridge, "unloadModels"), {}); showToast(r.ok ? "All models unloaded" : (r.error || "Could not unload models")); }}><PowerOff size={15} /> Force Unload All Models</button><small>{modelHealth.visionMessage || "Qwen3-VL reads images and scanned pages; no separate OCR model is needed."} Chat and FLUX models are released before another model takes GPU memory.</small></div>
+      <div className="model-health-actions"><button type="button" className="primary-button" disabled={busy || checking || !modelHealth.modelExists || !modelHealth.runtimePresent} onClick={() => bridge?.testModel?.()}>{checking ? <><LoaderCircle size={15} className="spin" /> Testing locally…</> : "Test this model"}</button><button type="button" className="secondary-button" disabled={busy || visionChecking || !modelHealth.visionAvailable} onClick={() => bridge?.testVisionModel?.()}>{visionChecking ? <><LoaderCircle size={15} className="spin" /> Testing image input + OCR…</> : "Test local vision + OCR"}</button><button type="button" className="secondary-button" disabled={busy} title="Unload the chat and vision model and speech recognition now" onClick={async () => { const r = parse(await call(bridge, "unloadModels"), {}); showToast(r.ok ? "All models unloaded" : (r.error || "Could not unload models")); }}><PowerOff size={15} /> Free up memory</button><small>{modelHealth.visionMessage || "Qwen3-VL reads images and scanned pages; no separate OCR model is needed."} Chat and FLUX models are released before another model takes GPU memory.</small></div>
 
     </section>
 
@@ -5312,9 +5330,9 @@ const SettingsDialog = memo(function SettingsDialog({ bridge, open, setOpen, the
 
               {field("Chat engine", "chat_backend", { options: CHAT_BACKEND_OPTIONS, hint: "Offline Studio runs your selected compatible GGUF model through its bundled local runtime." })}
 
-              {field("Local GGUF model file", "gpt_oss_gguf", { browseKind: "file", hint: "Select an existing local model. Metadata inspection identifies the file; runtime compatibility requires a response test." })}
+              {field("Model file", "gpt_oss_gguf", { browseKind: "file", hint: "Choose a model file on this computer. Use Test this model to check it works." })}
 
-              {field("Hardware execution profile", "hardware_profile", { options: HARDWARE_PROFILE_OPTIONS, hint: "Calibrates context window, CPU threads, and GPU layer offload to system memory limits." })}
+              {field("Hardware execution profile", "hardware_profile", { options: HARDWARE_PROFILE_OPTIONS, hint: "Sets how much memory and processor the assistant may use." })}
 
               {field("Model memory mode", "model_lifecycle_mode", { options: LIFECYCLE_OPTIONS, hint: "Balanced keeps the selected chat model resident between turns and unloads when idle or memory is low. Low RAM saves memory for other apps." })}
 
@@ -5327,11 +5345,10 @@ const SettingsDialog = memo(function SettingsDialog({ bridge, open, setOpen, the
 
               {field("Context window", "chat_context", { type: "number", hint: "The built-in engine balances context size with available GPU and system memory." })}
 
-              {field("Chat compute placement", "chat_gpu", {options:[["auto","Automatic GPU placement"],["cpu","CPU only"]],hint:"CPU only sends zero GPU layers to the existing runtime. Clean CPU-only backend compatibility still requires validation."})}
+              {field("Chat compute placement", "chat_gpu", {options:[["auto","Automatic GPU placement"],["cpu","CPU only"]],hint:"Processor only is slower but works without a graphics card."})}
 
               {field("System prompt file", "chat_system_prompt_path", { browseKind: "file", hint: "A local Markdown file that defines Offline Studio’s main assistant behavior." })}
 
-              {field("Validation retries", "chat_validation_retries", { type: "number", hint: "0-3 local correction attempts for exact word counts, JSON, and checked math." })}
 
               <div className="model-placement-note"><strong>Automatic local placement</strong><small>The built-in engine loads the selected chat model with a memory-aware GPU profile, streams answers, and releases GPU memory before image or vision work.</small></div>
 
@@ -5342,15 +5359,15 @@ const SettingsDialog = memo(function SettingsDialog({ bridge, open, setOpen, the
 
             {activeSection === "Voice Input" && <section className="settings-section"><div className="section-kicker"><Mic size={15} /> Local Whisper speech to text</div>
 
-              {field("Whisper model file", "voice_model_path", { browseKind: "file", hint: "Default: multilingual Whisper large-v3-turbo Q5_0. The model stays loaded locally after the first use." })}
+              {field("Whisper model file", "voice_model_path", { browseKind: "file", hint: "Leave empty to use the built-in speech model. It stays loaded after the first use." })}
 
               {field("Language", "voice_language", { options: LANGUAGE_OPTIONS, hint: "Choose a language explicitly for multilingual recordings; Automatic uses English." })}
 
               {field("Microphone", "voice_device", { options: [["", "Default system microphone"], ...voiceDevices.map((device) => [device.id, device.name])], hint: voiceDevices.length ? "Microphones are captured by the local app and never uploaded." : "The default input is used if Windows does not expose named devices yet." })}
 
-              {field("VAD sensitivity", "voice_vad_sensitivity", { options: VAD_OPTIONS, hint: "Optional voice conversation auto-end waits 1.5 seconds of silence. Manual release flushes immediately." })}
+              {field("Speech detection sensitivity", "voice_vad_sensitivity", { options: VAD_OPTIONS, hint: "In voice conversations, a turn ends after 1.5 seconds of silence, or when you let go of the key." })}
 
-              {field("Transcription mode", "voice_transcription_mode", { options: TRANSCRIPTION_MODE_OPTIONS, hint: "Audio is captured as 16 kHz mono PCM and transcribed before any text reaches the chat pipeline." })}
+              {field("Transcription mode", "voice_transcription_mode", { options: TRANSCRIPTION_MODE_OPTIONS, hint: "Your voice is turned into text on this computer before anything is sent to the chat." })}
 
             </section>}
 
@@ -5430,7 +5447,7 @@ const SettingsDialog = memo(function SettingsDialog({ bridge, open, setOpen, the
 
               {field("Image memory profile", "flux_memory", { options: MEMORY_PROFILE_OPTIONS, hint: "Memory safe uses the GPU for computation while keeping model weights on disk; recommended for 8 GB VRAM." })}
 
-              {field("CPU threads (0 = automatic)", "flux_threads", { type: "number", hint: "Leave at 0 to let the image engine choose available CPU cores." })}
+              {field("Processor threads", "flux_threads", { type: "number", placeholder: "Automatic", hint: "Leave empty or 0 to let the app choose." })}
 
             </section>}
 
@@ -5438,25 +5455,25 @@ const SettingsDialog = memo(function SettingsDialog({ bridge, open, setOpen, the
             {activeSection === "Email" && <section className="settings-section"><div className="section-kicker"><Mail size={15} /> Email account</div><EmailAccountSettings bridge={bridge}/></section>}
             {activeSection === "Image Generation" && <section className="settings-section"><div className="section-kicker"><FileImage size={15} /> Image generation & intelligence</div>
 
-              {field("Creative Director prompt mode", "image_prompt_mode", { options: PROMPT_MODE_OPTIONS, hint: "The selected chat model acts as a creative director to compose plausible environments and professional lighting without generic buzzwords." })}
+              {field("Prompt style", "image_prompt_mode", { options: PROMPT_MODE_OPTIONS, hint: "How much the assistant adds to your prompt before drawing." })}
 
               {field("Detail level", "flux_detail_level", { options: DETAIL_LEVELS.map(([id, name, tip]) => [id, name + " · " + tip]), hint: "Size and detail for new images. A size written in the prompt (4k, 1080p) still wins, and \"highly / extremely detailed\" in a prompt raises it." })}
 
-              {field("Generation quality preset", "flux_quality_preset", { options: QUALITY_PRESET_OPTIONS, hint: "Controls diffusion sampling steps. Higher steps produce deeper textures." })}
+              {field("Quality", "flux_quality_preset", { options: QUALITY_PRESET_OPTIONS, hint: "Higher quality takes longer." })}
 
-              <div className="field-grid">{field("Image format", "image_output_format", { options: IMAGE_FORMAT_OPTIONS })}{field("JPEG quality", "image_jpeg_quality", { type: "number", hint: "90–100 recommended; 96 default." })}</div>
+              <div className="field-grid">{field("Image format", "image_output_format", { options: IMAGE_FORMAT_OPTIONS })}{field("JPEG quality", "image_jpeg_quality", { type: "number", disabled: !String(settings.image_output_format || "png").toLowerCase().startsWith("jp"), placeholder: "Default: 96", hint: String(settings.image_output_format || "png").toLowerCase().startsWith("jp") ? "90–100 looks best." : "Used only when the format is JPEG." })}</div>
 
-              <div className="field-grid">{field("Default width", "flux_width", { type: "number" })}{field("Default height", "flux_height", { type: "number" })}</div>
+              <div className="field-grid">{field("Default width", "flux_width", { type: "number", placeholder: "Default: 1024" })}{field("Default height", "flux_height", { type: "number", placeholder: "Default: 1024" })}</div>
 
-              {field("Image save folder", "image_output_directory", { browseKind: "directory" })}
+              {field("Image save folder", "image_output_directory", { browseKind: "directory", placeholder: "Default: the app's images folder" })}
 
             </section>}
 
             {activeSection === "Enhancement" && <section className="settings-section"><div className="section-kicker"><ImagePlus size={15} /> Image enhancement</div>
 
-              {field("ESRGAN / RealESRGAN upscaler", "flux_upscaler", { browseKind: "file", hint: "Optional local model used for requested 4K output and image enhancement." })}
+              {field("Upscaler model", "flux_upscaler", { browseKind: "file", hint: "Optional local model used for requested 4K output and image enhancement." })}
 
-              {field("Enhancement passes", "upscale_repeats", { type: "number", hint: "One pass is recommended for 4K output. Manual enhancement supports 1–4 passes." })}
+              {field("Enhancement passes", "upscale_repeats", { type: "number", placeholder: "Default: 1", hint: "One pass is enough for 4K. You can run up to 4." })}
 
             </section>}
 
@@ -5602,6 +5619,7 @@ function App() {
   const temporaryRef=useRef(false), tempChatRef=useRef("");
   const [sidebarProjects,setSidebarProjects]=useState([]);
   const [requestedProject,setRequestedProject]=useState("");
+  const [documentsView,setDocumentsView]=useState("documents");
   const [shortcutsOpen,setShortcutsOpen]=useState(false);
   useEffect(()=>{if(presentation.ui_sidebar==="collapsed")setSidebarOpen(false);},[presentation.ui_sidebar]);
   useEffect(()=>{const narrow=matchMedia("(max-width: 1099px)");const changed=()=>{if(narrow.matches)setSidebarOpen(false);};narrow.addEventListener("change",changed);changed();return()=>narrow.removeEventListener("change",changed);},[]);
@@ -6671,7 +6689,7 @@ function App() {
     return (
       <div
         key={chat.id}
-        className={"history-row " + (seenChatIds.current && !seenChatIds.current.has(chat.id) ? "is-new " : "") + (removingChatId === chat.id ? "is-removing " : "") + (chat.id === chatId ? "active " : "") + (selectingChats ? "selection-active " : "") + (isSelected ? "row-selected" : "")}
+        className={"history-row " + (seenChatIds.current && !seenChatIds.current.has(chat.id) ? "is-new " : "") + (removingChatId === chat.id ? "is-removing " : "") + (chat.id === chatId && activeView === "chat" ? "active " : "") + (selectingChats ? "selection-active " : "") + (isSelected ? "row-selected" : "")}
         onClick={selectingChats ? () => setSelectedChatIds(ids => ids.includes(chat.id) ? ids.filter(id => id !== chat.id) : [...ids, chat.id]) : undefined}
       >
         {selectingChats ? (
@@ -7193,6 +7211,7 @@ function App() {
   const composerProps = { autoRead, onAutoReadChange: setAutoRead, bridge, chatId, busy, onSend: send, attachment, setAttachment, voiceState, voicePartial, voiceEvent, voiceError, voiceMode, liveVoiceState, liveSession, onLiveControl:liveControl, onLiveVoiceToggle:toggleLiveVoiceMode, clearVoiceError: () => setVoiceError(""), onVoiceInserted: () => setVoiceEvent(null), onVoiceToggle: toggleVoiceCapture, dragActive, reasoningModel: supportsThinking(modelHealth?.modelName || modelHealth?.modelPath || ""), onEditLast: () => { if (busy || voiceMode) return false; const index = lastEditableUserIndex(shownMessages); if (index < 0) return false; setEditRequest(r => ({ id: shownMessages[index].id, nonce: r.nonce + 1 })); return true; }, initialText: composerPrefill, autoSendPrefill: composerAutoSend, onPrefillConsumed: () => { setComposerPrefill(""); setComposerAutoSend(false); }, showImageStrip: !messages.length, agentMode, agentInfo, onAgentModeChange: null, toolbarExtras: null };
 
   return <PresentationContext.Provider value={presentation}><MotionConfig reducedMotion={presentation.ui_motion==="reduced"?"always":"user"}><div className={"app-shell"+(statusBarHidden?" status-bar-hidden":"")}><AppMenuBar commands={appCommands} theme={theme}/>{dragActive && <div className="window-drop-overlay" role="status" aria-live="polite"><div><span className="window-drop-icon"><Plus size={22} aria-hidden="true" /></span><strong>Add anything</strong><span>Drop files here to add them to the conversation</span></div></div>}<a className="skip-link" href="#main-content" onClick={e=>{e.preventDefault();document.getElementById("main-content")?.focus();}}>Skip to content</a>
+      <HoverTooltips/>
       <Rail activeView={activeView} onNavigate={navigateTo} onHome={newChat} sidebarOpen={sidebarOpen} onExpandSidebar={()=>setSidebarOpen(true)} profile={<ProfileMenu theme={theme} onTheme={setThemeTo} onSettings={()=>openSettings("Chat")} onModels={()=>openSettings("Model Manager")} onShortcuts={()=>setShortcutsOpen(true)} onAbout={()=>setAboutOpen(true)} onMcp={()=>setMcpManagerOpen(true)} onRuntime={()=>openSettings("Model Status")} onAgentDesk={openAgentDesk} agentAvailable={agentInfo?.available===true}/>}/>
 
       <aside id="workspace-sidebar" aria-label="Workspace navigation" className={"sidebar " + (!sidebarOpen ? "sidebar-collapsed" : "")}><PanelResizeHandle variable="--sidebar-width" storageKey="sidebarWidth" min={220} initial={260} max={360} side="right"/>
@@ -7201,7 +7220,7 @@ function App() {
 
         <button className="new-chat-button" onClick={newChat} title="New chat" aria-keyshortcuts="Control+N Meta+N"><Plus size={16} /><span>New chat</span><span className="shortcut">Ctrl N</span></button>
 
-        <ProjectsSection projects={sidebarProjects} chats={chats} activeChat={chatId} onOpenProject={(id)=>{setRequestedProject(id);setActiveView("projects");}} onOpenChat={(id)=>{setActiveView("chat");loadChat(id);}} onAllProjects={()=>{setRequestedProject("");setActiveView("projects");}}/>
+        <ProjectsSection projects={sidebarProjects} chats={chats} activeChat={activeView === "chat" ? chatId : ""} activeProject={activeView === "projects" ? requestedProject : ""} onOpenProject={(id)=>{setRequestedProject(id);setActiveView("projects");}} onOpenChat={(id)=>{setActiveView("chat");loadChat(id);}} onAllProjects={()=>{setRequestedProject("");setActiveView("projects");}}/>
         <div className="history-head"><span>{trashMode?"Recently deleted":"Recents"}</span><WorkspaceMenu label="Conversation management" items={[
           {id:"select-chats",label:"Select conversations",Icon:Check,disabled:busy,run:()=>{setSelectingChats(true);setSelectedChatIds([])}},
           {id:"bookmarks",label:"Bookmarked responses",Icon:Bookmark,run:openBookmarks},
@@ -7246,7 +7265,7 @@ function App() {
           {id:"shortcuts",label:"Keyboard shortcuts",Icon:Keyboard,hint:"Ctrl /",run:()=>setShortcutsOpen(true)}
         ]}/></div>
       </header>
-      {["library","documents"].includes(activeView)&&<nav className="library-view-tabs" aria-label="Library views"><button aria-pressed={activeView==="library"} onClick={()=>{setActiveView("library");loadLibrary();}}>Images</button><button aria-pressed={activeView==="documents"} onClick={()=>setActiveView("documents")}>Documents</button></nav>}
+      {["library","documents"].includes(activeView)&&<nav className="library-view-tabs" aria-label="Library views"><button aria-pressed={activeView==="library"} onClick={()=>{setActiveView("library");loadLibrary();}}>Images</button><button aria-pressed={activeView==="documents"&&documentsView!=="code"} onClick={()=>{setDocumentsView("documents");setActiveView("documents");}}>Documents</button><button aria-pressed={activeView==="documents"&&documentsView==="code"} onClick={()=>{setDocumentsView("code");setActiveView("documents");}}>Code tools</button></nav>}
 
       
 
@@ -7312,7 +7331,7 @@ function App() {
 
         />
 
-      ) : activeView === "models" ? <section className="workspace-view models-workspace"><div className="workspace-heading"><h1>Models</h1><p>Choose the intelligence that runs on your computer.</p></div><ModelManager bridge={bridge} busy={busy||voiceMode} onHealth={setModelHealth} onSelection={refreshModelHealth}/></section> : activeView === "projects" ? <ProjectWorkspace bridge={bridge} chatId={chatId} onSelectChat={loadChat} requestedProject={requestedProject}/> : activeView === "documents" ? <DocumentWorkspace bridge={bridge} onPrompt={openImagePrompt} onAttach={async()=>{const files=parse(await call(bridge,"pickAttachment","document"),[]);setAttachment(Array.isArray(files)?files:[]);setActiveView("chat")}}/> : activeView === "images" ? <ImagesPage images={libraryImages} busy={busy} detail={imageDetail} onPreview={handleOpenLightbox} onOpenStudio={()=>setActiveView("studio")} onLibrary={()=>{setActiveView("library");loadLibrary(false);}} onGenerate={async(prompt,options)=>{if(busy)return;await newChat();studioOptionsRef.current=options&&(options.seed!=null||options.negative)?options:null;setComposerAutoSend(true);setComposerPrefill(prompt);}} onEdit={async(image,request)=>{if(busy)return;await newChat();try{await materializeChat();}catch(e){showToast(e.message);return;}const r=parse(request.kind==="region"?await call(bridge,"editImageRegion",image.id,request.prompt,request.mask,request.feather||0):await call(bridge,"imageVariation",image.id,request.prompt,"edit"),{});if(!r?.ok)showToast(r?.error||"The edit could not start.");else keepAtBottom.current=true;}} onUploadPhoto={async(stylePrompt)=>{const files=parse(await call(bridge,"pickAttachment","image"),[]);if(!Array.isArray(files)||!files.length)return;await newChat();setAttachment(files.slice(0,1));setComposerPrefill(stylePrompt?"Restyle this photo as "+stylePrompt:"Edit this photo: ");}}/> : activeView === "studio" ? <div className="studio-with-references"><ImageStudio detail={imageDetail} images={libraryImages} busy={busy} status={studioStatus} onPreview={handleOpenLightbox} onPrompt={openImagePrompt} onSettings={()=>openSettings("Image Generation")} onLibrary={()=>{setActiveView("library");loadLibrary();}}/><details className="studio-references"><summary>Web references <span>Find reference photos for a real subject and use one as an edit image</span></summary><KnowledgeWorkspace referencesOnly bridge={bridge} busy={busy||voiceMode} onPrompt={openImagePrompt} onAttach={(path,prompt)=>{setAttachment([path]);openImagePrompt(prompt);setActiveView("chat")}}/></details></div> : <section className={"chat-workspace "+(messages.length?"is-active":"is-empty")}>
+      ) : activeView === "models" ? <section className="workspace-view models-workspace"><div className="workspace-heading"><h1>Models</h1><p>Choose the intelligence that runs on your computer.</p></div><ModelManager bridge={bridge} busy={busy||voiceMode} onHealth={setModelHealth} onSelection={refreshModelHealth}/></section> : activeView === "projects" ? <ProjectWorkspace bridge={bridge} chatId={chatId} onSelectChat={loadChat} requestedProject={requestedProject}/> : activeView === "documents" ? <DocumentWorkspace view={documentsView} bridge={bridge} onPrompt={openImagePrompt} onAttach={async()=>{const files=parse(await call(bridge,"pickAttachment","document"),[]);setAttachment(Array.isArray(files)?files:[]);setActiveView("chat")}}/> : activeView === "images" ? <ImagesPage images={libraryImages} busy={busy} detail={imageDetail} onPreview={handleOpenLightbox} onOpenStudio={()=>setActiveView("studio")} onLibrary={()=>{setActiveView("library");loadLibrary(false);}} onGenerate={async(prompt,options)=>{if(busy)return;await newChat();studioOptionsRef.current=options&&(options.seed!=null||options.negative)?options:null;setComposerAutoSend(true);setComposerPrefill(prompt);}} onEdit={async(image,request)=>{if(busy)return;await newChat();try{await materializeChat();}catch(e){showToast(e.message);return;}const r=parse(request.kind==="region"?await call(bridge,"editImageRegion",image.id,request.prompt,request.mask,request.feather||0):await call(bridge,"imageVariation",image.id,request.prompt,"edit"),{});if(!r?.ok)showToast(r?.error||"The edit could not start.");else keepAtBottom.current=true;}} onUploadPhoto={async(stylePrompt)=>{const files=parse(await call(bridge,"pickAttachment","image"),[]);if(!Array.isArray(files)||!files.length)return;await newChat();setAttachment(files.slice(0,1));setComposerPrefill(stylePrompt?"Restyle this photo as "+stylePrompt:"Edit this photo: ");}}/> : activeView === "studio" ? <div className="studio-with-references"><ImageStudio detail={imageDetail} images={libraryImages} busy={busy} status={studioStatus} onPreview={handleOpenLightbox} onPrompt={openImagePrompt} onSettings={()=>openSettings("Image Generation")} onLibrary={()=>{setActiveView("library");loadLibrary();}}/><details className="studio-references"><summary>Web references <span>Find reference photos for a real subject and use one as an edit image</span></summary><KnowledgeWorkspace referencesOnly bridge={bridge} busy={busy||voiceMode} onPrompt={openImagePrompt} onAttach={(path,prompt)=>{setAttachment([path]);openImagePrompt(prompt);setActiveView("chat")}}/></details></div> : <section className={"chat-workspace "+(messages.length?"is-active":"is-empty")}>
         {messages.length>0&&<section className="conversation">
 
         <div className="conversation-scroll"><div ref={scrollViewport} onScroll={(event) => { const el = event.currentTarget; const dist = el.scrollHeight - el.scrollTop - el.clientHeight; keepAtBottom.current = dist < 120; setShowScrollBottom(dist > 200); if (currentChatRef.current && pendingScrollRestore.current == null) { if (dist < 120) chatScrollPositions.delete(currentChatRef.current); else chatScrollPositions.set(currentChatRef.current, el.scrollTop); } }} className="conversation-viewport"><div className="conversation-inner">

@@ -78,9 +78,11 @@ function useJob(bridge,kinds=[]){
 
 
 
-export function DocumentWorkspace({bridge,onPrompt,onAttach}){
+export function DocumentWorkspace({bridge,onPrompt,onAttach,view=''}){
 
-  const [library,setLibrary]=useState({documents:[],collections:[]}),[collection,setCollection]=useState(''),[source,setSource]=useState(''),[name,setName]=useState(''),[filter,setFilter]=useState(''),[query,setQuery]=useState(''),[exact,setExact]=useState(false),[semantic,setSemantic]=useState(false),[result,setResult]=useState(null),[tab,setTab]=useState('documents');
+  const [library,setLibrary]=useState({documents:[],collections:[]}),[collection,setCollection]=useState(''),[source,setSource]=useState(''),[name,setName]=useState(''),[filter,setFilter]=useState(''),[query,setQuery]=useState(''),[exact,setExact]=useState(false),[semantic,setSemantic]=useState(false),[result,setResult]=useState(null),[ownTab,setTab]=useState('documents');
+  // POLISH 2: when the Library header owns the tabs (view prop), this page shows no second tab bar.
+  const tab=view||ownTab;
 
   const job=useJob(bridge,['workspace:index','workspace:question','workspace:search']);
 
@@ -98,17 +100,17 @@ export function DocumentWorkspace({bridge,onPrompt,onAttach}){
 
   return <section className="workspace-view local-workspace documents-workspace"><div className="workspace-heading sr-only"><h1>Documents</h1></div>
 
-    <div className="workspace-toolbar documents-tabs" role="group" aria-label="Documents view"><button aria-pressed={tab==='documents'} onClick={()=>setTab('documents')}>Document Library</button><button aria-pressed={tab==='code'} onClick={()=>setTab('code')}>Code tools</button></div>
+    {!view&&<div className="workspace-toolbar documents-tabs" role="group" aria-label="Documents view"><button aria-pressed={tab==='documents'} onClick={()=>setTab('documents')}>Documents</button><button aria-pressed={tab==='code'} onClick={()=>setTab('code')}>Code tools</button></div>}
 
     {tab==='code'?<CodeWorkspace bridge={bridge}/>:<div className="knowledge-workbench"><aside className="knowledge-source-rail">
 
-    <div className="workspace-toolbar"><button disabled={!!job.running} onClick={add}>Add files</button><SelectField aria-label="Document collection" value={collection} onChange={e=>{setCollection(e.target.value);setSource('')}}><option value="">All documents</option>{library.collections.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</SelectField><input aria-label="New collection name" value={name} onChange={e=>setName(e.target.value)} placeholder="New collection"/><button disabled={!name.trim()||!!job.running} onClick={async()=>{const r=await job.run('collection',{name});if(r){setCollection(r.value.id);setName('');reload()}}}>Create collection</button><button onClick={reload} disabled={!!job.running}>Refresh</button></div>
+    <div className="workspace-toolbar"><button disabled={!!job.running} onClick={add}>Add files</button><SelectField aria-label="Document collection" value={collection} onChange={e=>{setCollection(e.target.value);setSource('')}}><option value="">All documents</option>{library.collections.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</SelectField><input aria-label="New collection name" value={name} onChange={e=>setName(e.target.value)} placeholder="Name a new collection"/><button disabled={!name.trim()||!!job.running} onClick={async()=>{const r=await job.run('collection',{name});if(r){setCollection(r.value.id);setName('');reload()}}}>Create collection</button><button onClick={reload} disabled={!!job.running}>Refresh</button></div>
 
     <input className="workspace-input" aria-label="Filter documents" value={filter} onChange={e=>setFilter(e.target.value)} placeholder="Filter documents by filename…"/>
 
-    <div className="document-list" aria-label="Indexed documents">{visibleDocuments.map(d=><article className="document-row" key={d.id}><div><strong>{d.name}</strong><small>{d.missing?'Source missing':d.metadata.pages?`${d.metadata.pages} physical PDF pages`:d.metadata.slides?`${d.metadata.slides} slides`:'Text source'} · {d.metadata.extraction}</small></div><button onClick={()=>call(bridge,'openDocumentSource',d.id,0)}>Open source</button><button disabled={!!job.running||d.missing} onClick={()=>index([d.path])}>Reindex / assign</button><button disabled={!!job.running} onClick={async()=>{await job.run('remove',{documentId:d.id});reload()}}>Remove index</button></article>)}{!visibleDocuments.length&&<div className="document-empty"><strong>{library.documents.length?"No matching sources":"No documents yet"}</strong><p className="workspace-note">{library.documents.length?"Try another filename or collection. Your indexed files are unchanged.":"Add or drop PDF, TXT, Markdown, DOCX or PPTX files. Selectable text is indexed locally; scanned pages need OCR."}</p></div>}</div>
+    <div className="document-list" aria-label="Indexed documents">{visibleDocuments.map(d=><article className="document-row" key={d.id}><div><strong>{d.name}</strong><small>{d.missing?'Source missing':d.metadata.pages?`${d.metadata.pages} physical PDF pages`:d.metadata.slides?`${d.metadata.slides} slides`:'Text source'} · {d.metadata.extraction}</small></div><button onClick={()=>call(bridge,'openDocumentSource',d.id,0)}>Open source</button><button disabled={!!job.running||d.missing} onClick={()=>index([d.path])}>Prepare again</button><button disabled={!!job.running} onClick={async()=>{await job.run('remove',{documentId:d.id});reload()}}>Remove from search</button></article>)}{!visibleDocuments.length&&<div className="document-empty"><strong>{library.documents.length?"No matching sources":"No documents yet"}</strong><p className="workspace-note">{library.documents.length?"Try another filename or collection. Your indexed files are unchanged.":"Add or drop PDF, TXT, Markdown, DOCX or PPTX files. Text is prepared for search on this computer; scanned pages are read as pictures."}</p></div>}</div>
 
-    </aside><div className="knowledge-reading-pane"><form className="workspace-query" onSubmit={async e=>{e.preventDefault();setResult(null);const r=await job.run(exact?'search':'question',{query,exact,semantic,collectionId:collection,documentId:source});if(r)setResult({...r.value,durationMs:r.durationMs})}}><SelectField aria-label="Source filter" value={source} onChange={e=>setSource(e.target.value)}><option value="">All sources in collection</option>{library.documents.filter(d=>!collection||d.collections.includes(collection)).map(d=><option key={d.id} value={d.id}>{d.name}</option>)}</SelectField><textarea value={query} onChange={e=>setQuery(e.target.value)} placeholder="Ask a question, compare sources, or enter an exact phrase…" aria-label="Document question"/><label><input type="checkbox" checked={exact} onChange={e=>setExact(e.target.checked)}/> Exact phrase</label>{!exact&&<details className="query-options"><summary>Search options</summary><label><input type="checkbox" checked={semantic} onChange={e=>setSemantic(e.target.checked)}/> Semantic query expansion · extra local model call</label></details>}<button disabled={!!job.running||!query.trim()}>{exact?'Search phrase':'Ask with evidence'}</button><button type="button" disabled={!!job.running||!library.documents.length} onClick={async()=>{setResult(null);const r=await job.run('question',{query:query||'Summarize these sources and their limitations.',summary:true,collectionId:collection,documentId:source});if(r)setResult({...r.value,durationMs:r.durationMs})}}>Summarize selected sources</button></form>
+    </aside><div className="knowledge-reading-pane"><form className="workspace-query" onSubmit={async e=>{e.preventDefault();setResult(null);const r=await job.run(exact?'search':'question',{query,exact,semantic,collectionId:collection,documentId:source});if(r)setResult({...r.value,durationMs:r.durationMs})}}><SelectField aria-label="Source filter" value={source} onChange={e=>setSource(e.target.value)}><option value="">All sources in collection</option>{library.documents.filter(d=>!collection||d.collections.includes(collection)).map(d=><option key={d.id} value={d.id}>{d.name}</option>)}</SelectField><textarea value={query} onChange={e=>setQuery(e.target.value)} placeholder="Ask a question, compare sources, or enter an exact phrase…" aria-label="Document question"/><label><input type="checkbox" checked={exact} onChange={e=>setExact(e.target.checked)}/> Match exact words</label>{!exact&&<details className="query-options"><summary>Search options</summary><label><input type="checkbox" checked={semantic} onChange={e=>setSemantic(e.target.checked)}/> Broaden the search (slower)</label></details>}<button disabled={!!job.running||!query.trim()}>{exact?'Search phrase':'Ask'}</button><button type="button" disabled={!!job.running||!library.documents.length} onClick={async()=>{setResult(null);const r=await job.run('question',{query:query||'Summarize these sources and their limitations.',summary:true,collectionId:collection,documentId:source});if(r)setResult({...r.value,durationMs:r.durationMs})}}>Summarize selected sources</button></form>
 
     {job.running&&<p role="status">Working locally… <button onClick={job.stop}>Stop</button></p>}<InlineError message={job.error}/>
 
@@ -148,7 +150,18 @@ export function RecoverySettings({bridge,settings,update,busy}){
 
   const run=async(a,args)=>{const r=await job.run(a,args);if(r)setResult(r.value)};
 
-  return <section className="settings-section recovery-settings"><h2>Backup & diagnostics</h2><p>Conversation backups use SQLite’s online backup API. Restore saves a recovery checkpoint and requires confirmation. Image/model files are not included.</p><div className="workspace-toolbar"><button disabled={!!job.running} onClick={()=>run('backup',{folder:settings.backup_directory||'',retain:settings.backup_retention||10})}>Back up conversations</button><button disabled={!!job.running} onClick={()=>run('diagnostics',{})}>Create diagnostic report</button></div><label>Backup directory<input value={settings.backup_directory||''} onChange={e=>update('backup_directory',e.target.value)}/></label><label><input type="checkbox" checked={!!settings.backup_schedule_enabled} onChange={e=>update('backup_schedule_enabled',e.target.checked)}/> Scheduled backups while the app is open</label><label>Interval (hours)<input type="number" min="1" max="168" value={settings.backup_interval_hours||24} onChange={e=>update('backup_interval_hours',Number(e.target.value))}/></label><label>Retain backups<input type="number" min="1" max="100" value={settings.backup_retention||10} onChange={e=>update('backup_retention',Number(e.target.value))}/></label><div className="workspace-toolbar"><input aria-label="Restore backup path" value={restore} onChange={e=>setRestore(e.target.value)} placeholder="Backup .sqlite3 path"/><button onClick={async()=>{const r=parse(await call(bridge,'choosePath','file'));if(r.path)setRestore(r.path)}}>Browse backup</button><button disabled={busy||!!job.running||!restore} onClick={()=>run('restore',{path:restore})}>Restore…</button></div><p>Save settings to apply the schedule. Diagnostic reports stay on this PC and exclude chat text, document text, file paths and credentials.</p><InlineError message={job.error}/>{job.running&&<p role="status">Working locally…</p>}{result&&<div className="workspace-answer">{result.path&&<><p>Saved: {result.path}</p><button onClick={()=>bridge?.revealFile?.(result.path)}>Show in folder</button></>}{result.report?<pre>{JSON.stringify(result.report,null,2)}</pre>:<pre>{JSON.stringify(result,null,2)}</pre>}</div>}</section>
+  // POLISH 2: plain copy, labels stacked above fields on one grid, no second H1-sized heading.
+  return <section className="settings-section recovery-settings">
+    <p className="settings-section-intro">Back up your conversations to a file you can restore later. Images and model files are not included. Restoring first saves a copy of what you have now and asks you to confirm.</p>
+    <div className="workspace-toolbar"><button disabled={!!job.running} onClick={()=>run('backup',{folder:settings.backup_directory||'',retain:settings.backup_retention||10})}>Back up conversations</button><button disabled={!!job.running} onClick={()=>run('diagnostics',{})}>Create diagnostic report</button></div>
+    <div className="recovery-grid">
+      <label className="setting-field"><span className="field-label">Backup folder</span><input value={settings.backup_directory||''} placeholder="Default: the app's backup folder" onChange={e=>update('backup_directory',e.target.value)}/></label>
+      <label className="setting-check"><input type="checkbox" checked={!!settings.backup_schedule_enabled} onChange={e=>update('backup_schedule_enabled',e.target.checked)}/> Back up automatically while the app is open</label>
+      <div className="field-grid"><label className="setting-field"><span className="field-label">Every (hours)</span><input type="number" min="1" max="168" value={settings.backup_interval_hours||24} onChange={e=>update('backup_interval_hours',Number(e.target.value))}/></label><label className="setting-field"><span className="field-label">Backups to keep</span><input type="number" min="1" max="100" value={settings.backup_retention||10} onChange={e=>update('backup_retention',Number(e.target.value))}/></label></div>
+      <label className="setting-field"><span className="field-label">Restore from a backup</span><div className="setting-input-row"><input aria-label="Restore backup path" value={restore} onChange={e=>setRestore(e.target.value)} placeholder="Choose a backup file…"/><button type="button" className="browse-button" onClick={async()=>{const r=parse(await call(bridge,'choosePath','file'));if(r.path)setRestore(r.path)}}>Browse</button><button type="button" disabled={busy||!!job.running||!restore} onClick={()=>run('restore',{path:restore})}>Restore…</button></div></label>
+    </div>
+    <p className="field-hint">Diagnostic reports stay on this computer and leave out chat text, document text, file paths and passwords.</p>
+    <InlineError message={job.error}/>{job.running&&<p role="status">Working…</p>}{result&&<div className="workspace-answer">{result.path&&<><p>Saved: {result.path}</p><button onClick={()=>bridge?.revealFile?.(result.path)}>Show in folder</button></>}{result.report?<pre>{JSON.stringify(result.report,null,2)}</pre>:<pre>{JSON.stringify(result,null,2)}</pre>}</div>}</section>
 
 }
 
@@ -235,7 +248,12 @@ export function ProjectWorkspace({bridge, chatId, onSelectChat, requestedProject
   const refresh = async () => {
     const r = await run('projectsList');
     // Accept a bare list or {projects:[…]}; anything else is an empty list, never a crash.
-    if (r) setProjects(Array.isArray(r) ? r : Array.isArray(r?.projects) ? r.projects : []);
+    if (r) {
+      const list = Array.isArray(r) ? r : Array.isArray(r?.projects) ? r.projects : [];
+      setProjects(list);
+      // Opening Projects with nothing requested shows the first project, never the empty state.
+      if (list.length) setSelected(current => current && list.some(p => p.id === current) ? current : list[0].id);
+    }
     const rem = await run('remindersList');
     if (rem) setReminders(Array.isArray(rem) ? rem : Array.isArray(rem?.reminders) ? rem.reminders : []);
   };
@@ -432,7 +450,7 @@ export function ProjectWorkspace({bridge, chatId, onSelectChat, requestedProject
             <div className="project-overview-empty">
               <Layers size={36} className="project-empty-icon"/>
               <h2>Start a project</h2>
-              <p>Keep your conversations, documents, system instructions, and task notes organized in private local projects.</p>
+              <p>Keep chats, files, instructions and notes together in private projects on this computer.</p>
               <div className="project-empty-actions">
                 <input
                   className="project-title-input"
@@ -460,13 +478,13 @@ export function ProjectWorkspace({bridge, chatId, onSelectChat, requestedProject
                     onClick={async () => {
                       const r = await run('projectSave', {
                         id: '',
-                        name: 'General Research & Notes',
+                        name: 'Research and notes',
                         instructions: 'Focus on clear, well-structured explanations with key takeaways and structured notes.'
                       });
                       if (r) { await refresh(); setSelected(r.id); }
                     }}
                   >
-                    <strong>Research & Notes</strong>
+                    <strong>Research and notes</strong>
                     <span>Private offline research, synthesis, and structured note keeping.</span>
                   </button>
                   <button
@@ -476,14 +494,14 @@ export function ProjectWorkspace({bridge, chatId, onSelectChat, requestedProject
                     onClick={async () => {
                       const r = await run('projectSave', {
                         id: '',
-                        name: 'Software Engineering',
+                        name: 'Software projects',
                         instructions: 'Provide minimal, clean, robust code with syntax highlighting, root-cause explanations, and no filler.'
                       });
                       if (r) { await refresh(); setSelected(r.id); }
                     }}
                   >
-                    <strong>Software Engineering</strong>
-                    <span>Local programming assistant with syntax checks and workspace context.</span>
+                    <strong>Software projects</strong>
+                    <span>Help with code, with checks for mistakes.</span>
                   </button>
                   <button
                     type="button"
@@ -492,14 +510,14 @@ export function ProjectWorkspace({bridge, chatId, onSelectChat, requestedProject
                     onClick={async () => {
                       const r = await run('projectSave', {
                         id: '',
-                        name: 'Document Analysis',
+                        name: 'Document review',
                         instructions: 'Extract key figures, verify citations against provided document pages, and highlight discrepancies.'
                       });
                       if (r) { await refresh(); setSelected(r.id); }
                     }}
                   >
-                    <strong>Document Analysis</strong>
-                    <span>Grounding and extraction workspace for PDFs, text files, and reports.</span>
+                    <strong>Document review</strong>
+                    <span>Answers that quote your PDFs, text files and reports.</span>
                   </button>
                 </div>
               </div>

@@ -3,7 +3,7 @@
 // fade can't hit a closing item. Under reduced motion the element unmounts at once.
 import { useEffect, useState } from "react";
 
-export const EXIT_MS = 150;
+export const EXIT_MS = 160;
 
 const reduced = () => typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
 

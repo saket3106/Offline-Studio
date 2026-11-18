@@ -227,7 +227,10 @@ export function ImageEditor({ image, busy = false, onApply, onClose }) {
         {[["select", "Select & edit"], ["whole", "Edit whole image"]].map(([id, name]) =>
           <button key={id} type="button" role="tab" aria-selected={mode === id} className={mode === id ? "is-active" : ""} onClick={() => setMode(id)}>{name}</button>)}
       </div>
-      <button type="button" className="composer-tool-chip-x image-editor-close" aria-label="Close editor" title="Close · Esc" onClick={onClose}><X size={16} /></button>
+      <div className="image-editor-head-actions">
+        <button type="button" className="image-editor-apply" disabled={!ready} onClick={apply}>Apply edit</button>
+        <button type="button" className="composer-tool-chip-x image-editor-close" aria-label="Close editor" title="Close · Esc" onClick={onClose}><X size={16} /></button>
+      </div>
     </div>
     <div className="image-editor-stage">
       <div className="image-editor-frame">
@@ -255,7 +258,7 @@ export function ImageEditor({ image, busy = false, onApply, onClose }) {
 
 const KIND_FILTERS = [["all", "All"], ["generated", "Generated"], ["edited", "Edited"], ["upscaled", "Upscaled"]];
 
-function MyImages({ images, onPreview, onLibrary, onEdit }) {
+function MyImages({ images, onPreview, onLibrary, onEdit, onCreate }) {
   const [query, setQuery] = useState("");
   const [kind, setKind] = useState("all");
   const shown = useMemo(() => {
@@ -274,7 +277,7 @@ function MyImages({ images, onPreview, onLibrary, onEdit }) {
       </div>
       <button type="button" className="secondary-button" onClick={onLibrary}><Images size={15} /> Open in Library</button>
     </div>
-    {!images.length && <div className="images-empty"><ImageIcon size={28} strokeWidth={1.4} /><p>Images you create or edit appear here.</p></div>}
+    {!images.length && <div className="images-empty"><ImageIcon size={28} strokeWidth={1.4} /><p>Images you create or edit appear here.</p>{onCreate && <button type="button" className="empty-cta" onClick={onCreate}>Create an image</button>}</div>}
     {!!images.length && !shown.length && <div className="images-empty"><p>No image matches.</p></div>}
     {groups.map(group => <section key={group.label} className="my-images-group" aria-label={group.label}>
       <h3>{group.label}</h3>
@@ -332,7 +335,7 @@ export function ImagesPage({ images = [], busy = false, detail = null, onGenerat
       <button type="button" className="secondary-button images-advanced" onClick={onOpenStudio} title="Advanced studio · Ctrl Shift I"><SlidersHorizontal size={15} /> Advanced studio</button>
     </header>
     <div className="images-body">
-      {tab === "my" ? <MyImages images={images} onPreview={onPreview} onLibrary={onLibrary} onEdit={onEdit ? setEditing : null} /> :
+      {tab === "my" ? <MyImages images={images} onPreview={onPreview} onLibrary={onLibrary} onEdit={onEdit ? setEditing : null} onCreate={() => { setTab("explore"); requestAnimationFrame(() => document.querySelector(".images-composer-box textarea, .images-composer-box input")?.focus()); }} /> :
         <div className="images-grid" role="list">
           {tab === "explore" && <button type="button" role="listitem" className="image-card image-upload-tile" onClick={() => onUploadPhoto?.(style ? fillTemplate(style, { subject: "the photo", text: headline }) : "")}>
             <span className="image-card-art" aria-hidden="true"><Upload size={28} strokeWidth={1.4} /></span>
