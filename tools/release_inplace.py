@@ -54,6 +54,8 @@ NEW_FILES = [
     'ui/assets/katex.css', 'ui/assets/katex.js',
     # Image template previews (rendered locally, inlined): loaded on demand by the Images page.
     'ui/assets/imageThumbs.js',
+    # A5: one residency policy for chat, vision and image models (reviewed runtime package module).
+    'imaging/residency.py',
 ]
 
 
