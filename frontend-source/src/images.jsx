@@ -6,8 +6,109 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   Camera, Dices, Image as ImageIcon, Images, Lock, LockOpen, Palette, PenTool, Search, SlidersHorizontal,
   Sparkles, Mountain, Upload, X, ArrowUp, Brush, Eraser, Pencil, RotateCcw, Undo2, Redo2,
+  ChevronDown, Gauge, MoreHorizontal, RectangleHorizontal,
 } from "lucide-react";
-import { DETAIL_LEVELS } from "./Intelligence.jsx";
+import { humanImageTitle } from "./presentation.js";
+
+/** E3: the three honest quality tiers (C2), shown as one chip inside the composer. */
+export const IMAGE_TIERS = [["fast", "Fast · 1K", "Quickest"], ["quality", "Quality · 2K", "Sharper, takes longer"], ["ultra", "Ultra · 4K", "Most detail, slowest"]];
+const LEGACY_TIER = { standard: "fast", detailed: "quality", high: "ultra", extreme: "ultra" };
+const TIER_TO_LEVEL = { fast: "standard", quality: "detailed", ultra: "high" };
+export const tierFromLevel = level => LEGACY_TIER[level] || (IMAGE_TIERS.some(([id]) => id === level) ? level : "fast");
+
+/** Height-over-width of "16:9" or "1920x1080". */
+export function ratioOf(value, fallback = 1) {
+  const m = /(\d+(?:\.\d+)?)\s*[:x×]\s*(\d+(?:\.\d+)?)/.exec(String(value || ""));
+  return m && Number(m[1]) > 0 ? Number(m[2]) / Number(m[1]) : fallback;
+}
+
+/** True masonry: each item goes into the currently shortest column, so the reading order stays left to right. */
+export function masonryColumns(ratios, count) {
+  const cols = Array.from({ length: Math.max(1, count) }, () => ({ h: 0, idx: [] }));
+  ratios.forEach((r, i) => { const c = cols.reduce((a, b) => (b.h < a.h - 1e-6 ? b : a)); c.idx.push(i); c.h += r + 0.06; });
+  return cols.map(c => c.idx);
+}
+
+function useColumnCount(ref, min, gap) {
+  const [n, setN] = useState(3);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(([entry]) => setN(Math.max(1, Math.floor((entry.contentRect.width + gap) / (min + gap)))));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [min, gap]);
+  return n;
+}
+
+export function Masonry({ items, ratios, min = 220, gap = 14, className = "", label }) {
+  const ref = useRef(null);
+  const n = useColumnCount(ref, min, gap);
+  const cols = masonryColumns(ratios, n);
+  return <div ref={ref} className={"masonry " + className} role="list" aria-label={label} style={{ gap }}>
+    {cols.map((idx, c) => <div key={c} className="masonry-col" role="none" style={{ gap }}>{idx.map(i => items[i])}</div>)}
+  </div>;
+}
+
+/** Fades the top / bottom edge of a scroll area only when there is more content past that edge. */
+function useEdgeFade(ref, deps = []) {
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const update = () => {
+      const top = el.scrollTop > 2, bottom = el.scrollTop + el.clientHeight < el.scrollHeight - 2;
+      el.dataset.edge = [top && "top", bottom && "bottom"].filter(Boolean).join(" ");
+      el.closest(".images-page")?.classList.toggle("is-scrolled", top);
+    };
+    update();
+    el.addEventListener("scroll", update, { passive: true });
+    const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(update) : null;
+    ro?.observe(el);
+    return () => { el.removeEventListener("scroll", update); ro?.disconnect(); };
+  }, deps);
+}
+
+/** A chip in the composer that opens a small list above it. */
+function usePopover() {
+  const [open, setOpen] = useState(false);
+  const ref = useRef(null);
+  useEffect(() => {
+    if (!open) return;
+    const away = e => { if (!ref.current?.contains(e.target)) setOpen(false); };
+    const esc = e => { if (e.key === "Escape") { e.stopPropagation(); setOpen(false); } };
+    document.addEventListener("pointerdown", away);
+    document.addEventListener("keydown", esc, true);
+    return () => { document.removeEventListener("pointerdown", away); document.removeEventListener("keydown", esc, true); };
+  }, [open]);
+  return { open, setOpen, ref };
+}
+
+export function ComposerChip({ label, icon, value, options, onChange, disabled = false }) {
+  const { open, setOpen, ref } = usePopover();
+  const current = options.find(([id]) => id === value);
+  return <div className="composer-chip-wrap" ref={ref}>
+    <button type="button" className="composer-chip" disabled={disabled} aria-haspopup="true" aria-expanded={open} aria-label={label + ": " + (current?.[1] || value)} title={label}
+      onClick={() => setOpen(o => !o)}>{icon}<span>{current?.[1] || value}</span><ChevronDown size={13} aria-hidden="true" /></button>
+    {open && <div className="composer-chip-menu" role="radiogroup" aria-label={label}>
+      {options.map(([id, name, note]) => <button key={id} type="button" role="radio" aria-checked={value === id} className="composer-chip-option"
+        onClick={() => { onChange(id); setOpen(false); }}><span>{name}</span>{note && <small>{note}</small>}</button>)}
+    </div>}
+  </div>;
+}
+
+function SeedMenu({ locked, seed, onToggle, onNew }) {
+  const { open, setOpen, ref } = usePopover();
+  return <div className="composer-chip-wrap" ref={ref}>
+    <button type="button" className="composer-chip icon-only" aria-haspopup="true" aria-expanded={open} aria-label="More options" title="More options" onClick={() => setOpen(o => !o)}>
+      <MoreHorizontal size={16} aria-hidden="true" /></button>
+    {open && <div className="composer-chip-menu is-end" role="group" aria-label="More options">
+      <button type="button" className="composer-chip-option" aria-pressed={locked} onClick={onToggle}>
+        <span>{locked ? <Lock size={13} aria-hidden="true" /> : <LockOpen size={13} aria-hidden="true" />} {locked ? "Seed " + seed : "Random seed"}</span>
+        <small>{locked ? "The same seed repeats a composition" : "A new seed each time; click to lock one"}</small></button>
+      {locked && <button type="button" className="composer-chip-option" aria-label="New random seed" onClick={onNew}><span><Dices size={13} aria-hidden="true" /> New random seed</span></button>}
+    </div>}
+  </div>;
+}
 
 const modules = import.meta.glob("./data/image_templates/*.json", { eager: true, import: "default" });
 const CATEGORY_ORDER = ["art", "scenes", "people", "design"];
@@ -293,19 +394,20 @@ function MyImages({ images, onPreview, onLibrary, onEdit, onCreate }) {
     {!!images.length && !shown.length && <div className="images-empty"><p>No image matches.</p></div>}
     {groups.map(group => <section key={group.label} className="my-images-group" aria-label={group.label}>
       <h3>{group.label}</h3>
-      <div className="my-images-grid">
-        {group.items.map(i => {
+      <Masonry className="my-images-grid" label={group.label} min={180} gap={10} ratios={group.items.map(i => ratioOf(i.finalDimensions || (i.width && i.height ? i.width + "x" + i.height : ""), 1))} items={
+        group.items.map(i => {
           const src = fileUrl(i.thumbnailUnavailable ? i.path : (i.thumbnail || i.path));
           const title = i.userPrompt || i.prompt || i.displayName || "Image";
-          return <div key={i.id} className="my-image">
-            <button type="button" className="my-image-open" title={title} onClick={() => onPreview?.(i.path, i.finalDimensions)}>
+          const ratio = ratioOf(i.finalDimensions || (i.width && i.height ? i.width + "x" + i.height : ""), 1);
+          return <div key={i.id} className="my-image" role="listitem" style={{ aspectRatio: String(1 / ratio) }}>
+            <button type="button" className="my-image-open" title={title} onClick={() => onPreview?.(i.path, i.finalDimensions, title)}>
               <img loading="lazy" decoding="async" src={src} alt={title} />
+              <span className="my-image-caption" aria-hidden="true">{humanImageTitle(title) || "Image"}</span>
             </button>
             {imageKind(i) !== "generated" && <span className="my-image-kind">{imageKind(i) === "edited" ? "Edited" : "Upscaled"}</span>}
             {onEdit && <button type="button" className="my-image-edit" aria-label="Edit image" title="Edit" onClick={() => onEdit(i)}><Pencil size={14} /></button>}
           </div>;
-        })}
-      </div>
+        })} />
     </section>)}
   </div>;
 }
@@ -320,6 +422,10 @@ export function ImagesPage({ images = [], busy = false, detail = null, onGenerat
   const [aspectTouched, setAspectTouched] = useState(false);
   const [seedLocked, setSeedLocked] = useState(false);
   const [seed, setSeed] = useState("");
+  const [tier, setTier] = useState(() => tierFromLevel(detail?.level));
+  const [tierTouched, setTierTouched] = useState(false);
+  useEffect(() => { if (detail?.ready && !tierTouched) setTier(tierFromLevel(detail.level)); }, [detail?.ready, detail?.level]);
+  const body = useRef(null);
   const field = useRef(null);
   const thumbs = useTemplateThumbs();
   const pick = template => {
@@ -333,13 +439,24 @@ export function ImagesPage({ images = [], busy = false, detail = null, onGenerat
   const generate = () => {
     if (!canSend) return;
     const options = { seed: seedLocked && /^\d+$/.test(seed) ? Number(seed) : null, negative: "",
-      brief: imageBriefOptions({ style, aspect, aspectChanged: aspectTouched, level: detail?.level, headline }) };
+      brief: imageBriefOptions({ style, aspect, aspectChanged: aspectTouched, level: tier, levelChanged: tierTouched, headline }) };
     onGenerate?.(text.trim(), options);
     setAspectTouched(false);
   };
   const randomSeed = () => String((crypto.getRandomValues(new Uint32Array(1))[0] % 2147483646) + 1);
   useEffect(() => { if (tab !== "my") requestAnimationFrame(() => field.current?.focus()); }, []);
   const shown = IMAGE_TEMPLATES.filter(t => t.tab === tab);
+  useEdgeFade(body, [tab]);
+  const changeTier = id => { setTier(id); setTierTouched(true); if (detail?.ready && TIER_TO_LEVEL[id] && !busy) detail.change?.(TIER_TO_LEVEL[id]); };
+  const exploreItems = [
+    ...(tab === "explore" ? [<button key="upload" type="button" role="listitem" className="image-card image-upload-tile" onClick={() => onUploadPhoto?.(style ? fillTemplate(style, { subject: "the photo", text: headline }) : "")}>
+      <span className="image-card-art" aria-hidden="true"><Upload size={28} strokeWidth={1.4} /></span>
+      <span className="image-card-title">Upload a photo</span>
+      <span className="image-card-note">{style ? "Apply " + style.title + " to your photo" : "Edit or restyle your own picture"}</span>
+    </button>] : []),
+    ...shown.map(t => <div key={t.id} role="listitem"><TemplateCard template={t} thumb={thumbs[t.id]} selected={style?.id === t.id} onPick={pick} /></div>),
+  ];
+  const exploreRatios = [...(tab === "explore" ? [0.8] : []), ...shown.map(t => ratioOf(t.aspect, 1))];
   return <section className="workspace-view images-page" aria-label="Images">
     <header className="images-head">
       <h1>Images</h1>
@@ -349,16 +466,9 @@ export function ImagesPage({ images = [], busy = false, detail = null, onGenerat
       </div>
       <button type="button" className="secondary-button images-advanced" onClick={onOpenStudio} title="Advanced studio · Ctrl Shift I"><SlidersHorizontal size={15} /> Advanced studio</button>
     </header>
-    <div className="images-body">
+    <div className="images-body" ref={body}>
       {tab === "my" ? <MyImages images={images} onPreview={onPreview} onLibrary={onLibrary} onEdit={onEdit ? setEditing : null} onCreate={() => { setTab("explore"); requestAnimationFrame(() => document.querySelector(".images-composer-box textarea, .images-composer-box input")?.focus()); }} /> :
-        <div className="images-grid" role="list">
-          {tab === "explore" && <button type="button" role="listitem" className="image-card image-upload-tile" onClick={() => onUploadPhoto?.(style ? fillTemplate(style, { subject: "the photo", text: headline }) : "")}>
-            <span className="image-card-art" aria-hidden="true"><Upload size={28} strokeWidth={1.4} /></span>
-            <span className="image-card-title">Upload a photo</span>
-            <span className="image-card-note">{style ? "Apply " + style.title + " to your photo" : "Edit or restyle your own picture"}</span>
-          </button>}
-          {shown.map(t => <div key={t.id} role="listitem"><TemplateCard template={t} thumb={thumbs[t.id]} selected={style?.id === t.id} onPick={pick} /></div>)}
-        </div>}
+        <Masonry className="images-grid" label={tab === "explore" ? "Explore styles" : "Templates"} min={200} gap={14} items={exploreItems} ratios={exploreRatios} />}
     </div>
     {editing && <ImageEditor image={editing} busy={busy} onClose={() => setEditing(null)} onApply={request => { const image = editing; setEditing(null); onEdit?.(image, request); }} />}
     <form className="images-composer" onSubmit={e => { e.preventDefault(); generate(); }}>
@@ -367,20 +477,13 @@ export function ImagesPage({ images = [], busy = false, detail = null, onGenerat
         <textarea ref={field} rows={1} value={text} aria-label="Describe a new image" placeholder={style ? "What should the " + style.title.toLowerCase() + " show?" : "Describe a new image"}
           onChange={e => setText(e.target.value)} onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); generate(); } }} />
         {textSlot && <input className="images-slot" value={headline} onChange={e => setHeadline(e.target.value)} placeholder={textSlot.label + " (optional)"} aria-label={textSlot.label} maxLength={80} />}
+        <div className="images-composer-tools">
+          <ComposerChip label="Aspect ratio" icon={<RectangleHorizontal size={14} aria-hidden="true" />} value={aspect}
+            options={IMAGE_ASPECTS.map(a => [a.ratio, a.ratio, a.size.replace("x", " × ")])} onChange={r => { setAspect(r); setAspectTouched(true); }} />
+          <ComposerChip label="Quality" icon={<Gauge size={14} aria-hidden="true" />} value={tier} options={IMAGE_TIERS} onChange={changeTier} disabled={busy} />
+          <SeedMenu locked={seedLocked} seed={seed} onToggle={() => { if (!seedLocked && !seed) setSeed(randomSeed()); setSeedLocked(!seedLocked); }} onNew={() => setSeed(randomSeed())} />
+        </div>
         <button type="submit" className="send-button" disabled={!canSend} aria-label="Generate image" title="Generate"><ArrowUp size={18} /></button>
-      </div>
-      <div className="images-composer-chips">
-        <div className="images-chip-group" role="radiogroup" aria-label="Aspect ratio">
-          {IMAGE_ASPECTS.map(a => <button key={a.ratio} type="button" role="radio" aria-checked={aspect === a.ratio} className={"filter-chip" + (aspect === a.ratio ? " is-active" : "")} onClick={() => { setAspect(a.ratio); setAspectTouched(true); }} title={a.size.replace("x", " × ")}>{a.ratio}</button>)}
-        </div>
-        {detail?.ready && <div className="images-chip-group" role="radiogroup" aria-label="Quality">
-          {DETAIL_LEVELS.map(([id, name, tip]) => <button key={id} type="button" role="radio" aria-checked={detail.level === id} className={"filter-chip" + (detail.level === id ? " is-active" : "")} title={tip} disabled={busy} onClick={() => detail.change(id)}>{name.replace("Extremely detailed", "Extreme")}</button>)}
-        </div>}
-        <div className="images-chip-group images-seed">
-          <button type="button" className={"filter-chip" + (seedLocked ? " is-active" : "")} aria-pressed={seedLocked} onClick={() => { if (!seedLocked && !seed) setSeed(randomSeed()); setSeedLocked(!seedLocked); }}
-            title={seedLocked ? "The same seed repeats a composition" : "A new seed each time; click to lock one"}>{seedLocked ? <Lock size={13} /> : <LockOpen size={13} />} {seedLocked ? "Seed " + seed : "Random seed"}</button>
-          {seedLocked && <button type="button" className="filter-chip" aria-label="New random seed" title="New random seed" onClick={() => setSeed(randomSeed())}><Dices size={13} /></button>}
-        </div>
       </div>
     </form>
   </section>;

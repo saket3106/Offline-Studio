@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
-import { IMAGE_TEMPLATES, IMAGE_ASPECTS, ImagesPage, ImageTemplateStrip, fillTemplate, groupImagesByDate, imageKind, imageBriefOptions } from "./images.jsx";
+import { IMAGE_TEMPLATES, IMAGE_ASPECTS, ImagesPage, ImageTemplateStrip, fillTemplate, groupImagesByDate, imageKind, imageBriefOptions, masonryColumns, ratioOf, tierFromLevel, IMAGE_TIERS } from "./images.jsx";
 
 describe("image template registry (brief §8.3)", () => {
   it("ships at least 36 original templates with the documented schema", () => {
@@ -65,12 +65,40 @@ describe("Images page", () => {
     fireEvent.click(screen.getByTitle(/^Watercolour/));
     expect(screen.getByLabelText("Remove style Watercolour")).toBeTruthy();
     fireEvent.change(screen.getByLabelText("Describe a new image"), { target: { value: "a fox" } });
-    fireEvent.click(screen.getByRole("radio", { name: "1:1" }));
+    fireEvent.click(screen.getByLabelText(/^Aspect ratio:/));
+    fireEvent.click(screen.getByRole("radio", { name: /^1:1/ }));
+    expect(screen.getByLabelText("Aspect ratio: 1:1")).toBeTruthy();
+    fireEvent.click(screen.getByLabelText(/^Quality:/));
+    fireEvent.click(screen.getByRole("radio", { name: /^Ultra · 4K/ }));
     fireEvent.click(screen.getByLabelText("Generate image"));
     expect(onGenerate).toHaveBeenCalledTimes(1);
     const [prompt, options] = onGenerate.mock.calls[0];
     expect(prompt).toBe("a fox");
-    expect(options).toMatchObject({ seed: null, negative: "", brief: { aspect: "1:1", aspect_changed: true, template: { id: "watercolour" } } });
+    expect(options).toMatchObject({ seed: null, negative: "", brief: { aspect: "1:1", aspect_changed: true, tier: "ultra", tier_changed: true, template: { id: "watercolour" } } });
+  });
+
+  it("E3: aspect and quality are chips inside the composer, the seed sits under More options", () => {
+    const onGenerate = vi.fn();
+    const { container } = render(<ImagesPage onGenerate={onGenerate} />);
+    const box = container.querySelector(".images-composer-box");
+    expect(box.querySelector('[aria-label^="Aspect ratio:"]')).toBeTruthy();
+    expect(box.querySelector('[aria-label="Quality: Fast · 1K"]')).toBeTruthy();
+    expect(container.querySelector(".images-composer-chips")).toBeNull();
+    expect(screen.queryByText("Random seed")).toBeNull();
+    fireEvent.click(screen.getByLabelText("More options"));
+    fireEvent.click(screen.getByText("Random seed").closest("button"));
+    fireEvent.change(screen.getByLabelText("Describe a new image"), { target: { value: "a fox" } });
+    fireEvent.click(screen.getByLabelText("Generate image"));
+    expect(onGenerate.mock.calls[0][1].seed).toBeGreaterThan(0);
+  });
+
+  it("E3: masonry puts each card in the shortest column, in reading order", () => {
+    expect(masonryColumns([1, 1, 1], 3)).toEqual([[0], [1], [2]]);
+    expect(masonryColumns([2, 0.5, 0.5, 0.5], 2)).toEqual([[0], [1, 2, 3]]);
+    expect(ratioOf("16:9")).toBeCloseTo(0.5625);
+    expect(ratioOf("1024x1536")).toBeCloseTo(1.5);
+    expect(tierFromLevel("high")).toBe("ultra");
+    expect(IMAGE_TIERS.map(t => t[1])).toEqual(["Fast · 1K", "Quality · 2K", "Ultra · 4K"]);
   });
 
   it("does not generate while busy or empty, and lists my images by date", () => {
@@ -86,7 +114,7 @@ describe("Images page", () => {
     expect(screen.getByText("No image matches.")).toBeTruthy();
     fireEvent.change(screen.getByLabelText("Search my images"), { target: { value: "kite" } });
     fireEvent.click(screen.getByTitle("a red kite"));
-    expect(onPreview).toHaveBeenCalledWith("C:\\x\\a.png", undefined);
+    expect(onPreview).toHaveBeenCalledWith("C:\\x\\a.png", undefined, "a red kite");
   });
 
   it("offers Upload a photo first in Explore, carrying the chosen style", () => {

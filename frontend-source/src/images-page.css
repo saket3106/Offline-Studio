@@ -1,0 +1,79 @@
+/* E3 (marathon 2026-11-18): Images page. Loaded after chat-surface.css. */
+
+/* Sticky header with a hairline once the grid scrolls under it. */
+.images-page .images-head { position: sticky; top: 0; z-index: 4; background: var(--bg-canvas); transition: box-shadow 160ms ease; }
+.images-page.is-scrolled .images-head { box-shadow: 0 1px 0 var(--border-hairline); }
+
+/* Scroll-edge fade: only on an edge that has more content past it. */
+.images-body { --fade-top: 0px; --fade-bottom: 0px;
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 var(--fade-top), #000 calc(100% - var(--fade-bottom)), transparent 100%);
+  mask-image: linear-gradient(to bottom, transparent 0, #000 var(--fade-top), #000 calc(100% - var(--fade-bottom)), transparent 100%); }
+.images-body[data-edge~="top"] { --fade-top: 28px; }
+.images-body[data-edge~="bottom"] { --fade-bottom: 36px; }
+
+/* True masonry: JS places each card in the shortest column. */
+.masonry { display: flex; align-items: flex-start; width: 100%; }
+.masonry-col { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; }
+.images-grid.masonry { columns: auto !important; }
+.images-grid.masonry > .masonry-col > * { margin: 0 !important; }
+.images-grid .image-card { min-height: 0; }
+.images-grid .image-upload-tile { aspect-ratio: 5 / 4; min-height: 0; }
+
+/* Composer: aspect and quality live inside the box, seed under ⋯. */
+.images-composer { border-top: 0 !important; padding-top: 6px !important; }
+.images-composer-box { max-width: 768px !important; min-height: 56px !important; border-radius: 28px !important; padding: 10px 10px 10px 18px !important; gap: 6px !important; }
+:root:not([data-theme="light"]) .images-composer-box { background: var(--bg-surface-2) !important; border: 1px solid var(--border-subtle) !important; box-shadow: none !important; }
+:root[data-theme="light"] .images-composer-box { background: #FFFFFF !important; border: 1px solid var(--border-subtle) !important; box-shadow: var(--shadow-composer) !important; }
+.images-composer-box .send-button { width: 32px !important; height: 32px !important; border-radius: 50% !important; }
+.images-composer-box .send-button:not(:disabled) { background: var(--send-bg) !important; color: var(--send-fg) !important; }
+.images-composer-box textarea { padding: 6px 0 !important; line-height: 20px !important; min-height: 32px; box-sizing: border-box; }
+.images-composer-tools { display: inline-flex; align-items: center; gap: 4px; flex: none; }
+.composer-chip-wrap { position: relative; }
+.composer-chip {
+  display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 10px; border: 0; border-radius: 999px;
+  background: transparent; color: var(--text-secondary); font: 500 13px/1 var(--font-sans); white-space: nowrap; cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+.composer-chip.icon-only { width: 32px; padding: 0; justify-content: center; }
+.composer-chip:hover, .composer-chip:focus-visible, .composer-chip[aria-expanded="true"] { background: var(--hover-bg); color: var(--text-primary); }
+.composer-chip:disabled { opacity: .5; cursor: default; }
+.composer-chip svg:last-child:not(:first-child) { opacity: .6; }
+@keyframes composer-menu-in { from { opacity: 0; transform: translateY(4px) scale(.98); } to { opacity: 1; transform: none; } }
+.composer-chip-menu {
+  position: absolute; bottom: calc(100% + 8px); left: 0; z-index: 30; min-width: 200px; padding: 4px; display: grid; gap: 2px;
+  border-radius: 12px; background: var(--popover-bg); border: 1px solid var(--popover-border); box-shadow: var(--shadow-popover, 0 12px 32px rgb(0 0 0 / .3));
+  animation: composer-menu-in 140ms cubic-bezier(.2, .8, .2, 1) both; transform-origin: bottom left;
+}
+.composer-chip-menu.is-end { left: auto; right: 0; transform-origin: bottom right; min-width: 260px; }
+.composer-chip-option {
+  display: grid; gap: 2px; padding: 8px 10px; border: 0; border-radius: 8px; background: transparent; color: var(--text-primary);
+  font: 500 13px/1.3 var(--font-sans); text-align: left; cursor: pointer;
+}
+.composer-chip-option > span { display: inline-flex; align-items: center; gap: 6px; }
+.composer-chip-option small { color: var(--text-muted); font: 400 12px/1.3 var(--font-sans); }
+.composer-chip-option:hover, .composer-chip-option:focus-visible { background: var(--hover-bg); }
+.composer-chip-option[aria-checked="true"], .composer-chip-option[aria-pressed="true"] { background: var(--bg-surface-3); }
+
+/* My images: masonry with a caption on hover. */
+.my-images-grid.masonry { display: flex !important; }
+.my-image { aspect-ratio: auto; border-radius: 12px !important; }
+.my-image-open { position: relative; display: block; width: 100%; height: 100%; padding: 0; border: 0; background: transparent; cursor: zoom-in; }
+.my-image img { width: 100%; height: 100%; object-fit: cover; }
+.my-image-caption {
+  position: absolute; inset: auto 0 0 0; padding: 22px 10px 8px; color: #fff; font: 500 12.5px/1.25 var(--font-sans); text-align: left;
+  background: linear-gradient(to top, rgb(0 0 0 / .6), transparent); opacity: 0; transition: opacity 140ms ease;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.my-image:hover .my-image-caption, .my-image:focus-within .my-image-caption { opacity: 1; }
+.my-image-edit { opacity: 0; transition: opacity 140ms ease; }
+.my-image:hover .my-image-edit, .my-image:focus-within .my-image-edit { opacity: 1; }
+@media (hover: none) { .my-image-caption, .my-image-edit { opacity: 1; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .composer-chip-menu { animation: none; }
+  .my-image-caption, .my-image-edit, .images-page .images-head { transition: none; }
+}
+@media (max-width: 640px) {
+  .images-composer-box { flex-wrap: wrap; }
+  .images-composer-tools { order: 3; }
+}

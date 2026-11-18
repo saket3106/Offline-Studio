@@ -68,6 +68,7 @@ import {ThumbsUp,ThumbsDown} from "lucide-react";
 import "./parity.css";
 import "./home.css";
 import "./chat-surface.css";
+import "./images-page.css";
 
 // E1: the first home of a session shows the time-of-day greeting; each later new chat rotates to the next variant.
 const greetingTurns = { chat: undefined, n: -1 };
