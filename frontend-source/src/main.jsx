@@ -5274,6 +5274,8 @@ const SettingsDialog = memo(function SettingsDialog({ bridge, open, setOpen, the
 
               {field("Model memory mode", "model_lifecycle_mode", { options: LIFECYCLE_OPTIONS, hint: "Balanced keeps the selected chat model resident between turns and unloads when idle or memory is low. Low RAM saves memory for other apps." })}
 
+              {settings.model_lifecycle_mode !== "low_ram" && field("Load model at startup", "model_warm_start", { options: [["on", "On · ready when Offline Studio opens"], ["off", "Off · load with the first message"]], hint: "Loads the chat model in the background after start so the first answer begins without the load wait. The idle timeout starts after your first answer." })}
+
               {(settings.model_lifecycle_mode === "balanced" || !settings.model_lifecycle_mode) && field("Idle unload timeout (seconds)", "model_keepalive_seconds", { type: "number", hint: "How many seconds to keep the model loaded while waiting for your next prompt (default: 90)." })}
 
               {field("Default thinking effort", "reasoning_mode", {options:[["auto","Auto · chosen per question"],["off","Off · answer straight away"],["low","Low"],["medium","Medium"],["high","High · thinks longer"]],hint:"New chats start here; the effort chip (Ctrl Shift M) changes it for one chat. Qwen 3 thinks only on High; GPT-OSS sends reasoning_effort low/medium/high."})}

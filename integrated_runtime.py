@@ -391,6 +391,7 @@ DEFAULT_CONFIG = {
 
 
     "model_keepalive_seconds": 90,
+    "model_warm_start": "on",
 
 
 

@@ -20579,6 +20579,7 @@ class DesktopBridge(QObject):
         # from the microphone (Live Voice barge-in). speech_output='qt' restores Qt playback.
         self.assistant=None;self.assistant_timer=None
         QTimer.singleShot(4000,lambda:self._assistant_host())  # warm the installed-app index before the first request
+        QTimer.singleShot(2500,self._warm_chat_model)  # PARITY A1: the first answer should not wait for the model load
         import voice_runtime as _voice_runtime
         _voice_runtime.WEB_AUDIO_SINK=(lambda payload:self.event.emit(json.dumps(payload))) if str(load_config().get('speech_output','web')).lower()!='qt' else None
 
@@ -20605,7 +20606,36 @@ class DesktopBridge(QObject):
 
 
 
+    def _warm_chat_model(self):
+        """Load the chat model in the background shortly after start, so the first answer starts at once.
+        Skipped when turned off (Settings ▸ model_warm_start), in Low RAM mode, while busy, when a model is
+        already resident, or when free memory is short. The idle timer starts after the first answer, as before."""
+        try:
+            cfg=load_config();backend=self.backend;engines=getattr(backend,'engines',None)
+            if engines is None or str(cfg.get('model_warm_start','on')).lower()=='off':return 'off'
+            if str(cfg.get('model_lifecycle_mode','balanced')).lower()=='low_ram':return 'low_ram'
+            if backend.busy or getattr(backend,'voice_mode_active',False):return 'busy'
+            if getattr(engines,'loaded_model',None) or getattr(getattr(engines,'runtime',None),'ready',False):return 'resident'
+            available=physical_memory_status().get('available') or 0
+            if available and available<3*1024**3:return 'memory'
+        except Exception:
+            logger.debug('Warm start check failed',exc_info=True);return 'error'
+        def load():
+            started=time.perf_counter()
+            try:engines.ensure_chat()
+            except Exception as exc:logger.info('Warm model load skipped: %s',exc);return
+            ms=round((time.perf_counter()-started)*1000)
+            logger.info('Warm model load finished in %d ms',ms)
+            try:
+                folder=DATA_DIR/'logs';folder.mkdir(parents=True,exist_ok=True)
+                with open(folder/'turn_trace.jsonl','a',encoding='utf-8') as handle:
+                    handle.write(json.dumps({'ts':round(time.time(),3),'purpose':'warm_start','modelLoadMs':ms,'model':str(getattr(engines,'loaded_model','') or '')[-80:]})+'\n')
+            except Exception:logger.debug('Warm start trace failed',exc_info=True)
+        threading.Thread(target=load,name='chat-warm-start',daemon=True).start()
+        return 'loading'
+
     @Slot(result=str)
+
 
 
 
@@ -23721,6 +23751,7 @@ class DesktopBridge(QObject):
 
 
             if merged['model_lifecycle_mode'] not in ('low_ram','balanced','fast'):merged['model_lifecycle_mode']='balanced'
+            merged['model_warm_start']='off' if str(merged.get('model_warm_start','on')).strip().lower()=='off' else 'on'
 
 
 
