@@ -839,6 +839,37 @@ def resolve_path(value):
 
 
 
+def process_read_bytes(process):
+    """Bytes a child process has read so far (Windows I/O counters), or None. llama-server reads the whole GGUF while
+    loading, so read bytes / file size is real load progress (PARITY A1)."""
+    handle = getattr(process, "_handle", None)
+    if os.name != "nt" or not handle:
+        return None
+    class _IoCounters(ctypes.Structure):
+        _fields_ = [(n, ctypes.c_ulonglong) for n in ("ReadOperationCount", "WriteOperationCount", "OtherOperationCount",
+                                                       "ReadTransferCount", "WriteTransferCount", "OtherTransferCount")]
+    counters = _IoCounters()
+    try:
+        if not ctypes.windll.kernel32.GetProcessIoCounters(ctypes.c_void_p(int(handle)), ctypes.byref(counters)):
+            return None
+    except Exception:
+        return None
+    return int(counters.ReadTransferCount)
+
+
+def load_progress_text(model_path, read_bytes):
+    """'Loading Qwen3.5 9B… 62%' from bytes read, or None when the share is unknown."""
+    try:
+        size = Path(model_path).stat().st_size
+    except (OSError, TypeError):
+        return None
+    if not read_bytes or size <= 0:
+        return None
+    stem = re.sub(r"[-_.](?:i?q\d\w*|f16|bf16|f32|ud\w*)(?:[-_.].*)?$", "", Path(model_path).stem, flags=re.IGNORECASE)
+    name = stem.replace("-", " ").replace("_", " ").strip() or "the model"
+    return f"Loading {name}… {max(1, min(99, int(read_bytes * 100 / size)))}%"
+
+
 def physical_memory_status():
 
 
@@ -3787,7 +3818,7 @@ class _LocalLlamaServer:
 
 
 
-            next_update = started + 8
+            next_update = started + 0.5
 
 
 
@@ -3927,11 +3958,15 @@ class _LocalLlamaServer:
 
 
 
-                    progress(f"Loading selected model locally · {elapsed // 60}m {elapsed % 60}s elapsed…"+(f" Health transport: {self.last_health_error}" if self.last_health_error else ""))
+                    share = load_progress_text(target, process_read_bytes(self.process))  # PARITY A1 real load progress
+                    if share:
+                        progress(share)
+                    else:
+                        progress(f"Loading selected model locally · {elapsed // 60}m {elapsed % 60}s elapsed…"+(f" Health transport: {self.last_health_error}" if self.last_health_error else ""))
 
 
 
-                    next_update = time.monotonic() + 8
+                    next_update = time.monotonic() + (0.5 if share else 8)
 
 
 
@@ -10301,6 +10336,9 @@ class EngineManager:
 
                 delay = 90.0
 
+            if delay <= 0:
+                return  # Unload after idle: Never (PARITY A1)
+
 
 
 
@@ -10392,6 +10430,8 @@ class EngineManager:
 
 
             keepalive = 0.5 if mode == "low_ram" else float(self.cfg.get("model_keepalive_seconds", self.model_keepalive_seconds))
+            if keepalive <= 0:
+                return  # Unload after idle: Never
 
 
 

@@ -9911,6 +9911,7 @@ class ChatWorker(CancelableWorker):
 
 
                 'memory_search_ms':self.analysis.get('memory_search_ms'),
+                'retrieval_decision':self.analysis.get('retrieval_decision'),
 
 
 
@@ -16363,6 +16364,10 @@ class App(QMainWindow):
 
 
         intent=memory_intent(text,recent)
+        # PARITY A1: record why memory retrieval ran or was skipped (Response details, developer mode).
+        recall_on=self.store.recall.enabled();greeting=is_standalone_greeting(text)
+        retrieval_decision={'retrieve':bool(memory_packet is not None or (recall_on and not greeting and intent['retrieve'])),
+                            'reason':'searched past chats' if memory_packet is not None else 'memory is off' if not recall_on else 'greeting' if greeting else 'needed' if intent['retrieve'] else 'not needed for this message'}
 
 
 
@@ -16403,6 +16408,7 @@ class App(QMainWindow):
 
 
         analysis=analyze_request(text)
+        analysis['retrieval_decision']=retrieval_decision
 
 
 
@@ -16911,11 +16917,14 @@ class App(QMainWindow):
 
 
 
-        b=self.bubble('assistant','Starting the local chat engine…');self.operation_bubble=b;self.response_started=False;self.operation_event_id=str(uuid.uuid4())
+        # PARITY A1: name the model load only when one is actually needed; a warm model starts with "Thinking…".
+        engines=getattr(self,'engines',None)
+        first_status='Thinking…' if (getattr(engines,'loaded_model',None) or getattr(getattr(engines,'runtime',None),'ready',False)) else 'Starting the local chat engine…'
+        b=self.bubble('assistant',first_status);self.operation_bubble=b;self.response_started=False;self.operation_event_id=str(uuid.uuid4())
 
 
 
-        self.emit_frontend({'type':'chat','id':self.operation_event_id,'message':{'id':self.operation_event_id,'role':'assistant','status':'Starting the local chat engine…'}})
+        self.emit_frontend({'type':'chat','id':self.operation_event_id,'message':{'id':self.operation_event_id,'role':'assistant','status':first_status}})
 
 
 
@@ -16952,7 +16961,7 @@ class App(QMainWindow):
 
 
 
-        self.set_busy(True,'Starting local chat…');self.register_worker('chat',thr,w,[(w.done,self.answer_done),(w.failed,self.answer_failed),(w.cancelled,self.worker_cancelled)]);thr.start()
+        self.set_busy(True,'Thinking…' if first_status=='Thinking…' else 'Starting local chat…');self.register_worker('chat',thr,w,[(w.done,self.answer_done),(w.failed,self.answer_failed),(w.cancelled,self.worker_cancelled)]);thr.start()
 
 
 
@@ -23775,7 +23784,8 @@ class DesktopBridge(QObject):
 
 
 
-            try:merged['model_keepalive_seconds']=max(5,int(merged.get('model_keepalive_seconds',90)))
+            # 0 = never unload after idle (Settings > Unload after idle, PARITY A1).
+            try:keep=int(merged.get('model_keepalive_seconds',90));merged['model_keepalive_seconds']=0 if keep<=0 else max(5,keep)
 
 
 

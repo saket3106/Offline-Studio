@@ -85,13 +85,15 @@ export function StatusChip({ modelHealth = {}, busy, status, elapsedSeconds, mes
   const share = ctx > 0 && used > 0 ? Math.min(1, used / ctx) : null;
   const model = formatModelName(modelHealth.runtimeModelName || modelHealth.modelName).name;
   useEffect(() => { if (!note) return; const id = setTimeout(() => setNote(""), 4000); return () => clearTimeout(id); }, [note]);
-  const label = busy ? (status || "Working…") : note || (loaded ? "Ready" : "Idle");
+  // PARITY A1: one waiting indicator. The answer row under the message names the blocking step; this chip keeps its
+  // text and only pulses its dot while busy (no "Processing prompt", no second timer).
+  const label = note || (loaded ? "Ready" : "Idle");
+  const spoken = busy ? `${label}, working${status ? ` (${status})` : ""}` : label;
   const eject = async () => { setEjecting(true); try { await onUnload?.(); setNote("Models unloaded"); } catch (e) { setNote(String(e?.message || e)); } finally { setEjecting(false); } };
   return <Popover.Root>
-    <Popover.Trigger className={"status-chip" + (busy ? " is-busy" : "") + (share !== null && share > .85 ? " is-high" : "")} aria-label={`Local runtime: ${label}`} title="Local runtime">
+    <Popover.Trigger className={"status-chip" + (busy ? " is-busy" : "") + (share !== null && share > .85 ? " is-high" : "")} aria-label={`Local runtime: ${spoken}`} title="Local runtime">
       <span className={"status-chip-dot" + (loaded ? " is-loaded" : "")} aria-hidden="true" />
-      <span className="status-chip-text" role="status">{label}</span>
-      {busy && Number.isFinite(elapsedSeconds) && elapsedSeconds > 0 && <span className="status-chip-time">{elapsedSeconds}s</span>}
+      <span className="status-chip-text">{label}</span>
     </Popover.Trigger>
     <Popover.Portal><Popover.Positioner side="bottom" align="end" sideOffset={8} collisionPadding={10} className="action-menu-positioner"><Popover.Popup className="status-popover" aria-label="Local runtime">
       <div className="status-popover-head"><strong>{model || "No model selected"}</strong><span>{loaded ? "Loaded on this computer" : "Not loaded"}</span></div>
