@@ -13,9 +13,15 @@ import app
 class WarmStartTests(unittest.TestCase):
     def bridge(self, busy=False, loaded=None, ready=False):
         self.loaded = threading.Event()
-        engines = SimpleNamespace(loaded_model=loaded, runtime=SimpleNamespace(ready=ready),
-                                  ensure_chat=lambda: (setattr(engines, 'loaded_model', 'qwen.gguf'), self.loaded.set()))
-        return SimpleNamespace(backend=SimpleNamespace(busy=busy, voice_mode_active=False, engines=engines))
+        self.shown, self.health = [], []
+
+        def ensure_chat(progress=lambda _s: None):
+            progress('Loading Qwen3.5 9B… 40%'); progress('Qwen3.5 9B is ready')
+            engines.loaded_model = 'qwen.gguf'; self.loaded.set()
+        engines = SimpleNamespace(loaded_model=loaded, runtime=SimpleNamespace(ready=ready), ensure_chat=ensure_chat)
+        backend = SimpleNamespace(busy=busy, voice_mode_active=False, engines=engines, active_kind='chat',
+                                  on_worker_progress=self.shown.append, _push_model_health=self.health.append)
+        return SimpleNamespace(backend=backend, assistantMainCall=SimpleNamespace(emit=lambda fn: fn()))
 
     def run_warm(self, bridge, cfg=None, available=16 * 1024**3):
         tmp = tempfile.TemporaryDirectory(); self.addCleanup(tmp.cleanup)
@@ -38,6 +44,19 @@ class WarmStartTests(unittest.TestCase):
         self.assertEqual(bridge.backend.engines.loaded_model, 'qwen.gguf')
         self.assertEqual(self.trace[-1]['purpose'], 'warm_start')
         self.assertIsInstance(self.trace[-1]['modelLoadMs'], int)
+        self.assertEqual(self.health, ['loaded'])
+        self.assertEqual(self.shown, [])  # nothing waiting: no turn to show progress to
+
+    def test_a_turn_waiting_on_the_warm_load_sees_load_progress_only(self):
+        bridge = self.bridge()
+        bridge.backend.busy = False
+        real = bridge.backend.engines.ensure_chat
+
+        def busy_then_load(progress=lambda _s: None):
+            bridge.backend.busy = True; real(progress)
+        bridge.backend.engines.ensure_chat = busy_then_load
+        self.assertEqual(self.run_warm(bridge), 'loading')
+        self.assertEqual(self.shown, ['Loading Qwen3.5 9B… 40%'])
 
     def test_skipped_when_off_low_ram_busy_resident_or_short_of_memory(self):
         self.assertEqual(self.run_warm(self.bridge(), {'model_warm_start': 'off'}), 'off')

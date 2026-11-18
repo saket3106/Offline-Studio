@@ -3224,8 +3224,9 @@ function AssistantActivity({ status, activity, elapsedSeconds }) {
 
   // PARITY A1: real model-load progress from the runtime ("Loading Qwen3.5 9B… 62%") is shown as is.
   const loadProgress = /^Loading .+?\d{1,2}%$/.test(status || "") ? status : null;
+  // Prompt prefill ("Reading 845 local prompt tokens…") is thinking, not a file search (PARITY A1 recording).
   // "Generating answer from research" matched "search" and showed "Reading context" while the answer streamed.
-  const phase = activity?.phase === "Generating answer" || /generating|writing (?:the )?answer/i.test(status || "") ? "Responding" : /load|starting|engine/i.test(status || "") ? "Loading model" : /reading|retriev|\bsearch/i.test(status || "") ? "Searching your files" : /stop/i.test(status || "") ? "Stopping" : activity?.phase === "Generating answer" ? "Responding" : "Thinking";
+  const phase = activity?.phase === "Generating answer" || /generating|writing (?:the )?answer/i.test(status || "") ? "Responding" : /load|starting|engine/i.test(status || "") ? "Loading model" : /^(?!Reading [\d,]+ local prompt tokens).*\b(?:reading|retriev|search)/i.test(status || "") ? "Searching your files" : /stop/i.test(status || "") ? "Stopping" : activity?.phase === "Generating answer" ? "Responding" : "Thinking";
 
   return <div className="assistant-activity" role="status">
 

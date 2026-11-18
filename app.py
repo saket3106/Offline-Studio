@@ -20639,8 +20639,19 @@ class DesktopBridge(QObject):
             logger.debug('Warm start check failed',exc_info=True);return 'error'
         def load():
             started=time.perf_counter()
-            try:engines.ensure_chat()
+            def forward(text):
+                # A turn sent during the warm load waits on it: show it the real progress ("Loading Qwen3.5 9B… 62%").
+                text=str(text or '')
+                if not text.startswith('Loading '):return
+                def show():
+                    app=self.backend
+                    if getattr(app,'busy',False) and getattr(app,'active_kind','') in ('chat','memory',''):app.on_worker_progress(text)
+                try:self.assistantMainCall.emit(show)
+                except Exception:logger.debug('Warm progress forward failed',exc_info=True)
+            try:engines.ensure_chat(progress=forward)
             except Exception as exc:logger.info('Warm model load skipped: %s',exc);return
+            try:self.assistantMainCall.emit(lambda:self.backend._push_model_health('loaded'))  # header chip: Idle -> Ready now
+            except Exception:logger.debug('Warm load health push failed',exc_info=True)
             ms=round((time.perf_counter()-started)*1000)
             logger.info('Warm model load finished in %d ms',ms)
             try:

@@ -61,6 +61,20 @@ class SourceContractTests(unittest.TestCase):
         self.assertNotIn('? "Reading context" :', self.main)
         self.assertIn('{loadProgress || `${phase}…`}', self.main)
 
+    def test_turn_waiting_on_warm_load_sees_its_progress_and_chip_turns_ready(self):
+        self.assertIn('engines.ensure_chat(progress=forward)', self.app)
+        self.assertIn("if not text.startswith('Loading '):return", self.app)
+        self.assertIn("self.backend._push_model_health('loaded')", self.app)
+
+    def test_prompt_prefill_is_not_a_file_search(self):
+        import re
+        self.assertIn('/^(?!Reading [\\d,]+ local prompt tokens).*\\b(?:reading|retriev|search)/i', self.main)
+        search = re.compile(r'^(?!Reading [\d,]+ local prompt tokens).*\b(?:reading|retriev|search)', re.I)
+        self.assertIsNone(search.search('Reading 845 local prompt tokens · reserving 192 answer tokens…'))
+        self.assertIsNone(search.search('Reading 1,881 local prompt tokens…'))
+        self.assertTrue(search.search('Searching relevant local history…'))
+        self.assertTrue(search.search('Reading the attached document…'))
+
     def test_retrieval_decision_reaches_metrics(self):
         self.assertIn("analysis['retrieval_decision']=retrieval_decision", self.app)
         self.assertIn("'retrieval_decision':self.analysis.get('retrieval_decision')", self.app)
