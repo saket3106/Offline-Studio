@@ -63,6 +63,40 @@ def working_reference(path,cache_dir,max_side=2048):
     return _regular(target)
 
 
+def save_edit_mask(data_url,cache_dir,feather=0):
+    """A selection painted in the image editor (PNG data URL) saved as a mask: white = change, black = keep.
+
+    Returns (path, covered fraction). An empty selection is refused so a mistaken click never re-renders a picture."""
+    import base64
+    from PIL import Image,ImageFilter
+    match=re.fullmatch(r'data:image/png;base64,([A-Za-z0-9+/=\s]+)',str(data_url or ''),re.S)
+    if not match:raise ValueError('The selection could not be read.')
+    raw=base64.b64decode(match.group(1))
+    if len(raw)>12_000_000:raise ValueError('The selection is too large.')
+    with Image.open(io.BytesIO(raw)) as image:
+        if image.format!='PNG' or image.width<1 or image.height<1 or image.width*image.height>MAX_REFERENCE_PIXELS:raise ValueError('The selection could not be read.')
+        mask=image.convert('L').point(lambda v:255 if v>=128 else 0)
+    covered=mask.histogram()[255]/(mask.width*mask.height)
+    if covered<0.002:raise ValueError('Paint over the part of the picture to change first.')
+    feather=max(0,min(40,int(feather or 0)))
+    if feather:mask=mask.filter(ImageFilter.GaussianBlur(feather))
+    folder=_regular(cache_dir,False);folder.mkdir(parents=True,exist_ok=True)
+    target=folder/(uuid.uuid4().hex+'.png');mask.save(target,format='PNG')
+    return target,round(covered,4)
+
+
+def fit_mask(mask_path,reference_path,cache_dir):
+    """The mask scaled to the edit reference, so --mask matches --init-img pixel for pixel."""
+    from PIL import Image
+    with Image.open(_regular(reference_path)) as reference:size=reference.size
+    mask=_regular(mask_path)
+    folder=_regular(cache_dir,False);folder.mkdir(parents=True,exist_ok=True)
+    target=folder/(mask.stem+f'-{size[0]}x{size[1]}.png')
+    if not target.is_file():
+        with Image.open(mask) as image:image.convert('L').resize(size,Image.BILINEAR).save(target,format='PNG')
+    return target
+
+
 def prepare_reference(path,cache_dir,source_metadata=None,cancel=None):
     """Normalize actual selected bytes into an immutable content-addressed PNG."""
     source=_regular(path);raw_hash=_sha(source);image=_image(source,cancel);folder=_regular(cache_dir,False);folder.mkdir(parents=True,exist_ok=True)

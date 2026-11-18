@@ -13415,6 +13415,13 @@ class FluxWorker(CancelableWorker):
                     # Start from the picture itself and only partly re-noise it: layout, background and every
                     # unmentioned detail stay; the prompt changes what was asked (owner report 2026-11-09).
                     command.extend(['-i',str(reference),'--strength',str(float(keep))])
+                mask=getattr(self,'config_overrides',{}).get('flux_mask')
+                if mask:
+                    # Select & edit: only the painted area is re-rendered (white in the mask); the rest stays as it is.
+                    from reference_workflow import fit_mask
+                    fitted=fit_mask(mask,reference,DATA_DIR/'cache'/'edit-masks')
+                    if '-i' not in command:command.extend(['-i',str(reference),'--strength',str(float(keep or 0.9))])
+                    command.extend(['--mask',str(fitted)])
                 from reference_workflow import conditioning_evidence
                 self.reference_evidence=conditioning_evidence({'path':str(reference)},command)
 
@@ -21484,6 +21491,33 @@ class DesktopBridge(QObject):
 
 
 
+    @Slot(str,str,str,int,result=str)
+    def editImageRegion(self,image_id,prompt,mask_data_url,feather):
+        """Image editor > Select & edit: re-render only the painted area of a Library image (FLUX reference edit + mask)."""
+        try:
+            if self.backend.busy or self.workspace_jobs:raise ValueError('Finish or stop the active task first.')
+            image=next((i for i in self.backend.store.get_library_images() if i['id']==image_id),None)
+            if not image or not Path(image['path']).is_file():raise ValueError('Source image is unavailable.')
+            text=str(prompt or '').strip()
+            if not text:raise ValueError('Describe what the selected area should become.')
+            from reference_workflow import save_edit_mask
+            mask,covered=save_edit_mask(mask_data_url,DATA_DIR/'cache'/'edit-masks',feather)
+            overrides={'flux_init_strength':0.9,'flux_mask':str(mask)}
+            if str(image.get('seed') or '').isdigit():overrides['flux_seed']=int(image['seed'])
+            if not self.backend.current:self.backend.current=self.backend.store.new_chat('Image edit')
+            self.backend.store.add(self.backend.current,'user',text,attachment=image['path'])
+            self.backend.push_messages();self.backend.set_busy(True,'Preparing image edit')
+            self.backend.variation_parent=image_id;self.backend.variation_overrides=overrides
+            # Same canvas as the source: a different size or shape makes FLUX compose a new picture.
+            picture=QImage(str(image['path']));self.backend.variation_resolution=None
+            if not picture.isNull():
+                scale=min(1.0,1024/max(picture.width(),picture.height()))
+                w,h=max(256,int(picture.width()*scale)//16*16),max(256,int(picture.height()*scale)//16*16)
+                self.backend.variation_resolution=parse_image_resolution_intent(f'{w}x{h} image',self.backend.engines.cfg)
+            planned=text.rstrip('.')+'. Change only the selected area; keep everything else exactly the same.'
+            self.backend.image('edit_image',planned,image['path'],prompt_prepared=True,source_prompt=text,planned_prompt=planned)
+            return json.dumps({'ok':True,'covered':covered})
+        except Exception as exc:return json.dumps({'ok':False,'error':str(exc)})
     @Slot(str,int,result=str)
 
 

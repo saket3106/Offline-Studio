@@ -9,19 +9,30 @@ time; chat must resolve follow-ups and give very detailed, accurate, cited answe
 (unit + real app), install in place, final report. Older STATE history (15t..15aa): git log, DECISIONS.md,
 Documentation/OfflineStudioAudit/FINAL_STATUS_REPORT_2026-11-15.md.
 
-## STATE 2026-11-18 (parity brief docs/parity, Phases 0-3 shipped)
-Owner request: docs/parity/OFFLINE_STUDIO_CHATGPT_PARITY.md + reference frames + two recordings -> "majorly improve".
-Installed: Route-20261118b (exe 262b8725…, backup pre-Route-20261118b, db ok). Rollback: install --name Route-20261118a
-(or Route-20261117f for the pre-parity UI). Next build: prepare --prior Route-20261118b.
-929cb5f parity pass 1: parity.css (Black/Paper tokens, motion), shell.jsx (Rail, ProfileMenu, StatusChip, QuickActions,
-tool chips, searchable + menu, EffortMenu, ProjectsSection, feedback), temporary chat (Store.mark_temporary /
-discard_temporary, tests/test_temporary_chat.py), attachPastedImage, setReasoningMode, Qt page background, index.html
-inline theme. 9b07bc1: readTheme prefers offlinegpt-ui-themeMode (legacy key made start-up flip Paper->Black).
-VERIFIED-REAL: rail/status chip/quick actions/effort/temporary toggle present; temporary chat answered, never listed,
-temporary list empty after leaving; theme steady Black t+10..34 s; profile-menu theme switch; screens in
-docs/parity/screens/phase-1..3 (titles masked). Suite 2166 OK; node 55; vitest 62.
-Docs: docs/parity/AUDIT.md, PROGRESS.md. Later phases not started: 4 Images page, 5 Library folders + Scheduled tasks,
-6 Customize + full-page Settings, 7 window menus / sentence-case titles.
+## STATE 2026-11-18 (parity brief docs/parity: Phases 0-3 closed, Phase 4a in progress)
+Installed: Route-20261118h (Never clamp + Images page). Chain b>d>e>f>g>h (c failed: never reuse). Rollback: install
+--name Route-20261118g. Next build: prepare --prior Route-20261118h --name Route-20261118i.
+Phase 3 closing commits: cb56ad4 c5dbd03 6c5b8ad de53ec2 59a27cc d6850d8 50a2c3a 49c8c82 (3a-3g, §13 menus, View>Theme,
+Ctrl Shift T), 6b2b62d effort chip, ccdfe1d retry/self-correction regressions + katex NEW_FILES, df3d0cc Delete project
+(two-click), e508560 projectDelete in app.py allowed set + guard test, b585257 thumbs + status bar persisted in DB
+(web view loses localStorage between launches), b476750 Internet access = Never cannot be overridden by any caller
+(intelligence_engine.prepare clamp; tests/test_no_network_never.py tripwire + positive control).
+VERIFIED-REAL (g/h): project with two chats in sidebar, delete; + menu search; both chips; thumbs and status bar survive
+restart; effort Qwen High 62 s deep / Off 5 s none, GPT-OSS High/Low; policy Never: weather/stock/web-chip answered
+offline, metrics show no fetch, netwatch 0 non-loopback connections (2 runs, 150 s + 200 s); policy restored to
+hybrid/always. Screens docs/parity/screens/phase-3b (titles masked).
+Phase 4a 9951f3a: images.jsx (Images page Explore/Templates/My images, pinned composer, Upload a photo, composer
+strip + style chip), src/data/image_templates/*.json (36 original). VERIFIED-REAL on h: rail Images selected, 16+1
+Explore, 20 Templates, My images grouped; Watercolour 1:1 generate -> new chat, request "Create a square image of ...
+in loose watercolour ..." 41 s, Library row FLUX.2 Klein 2160x2160; strip 16 cards, style chip, Esc hides, chip x
+clears. Uncommitted at this point: chip order/upload tile CSS, "Subject…" placeholder, thumbnails
+(tools/make_template_thumbs.py renders 36 WebP with sd-cli 4 steps; imageThumbs.js lazy chunk; NEW_FILES entry).
+Phase 4 still open (brief §14): ImageRouter + GPU queue, editor (mask/inpaint/expand/compare/versions), personal
+references, reference search pipeline, style RAG, provenance, Save as template, My images bulk actions.
+After Phase 4: owner's Downloads/PARITY_NEXT_PROMPT.md, parts A (speed + one indicator) > B (UIA inventory, observe only)
+> C (ARCHITECTURE.md) > D (polish spec + phases 5-7).
+Risks: workspace.jsx calls projectAttach (no backend action); other localStorage-only UI state lost on restart;
+GPT-OSS RAM/commit guards.
 
 ## STATE 2026-11-17 (previous request, complete)
 Installed: Route-20261117f (exe e68c864a…, backup pre-Route-20261117f, 929 chats, db ok). Rollback: install --name
@@ -58,8 +69,9 @@ OPEN (not fixed): local model facts can be wrong without web (Fairphone 5 year);
 react-hooks rule missing in assistantCards.jsx (config, pre-existing); Projects and Knowledge layouts unchanged (reviewed, consistent).
 
 ## NEXT STEP (exact, executable)
-None owed. If the owner continues the parity brief: Phase 4 (Images page) per docs/parity/PROGRESS.md; parity.css is
-the last CSS layer; vite build BEFORE prepare --prior Route-20261118b.
+Commit Phase 4b (thumbnails + CSS fixes) after tools/make_template_thumbs.py finishes and vitest passes; vite build;
+prepare/build/install Route-20261118i --prior Route-20261118h; verify cards show previews (both themes, screens/phase-4).
+Then continue Phase 4 items listed above, then PARITY_NEXT_PROMPT.md part A.
 
 ## TOOLS / HOW
 PY=C:/Users/mesak/Documents/OfflineGPT/Recovery/Engineering/reports/production-repair-20261021/sdk-build-input-env/Scripts/python.exe

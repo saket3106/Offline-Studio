@@ -110,3 +110,89 @@ describe("composer strip (brief §8.2)", () => {
     expect(onClose).toHaveBeenCalled();
   });
 });
+
+describe("template thumbnails", () => {
+  it("has a locally rendered preview for every template, small enough to inline", async () => {
+    const thumbs = (await import("./imageThumbs.js")).default;
+    for (const t of IMAGE_TEMPLATES) {
+      expect(thumbs[t.id], t.id).toMatch(/^data:image\/webp;base64,/);
+      expect(thumbs[t.id].length, t.id).toBeLessThan(60000);
+    }
+  });
+});
+
+describe("image editor (brief §8.5)", () => {
+  const fakeContext = () => {
+    const calls = [];
+    const ctx = new Proxy({ calls, getImageData: (x, y, w, h) => ({ data: new Uint8ClampedArray(w * h * 4) }), putImageData() {} }, {
+      get: (t, k) => (k in t ? t[k] : (...a) => calls.push([k, ...a])),
+      set: (t, k, v) => { calls.push(["set", k, v]); return true; },
+    });
+    return ctx;
+  };
+
+  it("draws white strokes on black at any output size", async () => {
+    const { drawMask } = await import("./images.jsx");
+    const ctx = fakeContext();
+    const canvas = { getContext: () => ctx };
+    drawMask(canvas, [{ erase: false, r: 0.05, points: [[0.5, 0.5], [0.6, 0.5]] }, { erase: true, r: 0.02, points: [[0.55, 0.5]] }], 200, 100);
+    expect(canvas.width).toBe(200); expect(canvas.height).toBe(100);
+    const sets = ctx.calls.filter(c => c[0] === "set").map(c => [c[1], c[2]]);
+    expect(sets[0]).toEqual(["fillStyle", "#000"]);
+    expect(sets).toContainEqual(["strokeStyle", "#fff"]);
+    expect(sets).toContainEqual(["lineWidth", 20]);
+    expect(ctx.calls.find(c => c[0] === "lineTo")).toEqual(["lineTo", 120, 50]);
+    const [, x, y, r] = ctx.calls.find(c => c[0] === "arc");
+    expect(x).toBeCloseTo(110); expect(y).toBeCloseTo(50); expect(r).toBeCloseTo(4);
+  });
+
+  it("needs a painted area and an instruction before Select & edit applies, then sends the mask", async () => {
+    const { ImageEditor } = await import("./images.jsx");
+    const getContext = vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(() => fakeContext());
+    const toDataURL = vi.spyOn(HTMLCanvasElement.prototype, "toDataURL").mockReturnValue("data:image/png;base64,AAAA");
+    const onApply = vi.fn();
+    render(<ImageEditor image={{ id: "img1", path: "C:/x/a.png" }} onApply={onApply} onClose={() => {}} />);
+    const img = screen.getByAltText("Image being edited");
+    Object.defineProperty(img, "naturalWidth", { value: 4000 }); Object.defineProperty(img, "naturalHeight", { value: 2000 });
+    fireEvent.load(img);
+    fireEvent.change(screen.getByLabelText("Edit instruction"), { target: { value: "a red door" } });
+    expect(screen.getByLabelText("Apply edit").disabled).toBe(true);   // nothing painted yet
+    const mask = screen.getByLabelText("Selection");
+    mask.getBoundingClientRect = () => ({ left: 0, top: 0, width: 400, height: 200 });
+    fireEvent.pointerDown(mask, { clientX: 100, clientY: 100, pointerId: 1 });
+    fireEvent.pointerMove(mask, { clientX: 140, clientY: 100, pointerId: 1 });
+    fireEvent.pointerUp(mask, { pointerId: 1 });
+    expect(screen.getByLabelText("Apply edit").disabled).toBe(false);
+    fireEvent.click(screen.getByLabelText("Apply edit"));
+    expect(onApply).toHaveBeenCalledWith({ kind: "region", prompt: "a red door", mask: "data:image/png;base64,AAAA", feather: 4 });
+    getContext.mockRestore(); toDataURL.mockRestore();
+  });
+
+  it("edits the whole image without a selection, and closes on Esc", async () => {
+    const { ImageEditor } = await import("./images.jsx");
+    const getContext = vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(() => fakeContext());
+    const onApply = vi.fn(), onClose = vi.fn();
+    render(<ImageEditor image={{ id: "img1", path: "C:/x/a.png" }} onApply={onApply} onClose={onClose} />);
+    fireEvent.click(screen.getByRole("tab", { name: "Edit whole image" }));
+    fireEvent.change(screen.getByLabelText("Edit instruction"), { target: { value: "make it winter" } });
+    fireEvent.click(screen.getByLabelText("Apply edit"));
+    expect(onApply).toHaveBeenCalledWith({ kind: "whole", prompt: "make it winter" });
+    fireEvent.keyDown(screen.getByRole("dialog", { name: "Edit image" }), { key: "Escape" });
+    expect(onClose).toHaveBeenCalled();
+    getContext.mockRestore();
+  });
+
+  it("opens from My images and hands the request to the app", () => {
+    const getContext = vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(() => fakeContext());
+    const onEdit = vi.fn();
+    const image = { id: 7, path: "C:/x/b.png", userPrompt: "a kite", created: Date.now() / 1000 };
+    render(<ImagesPage images={[image]} onEdit={onEdit} initialTab="my" />);
+    fireEvent.click(screen.getByLabelText("Edit image"));
+    fireEvent.click(screen.getByRole("tab", { name: "Edit whole image" }));
+    fireEvent.change(screen.getByLabelText("Edit instruction"), { target: { value: "at night" } });
+    fireEvent.click(screen.getByLabelText("Apply edit"));
+    expect(onEdit).toHaveBeenCalledWith(image, { kind: "whole", prompt: "at night" });
+    expect(screen.queryByRole("dialog", { name: "Edit image" })).toBeNull();
+    getContext.mockRestore();
+  });
+});

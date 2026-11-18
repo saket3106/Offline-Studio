@@ -1,11 +1,11 @@
 // Images page (parity Phase 4, brief §8.1–8.3): Explore / Templates / My images over the local FLUX pipeline.
-// Templates are original and offline (src/data/image_templates/*.json). Card art is drawn with CSS and lucide
-// icons until local thumbnails exist; nothing is downloaded. Generation goes through the same chat route as
+// Templates are original and offline (src/data/image_templates/*.json). Card previews are rendered locally with
+// the bundled FLUX model (tools/make_template_thumbs.py); until they load the card shows a gradient. Nothing is downloaded. Generation goes through the same chat route as
 // Image Studio, so progress, metadata and the Library keep working unchanged.
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   Camera, Dices, Image as ImageIcon, Images, Lock, LockOpen, Palette, PenTool, Search, SlidersHorizontal,
-  Sparkles, Mountain, Upload, X, ArrowUp,
+  Sparkles, Mountain, Upload, X, ArrowUp, Brush, Eraser, Pencil, RotateCcw,
 } from "lucide-react";
 import { DETAIL_LEVELS } from "./Intelligence.jsx";
 
@@ -84,12 +84,27 @@ function coverStyle(template) {
 }
 const aspectRatioCss = ratio => ratio.replace(":", " / ");
 
-export function TemplateCard({ template, selected, onPick, compact = false }) {
+/** Locally rendered template previews, loaded once on demand; until then (or if missing) the card keeps its gradient. */
+let thumbCache = null;
+export function useTemplateThumbs() {
+  const [thumbs, setThumbs] = useState(thumbCache || {});
+  useEffect(() => {
+    if (thumbCache) return undefined;
+    let alive = true;
+    import("./imageThumbs.js").then(m => { thumbCache = m.default || {}; if (alive) setThumbs(thumbCache); }).catch(() => {});
+    return () => { alive = false; };
+  }, []);
+  return thumbs;
+}
+
+export function TemplateCard({ template, selected, onPick, compact = false, thumb = "" }) {
   const Icon = CATEGORY_ICON[template.category] || Sparkles;
+  const [loaded, setLoaded] = useState(false);
   return <button type="button" className={"image-card" + (selected ? " is-selected" : "") + (compact ? " is-compact" : "")}
     style={{ ...coverStyle(template), aspectRatio: compact ? undefined : aspectRatioCss(template.aspect) }}
     aria-pressed={!!selected} title={template.title + " · " + (IMAGE_CATEGORIES[template.category] || "")} onClick={() => onPick(template)}>
     <span className="image-card-art" aria-hidden="true"><Icon size={compact ? 20 : 30} strokeWidth={1.4} /></span>
+    {thumb && <img className={"image-card-thumb" + (loaded ? " is-loaded" : "")} src={thumb} alt="" aria-hidden="true" decoding="async" onLoad={() => setLoaded(true)} />}
     <span className="image-card-title">{template.title}</span>
   </button>;
 }
@@ -98,13 +113,14 @@ export function TemplateCard({ template, selected, onPick, compact = false }) {
 export function ImageTemplateStrip({ selected, onPick, onClose }) {
   const [tab, setTab] = useState("explore");
   const shown = IMAGE_TEMPLATES.filter(t => t.tab === tab);
+  const thumbs = useTemplateThumbs();
   return <div className="image-strip" role="region" aria-label="Image styles" onKeyDown={e => { if (e.key === "Escape") { e.stopPropagation(); onClose?.(); } }}>
     <div className="image-strip-tabs" role="tablist">
       {[["explore", "Explore"], ["templates", "Templates"]].map(([id, name]) =>
         <button key={id} type="button" role="tab" aria-selected={tab === id} className={tab === id ? "is-active" : ""} onClick={() => setTab(id)}>{name}</button>)}
     </div>
     <div className="image-strip-row">
-      {shown.map(t => <TemplateCard key={t.id} compact template={t} selected={selected?.id === t.id} onPick={onPick} />)}
+      {shown.map(t => <TemplateCard key={t.id} compact template={t} thumb={thumbs[t.id]} selected={selected?.id === t.id} onPick={onPick} />)}
     </div>
   </div>;
 }
@@ -116,9 +132,97 @@ export function StyleChip({ style, onRemove }) {
     <button type="button" className="composer-tool-chip-x" aria-label={`Remove style ${style.title}`} title="Remove style" onClick={onRemove}><X size={12} /></button></span>;
 }
 
+
+/** Mask strokes are kept in image-relative units, so the mask can be drawn at any size. White = change. */
+export function drawMask(canvas, strokes, width, height) {
+  canvas.width = width; canvas.height = height;
+  const ctx = canvas.getContext("2d");
+  ctx.fillStyle = "#000"; ctx.fillRect(0, 0, width, height);
+  ctx.lineCap = "round"; ctx.lineJoin = "round";
+  for (const s of strokes) {
+    ctx.strokeStyle = ctx.fillStyle = s.erase ? "#000" : "#fff";
+    ctx.lineWidth = s.r * 2 * width;
+    ctx.beginPath();
+    if (s.points.length === 1) { ctx.arc(s.points[0][0] * width, s.points[0][1] * height, s.r * width, 0, Math.PI * 2); ctx.fill(); continue; }
+    s.points.forEach(([x, y], i) => (i ? ctx.lineTo(x * width, y * height) : ctx.moveTo(x * width, y * height)));
+    ctx.stroke();
+  }
+}
+
+/** Image editor (brief §8.5): paint the area to change (Select & edit) or describe a whole-image edit. */
+export function ImageEditor({ image, busy = false, onApply, onClose }) {
+  const [mode, setMode] = useState("select");
+  const [prompt, setPrompt] = useState("");
+  const [size, setSize] = useState(40);
+  const [feather, setFeather] = useState(4);
+  const [erase, setErase] = useState(false);
+  const [strokes, setStrokes] = useState([]);
+  const [natural, setNatural] = useState(null);
+  const overlay = useRef(null), picture = useRef(null), drawing = useRef(null);
+  useEffect(() => {
+    const canvas = overlay.current, img = picture.current;
+    if (!canvas || !img || !natural) return;
+    const box = img.getBoundingClientRect();
+    drawMask(canvas, strokes, Math.max(1, Math.round(box.width)), Math.max(1, Math.round(box.height)));
+    // Shown as a translucent highlight over the picture.
+    const ctx = canvas.getContext("2d");
+    const data = ctx.getImageData(0, 0, canvas.width, canvas.height);
+    for (let i = 0; i < data.data.length; i += 4) { const on = data.data[i] > 127; data.data[i] = 120; data.data[i + 1] = 170; data.data[i + 2] = 255; data.data[i + 3] = on ? 120 : 0; }
+    ctx.putImageData(data, 0, 0);
+  }, [strokes, natural, mode]);
+  const point = e => { const r = overlay.current.getBoundingClientRect(); return [Math.min(1, Math.max(0, (e.clientX - r.left) / (r.width || 1))), Math.min(1, Math.max(0, (e.clientY - r.top) / (r.height || 1)))]; };
+  const down = e => {
+    if (mode !== "select") return;
+    e.currentTarget.setPointerCapture?.(e.pointerId);
+    const r = overlay.current.getBoundingClientRect();
+    drawing.current = { erase, r: size / 2 / (r.width || 1), points: [point(e)] };
+    setStrokes(s => [...s, drawing.current]);
+  };
+  const move = e => { if (!drawing.current) return; drawing.current = { ...drawing.current, points: [...drawing.current.points, point(e)] }; setStrokes(s => [...s.slice(0, -1), drawing.current]); };
+  const up = () => { drawing.current = null; };
+  const painted = strokes.some(s => !s.erase);
+  const ready = !busy && !!prompt.trim() && (mode === "whole" || (painted && !!natural));
+  const apply = () => {
+    if (!ready) return;
+    if (mode === "whole") { onApply?.({ kind: "whole", prompt: prompt.trim() }); return; }
+    const scale = Math.min(1, 2048 / Math.max(natural.w, natural.h));
+    const canvas = document.createElement("canvas");
+    drawMask(canvas, strokes, Math.max(1, Math.round(natural.w * scale)), Math.max(1, Math.round(natural.h * scale)));
+    onApply?.({ kind: "region", prompt: prompt.trim(), mask: canvas.toDataURL("image/png"), feather });
+  };
+  return <div className="image-editor" role="dialog" aria-modal="true" aria-label="Edit image" onKeyDown={e => { if (e.key === "Escape") { e.stopPropagation(); onClose?.(); } }}>
+    <div className="image-editor-head">
+      <div className="images-tabs" role="tablist" aria-label="Edit mode">
+        {[["select", "Select & edit"], ["whole", "Edit whole image"]].map(([id, name]) =>
+          <button key={id} type="button" role="tab" aria-selected={mode === id} className={mode === id ? "is-active" : ""} onClick={() => setMode(id)}>{name}</button>)}
+      </div>
+      <button type="button" className="composer-tool-chip-x image-editor-close" aria-label="Close editor" title="Close · Esc" onClick={onClose}><X size={16} /></button>
+    </div>
+    <div className="image-editor-stage">
+      <div className="image-editor-frame">
+        <img ref={picture} src={fileUrl(image.path)} alt="Image being edited" draggable={false} onLoad={e => setNatural({ w: e.currentTarget.naturalWidth, h: e.currentTarget.naturalHeight })} />
+        <canvas ref={overlay} className={"image-editor-mask" + (mode === "select" ? " is-active" : "")} aria-label="Selection" role="img"
+          onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerLeave={up} />
+      </div>
+    </div>
+    {mode === "select" && <div className="image-editor-tools" role="toolbar" aria-label="Selection tools">
+      <button type="button" className={"filter-chip" + (!erase ? " is-active" : "")} aria-pressed={!erase} onClick={() => setErase(false)}><Brush size={13} /> Brush</button>
+      <button type="button" className={"filter-chip" + (erase ? " is-active" : "")} aria-pressed={erase} onClick={() => setErase(true)}><Eraser size={13} /> Eraser</button>
+      <label className="image-editor-range">Size<input type="range" min="8" max="160" value={size} onChange={e => setSize(Number(e.target.value))} aria-label="Brush size" /></label>
+      <label className="image-editor-range">Feather<input type="range" min="0" max="20" value={feather} onChange={e => setFeather(Number(e.target.value))} aria-label="Edge feather" /></label>
+      <button type="button" className="filter-chip" disabled={!strokes.length} onClick={() => setStrokes([])}><RotateCcw size={13} /> Clear</button>
+    </div>}
+    <form className="images-composer-box image-editor-prompt" onSubmit={e => { e.preventDefault(); apply(); }}>
+      <input value={prompt} onChange={e => setPrompt(e.target.value)} aria-label="Edit instruction" autoFocus
+        placeholder={mode === "select" ? (painted ? "What should the selected area become?" : "Paint over the part to change, then describe it") : "Describe the change, e.g. make it a winter evening"} />
+      <button type="submit" className="send-button" disabled={!ready} aria-label="Apply edit" title="Apply edit"><ArrowUp size={18} /></button>
+    </form>
+  </div>;
+}
+
 const KIND_FILTERS = [["all", "All"], ["generated", "Generated"], ["edited", "Edited"], ["upscaled", "Upscaled"]];
 
-function MyImages({ images, onPreview, onLibrary }) {
+function MyImages({ images, onPreview, onLibrary, onEdit }) {
   const [query, setQuery] = useState("");
   const [kind, setKind] = useState("all");
   const shown = useMemo(() => {
@@ -145,17 +249,21 @@ function MyImages({ images, onPreview, onLibrary }) {
         {group.items.map(i => {
           const src = fileUrl(i.thumbnailUnavailable ? i.path : (i.thumbnail || i.path));
           const title = i.userPrompt || i.prompt || i.displayName || "Image";
-          return <button key={i.id} type="button" className="my-image" title={title} onClick={() => onPreview?.(i.path, i.finalDimensions)}>
-            <img loading="lazy" decoding="async" src={src} alt={title} />
+          return <div key={i.id} className="my-image">
+            <button type="button" className="my-image-open" title={title} onClick={() => onPreview?.(i.path, i.finalDimensions)}>
+              <img loading="lazy" decoding="async" src={src} alt={title} />
+            </button>
             {imageKind(i) !== "generated" && <span className="my-image-kind">{imageKind(i) === "edited" ? "Edited" : "Upscaled"}</span>}
-          </button>;
+            {onEdit && <button type="button" className="my-image-edit" aria-label="Edit image" title="Edit" onClick={() => onEdit(i)}><Pencil size={14} /></button>}
+          </div>;
         })}
       </div>
     </section>)}
   </div>;
 }
 
-export function ImagesPage({ images = [], busy = false, detail = null, onGenerate, onUploadPhoto, onOpenStudio, onPreview, onLibrary, initialTab = "explore" }) {
+export function ImagesPage({ images = [], busy = false, detail = null, onGenerate, onUploadPhoto, onOpenStudio, onPreview, onLibrary, onEdit, initialTab = "explore" }) {
+  const [editing, setEditing] = useState(null);
   const [tab, setTab] = useState(initialTab);
   const [text, setText] = useState("");
   const [headline, setHeadline] = useState("");
@@ -164,6 +272,7 @@ export function ImagesPage({ images = [], busy = false, detail = null, onGenerat
   const [seedLocked, setSeedLocked] = useState(false);
   const [seed, setSeed] = useState("");
   const field = useRef(null);
+  const thumbs = useTemplateThumbs();
   const pick = template => {
     setStyle(s => (s?.id === template.id ? null : template));
     if (template.aspect) setAspect(template.aspect);
@@ -190,16 +299,17 @@ export function ImagesPage({ images = [], busy = false, detail = null, onGenerat
       <button type="button" className="secondary-button images-advanced" onClick={onOpenStudio} title="Advanced studio · Ctrl Shift I"><SlidersHorizontal size={15} /> Advanced studio</button>
     </header>
     <div className="images-body">
-      {tab === "my" ? <MyImages images={images} onPreview={onPreview} onLibrary={onLibrary} /> :
+      {tab === "my" ? <MyImages images={images} onPreview={onPreview} onLibrary={onLibrary} onEdit={onEdit ? setEditing : null} /> :
         <div className="images-grid" role="list">
           {tab === "explore" && <button type="button" role="listitem" className="image-card image-upload-tile" onClick={() => onUploadPhoto?.(style ? fillTemplate(style, { subject: "the photo", text: headline }) : "")}>
             <span className="image-card-art" aria-hidden="true"><Upload size={28} strokeWidth={1.4} /></span>
             <span className="image-card-title">Upload a photo</span>
             <span className="image-card-note">{style ? "Apply " + style.title + " to your photo" : "Edit or restyle your own picture"}</span>
           </button>}
-          {shown.map(t => <div key={t.id} role="listitem"><TemplateCard template={t} selected={style?.id === t.id} onPick={pick} /></div>)}
+          {shown.map(t => <div key={t.id} role="listitem"><TemplateCard template={t} thumb={thumbs[t.id]} selected={style?.id === t.id} onPick={pick} /></div>)}
         </div>}
     </div>
+    {editing && <ImageEditor image={editing} busy={busy} onClose={() => setEditing(null)} onApply={request => { const image = editing; setEditing(null); onEdit?.(image, request); }} />}
     <form className="images-composer" onSubmit={e => { e.preventDefault(); generate(); }}>
       <div className="images-composer-box">
         {style && <StyleChip style={style} onRemove={() => setStyle(null)} />}

@@ -49,6 +49,8 @@ NEW_FILES = [
     'assistant_actions.py', 'assistant_host.py', 'assistant_agent.py', 'pc_control.py',
     # Offline math typesetting (KaTeX, fonts inlined): Vite emits it as its own chunk.
     'ui/assets/katex.css', 'ui/assets/katex.js',
+    # Image template previews (rendered locally, inlined): loaded on demand by the Images page.
+    'ui/assets/imageThumbs.js',
 ]
 
 
