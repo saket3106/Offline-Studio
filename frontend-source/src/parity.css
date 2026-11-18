@@ -444,3 +444,31 @@ html { background: var(--bg-canvas) !important; }
 /* A2 temporary chat: the mode is visible without reading — pressed header button and a dashed composer. */
 .temporary-toggle.is-on { box-shadow: inset 0 0 0 1px var(--border-strong, var(--popover-border)) !important; }
 .main-panel.is-temporary .composer-shell { border-style: dashed !important; border-color: var(--border-strong, var(--popover-border)) !important; }
+
+/* ---------- PARITY D1 metrics (owner brief, Part D). Loaded last; values measured in the app before and after. */
+:root, :root[data-theme] {
+  --rail-width: 56px;
+  --text-2: var(--text-secondary); --text-3: var(--text-tertiary, var(--text-muted)); --hover: var(--hover-bg);
+  --focus-ring-soft: rgb(0 0 0 / .06);
+}
+:root:not([data-theme="light"]):not([data-theme="high-contrast"]) { --focus-ring-soft: rgb(255 255 255 / .06); }
+.topbar { height: 52px !important; min-height: 52px !important; }
+.topbar .model-chip { font-size: 14px !important; font-weight: 600 !important; }
+.app-rail .rail-button svg { width: 20px !important; height: 20px !important; stroke-width: 1.75 !important; }
+.sidebar .history-item { min-height: 34px !important; height: 34px; border-radius: 8px !important; padding-inline: 10px !important;
+  font-size: 14px !important; font-weight: 400 !important; }
+.sidebar .history-category-title { font-size: 12px !important; font-weight: 500 !important; color: var(--text-3) !important; margin-top: 16px !important; }
+.sidebar .history-category-title:first-child { margin-top: 0 !important; }
+.composer-shell { min-height: 52px !important; border-radius: 26px !important; padding: 8px 8px 8px 16px !important; }
+.composer-shell:focus-within { border-color: rgb(var(--border-strong)) !important;
+  box-shadow: 0 0 0 3px var(--focus-ring-soft), 0 1px 2px rgb(18 18 18 / .05) !important; }
+.composer-shell textarea::placeholder { color: var(--text-3) !important; }
+.home-quick-action { height: 32px; border-radius: 16px; border: 1px solid var(--border-hairline, var(--popover-border)); font: 500 13px/1 var(--font-sans); padding: 0 12px; }
+.home-quick-action:hover { background: var(--hover); }
+[role="menu"] { min-width: 220px; padding: 6px !important; }
+[role="menu"] [role="menuitem"], [role="menu"] [role="menuitemradio"], [role="menu"] [role="menuitemcheckbox"] { min-height: 32px; }
+.conversation-inner .user-message .user-bubble { padding: 10px 16px !important; max-width: 70% !important; }
+.conversation-inner .markdown-body { font-size: 16px; line-height: 1.65; }
+.conversation-inner .markdown-body p { margin-block: 0 12px; }
+.conversation-inner .markdown-body p:last-child { margin-bottom: 0; }
+button:not(:disabled):active { transform: scale(.98); transition: transform var(--motion-instant) var(--ease-standard); }

@@ -172,9 +172,12 @@ export function PanelResizeHandle({
   min = 290,
   max = 560,
   side = "left",
+  initial = min,
 }) {
+  // PARITY D1: the default width (initial) can be wider than the narrowest allowed (min); the web view may lose
+  // stored UI values between launches, so the default is what the owner usually sees.
   const [currentWidth, setCurrentWidth] = useState(() =>
-    readUI(storageKey, min),
+    readUI(storageKey, initial),
   );
   const update = (v) => {
     const next = Math.max(min, Math.min(max, v));
@@ -185,9 +188,9 @@ export function PanelResizeHandle({
   useEffect(() => {
     document.documentElement.style.setProperty(
       variable,
-      Math.max(min, Math.min(max, Number(readUI(storageKey, min)))) + "px",
+      Math.max(min, Math.min(max, Number(readUI(storageKey, initial)))) + "px",
     );
-  }, [variable, storageKey, min, max]);
+  }, [variable, storageKey, min, max, initial]);
   return (
     <div
       className="panel-resize"
