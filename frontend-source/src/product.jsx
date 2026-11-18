@@ -670,14 +670,15 @@ export function BeforeAfter({ before, after, label = 'edit' }) {
   );
 }
 // Small app-wide toast: showToast('Saved') from anywhere; one host renders it.
-export function showToast(text) { window.dispatchEvent(new CustomEvent('studio:toast', { detail: { text: String(text || '') } })); }
+// action: optional { label, run } (PARITY D3 undo); a toast with an action stays 5 s.
+export function showToast(text, action = null) { window.dispatchEvent(new CustomEvent('studio:toast', { detail: { text: String(text || ''), action } })); }
 export function ToastHost() {
   const [toast, setToast] = useState(null);
   useEffect(() => {
     let timer = 0;
-    const onToast = e => { clearTimeout(timer); setToast({ text: e.detail?.text, id: Date.now() }); timer = setTimeout(() => setToast(null), 2400); };
+    const onToast = e => { clearTimeout(timer); const action = e.detail?.action; setToast({ text: e.detail?.text, action, id: Date.now() }); timer = setTimeout(() => setToast(null), action ? 5000 : 2400); };
     window.addEventListener('studio:toast', onToast);
     return () => { clearTimeout(timer); window.removeEventListener('studio:toast', onToast); };
   }, []);
-  return <div className="toast-host" role="status" aria-live="polite">{toast?.text && <div className="studio-toast" key={toast.id}><Check size={14} aria-hidden="true" />{toast.text}</div>}</div>;
+  return <div className="toast-host" role="status" aria-live="polite">{toast?.text && <div className="studio-toast" key={toast.id}><Check size={14} aria-hidden="true" />{toast.text}{toast.action && <button type="button" className="studio-toast-action" onClick={() => { const run = toast.action.run; setToast(null); run?.(); }}>{toast.action.label}</button>}</div>}</div>;
 }

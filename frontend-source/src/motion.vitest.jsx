@@ -1,0 +1,48 @@
+// PARITY D3 motion: undo toast, Send/Stop morph, per-chat scroll restore, chat cross-fade, menu spring.
+import React from 'react';
+import {readFileSync} from 'node:fs';
+import {describe,it,expect,afterEach,vi} from 'vitest';
+import {render,screen,cleanup,fireEvent,act} from '@testing-library/react';
+import {ToastHost,showToast} from './product.jsx';
+afterEach(cleanup);
+
+const main=readFileSync('src/main.jsx','utf8');
+const css=readFileSync('src/parity.css','utf8');
+
+describe('undo toast',()=>{
+  it('shows the action and runs it once when clicked',()=>{
+    render(<ToastHost/>);
+    const run=vi.fn();
+    act(()=>showToast('Moved to Recently deleted',{label:'Undo',run}));
+    fireEvent.click(screen.getByRole('button',{name:'Undo'}));
+    expect(run).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('button',{name:'Undo'})).toBeNull();
+  });
+  it('a plain toast has no button',()=>{
+    render(<ToastHost/>);
+    act(()=>showToast('Saved'));
+    expect(screen.getByText('Saved')).toBeTruthy();
+    expect(screen.queryByRole('button')).toBeNull();
+  });
+  it('chat delete offers Undo that restores through manageChats',()=>{
+    expect(main).toMatch(/showToast\("Moved to Recently deleted", \{ label: "Undo"/);
+    expect(main).toMatch(/call\(bridge, "manageChats", JSON\.stringify\(\[chat\.id\]\), true\)/);
+  });
+});
+
+describe('motion wiring',()=>{
+  it('send and stop icons remount so they morph',()=>{
+    expect(main).toMatch(/key=\{busy \? "stop" : "send"\} className="send-icon-morph"/);
+    expect(css).toMatch(/\.send-button \.send-icon-morph \{[^}]*animation: parity-icon-morph/);
+  });
+  it('scroll position is kept per chat and restored on chatChanged',()=>{
+    expect(main).toMatch(/chatScrollPositions\.get\(event\.id\)/);
+    expect(main).toMatch(/pendingScrollRestore\.current != null/);
+  });
+  it('chat switch cross-fades over 120 ms and menus spring from their trigger',()=>{
+    expect(main).toMatch(/inner\.animate\(\[\{ opacity: 0 \}, \{ opacity: 1 \}\], \{ duration: 120/);
+    expect(css).toMatch(/\.plus-menu-panel \{ transform-origin: bottom left; animation: parity-menu-in 180ms var\(--ease-spring\)/);
+    expect(css).toMatch(/parity-check-draw 160ms/);
+    expect(css).toMatch(/prefers-reduced-motion: reduce\) \{\n  \.plus-menu-panel/);
+  });
+});

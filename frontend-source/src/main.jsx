@@ -64,6 +64,8 @@ import {ThumbsUp,ThumbsDown} from "lucide-react";
 import "./parity.css";
 
 const PRODUCT_NAME = "Offline Studio";
+// PARITY D3: scroll position per chat for this session (absent = follow the newest message).
+const chatScrollPositions = new Map();
 
 import { ThemedSelect, SelectField } from "./controls.jsx";
 import {DETAIL_LEVELS,InternetSettings,useImageDetail,ResearchPanel,KnowledgeWorkspace} from "./Intelligence.jsx";
@@ -4599,7 +4601,7 @@ function Composer({ autoRead = false, onAutoReadChange, bridge, chatId, busy, on
 
         <button className={"send-button " + (busy ? "stop-button" : "")} onClick={send} aria-label={busy ? "Stop generation" : "Send message"} disabled={!busy && !text.trim()} title={busy ? "Stop current task" : "Send"}>
 
-          {busy ? <Square size={15} fill="currentColor" /> : <ArrowUp size={18} />}
+          <span key={busy ? "stop" : "send"} className="send-icon-morph" aria-hidden="true">{busy ? <Square size={15} fill="currentColor" /> : <ArrowUp size={18} />}</span>
 
         </button>
 
@@ -5663,6 +5665,7 @@ function App() {
   const scrollViewport = useRef(null);
 
   const keepAtBottom = useRef(true);
+  const pendingScrollRestore = useRef(null);
 
   const scrollToBottom = () => {
 
@@ -6363,7 +6366,7 @@ function App() {
 
       }
 
-      if (event.type === "chatChanged") { bridge?.controlSpeech?.("stop"); currentChatRef.current=event.id; completedDuration.current = null; keepAtBottom.current = true; setChatId(event.id); setMessages(event.messages || []); setAttachment([]); }
+      if (event.type === "chatChanged") { bridge?.controlSpeech?.("stop"); currentChatRef.current=event.id; completedDuration.current = null; { const saved = chatScrollPositions.get(event.id); keepAtBottom.current = saved == null; pendingScrollRestore.current = saved ?? null; } setChatId(event.id); setMessages(event.messages || []); setAttachment([]); }
 
       if (event.type === "image") {
 
@@ -6535,9 +6538,17 @@ function App() {
 
     const viewport = scrollViewport.current;
 
+    if (viewport && pendingScrollRestore.current != null) { const top = pendingScrollRestore.current; pendingScrollRestore.current = null; requestAnimationFrame(() => { viewport.scrollTop = top; }); return; }
     if (viewport && keepAtBottom.current) requestAnimationFrame(() => { viewport.scrollTop = viewport.scrollHeight; });
 
   }, [messages]);
+
+  // PARITY D3: switching chats cross-fades the message list (120 ms) without remounting it.
+  useEffect(() => {
+    const inner = scrollViewport.current?.querySelector(".conversation-inner");
+    if (!chatId || !inner?.animate || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
+    inner.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 120, easing: "ease-out" });
+  }, [chatId]);
 
 
 
@@ -6681,6 +6692,10 @@ function App() {
     if (!result?.ok) { setStatus(result?.error || "Could not delete this chat."); return; }
 
     await syncChats();
+    showToast("Moved to Recently deleted", { label: "Undo", run: async () => {
+      const back = parse(await call(bridge, "manageChats", JSON.stringify([chat.id]), true), {});
+      if (!back?.ok) setStatus(back?.error || "Could not restore this chat."); await syncChats();
+    } });
 
   };
 
@@ -7254,7 +7269,7 @@ function App() {
       ) : activeView === "models" ? <section className="workspace-view models-workspace"><div className="workspace-heading"><h1>Models</h1><p>Choose the intelligence that runs on your computer.</p></div><ModelManager bridge={bridge} busy={busy||voiceMode} onHealth={setModelHealth} onSelection={refreshModelHealth}/></section> : activeView === "projects" ? <ProjectWorkspace bridge={bridge} chatId={chatId} onSelectChat={loadChat} requestedProject={requestedProject}/> : activeView === "documents" ? <DocumentWorkspace bridge={bridge} onPrompt={openImagePrompt} onAttach={async()=>{const files=parse(await call(bridge,"pickAttachment","document"),[]);setAttachment(Array.isArray(files)?files:[]);setActiveView("chat")}}/> : activeView === "images" ? <ImagesPage images={libraryImages} busy={busy} detail={imageDetail} onPreview={handleOpenLightbox} onOpenStudio={()=>setActiveView("studio")} onLibrary={()=>{setActiveView("library");loadLibrary(false);}} onGenerate={async(prompt,options)=>{if(busy)return;await newChat();studioOptionsRef.current=options&&(options.seed!=null||options.negative)?options:null;setComposerAutoSend(true);setComposerPrefill(prompt);}} onEdit={async(image,request)=>{if(busy)return;await newChat();try{await materializeChat();}catch(e){showToast(e.message);return;}const r=parse(request.kind==="region"?await call(bridge,"editImageRegion",image.id,request.prompt,request.mask,request.feather||0):await call(bridge,"imageVariation",image.id,request.prompt,"edit"),{});if(!r?.ok)showToast(r?.error||"The edit could not start.");else keepAtBottom.current=true;}} onUploadPhoto={async(stylePrompt)=>{const files=parse(await call(bridge,"pickAttachment","image"),[]);if(!Array.isArray(files)||!files.length)return;await newChat();setAttachment(files.slice(0,1));setComposerPrefill(stylePrompt?"Restyle this photo as "+stylePrompt:"Edit this photo: ");}}/> : activeView === "studio" ? <div className="studio-with-references"><ImageStudio detail={imageDetail} images={libraryImages} busy={busy} status={studioStatus} onPreview={handleOpenLightbox} onPrompt={openImagePrompt} onSettings={()=>openSettings("Image Generation")} onLibrary={()=>{setActiveView("library");loadLibrary();}}/><details className="studio-references"><summary>Web references <span>Find reference photos for a real subject and use one as an edit image</span></summary><KnowledgeWorkspace referencesOnly bridge={bridge} busy={busy||voiceMode} onPrompt={openImagePrompt} onAttach={(path,prompt)=>{setAttachment([path]);openImagePrompt(prompt);setActiveView("chat")}}/></details></div> : <section className={"chat-workspace "+(messages.length?"is-active":"is-empty")}>
         {messages.length>0&&<section className="conversation">
 
-        <div className="conversation-scroll"><div ref={scrollViewport} onScroll={(event) => { const el = event.currentTarget; const dist = el.scrollHeight - el.scrollTop - el.clientHeight; keepAtBottom.current = dist < 120; setShowScrollBottom(dist > 200); }} className="conversation-viewport"><div className="conversation-inner">
+        <div className="conversation-scroll"><div ref={scrollViewport} onScroll={(event) => { const el = event.currentTarget; const dist = el.scrollHeight - el.scrollTop - el.clientHeight; keepAtBottom.current = dist < 120; setShowScrollBottom(dist > 200); if (currentChatRef.current) { if (dist < 120) chatScrollPositions.delete(currentChatRef.current); else chatScrollPositions.set(currentChatRef.current, el.scrollTop); } }} className="conversation-viewport"><div className="conversation-inner">
 
           {shownMessages.map((message, index) => <Message key={message.id} message={message} bridge={bridge} editRequest={editRequest.id === message.id ? editRequest.nonce : 0} onSwitchBranch={busy ? null : switchBranch} onEdit={!busy && !voiceMode && message.role === "user" && Number.isFinite(Number(message.sourceMessageId ?? message.id)) && index < messages.length-1 ? (text) => editMessageAt(message, text) : null} onOpenLightbox={handleOpenLightbox} canRegenerate={!busy && message === messages[messages.length-1]} onRegenerate={!busy && !agentMode && message.role === "assistant" && bridge?.retryLastMessageStyled ? regenerateLatest : null} onRedo={!busy && !agentMode && message.role === "assistant" && message === messages[messages.length-1] ? redoLatest : null} renderClock={message === messages[messages.length-1] ? renderClock.current : null} elapsedSeconds={message.status ? elapsedSeconds : 0} onPrefillPrompt={openImagePrompt} />)}
 

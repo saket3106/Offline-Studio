@@ -496,3 +496,25 @@ button:not(:disabled):active { transform: scale(.98); transition: transform var(
 /* D1 follow-up 2 (measured on r): the tool/action groups kept 40 px, and the plus item's 10 px grid gap applied between its two lines. */
 .composer-wrap > .composer-shell .composer-tools, .composer-wrap > .composer-shell .composer-actions { min-height: 34px !important; }
 .plus-menu-item { row-gap: 0 !important; }
+/* PARITY D3 motion: menus grow from their trigger with a light spring; the checkmark draws in; Send <-> Stop morphs. */
+:root { --ease-spring: cubic-bezier(.34, 1.56, .64, 1); }
+@keyframes parity-menu-in { from { opacity: 0; transform: scale(.94); } to { opacity: 1; transform: scale(1); } }
+@keyframes parity-check-draw { from { stroke-dashoffset: 24; } to { stroke-dashoffset: 0; } }
+@keyframes parity-icon-morph { from { opacity: 0; transform: scale(.55) rotate(-45deg); } to { opacity: 1; transform: none; } }
+.plus-menu-panel { transform-origin: bottom left; animation: parity-menu-in 180ms var(--ease-spring) both; }
+.model-popover { transform-origin: top left; animation: parity-menu-in 180ms var(--ease-spring) both; }
+.mode-chip-menu { transform-origin: bottom right; animation: parity-menu-in 180ms var(--ease-spring) both; }
+.action-menu-popup { transition: opacity var(--motion-fast) ease, scale 180ms var(--ease-spring) !important; }
+.effort-menu [role="menuitem"].is-current svg path, .model-popover svg.lucide-check path, .mode-chip-check svg path,
+.action-menu-popup [aria-checked="true"] svg.lucide-check path {
+  stroke-dasharray: 24; animation: parity-check-draw 160ms var(--ease-out, ease-out) 60ms both; }
+.send-button .send-icon-morph { display: inline-grid; place-items: center; animation: parity-icon-morph 160ms var(--ease-spring) both; }
+@media (prefers-reduced-motion: reduce) {
+  .plus-menu-panel, .model-popover, .mode-chip-menu, .send-button .send-icon-morph,
+  .effort-menu [role="menuitem"].is-current svg path, .model-popover svg.lucide-check path, .mode-chip-check svg path { animation: none !important; }
+}
+/* PARITY D3: the toast's Undo action is clickable although the host ignores the pointer. */
+.studio-toast-action { pointer-events: auto; margin-left: 4px; padding: 2px 8px; border: 0; border-radius: 999px; background: transparent;
+  color: inherit; font: 600 13px/1.4 var(--font-sans); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+.studio-toast-action:hover { background: rgb(128 128 128 / .2); }
+.studio-toast-action:focus-visible { outline: 2px solid currentColor; outline-offset: 1px; }
