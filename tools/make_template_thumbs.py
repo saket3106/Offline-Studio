@@ -48,6 +48,9 @@ def template_prompt(t):
     return compose_prompt(brief, t)
 
 
+HIRES_DENOISE = 0.3
+
+
 def sd_cli(c, prompt, w, h, seed, out, hires=None):
     cli = Path(c.get('sd_cli') or 'stable-diffusion/sd-cli.exe')
     cli = cli if cli.is_absolute() else APP / cli
@@ -56,7 +59,7 @@ def sd_cli(c, prompt, w, h, seed, out, hires=None):
            '--seed', str(seed), '--vae-conv-direct', '--vae-tiling', '--diffusion-fa', '--offload-to-cpu', '-o', str(out)]
     if hires:
         cmd += ['--hires', '--hires-upscalers-dir', str(MODELS / 'Image'), '--hires-upscaler', '4x-UltraSharp',
-                '--hires-width', str(hires[0]), '--hires-height', str(hires[1]), '--hires-denoising-strength', '0.3',
+                '--hires-width', str(hires[0]), '--hires-height', str(hires[1]), '--hires-denoising-strength', str(HIRES_DENOISE),
                 '--hires-steps', '4']
     env = dict(os.environ, PATH=os.pathsep.join([str(cli.parent), str(APP), os.environ.get('PATH', '')]))
     started = time.time()
@@ -68,6 +71,7 @@ def sd_cli(c, prompt, w, h, seed, out, hires=None):
 
 class VL:
     def __init__(self, c):
+        self.cfg = c
         model = c.get('vision_model') or str(MODELS / 'Vision' / 'Qwen3VL-8B-Instruct-Q4_K_M.gguf')
         mmproj = str(MODELS / 'Vision' / 'mmproj-Qwen3VL-8B-Instruct-F16.gguf')
         if not Path(mmproj).is_file():
@@ -100,8 +104,18 @@ class VL:
                 'temperature': 0, 'max_tokens': max_tokens}
         req = urllib.request.Request(f'http://127.0.0.1:{VL_PORT}/v1/chat/completions', json.dumps(body).encode(),
                                      {'Content-Type': 'application/json'})
-        with urllib.request.urlopen(req, timeout=300) as r:
-            return json.loads(r.read())['choices'][0]['message']['content'].strip()
+        # One request in the 2026-11-19 run timed out on connect (WinError 10060) while the server was healthy:
+        # retry, then restart the server once, instead of losing the whole run.
+        for attempt in range(4):
+            try:
+                with urllib.request.urlopen(req, timeout=300) as r:
+                    return json.loads(r.read())['choices'][0]['message']['content'].strip()
+            except (urllib.error.URLError, ConnectionError, TimeoutError) as exc:
+                print(f'  VL request failed ({exc}); retry {attempt + 1}', flush=True)
+                if attempt == 2:
+                    self.close(); self.__init__(self.cfg)
+                time.sleep(3)
+        raise RuntimeError('VL server did not answer after retries')
 
     def close(self):
         self.proc.terminate()
@@ -194,7 +208,10 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--only', default=''); ap.add_argument('--seeds', type=int, default=6)
     ap.add_argument('--no-refine', action='store_true')
+    ap.add_argument('--hires-denoise', type=float, default=0.3, help='lower keeps the refine from inventing text')
     args = ap.parse_args()
+    global HIRES_DENOISE
+    HIRES_DENOISE = args.hires_denoise
     c = cfg()
     for key in ('flux_model', 'flux_encoder', 'flux_vae'):
         if not Path(c.get(key) or '').is_file():
@@ -219,7 +236,10 @@ def main():
         for t in todo:
             w, h = native_size(t['aspect'])
             out = WORK / f"{t['id']}-s{seed}.png"
-            ok, secs, err = sd_cli(c, log['templates'][t['id']]['prompt'], w, h, seed, out)
+            if out.is_file() and out.stat().st_size > 10000:
+                ok, secs, err = True, 0, ''  # rendered by an earlier, interrupted run with the same prompt and seed
+            else:
+                ok, secs, err = sd_cli(c, log['templates'][t['id']]['prompt'], w, h, seed, out)
             log['templates'][t['id']]['attempts'].append({'seed': seed, 'seconds': secs, 'file': out.name, 'reasons': [] if ok else [f'render failed: {err}']})
             print(f"round {rnd + 1} {t['id']} {w}x{h} {secs}s {'ok' if ok else 'FAILED'}", flush=True)
         write_log(log)

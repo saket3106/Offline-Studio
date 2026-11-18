@@ -4,7 +4,7 @@
   "category": "design",
   "tab": "templates",
   "thumbnail": null,
-  "prompt": "A clean product shot of a modern phone on a soft neutral backdrop, its screen showing {subject}: rounded cards, one large circular control and simple icons, with soft grey placeholder bars instead of any words.",
+  "prompt": "A clean close-up product shot of a modern phone on a soft neutral backdrop, cropped so the top edge of the phone is outside the frame, its screen showing {subject}: rounded cards, one large circular control and simple icons, with soft grey placeholder bars instead of any words.",
   "slots": [
     {
       "key": "subject",
@@ -23,7 +23,7 @@
     "ui",
     "mockup"
   ],
-  "preview_subject": "a calm meditation timer app",
-  "style": "A clean product shot of a modern phone on a soft neutral backdrop, its screen showing {subject}: rounded cards, one large circular control and simple icons, with soft grey placeholder bars instead of any words.",
+  "preview_subject": "a meditation timer with a soft glowing breathing circle",
+  "style": "A clean close-up product shot of a modern phone on a soft neutral backdrop, cropped so the top edge of the phone is outside the frame, its screen showing {subject}: rounded cards, one large circular control and simple icons, with soft grey placeholder bars instead of any words.",
   "text_layer": false
 }
