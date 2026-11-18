@@ -10,6 +10,8 @@ const signal = () => {
 const encode = (value) => JSON.stringify(value);
 export function createMockAdapter({
   stress = new URLSearchParams(location.search).has("stress"),
+  // QA screenshot harness: ?mock&empty shows first-run empty states (one unsent chat, no images).
+  empty = new URLSearchParams(location.search).has("empty"),
 } = {}) {
   const event = signal(),
     historyChanged = signal(),
@@ -19,13 +21,13 @@ export function createMockAdapter({
     encodeURIComponent(
       '<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360"><rect width="640" height="360" fill="#26262b"/><circle cx="320" cy="180" r="85" fill="#a3a3ab"/><text x="30" y="330" fill="white" font-size="20">Synthetic preview · UI fixture</text></svg>',
     );
-  const chats = Array.from({ length: stress ? 5000 : 48 }, (_, i) => ({
+  const chats = Array.from({ length: empty ? 1 : stress ? 5000 : 48 }, (_, i) => ({
     id: "fixture-" + i,
     title: i % 7 ? "Local research " + i : "New chat",
     updated: Date.now() / 1000 - i * 18000,
     pinned: i === 2,
   }));
-  const images = Array.from({ length: stress ? 5000 : 103 }, (_, i) => ({
+  const images = Array.from({ length: empty ? 0 : stress ? 5000 : 103 }, (_, i) => ({
     id: "image-" + i,
     path: illustration + "#" + i,
     thumbnail: illustration,
@@ -175,7 +177,8 @@ export function createMockAdapter({
     filesDropped: signal(),
     fileDragState: signal(),
     getSettings: (cb) => reply(cb, settings),
-    getChats: (cb) => reply(cb, chats),
+    // Like the backend (POLISH 1.3): a chat with no messages is flagged empty so Recents hides it.
+    getChats: (cb) => reply(cb, chats.map((c) => ({ ...c, empty: c.title === "New chat" && !(messages.get(c.id) || []).length }))),
     getBookmarks: (cb) => reply(cb, [{ messageId: 2, chatId: chats[0]?.id ?? 1, title: chats[0]?.title || "Mock chat", content: "A bookmarked mock answer." }]),
     currentChat: (cb) => reply(cb, current),
     getModelStatus: (cb) => reply(cb, status),
