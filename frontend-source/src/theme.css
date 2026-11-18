@@ -68,13 +68,13 @@ body, .app-shell, .main-panel { background: var(--bg-canvas) !important; color: 
 
 /* ---------- Top bar: no rule under it */
 .topbar { background: var(--bg-canvas) !important; border-bottom-color: transparent !important; }
-.topbar .model-chip { border-radius: 10px; font-weight: 500; }
+.topbar .model-chip { border-radius: 12px; font-weight: 500; }
 .topbar .model-chip:hover { background: var(--bg-surface-2); }
 
 /* ---------- Sidebar: wordmark only, plain rows */
 .sidebar { background: var(--bg-sidebar) !important; border-right: 1px solid var(--border-hairline) !important; }
 .brand-title-clean { font-family: var(--font-sans); font-size: 15px; font-weight: 600; letter-spacing: -.01em; white-space: nowrap; color: var(--text-primary); }
-.new-chat-button { border: 0 !important; background: transparent !important; color: var(--text-primary) !important; font-weight: 500; border-radius: 10px !important; }
+.new-chat-button { border: 0 !important; background: transparent !important; color: var(--text-primary) !important; font-weight: 500; border-radius: 12px !important; }
 .new-chat-button > svg:first-child { color: var(--text-secondary); }
 .new-chat-button:hover { background: var(--bg-surface-2) !important; }
 .new-chat-button .shortcut { opacity: 0; transition: opacity var(--motion-fast) var(--ease-out); }
@@ -82,7 +82,7 @@ body, .app-shell, .main-panel { background: var(--bg-canvas) !important; color: 
 .side-primary .nav-item { color: var(--text-secondary); }
 .side-primary .nav-item:hover { background: var(--bg-surface-2); color: var(--text-primary); }
 .side-primary .nav-item.selected, .side-primary .nav-item[aria-current="page"] { background: var(--bg-surface-2) !important; color: var(--text-primary); }
-.history-row { border-radius: 9px; }
+.history-row { border-radius: 8px; }
 .history-row:hover { background: var(--bg-surface-2); }
 .history-row.active { background: var(--bg-surface-2) !important; }
 .history-row.active > .history-item { color: var(--text-primary); }
@@ -95,14 +95,14 @@ body, .app-shell, .main-panel { background: var(--bg-canvas) !important; color: 
   color: var(--text-primary); margin: 0 0 22px !important; text-align: center;
 }
 .chat-editorial-subtitle { font-size: 14px; color: var(--text-muted); margin: -12px 0 22px; text-align: center; }
-.home-starter { border-radius: 10px !important; background: transparent; border-color: var(--border-subtle) !important; color: var(--text-secondary); }
+.home-starter { border-radius: 12px !important; background: transparent; border-color: var(--border-subtle) !important; color: var(--text-secondary); }
 .home-starter:hover { background: var(--bg-surface-2) !important; color: var(--text-primary); }
 
 /* ---------- Composer: one line (tools · text · send); grows only for long text, line breaks or attachments */
 .composer-wrap > .composer-shell {
   flex-direction: row !important; flex-wrap: wrap !important; align-items: flex-end !important; gap: 2px 4px !important;
   min-height: 0 !important; padding: 6px !important;
-  border-radius: 26px !important; border: 1px solid var(--border-subtle) !important;
+  border-radius: 20px !important; border: 1px solid var(--border-subtle) !important;
   background: var(--bg-surface-1) !important; box-shadow: var(--shadow-composer) !important;
 }
 .composer-wrap > .composer-shell:focus-within { border-color: var(--border-control) !important; box-shadow: var(--shadow-composer) !important; }
@@ -114,16 +114,16 @@ body, .app-shell, .main-panel { background: var(--bg-canvas) !important; color: 
 }
 .composer-wrap > .composer-shell .composer-tools { order: 0; }
 .composer-wrap > .composer-shell .composer-actions { order: 2; margin-left: auto; }
-.composer-wrap > .composer-shell.is-expanded, .composer-wrap > .composer-shell.has-attachments { border-radius: 22px !important; }
+.composer-wrap > .composer-shell.is-expanded, .composer-wrap > .composer-shell.has-attachments { border-radius: 20px !important; }
 .composer-wrap > .composer-shell.is-expanded > textarea { order: 0 !important; flex: 1 1 100% !important; width: 100% !important; padding: 8px 8px 4px !important; }
 .composer-wrap > .composer-shell.is-expanded .composer-tools { order: 1; }
 .composer-wrap > .composer-shell > .attachment-strip { order: -1; flex: 1 1 100%; padding: 4px 4px 2px; }
-.composer-wrap > .composer-shell .icon-button { width: 36px !important; height: 36px !important; border-radius: 18px !important; color: var(--text-secondary); }
+.composer-wrap > .composer-shell .icon-button { width: 36px !important; height: 36px !important; border-radius: 20px !important; color: var(--text-secondary); }
 .composer-wrap > .composer-shell .icon-button:hover { background: var(--bg-surface-2); color: var(--text-primary); }
-.composer-wrap > .composer-shell .voice-entry { height: 36px !important; border-radius: 18px !important; color: var(--text-secondary); }
-.composer-wrap > .composer-shell .agent-mode-toggle { height: 32px !important; border-radius: 16px !important; }
+.composer-wrap > .composer-shell .voice-entry { height: 36px !important; border-radius: 20px !important; color: var(--text-secondary); }
+.composer-wrap > .composer-shell .agent-mode-toggle { height: 32px !important; border-radius: 14px !important; }
 .composer-wrap > .composer-shell .send-button {
-  width: 36px !important; height: 36px !important; border-radius: 18px !important; border: 0 !important;
+  width: 36px !important; height: 36px !important; border-radius: 20px !important; border: 0 !important;
   background: var(--send-bg) !important; color: var(--send-fg) !important; box-shadow: none !important; transform: none !important;
   transition: background-color var(--motion-fast) var(--ease-out);
 }
@@ -186,11 +186,11 @@ body, .app-shell, .main-panel { background: var(--bg-canvas) !important; color: 
 .conversation-inner .assistant-message:not(:last-child):is(:hover, :focus-within) .message-actions { opacity: 1; }
 
 /* Edit and resend */
-.message-edit { margin-left: auto; width: min(100%, 640px); display: grid; gap: 8px; padding: 10px; border-radius: 18px; background: var(--bg-surface-1); border: 1px solid var(--border-control); }
+.message-edit { margin-left: auto; width: min(100%, 640px); display: grid; gap: 8px; padding: 10px; border-radius: 20px; background: var(--bg-surface-1); border: 1px solid var(--border-control); }
 .message-edit textarea { width: 100%; box-sizing: border-box; resize: vertical; min-height: 52px; max-height: 320px; padding: 6px 8px; border: 0; outline: 0; background: transparent; color: var(--text-primary); font: var(--reading-size, 15px)/1.6 var(--font-sans); }
 .message-edit-actions { display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
 .message-edit-actions span { margin-right: auto; padding-left: 6px; font-size: 12px; color: var(--text-muted); }
-.message-edit-actions button { height: 32px; padding: 0 14px; border-radius: 16px; font-size: 13px; font-weight: 500; }
+.message-edit-actions button { height: 32px; padding: 0 14px; border-radius: 14px; font-size: 13px; font-weight: 500; }
 
 /* ---------- Buttons: neutral fills only */
 .primary-button, .details-btn.primary { background: var(--btn-primary-bg) !important; color: var(--btn-primary-fg) !important; border-color: transparent !important; }
@@ -239,11 +239,11 @@ body, .app-shell, .main-panel { background: var(--bg-canvas) !important; color: 
 .pref-text small { font-size: 12.5px; color: var(--text-muted); }
 .pref-control { flex: none; display: flex; align-items: center; }
 .pref-control .theme-segment-row { margin: 0; }
-.pref-segment, .pref-control .theme-segment { display: inline-flex; padding: 3px; gap: 2px; border-radius: 10px; background: var(--bg-surface-2); border: 1px solid var(--border-hairline); }
-.pref-segment button, .pref-control .theme-segment button { min-width: 0; height: 28px; padding: 0 12px; border: 0; border-radius: 7px; background: transparent; color: var(--text-muted); font-size: 13px; font-weight: 500; cursor: pointer; box-shadow: none; }
+.pref-segment, .pref-control .theme-segment { display: inline-flex; padding: 3px; gap: 2px; border-radius: 12px; background: var(--bg-surface-2); border: 1px solid var(--border-hairline); }
+.pref-segment button, .pref-control .theme-segment button { min-width: 0; height: 28px; padding: 0 12px; border: 0; border-radius: 8px; background: transparent; color: var(--text-muted); font-size: 13px; font-weight: 500; cursor: pointer; box-shadow: none; }
 .pref-segment button:hover, .pref-control .theme-segment button:hover { color: var(--text-primary); }
 .pref-segment button.is-active, .pref-control .theme-segment button.is-active { background: var(--bg-surface-3); color: var(--text-primary); box-shadow: none; }
-.pref-switch { position: relative; width: 38px; height: 22px; padding: 0; border: 0; border-radius: 11px; background: var(--bg-surface-3); cursor: pointer; transition: background-color var(--motion-fast) var(--ease-out); }
+.pref-switch { position: relative; width: 38px; height: 22px; padding: 0; border: 0; border-radius: 12px; background: var(--bg-surface-3); cursor: pointer; transition: background-color var(--motion-fast) var(--ease-out); }
 .pref-switch > span { position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%; background: var(--text-muted); transition: transform var(--motion-fast) var(--ease-out), background-color var(--motion-fast) var(--ease-out); }
 .pref-switch.is-on { background: var(--btn-primary-bg); }
 .pref-switch.is-on > span { transform: translateX(16px); background: var(--btn-primary-fg); }

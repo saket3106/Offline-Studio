@@ -15,11 +15,11 @@
 /* Projects empty state: matched control heights, no wrapping, quieter title (audit #3, #5). */
 .project-empty-actions { display: flex; gap: 8px; align-items: stretch; width: min(100%, 520px); }
 .project-empty-actions .project-title-input {
-  flex: 1; min-width: 0; height: 40px; box-sizing: border-box; padding: 0 12px;
+  flex: 1; min-width: 0; height: 44px; box-sizing: border-box; padding: 0 12px;
   font-size: 14px; font-weight: 400; border-radius: var(--radius-control);
 }
 .project-empty-actions .primary-button {
-  height: 40px; min-width: 148px; padding: 0 16px; white-space: nowrap;
+  height: 44px; min-width: 148px; padding: 0 16px; white-space: nowrap;
   display: inline-flex; align-items: center; justify-content: center; gap: 6px; border-radius: var(--radius-control);
 }
 .project-overview-empty h2 { font-size: 20px; font-weight: 600; margin: 8px 0 4px; }

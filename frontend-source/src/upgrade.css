@@ -59,7 +59,7 @@ textarea,
   outline-offset: 3px;
 }
 button {
-  min-height: 24px;
+  min-height: 28px;
   transition:
     opacity var(--motion-fast),
     transform var(--motion-fast);
@@ -125,7 +125,7 @@ input[type="radio"]:checked:before {
   width: 100%;
 }
 .library-controls .themed-select-trigger {
-  min-height: 34px;
+  min-height: 36px;
   padding: 4px 10px;
 }
 .library-view-tabs {
@@ -218,7 +218,7 @@ input[type="radio"]:checked:before {
 .inspector-tabs button {
   white-space: nowrap;
   flex: 1 0 auto;
-  min-height: 34px;
+  min-height: 36px;
   padding: 6px 9px;
 }
 .agent-scope {
@@ -311,7 +311,7 @@ input[type="radio"]:checked:before {
   padding: 12px;
   border: 1px solid var(--border-subtle);
   background: rgb(var(--panel-raised));
-  border-radius: 10px;
+  border-radius: 12px;
 }
 .source-chip-popup button {
   display: block;

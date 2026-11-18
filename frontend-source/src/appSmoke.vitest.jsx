@@ -84,6 +84,15 @@ describe('app shell controls (main.jsx on the mock adapter)',()=>{
   expect(document.querySelector('.my-images')?.textContent).not.toContain('Images you create or edit appear here');
   expect(clean()).toEqual([]);
  });
+ it('every icon-only button has an accessible name (POLISH Step 3), on Home, Images, Library and Settings',async()=>{
+  const nameless=()=>[...document.querySelectorAll('button,[role="button"]')].filter(b=>!b.closest('[aria-hidden="true"]')&&!(b.getAttribute('aria-label')||b.getAttribute('aria-labelledby')||b.getAttribute('title')||b.textContent.trim()))
+   .map(b=>b.outerHTML.slice(0,120));
+  const seen=[];
+  for(const view of ['Home','Images','Library']){const rail=[...document.querySelectorAll('.rail-button')].find(b=>b.getAttribute('aria-label')===view);if(rail){await act(async()=>{fireEvent.click(rail)});await flush(80);}seen.push(...nameless());}
+  await act(async()=>{fireEvent.keyDown(document.body,{key:',',ctrlKey:true})});await flush(120);seen.push(...nameless());
+  await act(async()=>{fireEvent.keyDown(document.querySelector('.settings-dialog')||document.body,{key:'Escape'})});await flush(200);
+  expect([...new Set(seen)]).toEqual([]);
+ });
  it('Settings dialog: SettingField edits autosave and Escape closes',async()=>{
   await act(async()=>{fireEvent.keyDown(document.body,{key:',',ctrlKey:true})});await flush(80);
   await waitFor(()=>expect(document.querySelector('.settings-dialog')).toBeTruthy(),{timeout:3000});const dialog=document.querySelector('.settings-dialog');
