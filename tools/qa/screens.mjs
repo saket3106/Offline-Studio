@@ -8,7 +8,7 @@
 
 // Settings nav labels as shown (section keys differ: Chat -> "Models & chat", Email -> "Email account", ...).
 const SETTINGS = ["Models & chat", "Models", "Compute & memory", "Voice input", "Read aloud", "Memory", "Image generation", "Enhancement", "Email account", "Internet & privacy", "Appearance", "Backup & recovery"];
-const KNOWLEDGE = ["Sources", "Research", "Memory", "References", "Provider setup"];
+const KNOWLEDGE = ["Sources", "Research", "Memory", "References", "Web search setup"];
 const slug = (s) => s.toLowerCase().replace(/&/g, "and").replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "");
 // The mock opens its markdown fixture chat (code block, table, list) on load, so chat screens start from the load view.
 
