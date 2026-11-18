@@ -1114,6 +1114,8 @@ class IntelligenceEngine:
         """query: the text researched. request: the user's own message when query had an earlier subject written in
         (follow-ups); subject: that subject; force_web: continue the web research of this conversation."""
         cfg=self.config;mode=mode or cfg['intelligence_mode'];cancel=cancel or threading.Event()
+        # Internet access = Never is the owner's setting: no caller argument can turn the web back on.
+        if cfg.get('intelligence_mode')=='offline':mode='offline'
         depth='deep' if request and research_depth(request)=='deep' else research_depth(query)
         if depth=='deep':cfg={**cfg,**{key:max(int(cfg.get(key) or 0),value) for key,value in DEEP_LIMITS.items()}}
         if mode not in MODES:raise ValueError('Unknown intelligence mode.')
