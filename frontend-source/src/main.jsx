@@ -51,7 +51,7 @@ import "./theme.css";
 import "./elevate.css";
 import { settingsMatches, imageDisplayName, humanImageTitle, imageMetaLine, libraryTitle, libraryMetaLine } from "./presentation.js";
 import {groupVersionFamilies,libraryViewState} from "./libraryView.js";
-import {ImagesPage,ImageTemplateStrip,StyleChip,imageBriefOptions} from "./images.jsx";
+import {ImagesPage,ImageTemplateStrip,StyleChip,imageBriefOptions,warmTemplateThumbs} from "./images.jsx";
 import {ErrorCard} from "./errorCard.jsx";
 import {WorkspaceMenu,PresentationContext,usePresentation,preferenceRequest,AppearancePreferences,ContextInspector,CommandPalette,ImageStudio,HeaderTelemetry,ToastHost,showToast,ShortcutsDialog,timeGreeting,homeGreeting} from "./product.jsx";
 import { SpeechEndpoint, acceptsSession, voiceDeadline } from "./voiceCapture.js";
@@ -113,7 +113,7 @@ const writeTheme = (value) => { try { localStorage.setItem("offline-gpt-theme", 
 // Keep the helper executable in the deterministic Node contract tests too;
 // the real desktop path always supplies the shared data-access implementation.
 // Real app 13zj: Knowledge and Assistant had an empty top bar while every other page named itself.
-const VIEW_TITLES = {assistant:"Assistant",knowledge:"Knowledge",library:"Library",documents:"Documents",projects:"Projects",studio:"Image Studio",models:"Models"};
+const VIEW_TITLES = {assistant:"Assistant",knowledge:"Knowledge",library:"Library",documents:"Documents",projects:"Projects",studio:"Image studio",models:"Models"};
 const call = typeof desktopCall === "function" ? desktopCall : (bridge, method, ...args) => new Promise((resolve, reject) => {
 
   if (!bridge?.[method]) return resolve(null);
@@ -1918,7 +1918,7 @@ function ImageDetailsViewer({ image, onClose, bridge, onSelectChat, onPrefillPro
 
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
 
-          <h3>Image Specifications</h3>
+          <h3>Image specifications</h3>
 
           <button type="button" className="details-btn" style={{ padding: "4px 8px" }} onClick={onClose}><X size={15} /></button>
 
@@ -1930,7 +1930,7 @@ function ImageDetailsViewer({ image, onClose, bridge, onSelectChat, onPrefillPro
 
           <div>
 
-            <div className="details-section-title">User Request</div>
+            <div className="details-section-title">Your request</div>
 
             <div className="details-text-box">{userPromptText}</div>
 
@@ -1968,11 +1968,11 @@ function ImageDetailsViewer({ image, onClose, bridge, onSelectChat, onPrefillPro
 
         <div>
 
-          <div className="details-section-title">Technical Specifications</div>
+          <div className="details-section-title">How it was made</div>
 
           <div className="details-meta-grid">
 
-            <div className="details-meta-item"><span>Prompt mode</span><strong>{{original:"Original Prompt",smart_enhance:"Smart Enhance",creative_direction:"Creative Direction",creative:"Creative Direction",creative_director:"Creative Direction"}[image.promptMode] || "Not recorded"}</strong></div>
+            <div className="details-meta-item"><span>Prompt mode</span><strong>{{original:"Original prompt",smart_enhance:"Smart enhance",creative_direction:"Creative direction",creative:"Creative direction",creative_director:"Creative direction"}[image.promptMode] || "Not recorded"}</strong></div>
 
             <div className="details-meta-item"><span>Quality preset</span><strong>{{fast:"Fast",balanced:"Balanced",quality:"Quality"}[image.qualityPreset] || "Not recorded"}</strong></div>
 
@@ -1988,7 +1988,7 @@ function ImageDetailsViewer({ image, onClose, bridge, onSelectChat, onPrefillPro
 
             <div className="details-meta-item">
 
-              <span>Model Engine</span>
+              <span>Model engine</span>
 
               <strong>{image.model || "Unavailable"}</strong>
 
@@ -2034,7 +2034,7 @@ function ImageDetailsViewer({ image, onClose, bridge, onSelectChat, onPrefillPro
 
               <div className="details-meta-item">
 
-                <span>File Size</span>
+                <span>File size</span>
 
                 <strong>{fileSizeStr}</strong>
 
@@ -2046,7 +2046,7 @@ function ImageDetailsViewer({ image, onClose, bridge, onSelectChat, onPrefillPro
 
               <div className="details-meta-item" style={{ gridColumn: "span 2" }}>
 
-                <span>Generated At</span>
+                <span>Created</span>
 
                 <strong>{dateStr}</strong>
 
@@ -2068,7 +2068,7 @@ function ImageDetailsViewer({ image, onClose, bridge, onSelectChat, onPrefillPro
 
             {copiedImage ? <Check size={14} /> : <Copy size={14} />}
 
-            <span>{copiedImage ? "Copied to Clipboard" : "Copy Image"}</span>
+            <span>{copiedImage ? "Copied" : "Copy image"}</span>
 
           </button>
 
@@ -2092,7 +2092,7 @@ function ImageDetailsViewer({ image, onClose, bridge, onSelectChat, onPrefillPro
 
             <SlidersHorizontal size={14} />
 
-            <span>Create Variation</span>
+            <span>Create variation</span>
 
           </button>
 
@@ -2144,7 +2144,7 @@ function LibraryImageMenu({menu,onClose,onAction}) {
 
   },[]);
 
-  const actions=menu.image.hidden?['Open','Show Details','Compare Versions','Download','Rename','Restore','Permanently Delete']:['Open','Edit','Rename','Download','Show Details','Compare Versions','Delete'];
+  const actions=menu.image.hidden?['Open','Show details','Compare versions','Download','Rename','Restore','Delete permanently']:['Open','Edit','Rename','Download','Show details','Compare versions','Delete'];
 
   return <div ref={ref} role="menu" aria-label="Image actions" className="library-context-menu" style={{left:Math.max(8,Math.min(menu.x,window.innerWidth-230)),top:Math.max(8,Math.min(menu.y,window.innerHeight-330))}} onClick={e=>e.stopPropagation()} onKeyDown={event=>{
 
@@ -2363,7 +2363,7 @@ function ImageLibrary({ images = [], loading = false, onRefresh, bridge, onSelec
 
   const imageAction=async(action,image)=>{
 
-    if(action==='Delete'||action==='Restore'||action==='Permanently Delete'){await manageSelected(action==='Delete'?'hide':action==='Restore'?'restore':'purge',[image.id]);return;}
+    if(action==='Delete'||action==='Restore'||action==='Delete permanently'){await manageSelected(action==='Delete'?'hide':action==='Restore'?'restore':'purge',[image.id]);return;}
 
     if(action==='Open'){bridge?.openFile?.(image.path);return;}
 
@@ -2381,7 +2381,7 @@ function ImageLibrary({ images = [], loading = false, onRefresh, bridge, onSelec
 
     }
 
-    if(action==='Compare Versions'){
+    if(action==='Compare versions'){
 
       const result=parse(await call(bridge,'getLibraryVersions',image.id),{});
 
@@ -4634,7 +4634,7 @@ function Composer({ autoRead = false, onAutoReadChange, bridge, chatId, busy, on
                 {id:"image",label:"Create image",description:"Make a picture on this PC",Icon:PLUS_ICONS.ImagePlus,run:()=>{setAttachMenuOpen(false);setTool("image");input.current?.focus();}},
                 {id:"web",label:"Web search",description:"Look it up and cite sources",Icon:PLUS_ICONS.Globe,run:()=>{setAttachMenuOpen(false);setTool("web");input.current?.focus();}},
                 {id:"project",label:"Work in a project",description:"Open your projects",Icon:PLUS_ICONS.FolderOpen,run:()=>{setAttachMenuOpen(false);window.dispatchEvent(new CustomEvent("studio:navigate",{detail:"projects"}));}},
-                {id:"studio",label:"Image Studio",description:"Sizes, detail and seeds",Icon:PLUS_ICONS.WandSparkles,run:()=>{setAttachMenuOpen(false);window.dispatchEvent(new CustomEvent("studio:navigate",{detail:"studio"}));}},
+                {id:"studio",label:"Image studio",description:"Sizes, detail and seeds",Icon:PLUS_ICONS.WandSparkles,run:()=>{setAttachMenuOpen(false);window.dispatchEvent(new CustomEvent("studio:navigate",{detail:"studio"}));}},
                 {id:"knowledge",label:"Ask your files",description:"Search indexed documents",Icon:PLUS_ICONS.BookOpen,run:()=>{setAttachMenuOpen(false);window.dispatchEvent(new CustomEvent("studio:navigate",{detail:"knowledge"}));}},
                 ...(onAutoReadChange?[{id:"read",label:"Read answers aloud",description:"Spoken offline when an answer finishes",Icon:PLUS_ICONS.Volume2,checked:autoRead,run:()=>{setAttachMenuOpen(false);onAutoReadChange(!autoRead);}}]:[])
               ]}/>
@@ -4657,7 +4657,7 @@ function Composer({ autoRead = false, onAutoReadChange, bridge, chatId, busy, on
           {!voiceMode && <IconButton title={voiceState === "transcribing" ? "Transcribing locally…" : voiceState === "loading" ? "Loading Whisper…" : voiceActive ? "Stop and transcribe" : "Dictate locally with Whisper"} className={voiceState === "listening" ? "voice-active" : "voice-button"} disabled={voiceMode || (busy && !voiceActive) || voiceState === "transcribing"} onClick={() => { clearVoiceError?.(); onVoiceToggle?.(); }}>{voiceState === "listening" ? <MicOff size={18} /> : <Mic size={18} />}</IconButton>}
 
 
-          {!voiceMode && <button type="button" className="voice-entry" onClick={onLiveVoiceToggle} disabled={busy || voiceActive} title="Start continuous Live Voice" aria-label="Start Live Voice"><AudioLines size={19} strokeWidth={2.5}/><span className="sr-only">Voice</span></button>}
+          {!voiceMode && <button type="button" className="voice-entry" onClick={onLiveVoiceToggle} disabled={busy || voiceActive} title="Start continuous Live Voice" aria-label="Start live voice"><AudioLines size={19} strokeWidth={2.5}/><span className="sr-only">Voice</span></button>}
 
         <button className={"send-button " + (busy ? "stop-button" : "")} onClick={send} aria-label={busy ? "Stop generation" : "Send message"} disabled={!busy && !text.trim()} title={busy ? "Stop current task" : "Send"}>
 
@@ -5074,6 +5074,7 @@ const SettingsDialog = memo(function SettingsDialog({ bridge, open, setOpen, the
   const [loadingSettings, setLoadingSettings] = useState(false);
 
   const [settingsAvailable, setSettingsAvailable] = useState(false);
+  const [slowLoad, setSlowLoad] = useState(false);
 
   const [savingSettings, setSavingSettings] = useState(false);
 
@@ -5107,9 +5108,11 @@ const SettingsDialog = memo(function SettingsDialog({ bridge, open, setOpen, the
 
     setActiveSection(SETTINGS_MERGED[initialSection] || (SETTINGS_SECTIONS.some(([id]) => id === initialSection) ? initialSection : "Chat"));
 
-    setLoadingSettings(true); setSettingsAvailable(false); setSettingsError(""); setSettingsNotice(""); setSaved(false);
+    // E6: values read on idle (below) stay on screen while they refresh, so opening does not reflow mid-animation.
+    setLoadingSettings(true); if (!settingsSavedSnapshot.current) setSettingsAvailable(false); setSettingsError(""); setSettingsNotice(""); setSaved(false);
+    const slow = setTimeout(() => { if (active) setSlowLoad(true); }, 400);
 
-    readLocalSettings(bridge).then(value => { if (active) { setSettings(value);settingsSavedSnapshot.current=JSON.stringify(value); setSettingsAvailable(true); } }).catch(error => { if (active) setSettingsError(error.message); }).finally(() => { if (active) setLoadingSettings(false); });
+    readLocalSettings(bridge).then(value => { if (active) { setSettings(value);settingsSavedSnapshot.current=JSON.stringify(value); setSettingsAvailable(true); } }).catch(error => { if (active) setSettingsError(error.message); }).finally(() => { clearTimeout(slow); if (active) { setLoadingSettings(false); setSlowLoad(false); } });
 
     call(bridge, "getModelStatus").then((v) => setModelHealth(parse(v, {}) || {}));
 
@@ -5117,9 +5120,16 @@ const SettingsDialog = memo(function SettingsDialog({ bridge, open, setOpen, the
 
     navigator.mediaDevices?.enumerateDevices?.().then((devices) => setVoiceDevices(devices.filter((d) => d.kind === "audioinput").map((d, index) => ({ id: d.deviceId, name: d.label || `Microphone ${index + 1}` })))).catch(() => setVoiceDevices([]));
 
-    return () => { active = false; };
+    return () => { active = false; clearTimeout(slow); };
 
   }, [open, bridge, initialSection, settingsReload]);
+
+  // E6 pre-mount: read settings once on idle so the first open paints real values inside its 180 ms entrance.
+  useEffect(() => {
+    let active = true;
+    const t = setTimeout(() => { if (settingsSavedSnapshot.current) return; readLocalSettings(bridge).then(value => { if (active && !settingsSavedSnapshot.current) { setSettings(value); settingsSavedSnapshot.current = JSON.stringify(value); setSettingsAvailable(true); } }).catch(() => {}); }, 1200);
+    return () => { active = false; clearTimeout(t); };
+  }, [bridge]);
 
   useEffect(()=>{
 
@@ -5347,7 +5357,7 @@ const SettingsDialog = memo(function SettingsDialog({ bridge, open, setOpen, the
 
       <Dialog.Popup className="settings-dialog">
 
-        <div className="dialog-top"><div><div className="settings-eyebrow">YOUR WORKSPACE</div><Dialog.Title className="dialog-title">Settings</Dialog.Title><Dialog.Description className="dialog-description">Local preferences. Thoughtfully in your control.</Dialog.Description></div><button type="button" disabled={savingSettings} className="icon-button" aria-label="Close settings" title="Close settings" onClick={() => requestSettingsClose(false)}><X size={18} /></button></div>
+        <div className="dialog-top"><div><div className="settings-eyebrow">Your workspace</div><Dialog.Title className="dialog-title">Settings</Dialog.Title><Dialog.Description className="dialog-description">Local preferences. Thoughtfully in your control.</Dialog.Description></div><button type="button" disabled={savingSettings} className="icon-button" aria-label="Close settings" title="Close settings" onClick={() => requestSettingsClose(false)}><X size={18} /></button></div>
 
         <div className="settings-layout">
 
@@ -5362,11 +5372,11 @@ const SettingsDialog = memo(function SettingsDialog({ bridge, open, setOpen, the
 
             <div className="settings-page-heading"><h2>{sectionInfo[1]}</h2><p>{sectionInfo[3]}</p></div>
 
-            {loadingSettings && <p className="settings-feedback" role="status"><LoaderCircle size={15} /> Reading local settings…</p>}
+            {loadingSettings && slowLoad && <p className="settings-feedback" role="status"><LoaderCircle size={15} /> Reading local settings…</p>}
 
             {settingsError && <div className="settings-feedback is-error" role="alert"><AlertCircle size={16} /><span>{settingsError}</span><button type="button" className="secondary-button" onClick={() => setSettingsReload(value => value + 1)}>Reload</button></div>}
 
-            <fieldset className="settings-fields" disabled={loadingSettings || !settingsAvailable}>
+            <fieldset className="settings-fields" disabled={(loadingSettings && !settingsSavedSnapshot.current) || !settingsAvailable}>
 
             {activeSection === "Chat" && <section className="settings-section"><div className="section-kicker"><Activity size={15} /> Local chat</div>
 
@@ -7274,6 +7284,7 @@ function App() {
     return messages.map((m, i) => i === at ? { ...m, branch: branchHint.branch } : m);
   }, [messages, branchHint]);
   const uploadPhotoToChat = async (stylePrompt) => { const files = parse(await call(bridge, "pickAttachment", "image"), []); if (!Array.isArray(files) || !files.length) return; await newChat(); setAttachment(files.slice(0, 1)); setComposerPrefill(stylePrompt ? "Restyle this photo as " + stylePrompt : "Edit this photo: "); };
+  useEffect(() => { const t = setTimeout(() => warmTemplateThumbs(), 2000); return () => clearTimeout(t); }, []);
   const sideItems = useMemo(() => sidePanelItems(shownMessages), [shownMessages]);
   const composerProps = { autoRead, onAutoReadChange: setAutoRead, bridge, chatId, busy, onSend: send, attachment, setAttachment, voiceState, voicePartial, voiceEvent, voiceError, voiceMode, liveVoiceState, liveSession, onLiveControl:liveControl, onLiveVoiceToggle:toggleLiveVoiceMode, clearVoiceError: () => setVoiceError(""), onVoiceInserted: () => setVoiceEvent(null), onVoiceToggle: toggleVoiceCapture, dragActive, reasoningModel: supportsThinking(modelHealth?.modelName || modelHealth?.modelPath || ""), onEditLast: () => { if (busy || voiceMode) return false; const index = lastEditableUserIndex(shownMessages); if (index < 0) return false; setEditRequest(r => ({ id: shownMessages[index].id, nonce: r.nonce + 1 })); return true; }, initialText: composerPrefill, autoSendPrefill: composerAutoSend, onPrefillConsumed: () => { setComposerPrefill(""); setComposerAutoSend(false); }, showImageStrip: !messages.length, imageLevel: imageDetail?.level || "standard", agentMode, agentInfo, onAgentModeChange: null, toolbarExtras: null };
 
@@ -7440,7 +7451,7 @@ function App() {
       {label:"New conversation",hint:"Ctrl N",run:newChat},
       {label:"Search conversations",run:()=>{setSidebarOpen(true);requestAnimationFrame(()=>document.querySelector(".history-search")?.focus())}},
       {label:"Projects",run:()=>setActiveView("projects")}, {label:"Knowledge & research",run:()=>setActiveView("knowledge")}, {label:"Documents",run:()=>setActiveView("documents")},
-      {label:"Library",run:()=>{setActiveView("library");loadLibrary(false)}}, {label:"Images",run:()=>setActiveView("images")}, {label:"Image Studio",run:()=>setActiveView("studio")},
+      {label:"Library",run:()=>{setActiveView("library");loadLibrary(false)}}, {label:"Images",run:()=>setActiveView("images")}, {label:"Image studio",run:()=>setActiveView("studio")},
       {label:"Models",keywords:"models GGUF import local",run:()=>setActiveView("models")},
       {label:"Appearance",keywords:"density font text size width accent theme",run:()=>openSettings("Appearance")},
       {label:"Settings",hint:"Ctrl ,",run:()=>openSettings("Chat")},

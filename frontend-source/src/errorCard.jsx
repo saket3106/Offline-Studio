@@ -44,6 +44,18 @@ export function describeError(text = "", kind = null) {
   return { title: TITLES[k] || TITLES.chat, explanation, diagnostic, detail: known && body !== explanation ? body : "" };
 }
 
+/** E7: a toast or inline message never shows tracebacks, exception class names, file paths or error codes. */
+const TECHNICAL = /Traceback|\b[A-Z]\w*(?:Error|Exception)\b\s*:|\[Errno|\berrno\b|HRESULT|0x[0-9a-f]{6,}|\bstack trace\b|\bat line \d|\b[A-Za-z]:\\\S+|\/[\w.-]+\/[\w./-]+\.\w{2,4}|\{"[^"]*":|\bundefined\b|\bnull\b|\bNaN\b/;
+export function plainError(text = "", fallback = "Something went wrong. Please try again.") {
+  const raw = String(text || "").trim();
+  if (!raw) return fallback;
+  const body = raw.replace(PREFIX, "").replace(DIAGNOSTIC, "").trim();
+  const known = HUMAN.find(([re]) => re.test(body));
+  if (known) return known[1];
+  if (TECHNICAL.test(body) || body.length > 160) return fallback;
+  return raw;
+}
+
 export function ErrorCard({ text = "", kind = null, title = null, onRetry = null, retryLabel = "Try again", extra = null, compact = false, className = "" }) {
   const info = describeError(text, kind);
   const [open, setOpen] = useState(false);

@@ -189,6 +189,17 @@ const aspectRatioCss = ratio => ratio.replace(":", " / ");
 
 /** Locally rendered template previews, loaded once on demand; until then (or if missing) the card keeps its gradient. */
 let thumbCache = null;
+const decodedThumbs = new Set();
+/** E6: warm the template previews on idle so the Images page paints them with its route fade, not after it. */
+export function warmTemplateThumbs(limit = 24) {
+  return import("./imageThumbs.js").then(m => {
+    thumbCache = thumbCache || m.default || {};
+    Object.values(thumbCache).slice(0, limit).forEach(t => {
+      const img = new Image(); img.decoding = "async"; img.src = t.src;
+      (img.decode ? img.decode() : Promise.resolve()).then(() => decodedThumbs.add(t.src)).catch(() => {});
+    });
+  }).catch(() => {});
+}
 export function useTemplateThumbs() {
   const [thumbs, setThumbs] = useState(thumbCache || {});
   useEffect(() => {
@@ -202,7 +213,7 @@ export function useTemplateThumbs() {
 
 export function TemplateCard({ template, selected, onPick, compact = false, thumb = "" }) {
   const Icon = CATEGORY_ICON[template.category] || Sparkles;
-  const [loaded, setLoaded] = useState(false);
+  const [loaded, setLoaded] = useState(() => !!thumb && decodedThumbs.has(typeof thumb === "string" ? thumb : thumb.src));
   return <button type="button" className={"image-card" + (selected ? " is-selected" : "") + (compact ? " is-compact" : "")}
     style={{ ...coverStyle(template), aspectRatio: compact ? undefined : aspectRatioCss(template.aspect) }}
     aria-pressed={!!selected} title={template.title + " · " + (IMAGE_CATEGORIES[template.category] || "")} onClick={() => onPick(template)}>

@@ -116,7 +116,7 @@ export function MCPServersManagerPanel({ bridge, onClose }) {
 
                 {isExpanded && (
                   <div className="mcp-tools-list">
-                    <h4>Available Tools</h4>
+                    <h4>Available tools</h4>
                     <div className="mcp-tools-table">
                       {tools.map(tool => (
                         <div key={tool.name} className={"mcp-tool-row " + (tool.enabled ? "enabled" : "disabled")}>
@@ -322,7 +322,7 @@ export function AgentWorkspacePanel({ bridge, chatId, info, onInfo, request, err
             else if (result?.ok && result.workspace) { onInfo({ ...info, workspace: result.workspace }); setFeedback(""); }
             else if (!result?.cancelled) setFeedback(result?.error || "Workspace selection is unavailable.");
           }}><FolderOpen size={14}/>{info?.workspace ? "Change workspace" : "Choose workspace"}</button>
-          <button type="button" className="agent-disable" onClick={onDisable} disabled={!!info?.active} title="Disable Agent Mode" aria-label="Disable Agent Mode"><X size={16}/></button>
+          <button type="button" className="agent-disable" onClick={onDisable} disabled={!!info?.active} title="Turn off agent mode" aria-label="Turn off agent mode"><X size={16}/></button>
         </div>
       </div>
       <div className="agent-scope"><span className="agent-workspace-path" title={info?.workspace || "Only attached files are accessible"}>{info?.workspace || "Attachments only · no folder chosen"}</span><span>{info?.toolCounts ? `${info.toolCounts.enabled}/${info.toolCounts.registered} tools enabled` : "Local MCP tools"}</span></div>

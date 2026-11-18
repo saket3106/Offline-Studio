@@ -79,9 +79,9 @@ try:
         for zoom in [1.25,1.5,2]:
             view.setZoomFactor(zoom);wait(200);check('toolbar_zoom_'+str(zoom),layout())
         view.setZoomFactor(1);view.resize(1366,768);wait()
-        js("document.querySelector('.image-action-btn[title=\"Copy Image to Clipboard\"]').click()")
+        js("document.querySelector('.image-action-btn[title=\"Copy image to clipboard\"]').click()")
         check('copy_image_real_handler_contract',until("document.querySelector('.image-actions-group').textContent.includes('Copied')") and ['copyImage',str(bridge.fixture)] in bridge.actions)
-        bridge.copy_ok=False;js("document.querySelector('.image-action-btn[title=\"Copy Image to Clipboard\"]').click()")
+        bridge.copy_ok=False;js("document.querySelector('.image-action-btn[title=\"Copy image to clipboard\"]').click()")
         check('copy_failure_visible_not_success',until("document.querySelector('.image-result-error')?.textContent.includes('denied')") and not js("document.querySelector('.image-actions-group').textContent.includes('Copied')"))
         js("document.querySelector('[title=\"Save As…\"]').click();document.querySelector('[title=\"Show in Folder\"]').click();document.querySelector('[title=\"Regenerate image\"]').click()")
         check('save_folder_regenerate_handlers',[['saveImage',str(bridge.fixture)],['revealFile',str(bridge.fixture)],['retryLastMessage']]==bridge.actions[-3:])

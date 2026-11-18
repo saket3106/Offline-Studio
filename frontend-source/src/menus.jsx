@@ -11,14 +11,14 @@ import { Check, ChevronRight, X } from "lucide-react";
 export function menuModel({ theme = "dark" } = {}) {
   return [
     ["File", [
-      ["New Chat", "newChat", "Ctrl+N"],
-      ["New Temporary Chat", "newTemporary", "Ctrl+Shift+N"],
-      ["New Project…", "newProject", "Ctrl+Shift+P"],
-      ["New Image", "newImage", "Ctrl+Shift+I"],
+      ["New chat", "newChat", "Ctrl+N"],
+      ["New temporary chat", "newTemporary", "Ctrl+Shift+N"],
+      ["New project…", "newProject", "Ctrl+Shift+P"],
+      ["New image", "newImage", "Ctrl+Shift+I"],
       "-",
-      ["Open Folder…", "openFolder"],
+      ["Open folder…", "openFolder"],
       ["Import…", "importData"],
-      ["Export Conversation", "exportConversation", "Ctrl+E"],
+      ["Export conversation", "exportConversation", "Ctrl+E"],
       "-",
       ["Close", "closeChat", "Ctrl+W"],
       ["Quit", "quit", "Ctrl+Q"],
@@ -31,26 +31,26 @@ export function menuModel({ theme = "dark" } = {}) {
       ["Copy", "copy", "Ctrl+C"],
       ["Paste", "paste", "Ctrl+V"],
       ["Delete", "delete", "Del"],
-      ["Select All", "selectAll", "Ctrl+A"],
+      ["Select all", "selectAll", "Ctrl+A"],
       "-",
       ["Find…", "find", "Ctrl+F"],
       ["Settings…", "settings", "Ctrl+,"],
     ]],
     ["View", [
-      ["Toggle Sidebar", "toggleSidebar", "Ctrl+B"],
-      ["Toggle Side Panel", "toggleSidePanel", "Ctrl+Shift+B"],
-      ["Toggle Status Bar", "toggleStatusBar"],
-      ["Command Palette", "commandPalette", "Ctrl+K"],
+      ["Toggle sidebar", "toggleSidebar", "Ctrl+B"],
+      ["Toggle side panel", "toggleSidePanel", "Ctrl+Shift+B"],
+      ["Toggle status bar", "toggleStatusBar"],
+      ["Command palette", "commandPalette", "Ctrl+K"],
       "-",
       ["Back", "back", "Alt+←"],
       ["Forward", "forward", "Alt+→"],
-      ["Previous Chat", "previousChat", "Ctrl+Shift+["],
-      ["Next Chat", "nextChat", "Ctrl+Shift+]"],
+      ["Previous chat", "previousChat", "Ctrl+Shift+["],
+      ["Next chat", "nextChat", "Ctrl+Shift+]"],
       "-",
-      ["Zoom In", "zoomIn", "Ctrl+="],
-      ["Zoom Out", "zoomOut", "Ctrl+-"],
-      ["Actual Size", "zoomReset", "Ctrl+0"],
-      ["Toggle Full Screen", "fullScreen", "F11"],
+      ["Zoom in", "zoomIn", "Ctrl+="],
+      ["Zoom out", "zoomOut", "Ctrl+-"],
+      ["Actual size", "zoomReset", "Ctrl+0"],
+      ["Toggle full screen", "fullScreen", "F11"],
       "-",
       ["Theme", [
         ["Black", "themeDark", "", theme === "dark"],
@@ -61,13 +61,13 @@ export function menuModel({ theme = "dark" } = {}) {
     ]],
     ["Help", [
       ["Documentation", "helpDocs"],
-      ["Keyboard Shortcuts", "shortcuts", "Ctrl+/"],
-      ["What’s New", "helpNew"],
+      ["Keyboard shortcuts", "shortcuts", "Ctrl+/"],
+      ["What’s new", "helpNew"],
       ["Troubleshooting", "helpTroubleshoot"],
-      ["System Status", "systemStatus"],
+      ["System status", "systemStatus"],
       "-",
-      ["Send Feedback", "helpFeedback"],
-      ["Check for Updates", "helpUpdates"],
+      ["Send feedback", "helpFeedback"],
+      ["Check for updates", "helpUpdates"],
       ["About Offline Studio", "about"],
     ]],
   ];
@@ -137,11 +137,11 @@ export const HELP_TOPICS = {
   docs: ["Documentation", [
     ["Chats", "Every conversation stays in a local database on this computer. Edit any message you sent to try a different version; ‹ › switches between versions."],
     ["Attachments", "Drop files anywhere on the window, pick them with +, or paste a picture. Pastes over 2,000 characters become a Pasted text attachment."],
-    ["Projects", "Group chats, documents and instructions in a project from the sidebar or File › New Project…."],
+    ["Projects", "Group chats, documents and instructions in a project from the sidebar or File › New project…."],
     ["Side panel", "Ctrl+Shift+B shows this chat’s code, sources and files beside the conversation."],
     ["Privacy", "Answers come from models on this computer. The web is used only when a question needs current facts and Internet access allows it, and every source is listed."],
   ]],
-  new: ["What’s New", [
+  new: ["What’s new", [
     ["Message versions", "Edit and resend any message, or regenerate, and keep every version."],
     ["Regenerate menu", "Try again, use a different local model, or ask for a shorter or longer answer."],
     ["Code, tables and math", "Code blocks with line numbers and Download, table copy as Markdown or CSV, and offline math typesetting."],
@@ -149,15 +149,15 @@ export const HELP_TOPICS = {
     ["Menus", "File, Edit, View and Help menus — press Alt."],
   ]],
   troubleshoot: ["Troubleshooting", [
-    ["An answer is slow or stops", "Open Help › System Status to see the loaded model and free memory. Smaller models answer faster on this computer."],
+    ["An answer is slow or stops", "Open Help › System status to see the loaded model and free memory. Smaller models answer faster on this computer."],
     ["A model will not load", "Settings › Models shows each model file and why it cannot be selected."],
     ["Web answers are missing", "Check Internet access in the + menu. With Never, the app does not connect to the internet at all."],
-    ["Something looks wrong", "Actual Size (Ctrl+0) resets zoom; Ctrl+Shift+T switches between Black and Paper."],
+    ["Something looks wrong", "Actual size (Ctrl+0) resets zoom; Ctrl+Shift+T switches between Black and Paper."],
   ]],
-  feedback: ["Send Feedback", [
+  feedback: ["Send feedback", [
     ["Stays on this computer", "Offline Studio has no account and sends nothing. Use 👍 / 👎 under an answer: ratings are saved locally and kept across restarts."],
   ]],
-  updates: ["Check for Updates", [
+  updates: ["Check for updates", [
     ["No online updates", "Offline Studio never checks the internet for updates. New builds are installed in place from a local release, and your chats and settings are kept."],
   ]],
 };
@@ -170,7 +170,7 @@ export function HelpDialog({ topic, onClose, onAction }) {
       <Dialog.Popup className="command-dialog help-dialog">
         <header><Dialog.Title>{entry?.[0]}</Dialog.Title><Dialog.Close className="icon-button" aria-label="Close"><X size={18} /></Dialog.Close></header>
         <dl className="help-list">{entry?.[1].map(([term, text]) => <div key={term}><dt>{term}</dt><dd>{text}</dd></div>)}</dl>
-        {topic === "troubleshoot" && <div className="help-actions"><button type="button" className="secondary-button" onClick={() => { onClose(); onAction?.("systemStatus"); }}>Open System Status</button></div>}
+        {topic === "troubleshoot" && <div className="help-actions"><button type="button" className="secondary-button" onClick={() => { onClose(); onAction?.("systemStatus"); }}>Open system status</button></div>}
       </Dialog.Popup>
     </Dialog.Portal>
   </Dialog.Root>;

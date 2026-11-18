@@ -106,7 +106,7 @@ export function AssistantWorkspace({ runs, onCommand, onQuick, onDecide, onCance
         <input ref={input} value={text} onChange={(e) => setText(e.target.value)} aria-label="Tell the assistant what to do"
           placeholder="Tell me what to do — “open Spotify and set volume to 30”"/>
         <button type="button" className={`assistant-mic${voiceActive ? " is-on" : ""}`} aria-pressed={voiceActive} onClick={onToggleVoice}
-          title={voiceActive ? "Stop Live Voice" : "Talk to the assistant (Live Voice)"}>{voiceActive ? <Square size={14} strokeWidth={2}/> : <Mic size={17} strokeWidth={1.75}/>}</button>
+          title={voiceActive ? "Stop live voice" : "Talk to the assistant (live voice)"}>{voiceActive ? <Square size={14} strokeWidth={2}/> : <Mic size={17} strokeWidth={1.75}/>}</button>
         <button type="submit" className="assistant-primary" disabled={!text.trim()}>Run</button>
       </form>
       <div className="assistant-quick" role="group" aria-label="Quick controls">

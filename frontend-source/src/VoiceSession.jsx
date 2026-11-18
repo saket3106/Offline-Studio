@@ -31,17 +31,17 @@ export function VoiceBar({session={state:'idle'},transcript='',onControl}) {
   const key=event=>{if(event.key==='Escape'&&!event.defaultPrevented){event.preventDefault();onControl?.('exit');}};
   window.addEventListener('keydown',key);return()=>window.removeEventListener('keydown',key);
  },[onControl]);
- return <section className="voice-bar" aria-label="Live Voice" data-state={state}>
+ return <section className="voice-bar" aria-label="Live voice" data-state={state}>
   <VoiceInputMeter active={!!session.captureReady && ['listening','speech_detected'].includes(state)}/>
   <div className="voice-bar-text">
    <span className="voice-bar-state" role="status" aria-live="polite">{view.title}</span>
    {transcript ? <span className="voice-bar-transcript" aria-live="polite">{transcript}</span> : <span className="voice-bar-detail">{view.detail}</span>}
   </div>
   <div className="voice-bar-actions">
-   {state==='error' && <button type="button" className="icon-button" onClick={()=>onControl?.('retry')} aria-label="Retry Live Voice" title="Retry"><RotateCcw size={16}/></button>}
+   {state==='error' && <button type="button" className="icon-button" onClick={()=>onControl?.('retry')} aria-label="Retry live voice" title="Retry"><RotateCcw size={16}/></button>}
    <button type="button" className="icon-button" onClick={()=>onControl?.(session.muted?'unmute':'mute')} aria-pressed={!!session.muted} aria-label={session.muted?'Unmute microphone':'Mute microphone'} title={session.muted?'Unmute':'Mute'}>{session.muted?<MicOff size={16}/>:<Mic size={16}/>}</button>
    <button type="button" className="icon-button" onClick={()=>onControl?.('interrupt')} disabled={!busyAnswer} aria-label="Stop speaking" title="Stop speaking"><Square size={14}/></button>
-   <button type="button" className="icon-button voice-bar-end" onClick={()=>onControl?.('exit')} aria-label="End Live Voice" title="End voice (Esc)"><X size={16}/></button>
+   <button type="button" className="icon-button voice-bar-end" onClick={()=>onControl?.('exit')} aria-label="End live voice" title="End voice (Esc)"><X size={16}/></button>
   </div>
  </section>;
 }

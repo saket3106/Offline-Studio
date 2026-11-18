@@ -8,10 +8,10 @@ test("window menus carry every item the brief lists, in order", () => {
   const model = menuModel({ theme: "dark" });
   assert.deepEqual(model.map(([name]) => name), ["File", "Edit", "View", "Help"]);
   const labels = Object.fromEntries(model.map(([name, items]) => [name, flat(items).map(i => i[0])]));
-  assert.deepEqual(labels.File, ["New Chat", "New Temporary Chat", "New Project…", "New Image", "Open Folder…", "Import…", "Export Conversation", "Close", "Quit"]);
-  assert.deepEqual(labels.Edit, ["Undo", "Redo", "Cut", "Copy", "Paste", "Delete", "Select All", "Find…", "Settings…"]);
-  for (const item of ["Toggle Sidebar", "Toggle Side Panel", "Toggle Status Bar", "Command Palette", "Back", "Forward", "Previous Chat", "Next Chat", "Zoom In", "Zoom Out", "Actual Size", "Toggle Full Screen", "Theme"]) assert.ok(labels.View.includes(item), item);
-  assert.deepEqual(labels.Help, ["Documentation", "Keyboard Shortcuts", "What’s New", "Troubleshooting", "System Status", "Send Feedback", "Check for Updates", "About Offline Studio"]);
+  assert.deepEqual(labels.File, ["New chat", "New temporary chat", "New project…", "New image", "Open folder…", "Import…", "Export conversation", "Close", "Quit"]);
+  assert.deepEqual(labels.Edit, ["Undo", "Redo", "Cut", "Copy", "Paste", "Delete", "Select all", "Find…", "Settings…"]);
+  for (const item of ["Toggle sidebar", "Toggle side panel", "Toggle status bar", "Command palette", "Back", "Forward", "Previous chat", "Next chat", "Zoom in", "Zoom out", "Actual size", "Toggle full screen", "Theme"]) assert.ok(labels.View.includes(item), item);
+  assert.deepEqual(labels.Help, ["Documentation", "Keyboard shortcuts", "What’s new", "Troubleshooting", "System status", "Send feedback", "Check for updates", "About Offline Studio"]);
 });
 
 test("theme submenu marks the current theme and offers Ctrl+Shift+T", () => {

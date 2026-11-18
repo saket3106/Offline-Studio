@@ -337,7 +337,7 @@ export function AboutDialog({ open, onClose }) {
         <Dialog.Popup className="command-dialog about-dialog">
           <header>
             <Dialog.Title>Offline Studio</Dialog.Title>
-            <Dialog.Close className="icon-button" aria-label="Close About">
+            <Dialog.Close className="icon-button" aria-label="Close about">
               <X size={18} />
             </Dialog.Close>
           </header>

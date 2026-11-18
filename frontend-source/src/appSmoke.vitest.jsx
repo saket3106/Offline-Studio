@@ -61,7 +61,7 @@ describe('app shell controls (main.jsx on the mock adapter)',()=>{
   await act(async()=>{fireEvent.click(actions)});await flush();
   const menu=document.querySelector('[aria-label="Image actions"]');
   expect(document.querySelector('[aria-label="Image gallery"]'),'Image gallery').toBeTruthy();
-  await click('Compare Versions',menu);await flush(80);
+  await click('Compare versions',menu);await flush(80);
   const compare=document.querySelector('.library-compare-dialog');expect(compare,'Compare image versions').toBeTruthy();
   // The two "${side} version" selects pick which versions are shown side by side.
   const sides=[...compare.querySelectorAll('[role="combobox"]')];expect(sides.length,'two version pickers').toBe(2);
@@ -72,7 +72,7 @@ describe('app shell controls (main.jsx on the mock adapter)',()=>{
   for(let i=0;i<3&&document.querySelector('.library-compare-dialog');i++){await act(async()=>{fireEvent.keyDown(document.activeElement||compare,{key:'Escape'})});await flush(200);}
   expect(document.querySelector('.library-compare-dialog'),'compare dialog closes on Escape').toBeNull();
   const again=document.querySelector('.library-menu-trigger[aria-label^="Actions for "]');await act(async()=>{fireEvent.click(again)});await flush();
-  await click('Show Details',document.querySelector('[aria-label="Image actions"]'));await flush(80);
+  await click('Show details',document.querySelector('[aria-label="Image actions"]'));await flush(80);
   const viewer=document.querySelector('[aria-label="Image details"]');expect(viewer,'Image details viewer').toBeTruthy();
   await click('Close (Esc)',viewer);await flush(200);
   expect(document.querySelector('[role="dialog"],[role="menu"]'),'every dialog and menu closed').toBeNull();

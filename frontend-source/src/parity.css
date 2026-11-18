@@ -543,7 +543,7 @@ button:not(:disabled):active { transform: scale(.98); transition: transform var(
 :root[data-theme="light"] .image-editor-mask { filter: invert(1); opacity: .25; }
 
 /* POLISH 1.5: theme cross-fade, 200 ms. */
-html.theme-view-fade::view-transition-old(root), html.theme-view-fade::view-transition-new(root) { animation-duration: 200ms; animation-timing-function: var(--ease-out, ease-out); }
+html.theme-view-fade::view-transition-group(root), html.theme-view-fade::view-transition-old(root), html.theme-view-fade::view-transition-new(root) { animation-duration: 200ms; animation-timing-function: linear; }
 html.theme-fading, html.theme-fading body, html.theme-fading body * { transition: background-color 200ms var(--ease-out, ease-out), border-color 200ms var(--ease-out, ease-out), color 200ms var(--ease-out, ease-out) !important; }
 @media (prefers-reduced-motion: reduce) { html.theme-fading, html.theme-fading body, html.theme-fading body * { transition: none !important; } }
 

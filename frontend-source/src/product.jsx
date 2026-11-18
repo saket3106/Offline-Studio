@@ -5,6 +5,7 @@ import {DETAIL_LEVELS} from "./Intelligence.jsx";
 import React, { useState, useEffect, useLayoutEffect, useRef, useMemo } from 'react';
 import { Dialog } from '@base-ui/react/dialog';
 import { boundedNumber, measuredGiB, recentStudioImages } from './presentation.js';
+import { plainError } from './errorCard.jsx';
 import { AgentExecutionTraceView } from './agent.jsx';
 import { permissionFooter } from "./agentLogic.js";
 import { Menu } from '@base-ui/react/menu';
@@ -385,7 +386,7 @@ export function ContextInspector({ open, onClose, agentMode, agentPanel, autonom
         <div hidden={tab !== 'agent'}>{agentMode && agentPanel}{agentMode&&traceMessage&&<AgentExecutionTraceView traces={traceMessage.metrics.agent_traces}/>}</div>
         {tab === 'sources' && <><div className="context-section-title"><FileText size={16}/><h3>{attachments.length?'Draft attachments':'Conversation attachments'}</h3><span>{currentFiles.length}</span></div>{!currentFiles.length && <div className="context-empty"><FileText size={28}/><p>Evidence starts here.</p><small>Add a file in the composer.</small></div>}{currentFiles.map((f, i) => (<article className="context-file" key={f.id || f.path || i}><FileText size={18}/><div><strong>{f.name || 'Attachment'}</strong><small>{f.kind || 'Local file'}</small></div></article>))}<h3>Conversation evidence</h3>{sources.length ? sources.map((s, i) => (<button className="context-source" key={i} onClick={() => bridge?.navigateMemorySource?.(s.chatId, s.messageId)}><strong>{s.title}</strong><small>{s.date} · {s.evidenceKind}</small></button>)) : <p className="workspace-note">No conversation evidence attached.</p>}</>}
         {tab === 'model' && <><div className="context-section-title"><Cpu size={16}/><h3>Local inference</h3></div><article className="context-model"><Cpu size={24}/><strong>{modelHealth.modelName || 'See model selector'}</strong><span className="status-pill">{(modelHealth.runtimeLoaded ?? modelHealth.loaded) ? 'Loaded' : 'Not loaded'}</span></article><dl className="context-properties"><dt>Selection</dt><dd>{modelHealth.modelSelectionState || 'See Model Manager'}</dd><dt>Backend</dt><dd>{modelHealth.backend || 'Configured local runtime'}</dd></dl><button className="primary-button" onClick={onModels}>Manage models <ChevronRight size={14}/></button>{activeView === 'studio' && <button className="secondary-button" onClick={onImages}><SlidersHorizontal size={14}/> Image configuration</button>}</>}
-        {tab === 'voice' && <div className="context-voice"><div className={'context-orb ' + (liveSession.active ? 'active' : '')}><Mic size={26}/></div><h3>Live Voice</h3><p role="status">{liveSession.active ? liveSession.state : 'Ready when you are.'}</p>{liveSession.active ? <><button className="primary-button" onClick={() => onLiveControl(liveSession.muted ? 'unmute' : 'mute')}>{liveSession.muted ? 'Resume listening' : 'Mute microphone'}</button><button className="secondary-button" onClick={() => onLiveControl('interrupt')}>Interrupt response</button><button className="secondary-button" onClick={() => onLiveControl('exit')}>End voice session</button></> : <button className="primary-button" onClick={onVoice}>Start Live Voice</button>}</div>}
+        {tab === 'voice' && <div className="context-voice"><div className={'context-orb ' + (liveSession.active ? 'active' : '')}><Mic size={26}/></div><h3>Live voice</h3><p role="status">{liveSession.active ? liveSession.state : 'Ready when you are.'}</p>{liveSession.active ? <><button className="primary-button" onClick={() => onLiveControl(liveSession.muted ? 'unmute' : 'mute')}>{liveSession.muted ? 'Resume listening' : 'Mute microphone'}</button><button className="secondary-button" onClick={() => onLiveControl('interrupt')}>Interrupt response</button><button className="secondary-button" onClick={() => onLiveControl('exit')}>End voice session</button></> : <button className="primary-button" onClick={onVoice}>Start live voice</button>}</div>}
       </div>
       <footer className="inspector-footer"><ShieldCheck size={13}/><span>{permissionFooter(autonomy)}</span></footer>
     </aside>
@@ -424,7 +425,7 @@ export function RuntimeStatusBar({modelHealth={},busy,status,elapsedSeconds,mess
   // Show speed only if the backend supplied it, never generate a display estimate.
   const latest=[...messages].reverse().find(m=>m.role==='assistant');
   const speed=latest?.metrics?.tokens_per_second;
-  return <footer className="runtime-statusbar" aria-label="Local runtime status"><button onClick={onModels} title="Open Models"><span className="status-dot"/>{formatModelName(modelHealth.runtimeModelName||modelHealth.modelName).name}{loaded?' · loaded':''}</button><span className="status-summary" title={busy?status:'Ready'}>{busy?status:'Ready'}{busy&&Number.isFinite(elapsedSeconds)?` · ${elapsedSeconds}s`:''}</span>{Number.isFinite(speed)&&speed>0&&<span>{speed.toFixed(1)} tok/s</span>}{ram&&<button onClick={onResources} title="Available system RAM; latest backend reading">RAM {ram} free</button>}{gpu&&<button className="gpu-status" onClick={onResources} title="Available GPU memory; latest backend reading">VRAM {gpu} free</button>}<span className="status-private"><ShieldCheck size={12}/>On this computer</span></footer>;
+  return <footer className="runtime-statusbar" aria-label="Local runtime status"><button onClick={onModels} title="Open models"><span className="status-dot"/>{formatModelName(modelHealth.runtimeModelName||modelHealth.modelName).name}{loaded?' · loaded':''}</button><span className="status-summary" title={busy?status:'Ready'}>{busy?status:'Ready'}{busy&&Number.isFinite(elapsedSeconds)?` · ${elapsedSeconds}s`:''}</span>{Number.isFinite(speed)&&speed>0&&<span>{speed.toFixed(1)} tok/s</span>}{ram&&<button onClick={onResources} title="Available system RAM; latest backend reading">RAM {ram} free</button>}{gpu&&<button className="gpu-status" onClick={onResources} title="Available GPU memory; latest backend reading">VRAM {gpu} free</button>}<span className="status-private"><ShieldCheck size={12}/>On this computer</span></footer>;
 }
 
 const ASPECT_PRESETS = [
@@ -490,7 +491,7 @@ export function ImageStudio({ onPrompt, onSettings, onLibrary, images=[], busy=f
   return (
     <section className="workspace-view creation-workspace">
       <div className="studio-controls">
-        <h1>Image Studio</h1>
+        <h1>Image studio</h1>
         <form
           className="studio-brief"
           onSubmit={e => {
@@ -512,7 +513,7 @@ export function ImageStudio({ onPrompt, onSettings, onLibrary, images=[], busy=f
           />
 
           <div className="studio-aspect-section">
-            <span className="studio-aspect-label">Aspect Ratio Presets</span>
+            <span className="studio-aspect-label">Aspect ratio presets</span>
             <div className="studio-aspect-chips" role="group" aria-label="Aspect ratio selector">
               {ASPECT_PRESETS.map(preset => (
                 <button
@@ -686,7 +687,7 @@ export function BeforeAfter({ before, after, label = 'edit' }) {
 }
 // Small app-wide toast: showToast('Saved') from anywhere; one host renders it.
 // action: optional { label, run } (PARITY D3 undo); a toast with an action stays 5 s.
-export function showToast(text, action = null) { window.dispatchEvent(new CustomEvent('studio:toast', { detail: { text: String(text || ''), action } })); }
+export function showToast(text, action = null) { window.dispatchEvent(new CustomEvent('studio:toast', { detail: { text: plainError(text, 'That didn’t work. Please try again.'), action } })); }
 export function ToastHost() {
   const [toast, setToast] = useState(null);
   useEffect(() => {

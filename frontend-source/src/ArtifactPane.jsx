@@ -10,7 +10,7 @@ export function canPreview(lang, source = "") {
   return PREVIEWABLE.has(l);
 }
 
-/** Show or hide the side panel (Ctrl+Shift+B, View > Toggle Side Panel). */
+/** Show or hide the side panel (Ctrl+Shift+B, View > Toggle side panel). */
 export function toggleSidePanel() {
   window.dispatchEvent(new Event("studio:side-panel"));
 }
