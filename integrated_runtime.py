@@ -3560,7 +3560,7 @@ class _LocalLlamaServer:
 
 
 
-            raise RuntimeError(f"Local GGUF model was not found: {target}. Choose the model file in Settings.")
+            raise RuntimeError(f"The chat model {Path(str(target)).name} was not found at {target}. Fix in Settings ▸ Models.")
 
 
 
@@ -8415,7 +8415,7 @@ class EngineManager:
 
 
 
-                raise RuntimeError(f"Local GGUF model was not found: {model_path}. Choose the model file in Settings.")
+                raise RuntimeError(f"The chat model {Path(str(model_path)).name} was not found at {model_path}. Fix in Settings ▸ Models.")
 
 
 
@@ -8961,7 +8961,7 @@ class EngineManager:
 
 
 
-            message = f"Local Qwen3-VL model is missing: {model}. Select its GGUF in Settings."
+            message = f"The vision model {Path(str(model)).name} is missing. Fix in Settings ▸ Models."
 
 
 

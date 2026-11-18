@@ -11,7 +11,7 @@ import json
 import re
 import threading
 import subprocess
-from dataclasses import dataclass
+from dataclasses import dataclass, replace as dataclass_replace
 from pathlib import Path
 
 from PySide6.QtCore import Qt
@@ -534,19 +534,50 @@ def write_normalized_image(
     if fmt == "jpeg":
         result = result.convertToFormat(QImage.Format_RGB32)
     path.parent.mkdir(parents=True, exist_ok=True)
-    writer = QImageWriter(str(path), fmt.encode("ascii"))
-    writer.setQuality(max(70, min(100, int(quality))))
-    if not writer.write(result):
-        raise ImageValidationError(f"image encoder failed: {writer.errorString()}")
-    _, info = validate_image_file(path, stage="final frontend image", log_path=log_path)
-    expected_mime = "image/jpeg" if fmt == "jpeg" else "image/png"
-    if info.mime_type != expected_mime:
-        raise ImageValidationError(f"encoder wrote {info.mime_type}, expected {expected_mime}")
-    if (info.width, info.height) != (width, height):
-        raise ImageValidationError(
-            f"encoder wrote {info.width}x{info.height}, expected {width}x{height}"
-        )
-    return info
+    # Encode to a sibling temp file and move it into place only after it validates, so a full disk or a failed
+    # encode never leaves a truncated image under the real name.
+    partial = path.with_name(f".{path.stem}.{os.getpid()}.partial{path.suffix}")
+    try:
+        writer = QImageWriter(str(partial), fmt.encode("ascii"))
+        writer.setQuality(max(70, min(100, int(quality))))
+        written, error = writer.write(result), writer.errorString()
+        device = writer.device()
+        if device is not None:
+            device.close()  # Windows keeps the file locked until the writer's device is closed
+        del writer
+        if not written:
+            raise ImageValidationError(_write_failure(path, f"image encoder failed: {error}"))
+        _, info = validate_image_file(partial, stage="final frontend image", log_path=log_path)
+        expected_mime = "image/jpeg" if fmt == "jpeg" else "image/png"
+        if info.mime_type != expected_mime:
+            raise ImageValidationError(f"encoder wrote {info.mime_type}, expected {expected_mime}")
+        if (info.width, info.height) != (width, height):
+            raise ImageValidationError(
+                f"encoder wrote {info.width}x{info.height}, expected {width}x{height}"
+            )
+        os.replace(partial, path)
+    except OSError as exc:
+        raise ImageValidationError(_write_failure(path, f"image could not be written: {exc}")) from exc
+    finally:
+        try:
+            partial.unlink()
+        except OSError:
+            pass
+    return dataclass_replace(info, path=path)
+
+
+LOW_DISK_BYTES = 64 * 1024 * 1024
+
+
+def _write_failure(path: Path, detail: str) -> str:
+    """A plain message when the disk is full; the technical detail otherwise."""
+    try:
+        free = shutil.disk_usage(path.parent).free
+    except OSError:
+        free = None
+    if free is not None and free < LOW_DISK_BYTES:
+        return f"The image could not be saved: the disk is full ({free // (1024 * 1024)} MB free). Free some space and try again."
+    return detail
 
 
 def copy_validated_image(

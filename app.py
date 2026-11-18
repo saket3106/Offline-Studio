@@ -4473,7 +4473,7 @@ class WhisperTranscriptionWorker(QThread):
 
 
 
-            if not model.is_file():raise RuntimeError(f'The local Whisper model was not found: {model}')
+            if not model.is_file():raise RuntimeError(f'The speech recognition model {model.name} was not found. Fix in Settings ▸ Voice input.')
 
 
 
