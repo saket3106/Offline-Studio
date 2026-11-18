@@ -1,29 +1,32 @@
-// F2.1: every image entry point builds the same request for the same template, subject, aspect and Detail level.
+// F2.1 / B2: every image entry point sends the user's own words and the same structured brief for the same
+// template, aspect and Detail level. The backend (imaging/) composes the FLUX prompt; tests/test_image_brief.py pins it.
 import { describe, expect, it } from 'vitest';
-import { IMAGE_TEMPLATES, IMAGE_ASPECTS, imageRequestText, fillTemplate, aspectSize } from './images.jsx';
-import { studioPromptText } from './product.jsx';
+import { IMAGE_TEMPLATES, IMAGE_ASPECTS, imageBriefOptions } from './images.jsx';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 
 const LEVELS = ['standard', 'high', 'ultra'];
+const read = (f) => readFileSync(path.resolve(process.cwd(), 'src', f), 'utf8');
 
 describe('image entry points', () => {
-  it('Images page, chat composer chip and Advanced studio agree for every template and level', () => {
+  it('every template and level gives a brief that carries the template style and the level', () => {
     for (const t of IMAGE_TEMPLATES) for (const level of LEVELS) {
-      // Images ▸ Explore / Templates (images.jsx) calls imageRequestText; Advanced studio calls studioPromptText.
-      const explore = imageRequestText({ text: 'a red fox', style: t, aspect: t.aspect, level });
-      const studio = studioPromptText(aspectSize(t.aspect), fillTemplate(t, { subject: 'a red fox', text: '' }), level);
-      expect(studio).toBe(explore);
+      const brief = imageBriefOptions({ style: t, aspect: t.aspect, level });
+      expect(brief.template.id).toBe(t.id);
+      expect(brief.template.style).toBe(t.style);
+      expect(brief.template.text_layer).toBe(!!t.text_layer);
+      expect(brief.tier).toBe(level);
     }
   });
-  it('the chat composer Create-image chip passes the chosen Detail level (source contract for main.jsx)', () => {
-    // The Composer is not exported, so this pins the one call it makes: it must pass level from the chip's Detail control.
-    const src = readFileSync(path.resolve(process.cwd(), 'src/main.jsx'), 'utf8');
-    const calls = [...src.matchAll(/imageRequestText\(\{([^}]*)\}\)/g)].map((m) => m[1]);
-    expect(calls.length).toBeGreaterThan(0);
-    for (const args of calls) expect(args).toMatch(/level:\s*imageLevel/);
-    expect(src).toMatch(/function Composer\(\{[^)]*imageLevel = "standard"/);
-    expect(src).toMatch(/imageLevel:\s*imageDetail\?\.level/);
+  it('no entry point rewrites the text the user typed (source contract)', () => {
+    const main = read('main.jsx'), images = read('images.jsx'), product = read('product.jsx');
+    expect(main).toMatch(/imageBriefOptions\(\{ style: imageStyle, level: imageLevel \}\)/);
+    expect(main).toMatch(/const value = imageTurn \? text\.trim\(\)/);
+    expect(main).toMatch(/function Composer\(\{[^)]*imageLevel = "standard"/);
+    expect(main).toMatch(/imageLevel:\s*imageDetail\?\.level/);
+    expect(images).toMatch(/onGenerate\?\.\(text\.trim\(\), options\)/);
+    expect(product).toMatch(/onPrompt\(text\.trim\(\), null/);
+    for (const src of [main, images, product]) expect(src).not.toMatch(/"Create a " \+|'Create a ' \+/);
   });
   it('every aspect chip names a size the backend accepts', () => {
     for (const a of IMAGE_ASPECTS) expect(a.size).toMatch(/^\d{3,4}x\d{3,4}$/);

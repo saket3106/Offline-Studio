@@ -406,13 +406,6 @@ export function RuntimeStatusBar({modelHealth={},busy,status,elapsedSeconds,mess
   return <footer className="runtime-statusbar" aria-label="Local runtime status"><button onClick={onModels} title="Open Models"><span className="status-dot"/>{formatModelName(modelHealth.runtimeModelName||modelHealth.modelName).name}{loaded?' · loaded':''}</button><span className="status-summary" title={busy?status:'Ready'}>{busy?status:'Ready'}{busy&&Number.isFinite(elapsedSeconds)?` · ${elapsedSeconds}s`:''}</span>{Number.isFinite(speed)&&speed>0&&<span>{speed.toFixed(1)} tok/s</span>}{ram&&<button onClick={onResources} title="Available system RAM; latest backend reading">RAM {ram} free</button>}{gpu&&<button className="gpu-status" onClick={onResources} title="Available GPU memory; latest backend reading">VRAM {gpu} free</button>}<span className="status-private"><ShieldCheck size={12}/>On this computer</span></footer>;
 }
 
-/** With a Detail level above Standard the basic presets name only the shape, so the level picks the size. */
-export function studioPromptText(format, text, level) {
-  const shape = { '1024x576': 'landscape', '768x768': 'square', '576x1024': 'portrait' }[format];
-  if (level && level !== 'standard' && shape) return 'Create a ' + shape + ' image of ' + text.trim();
-  return 'Create a ' + format + ' image of ' + text.trim();
-}
-
 const ASPECT_PRESETS = [
   { label: '16:9 Landscape', value: '1024x576', ratio: '16:9' },
   { label: '1:1 Square', value: '768x768', ratio: '1:1' },
@@ -481,9 +474,10 @@ export function ImageStudio({ onPrompt, onSettings, onLibrary, images=[], busy=f
           className="studio-brief"
           onSubmit={e => {
             e.preventDefault();
-            if (!busy && text.trim()) onPrompt(studioPromptText(format, text, detail?.level), null, {
+            if (!busy && text.trim()) onPrompt(text.trim(), null, {
               seed: seedLocked && /^\d+$/.test(String(seed)) ? Number(seed) : null,
               negative: negative.trim(),
+              brief: { aspect: (ASPECT_PRESETS.find(p => p.value === format) || {}).ratio, aspect_changed: false, tier: detail?.level, tier_changed: false },
             });
           }}
         >

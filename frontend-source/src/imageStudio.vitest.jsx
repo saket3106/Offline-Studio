@@ -27,14 +27,14 @@ describe('Image Studio controls',()=>{
   fireEvent.change(seed,{target:{value:'42x'}});expect(seed.value).toBe('42');
   fireEvent.change(screen.getByLabelText('Negative prompt'),{target:{value:'text, watermark'}});
   fireEvent.click(screen.getByRole('button',{name:/Generate/}));
-  expect(onPrompt).toHaveBeenCalledWith('Create a 1024x576 image of a lighthouse at dusk',null,{seed:42,negative:'text, watermark'});
+  expect(onPrompt).toHaveBeenCalledWith('a lighthouse at dusk',null,expect.objectContaining({seed:42,negative:'text, watermark',brief:expect.objectContaining({aspect:'16:9',aspect_changed:false})}));
  });
  it('sends no seed when unlocked',()=>{
   const onPrompt=vi.fn();
   render(<ImageStudio onPrompt={onPrompt}/>);
   fireEvent.change(screen.getByLabelText('Studio image description'),{target:{value:'a cat'}});
   fireEvent.click(screen.getByRole('button',{name:/Generate/}));
-  expect(onPrompt.mock.calls[0][2]).toEqual({seed:null,negative:''});
+  expect(onPrompt.mock.calls[0][2]).toMatchObject({seed:null,negative:''});
  });
  it('offers before/after only for an image with a known source, and the slider is keyboard operable',()=>{
   const images=[{id:'b',path:'C:/i/b.png',parentId:'a',operation:'enhance_image',displayName:'B'},{id:'a',path:'C:/i/a.png',displayName:'A'}];

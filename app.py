@@ -10738,7 +10738,62 @@ def studio_overrides(options):
         if 0<=value<=2**31-1:out['flux_seed']=value
     negative=' '.join(str(options.get('negative') or '').split())[:600]
     if negative:out['flux_negative_prompt']=negative
+    brief=options.get('brief')
+    if isinstance(brief,dict):out['image_brief']=image_brief_request(brief)
     return out
+
+
+def image_brief_request(raw):
+    """B1: the structured part of an image request (chips and template), validated. The text itself stays the user's."""
+    from imaging import ASPECTS,normalize_tier
+    raw=raw if isinstance(raw,dict) else {}
+    out={'aspect_changed':bool(raw.get('aspect_changed')),'tier_changed':bool(raw.get('tier_changed'))}
+    if str(raw.get('aspect') or '') in ASPECTS:out['aspect']=str(raw['aspect'])
+    if raw.get('tier'):out['tier']=normalize_tier(raw.get('tier'))
+    headline=' '.join(str(raw.get('headline') or '').split())[:80]
+    if headline:out['headline']=headline
+    t=raw.get('template')
+    if isinstance(t,dict) and re.fullmatch(r'[a-z0-9-]{1,48}',str(t.get('id') or '')):
+        keep={'id':48,'title':60,'style':600,'negative':300,'preview_subject':120,'text_place':12,'text_face':12}
+        tpl={k:' '.join(str(t.get(k) or '').split())[:n] for k,n in keep.items() if t.get(k)}
+        if str(t.get('aspect') or '') in ASPECTS:tpl['aspect']=str(t['aspect'])
+        tpl['text_layer']=bool(t.get('text_layer'))
+        out['template']=tpl
+    return out
+
+
+def image_text_layer(path,brief,template):
+    """C7: a text template's words are set in a real font over the finished artwork (the artwork has no lettering)."""
+    template=template or {}
+    texts=[t.get('text') for t in (brief or {}).get('text_elements') or [] if t.get('text')]
+    if not (template.get('text_layer') and texts and path):return ''
+    try:
+        from imaging.text_layer import apply_text_layer
+        apply_text_layer(str(path),texts[0],place=template.get('text_place') or 'top',face=template.get('text_face') or 'sans')
+        return texts[0]
+    except Exception:
+        logger.exception('Text layer failed for %s',Path(str(path)).name);return ''
+
+
+def image_brief_plan(text,request,cfg):
+    """B1: rule-parse the request, compose the FLUX prompt and the size plan. Returns (brief, prompt, negative, plan)."""
+    from imaging import parse_brief,compose_prompt,native_size
+    from imaging.brief import aspect_of
+    request=request or {};cfg=cfg or {};template=request.get('template') or {}
+    chips={k:request[k] for k in ('aspect','aspect_changed','tier','tier_changed') if k in request}
+    try:default_aspect=aspect_of(int(cfg.get('flux_width',1344)),int(cfg.get('flux_height',768)))
+    except Exception:default_aspect='16:9'
+    brief=parse_brief(text,chips=chips,template=template,defaults={'aspect':default_aspect,'tier':cfg.get('flux_detail_level') or 'fast'})
+    if request.get('headline') and not brief['text_elements']:
+        brief['text_elements']=[{'text':request['headline'],'role':'headline'}]
+    prompt,negative=compose_prompt(brief,template)
+    tw,th=brief['target_resolution']
+    nw,nh=native_size(brief['aspect'])
+    if tw*th<nw*nh:nw,nh=max(256,tw//16*16),max(256,th//16*16)
+    plan={'raw_target':f'{tw}x{th}','target_width':tw,'target_height':th,'native_width':nw,'native_height':nh,
+          'upscale_needed':tw>nw or th>nh,'detail_level':brief['quality_tier'],'quality_tier':brief['quality_tier'],
+          'detail_refine':bool(brief['quality_tier'] in ('quality','ultra') and flux_step_distilled(cfg.get('flux_model')) and (tw>nw or th>nh))}
+    return brief,prompt,negative,plan
 
 
 def model_benchmark(engine,cancel_event=None,connection_callback=None):
@@ -15668,6 +15723,7 @@ class App(QMainWindow):
 
 
         has_img = bool(att and Path(att).suffix.lower() in {'.png','.jpg','.jpeg','.webp','.bmp'})
+        if image_intent is None and not att and (getattr(self,'variation_overrides',None) or {}).get('image_brief') is not None:image_intent='generate'
         if image_intent is None:
             from router import image_turn_intent,image_turn_fallback
             image_intent=image_turn_intent(text,attached=has_img,recent=bool(context_image))
@@ -19336,6 +19392,18 @@ class App(QMainWindow):
 
 
 
+        brief_request=(getattr(self,'variation_overrides',None) or {}).pop('image_brief',None) if action=='generate_image' and not prompt_prepared else None
+        if action=='generate_image' and not prompt_prepared and (brief_request is not None or prompt_mode not in ('original','creative','llm_plan')):
+            started=time.perf_counter()
+            brief,composed,negative,plan=image_brief_plan(effective_source,brief_request,cfg)
+            self.pending_image_brief=brief
+            self.pending_image_template=(brief_request or {}).get('template') or {}
+            if negative and not (self.variation_overrides or {}).get('flux_negative_prompt'):
+                self.variation_overrides=dict(self.variation_overrides or {});self.variation_overrides['flux_negative_prompt']=negative[:600]
+            self.variation_resolution=plan;self.pending_image_res_plan=plan
+            self._image_prompt_planning_ms=round((time.perf_counter()-started)*1000,2)
+            self.image('generate_image',composed,None,reuse_bubble=reuse_bubble,prompt_prepared=True,source_prompt=effective_source,planned_prompt=composed)
+            return
         if action=='generate_image' and not prompt_prepared:
 
 
@@ -19485,6 +19553,7 @@ class App(QMainWindow):
 
 
         action=self.pending_action
+        text_layer=image_text_layer(path,getattr(self,'pending_image_brief',None) if action=='generate_image' else None,getattr(self,'pending_image_template',None))
 
 
 
@@ -19578,6 +19647,14 @@ class App(QMainWindow):
 
 
         image_metrics['final_dimensions'] = dimensions
+        brief=getattr(self,'pending_image_brief',None) if action=='generate_image' else None
+        if brief:
+            from imaging import brief_chips
+            image_metrics['prompt_source']='brief'
+            image_metrics['image_brief']={'chips':brief_chips(brief),'aspect':brief.get('aspect'),'tier':brief.get('quality_tier'),
+                'subject':brief.get('subject'),'count':brief.get('count',1),'text':[t.get('text') for t in brief.get('text_elements') or []],
+                'template':(getattr(self,'pending_image_template',None) or {}).get('id',''),'text_layer':text_layer}
+        self.pending_image_brief=None
 
 
 
@@ -22502,6 +22579,7 @@ class DesktopBridge(QObject):
 
 
                     item['promptSource']=metrics.get('prompt_source') or ('local_model' if image_plan else 'user')
+                    if isinstance(metrics.get('image_brief'),dict):item['imageBrief']=metrics['image_brief']
 
 
 

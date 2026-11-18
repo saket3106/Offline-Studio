@@ -526,3 +526,11 @@ body { background: var(--bg-canvas); color: var(--text-primary); }
 .view-recovery h2 { margin:4px 0 0; font-size:17px; font-weight:600; color:var(--text-primary); }
 .view-recovery p { margin:0; font-size:13.5px; line-height:1.55; }
 .view-recovery-actions { display:flex; gap:8px; margin-top:10px; }
+
+/* B3: interpretation chips under Generation details. */
+.brief-chips { display:flex; flex-wrap:wrap; align-items:center; gap:6px; margin:4px 0 8px; }
+.brief-chip { height:28px; padding:0 10px; border-radius:999px; border:1px solid var(--border-subtle, rgb(var(--line))); background:transparent; color:var(--text-primary, rgb(var(--ink))); font:inherit; font-size:12px; font-weight:500; display:inline-flex; align-items:center; }
+select.brief-chip { padding-right:6px; cursor:pointer; }
+.brief-chip.is-static { color:var(--text-muted, rgb(var(--muted))); }
+.brief-regenerate { height:28px; padding:0 10px; border-radius:999px; border:0; background:var(--surface-raised, rgb(var(--panel))); color:var(--text-primary, rgb(var(--ink))); font:inherit; font-size:12px; font-weight:500; display:inline-flex; align-items:center; gap:6px; cursor:pointer; }
+.brief-regenerate:disabled { opacity:.5; cursor:default; }

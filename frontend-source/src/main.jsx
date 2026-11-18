@@ -51,7 +51,7 @@ import "./theme.css";
 import "./elevate.css";
 import { settingsMatches, imageDisplayName } from "./presentation.js";
 import {groupVersionFamilies,libraryViewState} from "./libraryView.js";
-import {ImagesPage,ImageTemplateStrip,StyleChip,imageRequestText} from "./images.jsx";
+import {ImagesPage,ImageTemplateStrip,StyleChip,imageBriefOptions} from "./images.jsx";
 import {WorkspaceMenu,PresentationContext,usePresentation,preferenceRequest,AppearancePreferences,ContextInspector,CommandPalette,ImageStudio,HeaderTelemetry,ToastHost,showToast,ShortcutsDialog,timeGreeting} from "./product.jsx";
 import { SpeechEndpoint, acceptsSession, voiceDeadline } from "./voiceCapture.js";
 import {VoiceBar,VoiceInputMeter} from "./VoiceSession.jsx";
@@ -1451,6 +1451,22 @@ class ViewBoundary extends React.Component {
   }
 }
 
+const BRIEF_ASPECTS = ["1:1", "4:3", "3:4", "16:9", "9:16", "21:9"];
+const BRIEF_TIERS = [["fast", "Fast · 1K"], ["quality", "Quality · 2K"], ["ultra", "Ultra · 4K"]];
+/** B3: how the request was read (shape, size, style), each changeable, then one click to make it again that way. */
+function BriefChips({ brief, onRegenerate, disabled }) {
+  const [aspect, setAspect] = useState(brief.aspect || "16:9");
+  const [tier, setTier] = useState(brief.tier || "fast");
+  const changed = aspect !== brief.aspect || tier !== brief.tier;
+  const other = (brief.chips || []).filter(c => c.key !== "aspect" && c.key !== "tier");
+  return <div className="brief-chips" aria-label="How the request was read">
+    <ThemedSelect className="brief-chip" label="Shape" name="brief-aspect" value={aspect} onChange={setAspect} options={BRIEF_ASPECTS.map(a => [a, a])} />
+    <ThemedSelect className="brief-chip" label="Size" name="brief-tier" value={tier} onChange={setTier} options={BRIEF_TIERS} />
+    {other.map(c => <span key={c.key} className="brief-chip is-static">{c.label}</span>)}
+    <button type="button" className="brief-regenerate" disabled={disabled} onClick={() => onRegenerate(aspect, tier)}><RotateCcw size={13} aria-hidden="true" />{changed ? "Regenerate with these settings" : "Regenerate"}</button>
+  </div>;
+}
+
 function ImageResultCard({ message, bridge, onOpenLightbox, canRegenerate, onPrefillPrompt }) {
 
   const imageArrival=useRef(performance.now()),imagePaintReported=useRef(false);
@@ -1666,6 +1682,8 @@ function ImageResultCard({ message, bridge, onOpenLightbox, canRegenerate, onPre
 
             <div className="prompt-accordion-body">{dims && <p className="image-original-request-text">{dims} · {imageFormat}{message.metrics?.upscaled ? " · Upscaled" : ""}</p>}
               {message.userPrompt && <p className="image-original-request-text"><span>Original request</span>{message.userPrompt}</p>}
+              {message.imageBrief?.chips?.length > 0 && <BriefChips brief={message.imageBrief} disabled={!canRegenerate}
+                onRegenerate={(aspect, tier) => onPrefillPrompt?.(message.userPrompt || "", null, { autoSend: true, brief: { aspect, aspect_changed: true, tier, tier_changed: true } })} />}
 
               <p className="prompt-text">{promptText}</p>
 
@@ -4413,13 +4431,16 @@ function Composer({ autoRead = false, onAutoReadChange, bridge, chatId, busy, on
 
     if (submitting.current) return;
     if (uploads.length) { showToast("Wait for the attachment to finish."); return; }
-    const value = tool === "image" && imageStyle ? imageRequestText({ text, style: imageStyle, aspect: imageStyle.aspect, level: imageLevel }) : applyComposerTool(tool, text.trim());
+    // Image requests keep the user's words; the chips and template travel as a structured brief (B2).
+    const imageTurn = tool === "image" && !attachment.length;
+    const value = imageTurn ? text.trim() : applyComposerTool(tool, text.trim());
+    const studio = imageTurn ? { brief: imageBriefOptions({ style: imageStyle, level: imageLevel }) } : null;
 
     if (!value) return;
 
     submitting.current = true;
 
-    try { if (await onSend(value, attachment) === false) return; }
+    try { if (await onSend(value, attachment, studio) === false) return; }
 
     finally { submitting.current = false; }
 
@@ -6920,7 +6941,8 @@ function App() {
   };
 
   const openImagePrompt = useCallback((prompt, referencePath = null, studioOptions = null) => {
-    studioOptionsRef.current = studioOptions && (studioOptions.seed != null || studioOptions.negative) ? studioOptions : null;
+    studioOptionsRef.current = studioOptions && (studioOptions.seed != null || studioOptions.negative || studioOptions.brief) ? studioOptions : null;
+    if (studioOptions?.autoSend) setComposerAutoSend(true);
 
     setComposerPrefill(prompt);
 
@@ -6937,14 +6959,16 @@ function App() {
     const live = [...messages].reverse().find(m => m.role === "assistant" && (m.taskType === "image" || m.activeKind === "image" || m.imageAction) && m.status);
     return live?.status || status;
   }, [busy, status, messages]);
-  const send = async (text, file) => {
-    let useAgent = agentMode;
+  const send = async (text, file, studio = null) => {
+    if (studio?.brief) studioOptionsRef.current = { ...(studioOptionsRef.current || {}), ...studio };
+    const imageBrief = !!studioOptionsRef.current?.brief && !(file || []).length;
+    let useAgent = agentMode && !imageBrief;
     // A short go-ahead ("yes", "go ahead", "do it") continues the Agent job that just answered; anything else is routed afresh.
     const continuesAgent = /^(?:yes|yeah|yep|ok(?:ay)?|sure|go\s+ahead|do\s+it|proceed|continue|carry\s+on|please\s+do|sounds\s+good|confirm(?:ed)?)\b[\s\w,.!]{0,40}$/i.test(String(text || "").trim());
     if (useAgent && autoAgentRef.current && agentInfo?.active !== true && !continuesAgent) { useAgent = false; autoAgentRef.current = false; setAgentMode(false); }
     // Local assistant actions (open/play an app, gaming mode, email) become a confirm card
     // instead of a chat turn; nothing runs until the user confirms on the card.
-    if (!useAgent && !(file || []).length && bridge?.assistantPlan) {
+    if (!useAgent && !imageBrief && !(file || []).length && bridge?.assistantPlan) {
       const plan = parse(await call(bridge, "assistantPlan", text), {});
       if (plan?.ok && plan.card) { setAssistantCards(cards => mergeAssistantCard(cards, plan.card)); return true; }
       if (plan?.ok && plan.run) {
@@ -6961,7 +6985,7 @@ function App() {
     try {await materializeChat();} catch(error) {setStatus(error.message);return false;}
 
     // One smart chat box: multi-step file / project / code jobs go to the local Agent automatically.
-    if (!useAgent && !voiceMode && agentInfo?.available === true && bridge?.routeMessage) {
+    if (!useAgent && !imageBrief && !voiceMode && agentInfo?.available === true && bridge?.routeMessage) {
       const route = parse(await call(bridge, "routeMessage", text, !!(file || []).length), {});
       if (route?.route === "agent") { useAgent = true; autoAgentRef.current = true; setAgentMode(true); }
     }
@@ -7345,7 +7369,7 @@ function App() {
 
         />
 
-      ) : activeView === "models" ? <section className="workspace-view models-workspace"><div className="workspace-heading"><h1>Models</h1><p>Choose the intelligence that runs on your computer.</p></div><ModelManager bridge={bridge} busy={busy||voiceMode} onHealth={setModelHealth} onSelection={refreshModelHealth}/></section> : activeView === "projects" ? <ProjectWorkspace bridge={bridge} chatId={chatId} onSelectChat={loadChat} requestedProject={requestedProject}/> : activeView === "documents" ? <DocumentWorkspace view={documentsView} bridge={bridge} onPrompt={openImagePrompt} onAttach={async()=>{const files=parse(await call(bridge,"pickAttachment","document"),[]);setAttachment(Array.isArray(files)?files:[]);setActiveView("chat")}}/> : activeView === "images" ? <ImagesPage images={libraryImages} busy={busy} detail={imageDetail} onPreview={handleOpenLightbox} onOpenStudio={()=>setActiveView("studio")} onLibrary={()=>{setActiveView("library");loadLibrary(false);}} onGenerate={async(prompt,options)=>{if(busy)return;await newChat();studioOptionsRef.current=options&&(options.seed!=null||options.negative)?options:null;setComposerAutoSend(true);setComposerPrefill(prompt);}} onEdit={async(image,request)=>{if(busy)return;await newChat();try{await materializeChat();}catch(e){showToast(e.message);return;}const r=parse(request.kind==="region"?await call(bridge,"editImageRegion",image.id,request.prompt,request.mask,request.feather||0):await call(bridge,"imageVariation",image.id,request.prompt,"edit"),{});if(!r?.ok)showToast(r?.error||"The edit could not start.");else keepAtBottom.current=true;}} onUploadPhoto={async(stylePrompt)=>{const files=parse(await call(bridge,"pickAttachment","image"),[]);if(!Array.isArray(files)||!files.length)return;await newChat();setAttachment(files.slice(0,1));setComposerPrefill(stylePrompt?"Restyle this photo as "+stylePrompt:"Edit this photo: ");}}/> : activeView === "studio" ? <div className="studio-with-references"><ImageStudio detail={imageDetail} images={libraryImages} busy={busy} status={studioStatus} onPreview={handleOpenLightbox} onPrompt={openImagePrompt} onSettings={()=>openSettings("Image Generation")} onLibrary={()=>{setActiveView("library");loadLibrary();}}/><details className="studio-references"><summary>Web references <span>Find reference photos for a real subject and use one as an edit image</span></summary><KnowledgeWorkspace referencesOnly bridge={bridge} busy={busy||voiceMode} onPrompt={openImagePrompt} onAttach={(path,prompt)=>{setAttachment([path]);openImagePrompt(prompt);setActiveView("chat")}}/></details></div> : <section className={"chat-workspace "+(messages.length?"is-active":"is-empty")}>
+      ) : activeView === "models" ? <section className="workspace-view models-workspace"><div className="workspace-heading"><h1>Models</h1><p>Choose the intelligence that runs on your computer.</p></div><ModelManager bridge={bridge} busy={busy||voiceMode} onHealth={setModelHealth} onSelection={refreshModelHealth}/></section> : activeView === "projects" ? <ProjectWorkspace bridge={bridge} chatId={chatId} onSelectChat={loadChat} requestedProject={requestedProject}/> : activeView === "documents" ? <DocumentWorkspace view={documentsView} bridge={bridge} onPrompt={openImagePrompt} onAttach={async()=>{const files=parse(await call(bridge,"pickAttachment","document"),[]);setAttachment(Array.isArray(files)?files:[]);setActiveView("chat")}}/> : activeView === "images" ? <ImagesPage images={libraryImages} busy={busy} detail={imageDetail} onPreview={handleOpenLightbox} onOpenStudio={()=>setActiveView("studio")} onLibrary={()=>{setActiveView("library");loadLibrary(false);}} onGenerate={async(prompt,options)=>{if(busy)return;await newChat();studioOptionsRef.current=options&&(options.seed!=null||options.negative||options.brief)?options:null;setComposerAutoSend(true);setComposerPrefill(prompt);}} onEdit={async(image,request)=>{if(busy)return;await newChat();try{await materializeChat();}catch(e){showToast(e.message);return;}const r=parse(request.kind==="region"?await call(bridge,"editImageRegion",image.id,request.prompt,request.mask,request.feather||0):await call(bridge,"imageVariation",image.id,request.prompt,"edit"),{});if(!r?.ok)showToast(r?.error||"The edit could not start.");else keepAtBottom.current=true;}} onUploadPhoto={async(stylePrompt)=>{const files=parse(await call(bridge,"pickAttachment","image"),[]);if(!Array.isArray(files)||!files.length)return;await newChat();setAttachment(files.slice(0,1));setComposerPrefill(stylePrompt?"Restyle this photo as "+stylePrompt:"Edit this photo: ");}}/> : activeView === "studio" ? <div className="studio-with-references"><ImageStudio detail={imageDetail} images={libraryImages} busy={busy} status={studioStatus} onPreview={handleOpenLightbox} onPrompt={openImagePrompt} onSettings={()=>openSettings("Image Generation")} onLibrary={()=>{setActiveView("library");loadLibrary();}}/><details className="studio-references"><summary>Web references <span>Find reference photos for a real subject and use one as an edit image</span></summary><KnowledgeWorkspace referencesOnly bridge={bridge} busy={busy||voiceMode} onPrompt={openImagePrompt} onAttach={(path,prompt)=>{setAttachment([path]);openImagePrompt(prompt);setActiveView("chat")}}/></details></div> : <section className={"chat-workspace "+(messages.length?"is-active":"is-empty")}>
         {messages.length>0&&<section className="conversation">
 
         <div className="conversation-scroll"><div ref={scrollViewport} onScroll={(event) => { const el = event.currentTarget; const dist = el.scrollHeight - el.scrollTop - el.clientHeight; keepAtBottom.current = dist < 120; setShowScrollBottom(dist > 200); if (currentChatRef.current && pendingScrollRestore.current == null) { if (dist < 120) chatScrollPositions.delete(currentChatRef.current); else chatScrollPositions.set(currentChatRef.current, el.scrollTop); } }} className="conversation-viewport"><div className="conversation-inner">
