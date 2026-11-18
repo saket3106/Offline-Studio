@@ -385,3 +385,12 @@ export function supportsThinking(name) {
   if (!value.trim()) return true;
   return /(qwen-?3|qwq|gpt-?oss|deepseek-?r1|r1-?distill|magistral|phi-?4[\w-]*reasoning|exaone[\w-]*deep|smollm-?3|hermes-?4|granite[\w.-]*thinking)/i.test(value);
 }
+
+// A failed task whose message names a Settings page gets a button that opens that page.
+const RECOVERY_SECTIONS = [["Models", "Model Manager"], ["Voice input", "Voice Input"], ["Image generation", "Image Generation"], ["Read aloud", "Read Aloud"]];
+export function errorRecovery(text = "") {
+  const m = /Fix in Settings ▸ ([A-Za-z ]+?)[.\s]*$/m.exec(String(text || ""));
+  if (!m) return null;
+  const hit = RECOVERY_SECTIONS.find(([label]) => label.toLowerCase() === m[1].trim().toLowerCase());
+  return hit ? { label: `Fix in Settings ▸ ${hit[0]}`, section: hit[1] } : null;
+}

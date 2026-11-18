@@ -151,6 +151,11 @@ export function drawMask(canvas, strokes, width, height) {
 }
 
 /** Image editor (brief §8.5): paint the area to change (Select & edit) or describe a whole-image edit. */
+export const EDITOR_MAX_SIDE = 16384, EDITOR_MAX_PIXELS = 50_000_000;
+export function editorLimitMessage(size) {
+  if (!size || (size.w <= EDITOR_MAX_SIDE && size.h <= EDITOR_MAX_SIDE && size.w * size.h <= EDITOR_MAX_PIXELS)) return "";
+  return `This image is ${size.w.toLocaleString("en-US")} × ${size.h.toLocaleString("en-US")} pixels, more than editing supports (16,384 pixels a side, 50 megapixels). Resize it first with Versions & local image tools.`;
+}
 export function ImageEditor({ image, busy = false, onApply, onClose }) {
   const [mode, setMode] = useState("select");
   const [prompt, setPrompt] = useState("");
@@ -209,7 +214,9 @@ export function ImageEditor({ image, busy = false, onApply, onClose }) {
     if (stroke?.points?.length) setStrokes(s => [...s, stroke]);
   };
   const painted = strokes.some(s => !s.erase);
-  const ready = !busy && !!prompt.trim() && (mode === "whole" || (painted && !!natural));
+  // F5: the backend refuses images past 16,384 px a side or 50 MP; say so here instead of failing after submit.
+  const tooLarge = editorLimitMessage(natural);
+  const ready = !busy && !tooLarge && !!prompt.trim() && (mode === "whole" || (painted && !!natural));
   const apply = () => {
     if (!ready) return;
     if (mode === "whole") { onApply?.({ kind: "whole", prompt: prompt.trim() }); return; }
@@ -248,6 +255,7 @@ export function ImageEditor({ image, busy = false, onApply, onClose }) {
       <button type="button" className="filter-chip" disabled={!redoRef.current.length} onClick={redo} aria-label="Redo stroke" title="Redo · Ctrl Shift Z"><Redo2 size={13} /></button>
       <button type="button" className="filter-chip" disabled={!strokes.length} onClick={() => setStrokes([])}><RotateCcw size={13} /> Clear</button>
     </div>}
+    {tooLarge && <p className="image-editor-limit" role="alert">{tooLarge}</p>}
     <form className="images-composer-box image-editor-prompt" onSubmit={e => { e.preventDefault(); apply(); }}>
       <input value={prompt} onChange={e => setPrompt(e.target.value)} aria-label="Edit instruction" autoFocus
         placeholder={mode === "select" ? (painted ? "What should the selected area become?" : "Paint over the part to change, then describe it") : "Describe the change, e.g. make it a winter evening"} />

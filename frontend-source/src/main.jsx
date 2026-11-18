@@ -1,5 +1,5 @@
 import {createDesktopAdapter,desktopCall,CONTRACT_ERROR_EVENT} from "./dataAccess.js";
-import {chatRunReply,collapseDraftChats,formatModelName,linkCitations,shouldShowSources,usedMemorySources,memorySourceLabel,protectDunders,readableMath,stabilizeStreamingMarkdown,thoughtSeconds,markMath,MATH_MARK,tableToMarkdown,tableToCsv,codeFileName,isLongPaste,formatFileSize,lastEditableUserIndex,sidePanelItems,supportsThinking} from "./uiLogic.js";
+import {errorRecovery,chatRunReply,collapseDraftChats,formatModelName,linkCitations,shouldShowSources,usedMemorySources,memorySourceLabel,protectDunders,readableMath,stabilizeStreamingMarkdown,thoughtSeconds,markMath,MATH_MARK,tableToMarkdown,tableToCsv,codeFileName,isLongPaste,formatFileSize,lastEditableUserIndex,sidePanelItems,supportsThinking} from "./uiLogic.js";
 import {useUIState,useVirtualGrid,applyLocalDisplay,readUI,writeUI} from "./uiState.js";
 import {ResponseDrawer,DiagnosticValue,SourceChip,ThemeSegment,PanelResizeHandle,AboutDialog,VirtualChatList} from "./upgrade.jsx";
 import React, { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -77,7 +77,7 @@ import { AgentWorkspacePanel, MCPServersManagerPanel, AgentExecutionTraceView, A
 
 import { ModelManager } from "./models.jsx";
 
-import {DocumentWorkspace,RecoverySettings,LocalImageTools,workspaceCall,MemoryControls,ProjectWorkspace} from "./workspace.jsx";
+import {DocumentWorkspace,RecoverySettings,LocalImageTools,workspaceCall,MemoryControls,ProjectWorkspace,useSlow} from "./workspace.jsx";
 
 
 
@@ -91,7 +91,9 @@ const fileUrl = (path = "") => {
 
 };
 
-const parse = (value, fallback = null) => { try { return JSON.parse(value); } catch { return fallback; } };
+// A bridge that returns nothing (null, undefined, "null" after a timeout or a missing method) yields the fallback, so
+// callers that read r.ok / r.path never throw (F0.5 click probe found five such crashes).
+const parse = (value, fallback = null) => { try { const v = JSON.parse(value); return v ?? fallback; } catch { return fallback; } };
 
 // The display mode (Settings › Appearance, profile menu) wins over the older single-key theme, so start-up never flips.
 const readTheme = () => { try { const mode = JSON.parse(localStorage.getItem("offlinegpt-ui-themeMode") || "null"); if (mode === "dark" || mode === "light") return mode; return localStorage.getItem("offline-gpt-theme") || "dark"; } catch { return "dark"; } };
@@ -3608,7 +3610,7 @@ const Message = React.memo(function Message({ message: sourceMessage, bridge, vo
 
       {assistant && !message.streaming && !message.status && responseText && <ThoughtFor metrics={message.metrics} />}
 
-      {assistant && isFailure && <div className="task-error-card" role="alert"><AlertCircle size={17} /><div><strong>Task could not finish</strong><p>{message.content}</p>{canRegenerate && <button type="button" onClick={() => {setResponseVersion(-1);bridge?.retryLastMessage?.();}}><RotateCcw size={13} /> Retry</button>}</div></div>}
+      {assistant && isFailure && <div className="task-error-card" role="alert"><AlertCircle size={17} /><div><strong>Task could not finish</strong><p>{message.content}</p>{errorRecovery(message.content) && <button type="button" onClick={() => window.dispatchEvent(new CustomEvent("studio:open-settings", { detail: errorRecovery(message.content).section }))}>{errorRecovery(message.content).label}</button>}{canRegenerate && <button type="button" onClick={() => {setResponseVersion(-1);bridge?.retryLastMessage?.();}}><RotateCcw size={13} /> Retry</button>}</div></div>}
 
       {/* Codex-style: what the Agent read, edited and ran comes before its answer. */}
       {assistant && message.metrics?.agent_traces?.length > 0 && (
@@ -4105,7 +4107,7 @@ function composerTextWidth(text,style){
   }catch{return null;}
 }
 
-function Composer({ autoRead = false, onAutoReadChange, bridge, chatId, busy, onSend, attachment, setAttachment, voiceState, voicePartial, voiceEvent, voiceError, clearVoiceError, onVoiceInserted, onVoiceToggle, dragActive = false, className = "", initialText = "", onPrefillConsumed, agentMode = false, agentInfo, onAgentModeChange, voiceMode = false, liveVoiceState = "idle", onLiveVoiceToggle, liveSession = {state:"idle"}, onLiveControl, toolbarExtras = null, onEditLast = null, reasoningModel = true, autoSendPrefill = false, showImageStrip = false }) {
+function Composer({ autoRead = false, onAutoReadChange, bridge, chatId, busy, onSend, attachment, setAttachment, voiceState, voicePartial, voiceEvent, voiceError, clearVoiceError, onVoiceInserted, onVoiceToggle, dragActive = false, className = "", initialText = "", onPrefillConsumed, agentMode = false, agentInfo, onAgentModeChange, voiceMode = false, liveVoiceState = "idle", onLiveVoiceToggle, liveSession = {state:"idle"}, onLiveControl, toolbarExtras = null, onEditLast = null, reasoningModel = true, autoSendPrefill = false, showImageStrip = false, imageLevel = "standard" }) {
   // Attachments still being read or saved (pasted pictures, long pasted text): shown with progress, never sent.
   const [uploads, setUploads] = useState([]);
   const cancelledUploads = useRef(new Set());
@@ -4411,7 +4413,7 @@ function Composer({ autoRead = false, onAutoReadChange, bridge, chatId, busy, on
 
     if (submitting.current) return;
     if (uploads.length) { showToast("Wait for the attachment to finish."); return; }
-    const value = tool === "image" && imageStyle ? imageRequestText({ text, style: imageStyle, aspect: imageStyle.aspect }) : applyComposerTool(tool, text.trim());
+    const value = tool === "image" && imageStyle ? imageRequestText({ text, style: imageStyle, aspect: imageStyle.aspect, level: imageLevel }) : applyComposerTool(tool, text.trim());
 
     if (!value) return;
 
@@ -4702,6 +4704,12 @@ const HARDWARE_PROFILE_OPTIONS = [
 
 // PARITY A1: Settings > Unload after idle (seconds; 0 = never). Balanced mode only.
 const IDLE_UNLOAD_OPTIONS = [[0, "Never"], [90, "90 seconds"], [600, "10 minutes"], [1800, "30 minutes"], [3600, "1 hour"]];
+// A value saved before the preset list (or typed in settings.json) stays selectable instead of showing blank.
+export function idleUnloadOptions(current) {
+  const n = Number(current);
+  if (current === "" || current == null || !Number.isFinite(n) || IDLE_UNLOAD_OPTIONS.some(([v]) => v === n)) return IDLE_UNLOAD_OPTIONS;
+  return [...IDLE_UNLOAD_OPTIONS, [n, `${n} seconds`]].sort((x, y) => x[0] - y[0]);
+}
 const LIFECYCLE_OPTIONS = [
 
   ["balanced", "Balanced · unload after idle (Recommended)"],
@@ -5337,9 +5345,7 @@ const SettingsDialog = memo(function SettingsDialog({ bridge, open, setOpen, the
               {field("Model memory mode", "model_lifecycle_mode", { options: LIFECYCLE_OPTIONS, hint: "Balanced keeps the selected chat model resident between turns and unloads when idle or memory is low. Low RAM saves memory for other apps." })}
 
               {settings.model_lifecycle_mode !== "low_ram" && field("Load model at startup", "model_warm_start", { options: [["on", "On · ready when Offline Studio opens"], ["off", "Off · load with the first message"]], hint: "Loads the chat model in the background after start so the first answer begins without the load wait. The idle timeout starts after your first answer." })}
-              {(settings.model_lifecycle_mode || "balanced") === "balanced" && field("Unload after idle", "model_keepalive_seconds", { options: IDLE_UNLOAD_OPTIONS, hint: "How long the chat model stays loaded after your last answer. Never keeps it ready but holds its memory." })}
-
-              {(settings.model_lifecycle_mode === "balanced" || !settings.model_lifecycle_mode) && field("Idle unload timeout (seconds)", "model_keepalive_seconds", { type: "number", hint: "How many seconds to keep the model loaded while waiting for your next prompt (default: 90)." })}
+              {(settings.model_lifecycle_mode || "balanced") === "balanced" && field("Unload after idle", "model_keepalive_seconds", { options: idleUnloadOptions(settings.model_keepalive_seconds), hint: "How long the chat model stays loaded after your last answer. Never keeps it ready but holds its memory." })}
 
               {field("Default thinking effort", "reasoning_mode", {options:[["auto","Auto · chosen per question"],["off","Off · answer straight away"],["low","Low"],["medium","Medium"],["high","High · thinks longer"]],hint:"New chats start here; the effort chip (Ctrl Shift M) changes it for one chat. Qwen 3 thinks only on High; GPT-OSS sends reasoning_effort low/medium/high."})}
 
@@ -5629,7 +5635,7 @@ function App() {
   const [activeView, setActiveView] = useUIState("route","chat");
 
   const activeViewRef=useRef("chat");activeViewRef.current=activeView;
-  useEffect(()=>{if(activeView==="studio"||activeView==="images")loadLibrary(false);},[activeView]);
+  useEffect(()=>{if(activeView==="studio"||activeView==="images")loadLibrary(false);},[activeView,bridge]);
   useEffect(()=>{if(activeView!=="assistant")return;call(bridge,"assistantSettings").then(raw=>{const s=parse(raw,{});if(s&&typeof s==="object")setAssistantSettings({autoLowRisk:s.autoLowRisk!==false});});},[activeView]);
 
   const [composerPrefill, setComposerPrefill] = useState("");
@@ -5643,6 +5649,8 @@ function App() {
   const libraryLoadedRef = useRef(false);
   // Visits reuse the list; generation, library events and Refresh reload it (each call site passes nothing = force).
   const loadLibrary = useCallback(async (force = true) => {
+    // No bridge yet: do not mark the list loaded, or later visits would keep the empty first result.
+    if (!bridge) return;
     if (!force && libraryLoadedRef.current) return;
     libraryLoadedRef.current = true;
 
@@ -5652,7 +5660,9 @@ function App() {
 
       let raw; try { raw = await call(bridge, "getLibraryImages"); } catch (error) { libraryLoadedRef.current = false; throw error; }
 
-      setLibraryImages(parse(raw, []) || []);
+      const list = parse(raw, null);
+      if (!Array.isArray(list)) libraryLoadedRef.current = false;
+      setLibraryImages(Array.isArray(list) ? list : []);
 
     } finally {
 
@@ -5698,6 +5708,8 @@ function App() {
   const [editRequest, setEditRequest] = useState({ id: null, nonce: 0 });
 
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
+  // F5: a reply with no output after 30 s says so and offers Stop rather than a silent spinner.
+  const slowReply = useSlow(busy && !messages.some((m) => m.status || (m.streaming && String(m.content || "").trim())), 30000);
 
   const [lightboxData, setLightboxData] = useState(null);
 
@@ -7012,8 +7024,10 @@ function App() {
   useEffect(() => { const reload = () => { loadSidebarProjects(); syncChats(); }; window.addEventListener("studio:projects-changed", reload); return () => window.removeEventListener("studio:projects-changed", reload); }, [loadSidebarProjects]);
   useEffect(() => {
     const onNavigate = (event) => { const view = String(event.detail || ""); if (["projects","studio","images","knowledge","library","assistant","documents"].includes(view)) navigateTo(view); };
+    const onOpenSettings = (event) => openSettings(String(event.detail || "Chat"));
     window.addEventListener("studio:navigate", onNavigate);
-    return () => window.removeEventListener("studio:navigate", onNavigate);
+    window.addEventListener("studio:open-settings", onOpenSettings);
+    return () => { window.removeEventListener("studio:navigate", onNavigate); window.removeEventListener("studio:open-settings", onOpenSettings); };
   });
   const handleTheme = async () => { writeUI("themeMode",theme === "dark" ? "light" : "dark");writeTheme(theme === "dark" ? "light" : "dark");window.dispatchEvent(new Event("offline-studio-display"));try { await preferenceRequest(bridge,"saveAppearancePreferences",JSON.stringify({theme:theme === "dark" ? "light" : "dark"})); } catch(e) {setStatus(e.message);} };
 
@@ -7208,7 +7222,7 @@ function App() {
     return messages.map((m, i) => i === at ? { ...m, branch: branchHint.branch } : m);
   }, [messages, branchHint]);
   const sideItems = useMemo(() => sidePanelItems(shownMessages), [shownMessages]);
-  const composerProps = { autoRead, onAutoReadChange: setAutoRead, bridge, chatId, busy, onSend: send, attachment, setAttachment, voiceState, voicePartial, voiceEvent, voiceError, voiceMode, liveVoiceState, liveSession, onLiveControl:liveControl, onLiveVoiceToggle:toggleLiveVoiceMode, clearVoiceError: () => setVoiceError(""), onVoiceInserted: () => setVoiceEvent(null), onVoiceToggle: toggleVoiceCapture, dragActive, reasoningModel: supportsThinking(modelHealth?.modelName || modelHealth?.modelPath || ""), onEditLast: () => { if (busy || voiceMode) return false; const index = lastEditableUserIndex(shownMessages); if (index < 0) return false; setEditRequest(r => ({ id: shownMessages[index].id, nonce: r.nonce + 1 })); return true; }, initialText: composerPrefill, autoSendPrefill: composerAutoSend, onPrefillConsumed: () => { setComposerPrefill(""); setComposerAutoSend(false); }, showImageStrip: !messages.length, agentMode, agentInfo, onAgentModeChange: null, toolbarExtras: null };
+  const composerProps = { autoRead, onAutoReadChange: setAutoRead, bridge, chatId, busy, onSend: send, attachment, setAttachment, voiceState, voicePartial, voiceEvent, voiceError, voiceMode, liveVoiceState, liveSession, onLiveControl:liveControl, onLiveVoiceToggle:toggleLiveVoiceMode, clearVoiceError: () => setVoiceError(""), onVoiceInserted: () => setVoiceEvent(null), onVoiceToggle: toggleVoiceCapture, dragActive, reasoningModel: supportsThinking(modelHealth?.modelName || modelHealth?.modelPath || ""), onEditLast: () => { if (busy || voiceMode) return false; const index = lastEditableUserIndex(shownMessages); if (index < 0) return false; setEditRequest(r => ({ id: shownMessages[index].id, nonce: r.nonce + 1 })); return true; }, initialText: composerPrefill, autoSendPrefill: composerAutoSend, onPrefillConsumed: () => { setComposerPrefill(""); setComposerAutoSend(false); }, showImageStrip: !messages.length, imageLevel: imageDetail?.level || "standard", agentMode, agentInfo, onAgentModeChange: null, toolbarExtras: null };
 
   return <PresentationContext.Provider value={presentation}><MotionConfig reducedMotion={presentation.ui_motion==="reduced"?"always":"user"}><div className={"app-shell"+(statusBarHidden?" status-bar-hidden":"")}><AppMenuBar commands={appCommands} theme={theme}/>{dragActive && <div className="window-drop-overlay" role="status" aria-live="polite"><div><span className="window-drop-icon"><Plus size={22} aria-hidden="true" /></span><strong>Add anything</strong><span>Drop files here to add them to the conversation</span></div></div>}<a className="skip-link" href="#main-content" onClick={e=>{e.preventDefault();document.getElementById("main-content")?.focus();}}>Skip to content</a>
       <HoverTooltips/>
@@ -7340,7 +7354,7 @@ function App() {
 
           {bridge?.approveAgent && <AgentLiveSteps bridge={bridge} chatId={chatId} request={agentRequest} />}
 
-          {busy && !messages.some((m) => m.status || (m.streaming && String(m.content || "").trim())) && <div className="thinking" role="status"><i className="thinking-orb" aria-hidden="true" /><small className="shimmer-text">{replyPhase(status)}…</small>{elapsedSeconds >= 2 && <time>{formatDuration(elapsedSeconds)}</time>}</div>}
+          {busy && !messages.some((m) => m.status || (m.streaming && String(m.content || "").trim())) && <div className="thinking" role="status"><i className="thinking-orb" aria-hidden="true" /><small className="shimmer-text">{slowReply ? `${replyPhase(status)} · taking longer than usual…` : replyPhase(status) + "…"}</small>{slowReply && <button type="button" className="text-action" onClick={() => bridge?.stop?.()}>Stop</button>}{elapsedSeconds >= 2 && <time>{formatDuration(elapsedSeconds)}</time>}</div>}
 
         </div></div></div>
 

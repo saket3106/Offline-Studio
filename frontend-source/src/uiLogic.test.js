@@ -123,3 +123,11 @@ test('POLISH 1.3: unsent empty chats never show in Recents, even the current one
  const shown=collapseDraftChats(chats,'draft').map(c=>c.id);
  assert.deepEqual(shown,['a','pin','sent']);
 });
+import {errorRecovery} from './uiLogic.js';
+test('F5: a missing-model error offers the Settings page it names, and nothing else does',()=>{
+  assert.deepEqual(errorRecovery('Error: The chat model Qwen3-4B.gguf was not found at C:/m/Qwen3-4B.gguf. Fix in Settings ▸ Models.'),{label:'Fix in Settings ▸ Models',section:'Model Manager'});
+  assert.deepEqual(errorRecovery('The speech recognition model base.en.bin was not found. Fix in Settings ▸ Voice input.'),{label:'Fix in Settings ▸ Voice input',section:'Voice Input'});
+  assert.equal(errorRecovery('Error: the answer stopped.'),null);
+  assert.equal(errorRecovery('Fix in Settings ▸ Nowhere.'),null);
+  assert.equal(errorRecovery(),null);
+});

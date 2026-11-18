@@ -225,3 +225,18 @@ describe("image editor (brief §8.5)", () => {
     getContext.mockRestore();
   });
 });
+
+describe("F5: oversize images in the editor", () => {
+  it("an image past 50 megapixels shows the limit and cannot be submitted; an 8K one can", async () => {
+    const { ImageEditor, editorLimitMessage } = await import("./images.jsx");
+    expect(editorLimitMessage({ w: 8192, h: 4608 })).toBe("");
+    expect(editorLimitMessage({ w: 16385, h: 100 })).toMatch(/16,384 pixels a side/);
+    render(<ImageEditor image={{ id: "big", path: "C:/x/big.png" }} onApply={() => {}} onClose={() => {}} />);
+    const img = screen.getByAltText("Image being edited");
+    Object.defineProperty(img, "naturalWidth", { value: 12000 }); Object.defineProperty(img, "naturalHeight", { value: 8000 });
+    fireEvent.load(img);
+    expect(screen.getByRole("alert").textContent).toContain("12,000 × 8,000 pixels");
+    fireEvent.change(screen.getByLabelText("Edit instruction"), { target: { value: "make it winter" } });
+    expect(screen.getByLabelText("Apply edit").disabled).toBe(true);
+  });
+});

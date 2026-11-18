@@ -20,7 +20,7 @@ import {
   Trash2
 } from 'lucide-react';
 
-const parse=(v,f={})=>{try{return JSON.parse(v)}catch{return f}};
+const parse=(v,f={})=>{try{return JSON.parse(v)??f}catch{return f}};
 
 const call=(b,m,...a)=>new Promise(r=>b?.[m] ? b[m](...a,r) : r(null));
 
@@ -63,6 +63,11 @@ export function workspaceCall(bridge,action,args={},onStart=()=>{}) {
 
 
 
+// F5: a wait that runs past its usual time says so and offers Cancel instead of spinning silently.
+export const SLOW_AFTER_MS=20000;
+export function useSlow(active,ms=SLOW_AFTER_MS){const [slow,setSlow]=useState(false);useEffect(()=>{setSlow(false);if(!active)return;const t=setTimeout(()=>setSlow(true),ms);return()=>clearTimeout(t)},[active,ms]);return slow}
+export function JobStatus({job,label='Working locally…'}){const slow=useSlow(!!job.running);if(!job.running)return null;return <p role="status" className={slow?'job-status is-slow':'job-status'}>{slow?'Taking longer than usual…':label} <button onClick={job.stop}>{slow?'Cancel':'Stop'}</button></p>}
+
 function useJob(bridge,kinds=[]){
 
   const [running,setRunning]=useState(''),[error,setError]=useState('');
@@ -86,9 +91,9 @@ export function DocumentWorkspace({bridge,onPrompt,onAttach,view=''}){
 
   const job=useJob(bridge,['workspace:index','workspace:question','workspace:search']);
 
-  const visibleDocuments=useMemo(()=>library.documents.filter(d=>(!collection||d.collections.includes(collection))&&d.name.toLowerCase().includes(filter.toLowerCase())),[library.documents,collection,filter]);
+  const visibleDocuments=useMemo(()=>library.documents.filter(d=>(!collection||(d.collections||[]).includes(collection))&&d.name.toLowerCase().includes(filter.toLowerCase())),[library.documents,collection,filter]);
 
-  const reload=async()=>{const r=await job.run('documents',{});if(r)setLibrary(r.value)};
+  const reload=async()=>{const r=await job.run('documents',{});if(r)setLibrary({documents:[],collections:[],...r.value})};
 
   const index=async paths=>{if(!paths?.length)return;const r=await job.run('index',{paths,collectionId:collection});if(r)reload()};
 
@@ -112,7 +117,7 @@ export function DocumentWorkspace({bridge,onPrompt,onAttach,view=''}){
 
     </aside><div className="knowledge-reading-pane"><form className="workspace-query" onSubmit={async e=>{e.preventDefault();setResult(null);const r=await job.run(exact?'search':'question',{query,exact,semantic,collectionId:collection,documentId:source});if(r)setResult({...r.value,durationMs:r.durationMs})}}><SelectField aria-label="Source filter" value={source} onChange={e=>setSource(e.target.value)}><option value="">All sources in collection</option>{library.documents.filter(d=>!collection||d.collections.includes(collection)).map(d=><option key={d.id} value={d.id}>{d.name}</option>)}</SelectField><textarea value={query} onChange={e=>setQuery(e.target.value)} placeholder="Ask a question, compare sources, or enter an exact phrase…" aria-label="Document question"/><label><input type="checkbox" checked={exact} onChange={e=>setExact(e.target.checked)}/> Match exact words</label>{!exact&&<details className="query-options"><summary>Search options</summary><label><input type="checkbox" checked={semantic} onChange={e=>setSemantic(e.target.checked)}/> Broaden the search (slower)</label></details>}<button disabled={!!job.running||!query.trim()}>{exact?'Search phrase':'Ask'}</button><button type="button" disabled={!!job.running||!library.documents.length} onClick={async()=>{setResult(null);const r=await job.run('question',{query:query||'Summarize these sources and their limitations.',summary:true,collectionId:collection,documentId:source});if(r)setResult({...r.value,durationMs:r.durationMs})}}>Summarize selected sources</button></form>
 
-    {job.running&&<p role="status">Working locally… <button onClick={job.stop}>Stop</button></p>}<InlineError message={job.error}/>
+    <JobStatus job={job}/><InlineError message={job.error}/>
 
     {result&&<section className="workspace-answer" aria-label="Document answer"><small>{result.status} · {result.retrieval} · {(result.durationMs/1000).toFixed(2)} s</small>{result.coverage&&<p>{result.coverage.indexedPagesOrSections} indexed pages/sections · {result.modelCalls} local model calls · {result.coverage.scope}</p>}{result.answer&&<ReactMarkdown remarkPlugins={[remarkGfm]}>{result.answer}</ReactMarkdown>}{result.sourceCaveats?.length>0&&<details open><summary>Source caveats · verbatim excerpts</summary>{result.sourceCaveats.map((c,i)=><blockquote key={i}>[{c.citation}] {c.text}</blockquote>)}</details>}{result.status==='NO_DOCUMENT'&&<p>No indexed source is available in this selection.</p>}{result.matches.map((m,i)=><details key={m.chunkId}><summary><button onClick={e=>{e.preventDefault();call(bridge,'openDocumentSource',m.documentId,m.page||0)}}>[{i+1}] {m.filename}{m.page?` · physical page ${m.page}`:m.section?` · ${m.section}`:''}</button></summary><p>{m.snippet}</p><small>{m.chunkId} · offsets {m.start}–{m.end}</small></details>)}</section>}
 
@@ -134,11 +139,11 @@ export function CodeWorkspace({bridge}){
 
   return <div className="code-workspace"><h2>Python checks</h2><p>Static validation never runs your program. Optional bounded checks support a small pure Python subset with instruction, value and output limits. Imports, files and network are unavailable.</p><SelectField aria-label="Code kind" value={kind} onChange={e=>setKind(e.target.value)}><option value="executable">Executable Python</option><option value="illustrative">Illustrative snippet</option><option value="pseudocode">Pseudocode</option></SelectField><textarea className="workspace-code" aria-label="Python source" value={code} onChange={e=>setCode(e.target.value)} spellCheck={false} placeholder="Paste Python code…"/><div className="workspace-toolbar"><button disabled={!!job.running||!code.trim()} onClick={async()=>{const r=await job.run('codeCheck',{code,kind});if(r)setResult(r.value)}}>Check syntax & names</button><button disabled={!!job.running||!code.trim()||kind==='pseudocode'} onClick={async()=>{const r=await job.run('codeCheck',{code,kind,execute:true});if(r)setResult(r.value)}}>Run bounded checks…</button></div>{result&&<div role="status"><strong>{result.valid===true?'Syntax passed':result.valid===false?'Syntax failed':'Pseudocode'}</strong><p>{result.error||result.limitation}</p>{result.warnings?.map(w=><p key={w}>{w}</p>)}{result.boundedCheck&&<pre>{result.boundedCheck.stdout||result.boundedCheck.error_message}</pre>}<small>{result.executed?'Restricted AST evaluation performed.':'Not executed.'}</small></div>}
 
-  <h2>Project inspection</h2><div className="workspace-toolbar"><button onClick={()=>browse(true)}>Choose folder</button><button onClick={()=>browse(false)}>Choose ZIP</button><input aria-label="Project path" value={project} onChange={e=>setProject(e.target.value)} placeholder="Project folder or ZIP path"/><input aria-label="Code search" value={query} onChange={e=>setQuery(e.target.value)} placeholder="Search source text"/><button disabled={!!job.running||!project} onClick={async()=>{const r=await job.run('project',{path:project,query});if(r)setOverview(r.value)}}>Inspect</button></div>{overview&&<div className="project-files">{overview.files.map(f=><details key={f.name}><summary>{f.name} · {f.bytes} bytes</summary>{f.symbols.map(s=><p key={s.line+':'+s.name}>{s.kind} {s.name} · line {s.line}</p>)}{f.matches.map(m=><pre key={m.line}>{m.line}: {m.text}</pre>)}</details>)}</div>}
+  <h2>Project inspection</h2><div className="workspace-toolbar"><button onClick={()=>browse(true)}>Choose folder</button><button onClick={()=>browse(false)}>Choose ZIP</button><input aria-label="Project path" value={project} onChange={e=>setProject(e.target.value)} placeholder="Project folder or ZIP path"/><input aria-label="Code search" value={query} onChange={e=>setQuery(e.target.value)} placeholder="Search source text"/><button disabled={!!job.running||!project} onClick={async()=>{const r=await job.run('project',{path:project,query});if(r)setOverview(r.value)}}>Inspect</button></div>{overview&&<div className="project-files">{(overview.files||[]).map(f=><details key={f.name}><summary>{f.name} · {f.bytes} bytes</summary>{(f.symbols||[]).map(s=><p key={s.line+':'+s.name}>{s.kind} {s.name} · line {s.line}</p>)}{f.matches.map(m=><pre key={m.line}>{m.line}: {m.text}</pre>)}</details>)}</div>}
 
   <details><summary>Review a precise source patch</summary><p>Choose one source file. The target must match exactly once. Applying an edit requires a separate confirmation and saves a backup.</p><input className="workspace-input" aria-label="Patch source file" value={patchPath} onChange={e=>{setPatchPath(e.target.value);setPatch(null)}} placeholder="Full source file path"/><textarea aria-label="Exact patch target" value={original} onChange={e=>{setOriginal(e.target.value);setPatch(null)}} placeholder="Original text"/><textarea aria-label="Patch replacement" value={replacement} onChange={e=>{setReplacement(e.target.value);setPatch(null)}} placeholder="Replacement"/><button disabled={!!job.running||!patchPath||!original} onClick={async()=>{const r=await job.run('patchPreview',{path:patchPath,original,replacement});if(r)setPatch(r.value)}}>Preview patch</button>{patch&&<><pre>{patch.diff}</pre><button disabled={!!job.running} onClick={async()=>{const r=await job.run('patchApply',{path:patchPath,original,replacement,beforeHash:patch.beforeHash});if(r){setPatch(null);setResult({valid:true,executed:false,warnings:['Patch applied; backup: '+r.value.backup]})}}}>Apply reviewed patch…</button></>}</details>
 
-  {job.running&&<p role="status">Checking locally… <button onClick={job.stop}>Stop</button></p>}<InlineError message={job.error}/></div>
+  <JobStatus job={job} label="Checking locally…"/><InlineError message={job.error}/></div>
 
 }
 
@@ -209,7 +214,7 @@ export function MemoryControls({bridge,onSource}) {
     <InlineError message={error} onRetry={refresh}/>{busy&&<p role="status">Working…</p>}
     {result&&<section aria-label="Memory search results"><p>{result.total??0} matching records · {result.coverageComplete?'complete result set':'partial result set'}</p>{(result.sources||[]).map(source=><article className="model-placement-note" key={source.id}><button onClick={()=>onSource?.(source)||bridge?.navigateMemorySource?.(source.chatId,source.messageId)}>{source.title} · {source.id}</button><small>{source.date} · {source.evidenceKind}</small><p>{source.excerpt}</p></article>)}{result.nextOffset!=null&&<button onClick={()=>search(result.nextOffset)}>Next results</button>}</section>}
     <details><summary>Privacy and source exclusions</summary><p>Excluding a chat removes its derived index and summaries; its original conversation remains intact. Disabling recall stops retrieval and indexing without deleting chats.</p>{(status?.chats||[]).map(chat=><label key={chat.id} style={{display:'block'}}><input type="checkbox" checked={chat.excluded} disabled={busy} onChange={async e=>{const r=await run('memoryExclude',{chatId:chat.id,excluded:e.target.checked});if(r)setStatus(r)}}/> Exclude {chat.title}</label>)}</details>
-    <details onToggle={async e=>{if(e.currentTarget.open){const r=await run('memoryEpisodes');if(r)setEpisodes(r)}}}><summary>Conversation summaries</summary><p>These are extractive notes, not verified implementation reports. A correction is labelled as a user edit. Hiding a summary preserves searchable source messages.</p>{episodes.map(episode=><EpisodeEditor key={episode.id} episode={episode} run={run} onHidden={()=>setEpisodes(v=>v.filter(x=>x.id!==episode.id))}/>)}</details>
+    <details onToggle={async e=>{if(e.currentTarget.open){const r=await run('memoryEpisodes');if(r)setEpisodes(Array.isArray(r)?r:Array.isArray(r.episodes)?r.episodes:[])}}}><summary>Conversation summaries</summary><p>These are extractive notes, not verified implementation reports. A correction is labelled as a user edit. Hiding a summary preserves searchable source messages.</p>{episodes.map(episode=><EpisodeEditor key={episode.id} episode={episode} run={run} onHidden={()=>setEpisodes(v=>v.filter(x=>x.id!==episode.id))}/>)}</details>
   </div>
 }
 function EpisodeEditor({episode,run,onHidden}){const [text,setText]=useState(episode.summary),[saved,setSaved]=useState(false);return <article className="model-placement-note"><small>{episode.id} · {episode.corrected?'user-corrected':'extractive'}</small><textarea aria-label="Episodic summary" value={text} onChange={e=>setText(e.target.value)}/><div className="workspace-toolbar"><button onClick={async()=>{const r=await run('memoryCorrect',{id:episode.id,summary:text});if(r)setSaved(true)}}>{saved?'Correction saved':'Save correction'}</button><button onClick={async()=>{if(window.confirm('Hide this derived summary? Its source conversation stays intact.')){const r=await run('memoryCorrect',{id:episode.id,hide:true});if(r)onHidden()}}}>Hide summary</button></div></article>}
