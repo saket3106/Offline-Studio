@@ -85,6 +85,19 @@ describe('control smoke: workspace.jsx',()=>{
   const update=vi.fn();const {container}=render(<RecoverySettings bridge={fakeBridge({workspace,choosePath:{ok:true,path:'C:/qa/backups'}})} settings={{backup_folder:'',backup_auto:false,backup_keep:5}} update={update} busy={false}/>);
   await exercise(container);expect(update).toHaveBeenCalled();expectClean();
  });
+ it('RecoverySettings: Check library reports counts, Repair library moves missing images to Trash and reports what is left',async()=>{
+  let repaired=false;const lib=(action,a)=>action==='libraryCheck'?{images:5,issues:3,missing_files:2,missing_thumbnails:0,broken_parent_links:0,orphan_files:1}
+   :action==='libraryRepair'?(repaired=true,{movedToTrash:2,thumbnailsCleared:0,linksCut:0,after:{images:5,issues:1,missing_files:0,orphan_files:1}}):workspace(action,a);
+  const {container,getByText,queryByText}=render(<RecoverySettings bridge={fakeBridge({workspace:lib})} settings={{backup_folder:'',backup_auto:false,backup_keep:5}} update={()=>{}} busy={false}/>);
+  expect(queryByText('Repair library'),'nothing to repair before a check').toBeNull();
+  await act(async()=>{fireEvent.click(getByText('Check library'))});await flush();await flush();
+  expect(container.textContent).toContain('Found 2 image files missing, 1 file on disk not in the Library.');
+  let asked='';window.confirm=m=>(asked=m,true);
+  await act(async()=>{fireEvent.click(getByText('Repair library'))});await flush();await flush();
+  expect(asked).toMatch(/restore them from Trash/);expect(repaired).toBe(true);
+  expect(container.textContent).toContain('Moved 2 to Trash');expect(container.textContent).toContain('Found 1 file on disk not in the Library.');
+  expect(queryByText('Repair library'),'only an unfixable stray file is left, so Repair hides').toBeNull();expectClean();
+ });
  it('LocalImageTools and RecolorMask: Variation prompt, operation, Review suggested mask, Paint, Erase, color, Undo mask stroke, Clear mask, Save new version',async()=>{
   const image={id:'i1',path:'C:/qa/a.png',prompt:'QA fox',seed:1,recolorOptions:{color:'#ff0000'},maskPath:'C:/qa/mask.png'};
   const {container}=render(<LocalImageTools bridge={fakeBridge({workspace})} image={image} onUpdated={()=>{}} onVariationStarted={()=>{}}/>);

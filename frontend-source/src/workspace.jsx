@@ -149,9 +149,19 @@ export function CodeWorkspace({bridge}){
 
 
 
+// F3: one plain sentence for the library check (counts only).
+export function libraryHealthLine(h){
+  if(!h)return '';
+  if(!h.issues)return `No problems found in ${h.images||0} ${h.images===1?'image':'images'}.`;
+  const parts=[[h.missing_files,'image file missing','image files missing'],[h.missing_thumbnails,'thumbnail missing','thumbnails missing'],[h.broken_parent_links,'broken version link','broken version links'],[h.images_with_missing_chat,'image from a deleted chat','images from deleted chats'],[h.orphan_files,'file on disk not in the Library','files on disk not in the Library'],[h.orphan_versions,'leftover version record','leftover version records'],[h.orphan_messages,'message without a chat','messages without a chat']]
+   .filter(([n])=>n>0).map(([n,one,many])=>`${n} ${n===1?one:many}`);
+  return `Found ${parts.join(', ')}.`;
+}
 export function RecoverySettings({bridge,settings,update,busy}){
 
-  const job=useJob(bridge,['workspace:backup','workspace:restore','workspace:diagnostics']);const [result,setResult]=useState(null),[restore,setRestore]=useState('');
+  const job=useJob(bridge,['workspace:backup','workspace:restore','workspace:diagnostics','workspace:libraryCheck','workspace:libraryRepair']);const [result,setResult]=useState(null),[restore,setRestore]=useState(''),[health,setHealth]=useState(null),[repaired,setRepaired]=useState(null);
+  const checkLibrary=async()=>{setRepaired(null);const r=await job.run('libraryCheck',{});if(r)setHealth(r.value)};
+  const repairLibrary=async()=>{if(!window.confirm('Move images whose file is missing to Trash and clear missing thumbnails? You can restore them from Trash. No file on disk is deleted.'))return;const r=await job.run('libraryRepair',{});if(r){setRepaired(r.value);setHealth(r.value.after)}};
 
   const run=async(a,args)=>{const r=await job.run(a,args);if(r)setResult(r.value)};
 
@@ -166,6 +176,9 @@ export function RecoverySettings({bridge,settings,update,busy}){
       <label className="setting-field"><span className="field-label">Restore from a backup</span><div className="setting-input-row"><input aria-label="Restore backup path" value={restore} onChange={e=>setRestore(e.target.value)} placeholder="Choose a backup file…"/><button type="button" className="browse-button" onClick={async()=>{const r=parse(await call(bridge,'choosePath','file'));if(r.path)setRestore(r.path)}}>Browse</button><button type="button" disabled={busy||!!job.running||!restore} onClick={()=>run('restore',{path:restore})}>Restore…</button></div></label>
     </div>
     <p className="field-hint">Diagnostic reports stay on this computer and leave out chat text, document text, file paths and passwords.</p>
+    <div className="library-health"><span className="field-label">Library health</span><p className="field-hint">Checks that every image in your Library still has its file. Repair moves images whose file is gone to Trash, where you can restore them; nothing on disk is deleted.</p>
+      <div className="workspace-toolbar"><button disabled={!!job.running} onClick={checkLibrary}>Check library</button>{(health?.missing_files||health?.missing_thumbnails||health?.broken_parent_links)>0&&<button disabled={!!job.running||busy} onClick={repairLibrary}>Repair library</button>}</div>
+      {health&&<p role="status">{repaired?`Moved ${repaired.movedToTrash} to Trash, cleared ${repaired.thumbnailsCleared} thumbnails, fixed ${repaired.linksCut} version links. `:''}{libraryHealthLine(health)}</p>}</div>
     <InlineError message={job.error}/>{job.running&&<p role="status">Working…</p>}{result&&<div className="workspace-answer">{result.path&&<><p>Saved: {result.path}</p><button onClick={()=>bridge?.revealFile?.(result.path)}>Show in folder</button></>}{result.report?<pre>{JSON.stringify(result.report,null,2)}</pre>:<pre>{JSON.stringify(result,null,2)}</pre>}</div>}</section>
 
 }

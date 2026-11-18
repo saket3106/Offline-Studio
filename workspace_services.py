@@ -73,6 +73,60 @@ def migrate_database(con, directory):
     except Exception:con.rollback();raise
 
 
+IMAGE_SUFFIXES = {'.png', '.jpg', '.jpeg', '.webp'}
+THUMB_MARKERS = ('thumb', '.cache', 'thumbnails')
+
+
+def _table_exists(con, name):
+    return bool(con.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (name,)).fetchone())
+
+
+def library_integrity(con, directory):
+    """F3: library and chat integrity on an open connection. Reads only; returns ids and counts, never prompt text.
+
+    Paths stored relative to the data folder resolve against `directory` (the folder that holds the database)."""
+    directory = Path(directory)
+    report = {'missing_files': [], 'missing_thumbnails': [], 'orphan_files': [], 'broken_parent_links': [],
+              'orphan_versions': [], 'orphan_messages': 0, 'images_with_missing_chat': []}
+    rows = con.execute('SELECT id,path,thumbnail_path,chat_id,deleted FROM library_images').fetchall() if _table_exists(con, 'library_images') else []
+    ids = {r[0] for r in rows}
+    resolve = lambda value: (lambda q: q if q.is_absolute() else directory / q)(Path(value or ''))
+    known, folders = set(), set()
+    for iid, path, thumb, _chat, deleted in rows:
+        p = resolve(path)
+        known.add(str(p).lower())
+        if str(p.parent) not in ('', '.'):
+            folders.add(p.parent)
+        if not deleted and path and not p.exists():
+            report['missing_files'].append(iid)
+        if not deleted and thumb and not resolve(thumb).exists():
+            report['missing_thumbnails'].append(iid)
+    for folder in sorted(folders):
+        if not folder.is_dir() or any(m in str(folder).lower() for m in THUMB_MARKERS):
+            continue
+        for f in folder.iterdir():
+            if f.is_file() and f.suffix.lower() in IMAGE_SUFFIXES and str(f).lower() not in known:
+                report['orphan_files'].append(f.name)
+    if _table_exists(con, 'image_versions'):
+        for image_id, parent in con.execute('SELECT image_id,parent_id FROM image_versions'):
+            if image_id not in ids:
+                report['orphan_versions'].append(image_id)
+            if parent and parent not in ids:
+                report['broken_parent_links'].append(image_id)
+    if _table_exists(con, 'messages') and _table_exists(con, 'chats'):
+        report['orphan_messages'] = con.execute('SELECT COUNT(*) FROM messages WHERE chat_id NOT IN (SELECT id FROM chats)').fetchone()[0]
+        chats = {r[0] for r in con.execute('SELECT id FROM chats')}
+        report['images_with_missing_chat'] = [iid for iid, _p, _t, chat, deleted in rows if chat and not deleted and chat not in chats]
+    report['issues'] = sum(len(v) if isinstance(v, list) else int(v) for v in report.values())
+    report['images'] = len(rows)
+    return report
+
+
+def integrity_summary(report):
+    """Counts only, for the UI."""
+    return {k: (len(v) if isinstance(v, list) else v) for k, v in report.items()}
+
+
 class LocalWorkspace:
     def __init__(self,con,lock,directory):
         self.con=con;self.lock=lock;self.directory=Path(directory)
@@ -417,6 +471,27 @@ class LocalWorkspace:
 
     def finish(self,operation_id,state='success',error_code=None):
         with self.lock,self.con:self.con.execute('UPDATE operation_journal SET state=?,finished=?,error_code=? WHERE id=?',(state,time.time(),error_code,operation_id))
+
+    def library_check(self):
+        with self.lock:
+            return integrity_summary(library_integrity(self.con, self.directory))
+
+    def library_repair(self):
+        """Reversible repair: images whose file is gone move to Trash (restorable), dead thumbnail paths are cleared so
+        the full image is used, and version links to images that no longer exist are cut. Files on disk, chats and
+        messages are never deleted; what is left is reported."""
+        with self.lock:
+            found = library_integrity(self.con, self.directory)
+            with self.con:
+                for iid in found['missing_files']:
+                    self.con.execute('UPDATE library_images SET deleted=1 WHERE id=? AND deleted=0', (iid,))
+                for iid in found['missing_thumbnails']:
+                    self.con.execute('UPDATE library_images SET thumbnail_path=NULL WHERE id=?', (iid,))
+                if found['broken_parent_links']:
+                    self.con.executemany('UPDATE image_versions SET parent_id=NULL WHERE image_id=?', [(i,) for i in found['broken_parent_links']])
+            after = integrity_summary(library_integrity(self.con, self.directory))
+        return {'movedToTrash': len(found['missing_files']), 'thumbnailsCleared': len(found['missing_thumbnails']),
+                'linksCut': len(found['broken_parent_links']), 'before': integrity_summary(found), 'after': after}
 
     def health(self):
         with self.lock:

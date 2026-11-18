@@ -20364,6 +20364,8 @@ class WorkspaceTask(QObject):
 
 
             elif action=='backup':value=self.ws.backup(a.get('folder') or None,a.get('retain',10))
+            elif action=='libraryCheck':value=self.ws.library_check()
+            elif action=='libraryRepair':value=self.ws.library_repair()
 
 
 
@@ -20976,7 +20978,7 @@ class DesktopBridge(QObject):
 
 
 
-            allowed={'documents','collection','index','remove','search','question','backup','restore','diagnostics','imageEdit','project','patchPreview','patchApply','codeCheck','memoryImport','memoryStatus','memorySearch','memoryEnable','memoryExclude','memoryRebuild','memoryEpisodes','memoryCorrect','memoryExport','projectsList','projectSave','projectAssign','projectNote','projectDetails','projectDelete','reminderCreate','remindersList','reminderDismiss'}
+            allowed={'documents','collection','index','remove','search','question','backup','restore','libraryCheck','libraryRepair','diagnostics','imageEdit','project','patchPreview','patchApply','codeCheck','memoryImport','memoryStatus','memorySearch','memoryEnable','memoryExclude','memoryRebuild','memoryEpisodes','memoryCorrect','memoryExport','projectsList','projectSave','projectAssign','projectNote','projectDetails','projectDelete','reminderCreate','remindersList','reminderDismiss'}
 
 
 
@@ -20992,7 +20994,7 @@ class DesktopBridge(QObject):
             model_read=(action=='modelLibrary' and args.get('operation')=='list') or (action=='intelligence' and args.get('operation') in {'health','list','runs','search','references','savedReferences','memories'})
             # Permission grants are consumed only after concurrency checks pass.
             if not model_read and any(i not in self.workspace_finished_ids for i in self.workspace_jobs):raise ValueError('A workspace task is already running. Stop it or wait.')
-            if self.backend.busy and not model_read and action not in {'backup','diagnostics','documents','codeCheck','memoryStatus','memorySearch','memoryEpisodes','projectsList','projectDetails','remindersList'}:raise ValueError('Finish or stop the active model task first.')
+            if self.backend.busy and not model_read and action not in {'backup','libraryCheck','diagnostics','documents','codeCheck','memoryStatus','memorySearch','memoryEpisodes','projectsList','projectDetails','remindersList'}:raise ValueError('Finish or stop the active model task first.')
 
 
 
