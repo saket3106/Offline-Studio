@@ -504,6 +504,9 @@ button:not(:disabled):active { transform: scale(.98); transition: transform var(
 .plus-menu-panel { transform-origin: bottom left; animation: parity-menu-in 180ms var(--ease-spring) both; }
 .model-popover { transform-origin: top left; animation: parity-menu-in 180ms var(--ease-spring) both; }
 .mode-chip-menu { transform-origin: bottom right; animation: parity-menu-in 180ms var(--ease-spring) both; }
+/* POLISH 2: conditional menus close with a 150 ms fade (presence.js keeps them mounted and inert meanwhile). */
+@keyframes parity-menu-out { from { opacity: 1; transform: scale(1); } to { opacity: 0; transform: scale(.96); } }
+:is(.plus-menu-panel, .model-popover, .mode-chip-menu).is-closing { animation: parity-menu-out 150ms var(--ease-out, ease-out) both; pointer-events: none; }
 .action-menu-popup { transition: opacity var(--motion-fast) ease, scale 180ms var(--ease-spring) !important; }
 .effort-menu [role="menuitem"].is-current svg path, .model-popover svg.lucide-check path, .mode-chip-check svg path,
 .action-menu-popup [aria-checked="true"] svg.lucide-check path {

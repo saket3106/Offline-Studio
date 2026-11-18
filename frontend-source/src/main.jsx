@@ -13,6 +13,7 @@ import { Menu as ActionMenu } from "@base-ui/react/menu";
 import { AnimatePresence, motion, MotionConfig } from "motion/react";
 
 import ReactMarkdown from "react-markdown";
+import { usePresence } from "./presence.js";
 
 import remarkGfm from "remark-gfm";
 
@@ -400,6 +401,7 @@ function formatBytes(bytes) {
 function ModelSelector({ modelHealth, currentChat, bridge, busy = false, onRefresh, onOpenSettings, onOpenChat }) {
 
   const [open, setOpen] = useState(false);
+  const modelPresence = usePresence(open);
 
   const [availableModels, setAvailableModels] = useState([]);
 
@@ -526,7 +528,7 @@ function ModelSelector({ modelHealth, currentChat, bridge, busy = false, onRefre
 
     </button>
 
-    {open && <section className="model-popover" role="dialog" aria-label="Current local model">
+    {modelPresence.mounted && <section className={"model-popover" + (modelPresence.closing ? " is-closing" : "")} role="dialog" aria-label="Current local model" {...modelPresence.props}>
 
       <div className="popover-heading">
 
@@ -4118,6 +4120,7 @@ function Composer({ autoRead = false, onAutoReadChange, bridge, chatId, busy, on
   const [text, setText] = useState("");
 
   const [attachMenuOpen, setAttachMenuOpen] = useState(false);
+  const attachPresence = usePresence(attachMenuOpen);
 
   const attachMenuRef = useRef(null);
 
@@ -4577,7 +4580,7 @@ function Composer({ autoRead = false, onAutoReadChange, bridge, chatId, busy, on
 
             <IconButton title="Add files and tools" aria-haspopup="menu" aria-controls="composer-attachment-menu" aria-expanded={attachMenuOpen} onClick={() => setAttachMenuOpen((open) => !open)}><Plus size={19} /></IconButton>
 
-            {attachMenuOpen && <><button className="menu-dismiss" aria-label="Close attachment menu" onClick={() => setAttachMenuOpen(false)} /><div id="composer-attachment-menu" className="attach-menu plus-menu-panel" role="menu" aria-label="Add files and tools">
+            {attachPresence.mounted && <>{attachMenuOpen && <button className="menu-dismiss" aria-label="Close attachment menu" onClick={() => setAttachMenuOpen(false)} />}<div id="composer-attachment-menu" className={"attach-menu plus-menu-panel" + (attachPresence.closing ? " is-closing" : "")} role="menu" aria-label="Add files and tools" {...attachPresence.props}>
               <PlusMenuList onClose={() => { setAttachMenuOpen(false); input.current?.focus(); }} items={[
                 {id:"files",label:"Add photos & files",description:"Pictures, PDFs and documents",Icon:PLUS_ICONS.Paperclip,run:()=>chooseFile("all")},
                 {id:"image",label:"Create image",description:"Make a picture on this PC",Icon:PLUS_ICONS.ImagePlus,run:()=>{setAttachMenuOpen(false);setTool("image");input.current?.focus();}},

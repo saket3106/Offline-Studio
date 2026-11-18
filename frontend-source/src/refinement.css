@@ -22,7 +22,7 @@ body { font-family: var(--font-sans); }
 .sidebar-collapsed .sidebar-bottom { flex-direction: column; height: auto; padding: 7px 0; }
 .sidebar-collapsed .sidebar-settings-btn { flex: none; justify-content: center; width: 36px; padding: 0; }
 .topbar { height: 50px; min-height: 50px; padding: 0 20px; gap: 12px; }
-.topbar-left { min-width: 0; overflow: hidden; }
+.topbar-left { min-width: 0; overflow: visible; } /* POLISH: hidden clipped the model popover that opens below the chip */
 .topbar-right { gap: 4px; flex-shrink: 0; }
 .topbar .model-chip { font-family: var(--font-sans); font-size: 13px; max-width: 320px; }
 .context-title { max-width: 230px; }

@@ -1,6 +1,7 @@
 import React,{useCallback,useEffect,useState} from 'react';
 import {BookOpen,Globe,Search,Settings2,FolderPlus,FilePlus,StopCircle,ExternalLink,RefreshCw,Trash2,Save,ChevronDown,Check,WifiOff,Sparkles} from 'lucide-react';
 import {desktopCall} from './dataAccess.js';
+import {usePresence} from './presence.js';
 import {workspaceCall} from './workspace.jsx';
 import {ThemedSelect} from './controls.jsx';
 import './intelligence.css';
@@ -76,6 +77,7 @@ export function InternetSettings({bridge}){
 
 export function ModeChip({bridge,busy,onKnowledge}){
   const [state,setState]=useState(null),[open,setOpen]=useState(false),[error,setError]=useState('');
+  const presence=usePresence(open);
   useEffect(()=>{
     let active=true;native(bridge,'getIntelligenceState').then(v=>active&&setState(v)).catch(()=>{});
     const event=raw=>{const e=parse(raw);if(e?.type==='intelligenceSettings')setState(e.value)};
@@ -90,7 +92,7 @@ export function ModeChip({bridge,busy,onKnowledge}){
   return <div className="composer-chip-group">
     <div className="mode-chip-wrap">
       <button type="button" className="composer-chip mode-chip" aria-haspopup="menu" aria-expanded={open} disabled={busy} title={error||'Where answers get their information'} onClick={()=>setOpen(v=>!v)}><Icon size={14}/><span>{label}</span><ChevronDown size={13}/></button>
-      {open&&<><button type="button" className="menu-dismiss" aria-label="Close mode menu" onClick={()=>setOpen(false)}/><div className="mode-chip-menu" role="menu" aria-label="Intelligence mode">{modes.map(([id,name,tip])=><button type="button" role="menuitemradio" aria-checked={current===id} aria-label={name} title={tip} key={id} onClick={()=>change(id)}><span className="mode-chip-check">{current===id&&<Check size={14}/>}</span><span><strong>{name}</strong><small>{tip}</small></span></button>)}</div></>}
+      {presence.mounted&&<>{open&&<button type="button" className="menu-dismiss" aria-label="Close mode menu" onClick={()=>setOpen(false)}/>}<div className={"mode-chip-menu"+(presence.closing?" is-closing":"")} role="menu" aria-label="Intelligence mode" {...presence.props}>{modes.map(([id,name,tip])=><button type="button" role="menuitemradio" aria-checked={current===id} aria-label={name} title={tip} key={id} onClick={()=>change(id)}><span className="mode-chip-check">{current===id&&<Check size={14}/>}</span><span><strong>{name}</strong><small>{tip}</small></span></button>)}</div></>}
     </div>
     <button type="button" className="composer-chip" onClick={onKnowledge} title="Knowledge and research settings"><BookOpen size={14}/><span>{state.providerConfigured?'Knowledge':'Set up search'}</span></button>
   </div>;
