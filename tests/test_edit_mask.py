@@ -56,6 +56,14 @@ class EditMaskTests(unittest.TestCase):
         self.assertIn("'--mask'", block); self.assertIn("'-i'", block)
         self.assertIn('def editImageRegion(self,image_id,prompt,mask_data_url,feather)', source)
 
+    def test_whole_image_edit_keeps_the_source_canvas(self):
+        source = (Path(__file__).resolve().parents[1] / 'app.py').read_text(encoding='utf-8')
+        self.assertIn("mode not in ('same','new','reference','edit')", source)
+        self.assertIn("if keep_canvas:self.backend.variation_resolution=self._source_canvas(image['path'])", source)
+        self.assertEqual(source.count("self._source_canvas(image['path'])"), 2)  # whole-image and region edits
+        ui = (Path(__file__).resolve().parents[1] / 'frontend-source' / 'src' / 'main.jsx').read_text(encoding='utf-8')
+        self.assertIn('"imageVariation",image.id,request.prompt,"edit"', ui)
+
 
 if __name__ == '__main__':
     unittest.main()

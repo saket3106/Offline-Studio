@@ -21399,10 +21399,16 @@ class DesktopBridge(QObject):
 
 
 
+    def _source_canvas(self,path):
+        """Resolution plan with the source's own shape (at most 1024 px, multiples of 16); a different
+        size or shape makes FLUX compose a new picture instead of editing this one."""
+        picture=QImage(str(path))
+        if picture.isNull():return None
+        scale=min(1.0,1024/max(picture.width(),picture.height()))
+        w,h=max(256,int(picture.width()*scale)//16*16),max(256,int(picture.height()*scale)//16*16)
+        return parse_image_resolution_intent(f'{w}x{h} image',self.backend.engines.cfg)
+
     @Slot(str,str,str,result=str)
-
-
-
     def imageVariation(self,image_id,prompt,mode):
 
 
@@ -21423,7 +21429,9 @@ class DesktopBridge(QObject):
 
 
 
-            if mode not in ('same','new','reference'):raise ValueError('Invalid variation mode.')
+            if mode not in ('same','new','reference','edit'):raise ValueError('Invalid variation mode.')
+            # 'edit' (image editor ▸ Edit whole image) is a reference edit that keeps the source canvas.
+            keep_canvas=mode=='edit';mode='reference' if keep_canvas else mode
 
 
 
@@ -21468,6 +21476,7 @@ class DesktopBridge(QObject):
 
 
             self.backend.variation_resolution=(image.get('generationSettings') or {}).get('requestedDimensions') if mode=='same' else None
+            if keep_canvas:self.backend.variation_resolution=self._source_canvas(image['path'])
 
 
 
@@ -21509,11 +21518,7 @@ class DesktopBridge(QObject):
             self.backend.push_messages();self.backend.set_busy(True,'Preparing image edit')
             self.backend.variation_parent=image_id;self.backend.variation_overrides=overrides
             # Same canvas as the source: a different size or shape makes FLUX compose a new picture.
-            picture=QImage(str(image['path']));self.backend.variation_resolution=None
-            if not picture.isNull():
-                scale=min(1.0,1024/max(picture.width(),picture.height()))
-                w,h=max(256,int(picture.width()*scale)//16*16),max(256,int(picture.height()*scale)//16*16)
-                self.backend.variation_resolution=parse_image_resolution_intent(f'{w}x{h} image',self.backend.engines.cfg)
+            self.backend.variation_resolution=self._source_canvas(image['path'])
             planned=text.rstrip('.')+'. Change only the selected area; keep everything else exactly the same.'
             self.backend.image('edit_image',planned,image['path'],prompt_prepared=True,source_prompt=text,planned_prompt=planned)
             return json.dumps({'ok':True,'covered':covered})
