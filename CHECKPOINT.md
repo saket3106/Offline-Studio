@@ -9,16 +9,19 @@ time; chat must resolve follow-ups and give very detailed, accurate, cited answe
 (unit + real app), install in place, final report. Older STATE history (15t..15aa): git log, DECISIONS.md,
 Documentation/OfflineStudioAudit/FINAL_STATUS_REPORT_2026-11-15.md.
 
-## STATE 2026-11-18 late (Phase 4 closed for this pass; PARITY_NEXT_PROMPT part A done; B, C, D next)
-Installed: Route-20261118n. Chain ...h>i>j>k>l>m>n (c failed: never reuse). Rollback: install --name Route-20261118m.
-Next build: prepare --prior Route-20261118n --name Route-20261118o.
+## STATE 2026-11-18 late (Phase 4 closed for this pass; PARITY_NEXT_PROMPT part A done incl. A3; B, C, D next)
+Installed: Route-20261118p. Chain ...h>i>j>k>l>m>n>o>p (c failed: never reuse). Rollback: install --name Route-20261118o.
+Next build: prepare --prior Route-20261118p --name Route-20261118q.
 Commits: 51fb4e5 1e40bf4 7109fab (Phase 4b/4c editor, whole-image canvas, edit chat titles), 8721bf7 A1 warm load,
 5bda5bf A2 shell polish + sentence-case titles (migration backup in intelligence_meta 'title_case_backup', 409 rows),
-4a26355 rail 36x36, 378907e one sidebar toggle, f3004d2 live metrics into message.metrics, c3522f6 stage rows visible.
-VERIFIED-REAL on j-n: warm_start rows 3.4-4.8 s; first token short turns 1.17-1.26 s, cached 0.35 s, fresh chat with
-~1,900-token prompt 2.0 s; action row/menus, temporary dashed composer, Help me write chip, image strip 16 cards, rail
-indicator, collapsed sidebar one toggle, whole-image edit 1024x1024 from 2160 square. Docs: docs/parity/perf/A1.md
-(+ webp recording), AUDIT "Part A status", PROGRESS. QA chats trashed. Suite 2232 OK, node 66, vitest 92.
+4a26355 rail 36x36, 378907e one sidebar toggle, f3004d2 live metrics into message.metrics, c3522f6 stage rows visible,
+2fbae97 A1 rest (Unload after idle incl. Never, real load %, one waiting indicator, retrieval_decision in metrics),
+90ed26f warm load forwards progress to a waiting turn + pushes modelHealth; prefill not labelled a file search.
+VERIFIED-REAL on p (A3 cold-start recording, docs/parity/perf/A1.md table): "hello" at 11.4 s shows Loading Qwen3.5 9B
+1%>27%>52%>77%>97%, chip Idle>Ready 14.7 s, only the memory question shows "Searching your files…", sidebar, chips,
+temporary chat. Earlier on j-n: action row/menus, temporary dashed composer, Help me write chip, image strip, rail.
+Docs (OfflineGPT/docs/parity, git-ignored): perf/A1.md + A1-launch-to-answer.webp, AUDIT "Part A status", PROGRESS.
+QA chats trashed. Suite 2242 OK, node 66, vitest 92. Recorder: scratchpad record2.mjs + mkwebp.py (not durable).
 Owner may use the app during sessions: check busy/draft over CDP before closing it for an install.
 Remaining: part B tools/ui_inventory (observe only; installing uiautomation/pywinauto needs owner approval), C
 docs/parity/ARCHITECTURE.md, D polish spec D1-D5, final report (Shipped/Partial/Blocked/Files/Manual test/Perf/Risks).
