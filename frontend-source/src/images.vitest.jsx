@@ -236,7 +236,20 @@ describe("F5: oversize images in the editor", () => {
     Object.defineProperty(img, "naturalWidth", { value: 12000 }); Object.defineProperty(img, "naturalHeight", { value: 8000 });
     fireEvent.load(img);
     expect(screen.getByRole("alert").textContent).toContain("12,000 × 8,000 pixels");
+    // Whole-image mode needs only an instruction, so the size limit is the only thing that can keep Apply disabled.
+    fireEvent.click(screen.getByText("Edit whole image"));
     fireEvent.change(screen.getByLabelText("Edit instruction"), { target: { value: "make it winter" } });
     expect(screen.getByLabelText("Apply edit").disabled).toBe(true);
+  });
+  it("the same whole-image edit is allowed on an 8K image (control for the test above)", async () => {
+    const { ImageEditor } = await import("./images.jsx");
+    render(<ImageEditor image={{ id: "ok", path: "C:/x/ok.png" }} onApply={() => {}} onClose={() => {}} />);
+    const img = screen.getAllByAltText("Image being edited").at(-1);
+    Object.defineProperty(img, "naturalWidth", { value: 8192 }); Object.defineProperty(img, "naturalHeight", { value: 4608 });
+    fireEvent.load(img);
+    expect(screen.queryByRole("alert")).toBeNull();
+    fireEvent.click(screen.getAllByText("Edit whole image").at(-1));
+    fireEvent.change(screen.getAllByLabelText("Edit instruction").at(-1), { target: { value: "make it winter" } });
+    expect(screen.getAllByLabelText("Apply edit").at(-1).disabled).toBe(false);
   });
 });

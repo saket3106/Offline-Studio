@@ -87,10 +87,19 @@ describe('app shell controls (main.jsx on the mock adapter)',()=>{
  it('Settings dialog: SettingField edits autosave and Escape closes',async()=>{
   await act(async()=>{fireEvent.keyDown(document.body,{key:',',ctrlKey:true})});await flush(80);
   await waitFor(()=>expect(document.querySelector('.settings-dialog')).toBeTruthy(),{timeout:3000});const dialog=document.querySelector('.settings-dialog');
-  const field=dialog.querySelector('input[type="text"],input:not([type]),input[type="number"]');expect(field).toBeTruthy();
+  const field=[...dialog.querySelectorAll('input[type="text"],input:not([type]),input[type="number"]')].find(el=>!el.disabled&&el.getAttribute('aria-hidden')!=='true'&&!/search/i.test(el.getAttribute('aria-label')||el.placeholder||''));expect(field,'a setting field').toBeTruthy();
+  const fieldName=el=>el.getAttribute('aria-label')||el.id||el.closest('label')?.textContent.trim()||el.closest('.field,.setting-field')?.querySelector('label,.field-label')?.textContent.trim(),name=fieldName(field),final=field.type==='number'?'3':'QA value 2';
+  expect(name,'the field has a label').toBeTruthy();
   await act(async()=>{fireEvent.change(field,{target:{value:field.type==='number'?'2':'QA value'}})});await flush();
-  await act(async()=>{fireEvent.change(field,{target:{value:field.type==='number'?'3':'QA value 2'}})});
-  await act(async()=>{fireEvent.keyDown(dialog,{key:'Escape'})});await flush();
+  await act(async()=>{fireEvent.change(field,{target:{value:final}})});await flush(1600);
+  await act(async()=>{fireEvent.keyDown(dialog,{key:'Escape'})});await flush(200);
+  await waitFor(()=>expect(document.querySelector('.settings-dialog'),'Escape closes Settings').toBeNull(),{timeout:3000});
+  // Autosave waits 900 ms after the last edit; reopen and the edit is there without pressing a Save button.
+  await act(async()=>{fireEvent.keyDown(document.body,{key:',',ctrlKey:true})});await flush(120);
+  await waitFor(()=>expect(document.querySelector('.settings-dialog')).toBeTruthy(),{timeout:3000});
+  const again=[...document.querySelectorAll('.settings-dialog input')].find(el=>el.getAttribute('aria-hidden')!=='true'&&fieldName(el)===name);
+  expect(again?.value,'autosaved value after reopening').toBe(final);
+  await act(async()=>{fireEvent.keyDown(document.querySelector('.settings-dialog'),{key:'Escape'})});await flush(200);
   expect(clean()).toEqual([]);
  });
 });

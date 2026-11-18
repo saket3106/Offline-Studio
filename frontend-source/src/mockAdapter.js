@@ -179,6 +179,8 @@ export function createMockAdapter({
     filesDropped: signal(),
     fileDragState: signal(),
     getSettings: (cb) => reply(cb, settings),
+    // Settings autosave, confirmed the way the desktop does it (statusChanged "Settings saved locally"); kept in memory only.
+    saveSettings: (raw) => { Object.assign(settings, JSON.parse(raw || "{}")); queueMicrotask(() => statusChanged.emit("Settings saved locally")); },
     // Like the backend (POLISH 1.3): a chat with no messages is flagged empty so Recents hides it.
     getChats: (cb) => reply(cb, chats.filter((c) => !trashed.has(c.id)).map((c) => ({ ...c, empty: c.title === "New chat" && !(messages.get(c.id) || []).length }))),
     // Recently deleted, like the real store: delete moves a chat to the trash, manageChats(ids, true) restores it.
@@ -409,6 +411,8 @@ export function createMockAdapter({
         else if (action === "documents") value = { documents: [], collections: [] };
         else if (action === "projectDetails") value = { id: JSON.parse(raw || "{}").id, name: "Synthetic research", instructions: "", chats: [], notes: [] };
         else if (action === "diagnostics") value = { ok: true, checks: [] };
+        else if (action === "libraryCheck") value = { images: 24, issues: 2, missing_files: 2, missing_thumbnails: 0, broken_parent_links: 0, images_with_missing_chat: 0, orphan_files: 0, orphan_versions: 0, orphan_messages: 0 };
+        else if (action === "libraryRepair") value = { movedToTrash: 2, thumbnailsCleared: 0, linksCut: 0, before: { images: 24, issues: 2, missing_files: 2 }, after: { images: 22, issues: 0 } };
         else if (action === "documentLibrary")
           value = { documents: [], collections: [] };
         else {
