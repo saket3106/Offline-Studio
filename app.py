@@ -355,7 +355,7 @@ from tool_registry import ToolRegistry,CapabilityRegistry,CapabilityDispatcher,E
 
 
 
-from router import has_document_reference, document_search_mode, route_request, get_relevant_tools, request_title, title_untitled_chats, tidy_title, sentence_case_existing_titles
+from router import has_document_reference, document_search_mode, route_request, get_relevant_tools, request_title, title_untitled_chats, tidy_title, sentence_case_existing_titles, recase_existing_titles
 
 
 
@@ -1416,6 +1416,8 @@ class Store:
         except sqlite3.DatabaseError:logger.debug('Untitled chat repair skipped',exc_info=True)
         try:sentence_case_existing_titles(self.con)
         except sqlite3.DatabaseError:logger.debug('Title case migration skipped',exc_info=True)
+        try:recase_existing_titles(self.con)
+        except sqlite3.DatabaseError:logger.debug('Title recase migration skipped',exc_info=True)
         self.con.commit(); self.lock=threading.RLock();self.replacement_response=None;self.retry_task_results={}
 
 

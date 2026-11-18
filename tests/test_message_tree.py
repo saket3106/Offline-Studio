@@ -183,6 +183,8 @@ class RealDatabaseCopyTests(unittest.TestCase):
             for table in ("message_forks", "message_branches"):
                 dst.execute(f"DROP TABLE IF EXISTS {table}")
             dst.execute("DELETE FROM intelligence_meta WHERE key IN ('message_tree_schema','temporary_chats')")
+            # Title migrations change chat titles on purpose (POLISH 1.4); this test is about the message tree only.
+            dst.execute("INSERT OR REPLACE INTO intelligence_meta(key,value) VALUES('title_case_migration_v2','1')")
             dst.commit()
             before_rows, before_count = _digest(dst), dst.execute("SELECT count(*) FROM messages").fetchone()[0]
             dst.close()

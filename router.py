@@ -1153,9 +1153,59 @@ def looks_title_case(title, source=''):
     an older Title Case title. One capitalised word ("Trip to Lonavala") may be a name, so it is left alone."""
     words = str(title or '').split()
     rest = [w for w in words[1:] if w[:1].isalpha() and w.lower() not in _TITLE_SMALL]
+    # POLISH 1.4: a capitalised joining word mid-title ("Capital Of Australia", "iPhone 16e Vs Pixel 9a") is Title Case.
+    if any(w[:1].isupper() and w.lower() in _TITLE_SMALL for w in words[1:]) and all(w[:1].isupper() for w in rest): return True
     if len(rest) < 2 or not all(w[:1].isupper() for w in rest): return False
     caps = _source_capitals(source)
     return any(not _keeps_capitals(w, caps) for w in rest)
+
+
+def recase_title(title, source=''):
+    """POLISH 1.4, casing only (no words dropped, no truncation): Title Case becomes sentence case, a capitalised joining
+    word is lowered, and the first letter is capitalised unless the word keeps its own capitals (iPhone, GPT-OSS).
+    'Capital Of Australia' -> 'Capital of Australia'; 'iPhone 16e Vs Pixel 9a' -> 'iPhone 16e vs Pixel 9a';
+    'replace Ann Lee with Zoe Qui…' -> 'Replace Ann Lee with Zoe Qui…'."""
+    words = [w for w in ' '.join(str(title or '').split()).split(' ') if w]
+    if not words: return ''
+    caps = _source_capitals(source)
+    # A lowercase first word means it was never Title Case: later capitals are names ("replace Ann Lee…").
+    title_case = not words[0][:1].islower() and looks_title_case(' '.join(words), source)
+    ell, punct = '…', '"\'()[],.:;!?…'
+    def keeps(word):
+        bare = word.strip(punct).lower()
+        # A truncated last word ("Qui…") keeps its capital when a capitalised source word starts with it ("Quinn").
+        return _keeps_capitals(word.rstrip(ell), caps) or (word.endswith(ell) and len(bare) >= 2 and any(c.startswith(bare) for c in caps))
+    out = []
+    for i, word in enumerate(words):
+        bare = word.strip(punct).lower()
+        if i == 0:
+            out.append(word if keeps(word) and not (word[:1].isupper() and word[1:].islower()) else word[:1].upper() + (word[1:].lower() if title_case else word[1:]))
+        elif bare in _TITLE_SMALL: out.append(word.lower())
+        elif title_case and not keeps(word): out.append(word.lower())
+        else: out.append(word)
+    return ' '.join(out)
+
+
+def recase_existing_titles(con):
+    """One-time migration (POLISH 1.4) over every title, after the A2 pass. Old titles are kept in intelligence_meta
+    'title_case_backup_v2' ({chat id: old title}) so the change can be undone."""
+    import json
+    try:
+        if con.execute("SELECT 1 FROM intelligence_meta WHERE key='title_case_migration_v2'").fetchone(): return 0
+    except Exception:
+        return 0
+    rows = con.execute("SELECT c.id,c.title,(SELECT m.content FROM messages m WHERE m.chat_id=c.id AND m.role='user' ORDER BY m.id LIMIT 1) "
+                       "FROM chats c WHERE c.title IS NOT NULL AND c.title!='New chat'").fetchall()
+    backup = {}
+    for cid, title, first in rows:
+        new = recase_title(title, first or '')
+        if new and new != title:
+            backup[cid] = title
+            con.execute("UPDATE chats SET title=? WHERE id=?", (new, cid))
+    con.execute("INSERT OR REPLACE INTO intelligence_meta(key,value) VALUES('title_case_backup_v2',?)", (json.dumps(backup, ensure_ascii=False),))
+    con.execute("INSERT OR REPLACE INTO intelligence_meta(key,value) VALUES('title_case_migration_v2','1')")
+    con.commit()
+    return len(backup)
 
 
 def sentence_case_existing_titles(con):
