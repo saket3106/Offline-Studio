@@ -128,7 +128,7 @@ export function ArtifactPane({ onOpen, items = null, onOpenSource, onOpenFile })
       onKeyDown={(e) => { if (e.key === "Escape" && !e.defaultPrevented) { e.preventDefault(); close(); } }}>
       <PanelResizeHandle variable="--artifact-width" storageKey="artifactWidth" min={440} max={1100} side="left" />
       <header className="artifact-header">
-        {artifact.fromIndex && <button type="button" className="artifact-icon" onClick={() => { setArtifact(null); setIndexOpen(true); }} title="Back to this chat's code, sources and files" aria-label="Back to the side panel list"><ArrowLeft size={16} /></button>}
+        {artifact.fromIndex && <button type="button" className="artifact-icon" onClick={() => { setArtifact(null); setIndexOpen(true); }} title="Back to this chat’s code, sources and files" aria-label="Back to the side panel list"><ArrowLeft size={16} /></button>}
         <div className="artifact-title">
           <strong>{artifact.title || (previewable ? "Live preview" : "Code")}</strong>
           <small>{label} · {lines} {lines === 1 ? "line" : "lines"}{previewable ? " · sandboxed, offline" : ""}</small>

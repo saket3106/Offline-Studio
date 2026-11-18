@@ -91,7 +91,7 @@ export function AssistantWorkspace({ runs, onCommand, onQuick, onDecide, onCance
   const input = useRef(null);
   useEffect(() => { input.current?.focus(); }, []);
   const submit = (value) => { const v = (value ?? text).trim(); if (!v) return; onCommand(v); setText(""); };
-  const quick = async (q) => { const r = await onQuick(q.tool, q.args); setNotice(r?.ok === false ? (r.error || "That didn't work.") : (r?.message || `${q.label} done.`)); };
+  const quick = async (q) => { const r = await onQuick(q.tool, q.args); setNotice(r?.ok === false ? (r.error || "That didn’t work.") : (r?.message || `${q.label} done.`)); };
   const busy = runs.some((r) => ["planning", "running"].includes(r.status));
   return (
     <section className="assistant-workspace" aria-label="Assistant">

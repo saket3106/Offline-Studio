@@ -34,7 +34,7 @@ export function ChatRenameInput({ initial = "", onSave, onCancel }) {
     />
     <button type="button" className="history-rename-btn" aria-label="Save name" title="Save (Enter)" onMouseDown={(e) => { e.preventDefault(); save(false); }}><Check size={13} /></button>
     <button type="button" className="history-rename-btn" aria-label="Cancel rename" title="Cancel (Esc)" onMouseDown={(e) => { e.preventDefault(); onCancel?.(); }}><X size={13} /></button>
-    {invalid && <span id="chat-rename-error" className="history-rename-error" role="alert">Name can't be empty</span>}
+    {invalid && <span id="chat-rename-error" className="history-rename-error" role="alert">Name can’t be empty</span>}
   </div>;
 }
 

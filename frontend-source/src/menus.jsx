@@ -62,7 +62,7 @@ export function menuModel({ theme = "dark" } = {}) {
     ["Help", [
       ["Documentation", "helpDocs"],
       ["Keyboard Shortcuts", "shortcuts", "Ctrl+/"],
-      ["What's New", "helpNew"],
+      ["What’s New", "helpNew"],
       ["Troubleshooting", "helpTroubleshoot"],
       ["System Status", "systemStatus"],
       "-",
@@ -138,10 +138,10 @@ export const HELP_TOPICS = {
     ["Chats", "Every conversation stays in a local database on this computer. Edit any message you sent to try a different version; ‹ › switches between versions."],
     ["Attachments", "Drop files anywhere on the window, pick them with +, or paste a picture. Pastes over 2,000 characters become a Pasted text attachment."],
     ["Projects", "Group chats, documents and instructions in a project from the sidebar or File › New Project…."],
-    ["Side panel", "Ctrl+Shift+B shows this chat's code, sources and files beside the conversation."],
+    ["Side panel", "Ctrl+Shift+B shows this chat’s code, sources and files beside the conversation."],
     ["Privacy", "Answers come from models on this computer. The web is used only when a question needs current facts and Internet access allows it, and every source is listed."],
   ]],
-  new: ["What's New", [
+  new: ["What’s New", [
     ["Message versions", "Edit and resend any message, or regenerate, and keep every version."],
     ["Regenerate menu", "Try again, use a different local model, or ask for a shorter or longer answer."],
     ["Code, tables and math", "Code blocks with line numbers and Download, table copy as Markdown or CSV, and offline math typesetting."],

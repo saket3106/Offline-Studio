@@ -5306,7 +5306,7 @@ const SettingsDialog = memo(function SettingsDialog({ bridge, open, setOpen, the
 
               {field("Chat compute placement", "chat_gpu", {options:[["auto","Automatic GPU placement"],["cpu","CPU only"]],hint:"CPU only sends zero GPU layers to the existing runtime. Clean CPU-only backend compatibility still requires validation."})}
 
-              {field("System prompt file", "chat_system_prompt_path", { browseKind: "file", hint: "A local Markdown file that defines Offline Studio's main assistant behavior." })}
+              {field("System prompt file", "chat_system_prompt_path", { browseKind: "file", hint: "A local Markdown file that defines Offline Studio’s main assistant behavior." })}
 
               {field("Validation retries", "chat_validation_retries", { type: "number", hint: "0-3 local correction attempts for exact word counts, JSON, and checked math." })}
 

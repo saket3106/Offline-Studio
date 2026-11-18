@@ -17,7 +17,7 @@ describe('Agent permission level (owner 2026-11-13: a true Full access mode)',()
  it('says what full access still keeps off-limits',()=>{
   render(<AgentPermissionChoice info={{autonomy:'full_access'}} onInfo={()=>{}} request={vi.fn()}/>);
   expect(screen.getByRole('radio',{name:'Full access'}).getAttribute('aria-checked')).toBe('true');
-  expect(screen.getByRole('radiogroup').textContent).toMatch(/System commands and Offline Studio's own folders stay off-limits/);
+  expect(screen.getByRole('radiogroup').textContent).toMatch(/System commands and Offline Studio’s own folders stay off-limits/);
  });
  it('cannot change while a task runs, and reports a refusal',async()=>{
   const {rerender}=render(<AgentPermissionChoice info={{autonomy:'risky_only',active:true}} onInfo={()=>{}} request={vi.fn()}/>);

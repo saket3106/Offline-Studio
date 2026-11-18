@@ -88,7 +88,7 @@ export function MCPServersManagerPanel({ bridge, onClose }) {
       {error && <p className="agent-error" role="alert">{error} <button type="button" onClick={loadServers}>Retry</button></p>}
       <p className="workspace-note">Permissions apply to this application session. Changes are blocked while a task is running.</p>
       {loading ? (
-        <div className="mcp-loading-state">Loading registered MCP servers...</div>
+        <div className="mcp-loading-state">Loading registered MCP servers…</div>
       ) : (
         <div className="mcp-servers-grid">
           {servers.map(({ server, tools }) => {
@@ -210,7 +210,7 @@ export function AgentExecutionTraceView({ traces = [], live = false }) {
 // Owner 2026-11-13: a true "Full access" level like Codex / Claude Code, chosen here and saved.
 export const PERMISSION_LEVELS = [
   ["risky_only", "Ask for risky steps", "Edits and tests run on their own. Deletes, renames and risky commands ask first."],
-  ["full_access", "Full access", "Everything in the folder runs without asking, commands included. System commands and Offline Studio's own folders stay off-limits; changed files keep a backup."],
+  ["full_access", "Full access", "Everything in the folder runs without asking, commands included. System commands and Offline Studio’s own folders stay off-limits; changed files keep a backup."],
 ];
 
 export function AgentPermissionChoice({ info, onInfo, request, onError }) {
@@ -341,8 +341,8 @@ export function AgentWorkspacePanel({ bridge, chatId, info, onInfo, request, err
         if(result?.ok){onAttach?.(result);setAttachmentPath("");setFeedback("This file is attached to your next message. Its containing folder was not authorized.");}
         else setFeedback(result?.error || "File could not be attached.");
       }}><label htmlFor="agent-attachment-path">Attachment file</label><input id="agent-attachment-path" aria-label="Attachment file" value={attachmentPath} onChange={event=>setAttachmentPath(event.target.value)} disabled={!!info?.active}/><button type="submit" disabled={!!info?.active || !attachmentPath.trim()}>Attach this file</button></form></details>
-      {!info?.available && <p role="status">{info?.reason || "Checking local agent dependencies..."}</p>}
-      <small>Commands and tests run with your account's permissions; they are not a security sandbox.</small></details>
+      {!info?.available && <p role="status">{info?.reason || "Checking local agent dependencies…"}</p>}
+      <small>Commands and tests run with your account’s permissions; they are not a security sandbox.</small></details>
       {(error || feedback) && <p className="agent-error" role="alert">{error || feedback}{/authoriz|scope|folder/i.test(error || feedback) && <button type="button" disabled={!!info?.active} onClick={async()=>{const result=await request("pickAgentWorkspace");if(result?.selectedWorkspace)setSelectedWorkspace(result.selectedWorkspace);else if(result?.error)setFeedback(result.error);}}>Choose folder access</button>}</p>}
       {latest && <div className="agent-current" role="status"><span>{latest.summary}</span><small>{latest.step || 0}/{latest.maxSteps || 8} steps • {latest.elapsedSeconds || 0}s</small>
         {!isAgentTerminal(latest.state) && <button onClick={() => bridge?.cancelAgent?.()}><Square size={12}/> Cancel</button>}
