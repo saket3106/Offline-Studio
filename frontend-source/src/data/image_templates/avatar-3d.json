@@ -4,7 +4,7 @@
   "category": "people",
   "tab": "templates",
   "thumbnail": null,
-  "prompt": "stylised 3D avatar of {subject}, soft rounded shapes, matte materials, studio lighting, pastel gradient background",
+  "prompt": "A stylised 3D character portrait of {subject}: one person, head and shoulders, soft rounded shapes, matte materials, warm studio light and a pastel gradient background.",
   "slots": [
     {
       "key": "subject",
@@ -12,7 +12,7 @@
       "required": true
     }
   ],
-  "negative": "blurry, low quality, watermark, distorted",
+  "negative": "blurry, low quality, watermark, distorted, extra faces, duplicate person, deformed hands",
   "aspect": "1:1",
   "detail": "detailed",
   "steps": null,
@@ -22,5 +22,8 @@
   "tags": [
     "portrait",
     "3d"
-  ]
+  ],
+  "preview_subject": "a cheerful young woman with curly hair and round glasses",
+  "style": "A stylised 3D character portrait of {subject}: one person, head and shoulders, soft rounded shapes, matte materials, warm studio light and a pastel gradient background.",
+  "text_layer": false
 }

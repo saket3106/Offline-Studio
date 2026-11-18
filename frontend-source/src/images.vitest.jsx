@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
-import { IMAGE_TEMPLATES, IMAGE_ASPECTS, ImagesPage, ImageTemplateStrip, fillTemplate, groupImagesByDate, imageKind, imageRequestText } from "./images.jsx";
+import { IMAGE_TEMPLATES, IMAGE_ASPECTS, ImagesPage, ImageTemplateStrip, fillTemplate, groupImagesByDate, imageKind, imageBriefOptions } from "./images.jsx";
 
 describe("image template registry (brief §8.3)", () => {
   it("ships at least 36 original templates with the documented schema", () => {
@@ -13,9 +13,12 @@ describe("image template registry (brief §8.3)", () => {
       expect(IMAGE_ASPECTS.map(a => a.ratio)).toContain(t.aspect);
       expect(["standard", "detailed", "high", "extreme"]).toContain(t.detail);
       expect(t.slots.find(s => s.key === "subject")?.required).toBe(true);
-      // Every slot the prompt names is declared, and every declared slot is used.
-      const used = [...t.prompt.matchAll(/\{(\w+)\}/g)].map(m => m[1]);
-      expect(new Set(used)).toEqual(new Set(t.slots.map(s => s.key)));
+      // The style block names only {subject}; a text slot exists exactly when the template draws text as a layer (C7).
+      const used = [...t.style.matchAll(/\{(\w+)\}/g)].map(m => m[1]);
+      expect(new Set(used)).toEqual(new Set(["subject"]));
+      expect(t.slots.some(s => s.key === "text")).toBe(!!t.text_layer);
+      if (t.text_layer) expect(t.preview_text).toBeTruthy();
+      expect(t.preview_subject).toBeTruthy();
       for (const key of ["requires_photo", "reference_strength", "negative", "steps", "guidance", "tags"]) expect(t).toHaveProperty(key);
     }
   });
@@ -28,18 +31,16 @@ describe("image template registry (brief §8.3)", () => {
 
 describe("prompt building", () => {
   const poster = IMAGE_TEMPLATES.find(t => t.id === "poster-bold-type");
-  it("fills slots and drops an empty optional clause cleanly", () => {
-    expect(fillTemplate(poster, { subject: "a jazz night", text: "LIVE" })).toContain('reading "LIVE"');
-    const plain = fillTemplate(poster, { subject: "a jazz night" });
-    expect(plain).not.toMatch(/\{|"|reading/);
-    expect(plain.startsWith("a jazz night, bold graphic poster, flat colour blocks")).toBe(true);
+  it("fills the subject; text never goes into the artwork prompt", () => {
+    const filled = fillTemplate(poster, { subject: "a jazz night", text: "LIVE" });
+    expect(filled.startsWith("A bold graphic poster illustration of a jazz night")).toBe(true);
+    expect(filled).not.toMatch(/\{|LIVE/);
   });
-  it("produces the same request form Image Studio sends, naming only the shape above Standard", () => {
-    expect(imageRequestText({ text: "a lighthouse", aspect: "3:4" })).toBe("Create a 768x1024 image of a lighthouse");
-    expect(imageRequestText({ text: "a lighthouse", aspect: "16:9", level: "high" })).toBe("Create a landscape image of a lighthouse");
-    expect(imageRequestText({ text: "  ", aspect: "1:1" })).toBe("");
+  it("sends a structured brief beside the user's own words", () => {
     const watercolour = IMAGE_TEMPLATES.find(t => t.id === "watercolour");
-    expect(imageRequestText({ text: "a fox", style: watercolour, aspect: "4:3" })).toBe("Create a 1024x768 image of a fox in loose watercolour, soft bleeding edges, visible paper texture, light washes with a few crisp details");
+    const brief = imageBriefOptions({ style: watercolour, aspect: "4:3", aspectChanged: true, level: "high" });
+    expect(brief).toMatchObject({ aspect: "4:3", aspect_changed: true, tier: "high", tier_changed: false, template: { id: "watercolour", style: watercolour.style, aspect: "4:3" } });
+    expect(imageBriefOptions({})).toEqual({ aspect_changed: false, tier_changed: false });
   });
 });
 
@@ -68,8 +69,8 @@ describe("Images page", () => {
     fireEvent.click(screen.getByLabelText("Generate image"));
     expect(onGenerate).toHaveBeenCalledTimes(1);
     const [prompt, options] = onGenerate.mock.calls[0];
-    expect(prompt).toBe("Create a 768x768 image of a fox in loose watercolour, soft bleeding edges, visible paper texture, light washes with a few crisp details");
-    expect(options).toEqual({ seed: null, negative: "blurry, low quality, watermark, distorted" });
+    expect(prompt).toBe("a fox");
+    expect(options).toMatchObject({ seed: null, negative: "", brief: { aspect: "1:1", aspect_changed: true, template: { id: "watercolour" } } });
   });
 
   it("does not generate while busy or empty, and lists my images by date", () => {
@@ -112,11 +113,13 @@ describe("composer strip (brief §8.2)", () => {
 });
 
 describe("template thumbnails", () => {
-  it("has a locally rendered preview for every template, small enough to inline", async () => {
+  it("has a locally rendered 512 / 1024 / 2048 px preview set for every template (D4, C4)", async () => {
     const thumbs = (await import("./imageThumbs.js")).default;
+    const fs = await import("node:fs");
     for (const t of IMAGE_TEMPLATES) {
-      expect(thumbs[t.id], t.id).toMatch(/^data:image\/webp;base64,/);
-      expect(thumbs[t.id].length, t.id).toBeLessThan(60000);
+      expect(thumbs[t.id]?.srcSet, t.id).toMatch(/ 512w, .* 1024w, .* 2048w$/);
+      const small = fs.statSync(`src/data/image_templates/thumbs/${t.id}-512.webp`).size;
+      expect(small, t.id).toBeLessThan(120000);
     }
   });
 });

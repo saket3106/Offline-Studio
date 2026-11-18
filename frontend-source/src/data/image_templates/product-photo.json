@@ -4,7 +4,7 @@
   "category": "design",
   "tab": "templates",
   "thumbnail": null,
-  "prompt": "clean product photograph of {subject}, seamless backdrop, soft reflections, commercial studio lighting",
+  "prompt": "A clean commercial product photograph of {subject} on a seamless backdrop with soft reflections and studio lighting.",
   "slots": [
     {
       "key": "subject",
@@ -22,5 +22,8 @@
   "tags": [
     "product",
     "photo"
-  ]
+  ],
+  "preview_subject": "a pair of wireless earbuds in a white case",
+  "style": "A clean commercial product photograph of {subject} on a seamless backdrop with soft reflections and studio lighting.",
+  "text_layer": false
 }

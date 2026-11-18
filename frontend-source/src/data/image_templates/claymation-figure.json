@@ -4,7 +4,7 @@
   "category": "people",
   "tab": "templates",
   "thumbnail": null,
-  "prompt": "{subject} as a handmade clay figure, visible fingerprints in the clay, miniature set, warm practical lighting",
+  "prompt": "{subject} as a handmade clay figure on a miniature set, one character, visible fingerprints in the clay, warm practical lighting and a shallow stop-motion depth of field.",
   "slots": [
     {
       "key": "subject",
@@ -12,7 +12,7 @@
       "required": true
     }
   ],
-  "negative": "blurry, low quality, watermark, distorted",
+  "negative": "blurry, low quality, watermark, distorted, extra faces, duplicate person, deformed hands",
   "aspect": "1:1",
   "detail": "detailed",
   "steps": null,
@@ -22,5 +22,8 @@
   "tags": [
     "portrait",
     "clay"
-  ]
+  ],
+  "preview_subject": "a friendly gardener holding a watering can",
+  "style": "{subject} as a handmade clay figure on a miniature set, one character, visible fingerprints in the clay, warm practical lighting and a shallow stop-motion depth of field.",
+  "text_layer": false
 }

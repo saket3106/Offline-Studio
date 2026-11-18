@@ -4,7 +4,7 @@
   "category": "art",
   "tab": "explore",
   "thumbnail": null,
-  "prompt": "{subject} as a single comic panel, bold black ink, halftone shading, dynamic angle, speech-free",
+  "prompt": "{subject} as a single comic panel, bold black ink, halftone shading, a dynamic low angle and no speech bubbles.",
   "slots": [
     {
       "key": "subject",
@@ -21,5 +21,8 @@
   "reference_strength": 0,
   "tags": [
     "comic"
-  ]
+  ],
+  "preview_subject": "a detective on a fire escape at night",
+  "style": "{subject} as a single comic panel, bold black ink, halftone shading, a dynamic low angle and no speech bubbles.",
+  "text_layer": false
 }

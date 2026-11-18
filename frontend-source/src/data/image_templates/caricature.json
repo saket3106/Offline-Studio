@@ -4,7 +4,7 @@
   "category": "people",
   "tab": "templates",
   "thumbnail": null,
-  "prompt": "playful caricature of {subject}, exaggerated friendly features, clean ink lines, light watercolour wash, white background",
+  "prompt": "A playful caricature of {subject}: one person with friendly, gently exaggerated features, clean ink lines and a light watercolour wash on a white background.",
   "slots": [
     {
       "key": "subject",
@@ -12,7 +12,7 @@
       "required": true
     }
   ],
-  "negative": "blurry, low quality, watermark, distorted",
+  "negative": "blurry, low quality, watermark, distorted, extra faces, duplicate person, deformed hands",
   "aspect": "3:4",
   "detail": "standard",
   "steps": null,
@@ -22,5 +22,8 @@
   "tags": [
     "portrait",
     "illustration"
-  ]
+  ],
+  "preview_subject": "a jolly baker holding a fresh loaf",
+  "style": "A playful caricature of {subject}: one person with friendly, gently exaggerated features, clean ink lines and a light watercolour wash on a white background.",
+  "text_layer": false
 }

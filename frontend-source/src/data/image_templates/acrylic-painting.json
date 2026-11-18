@@ -4,7 +4,7 @@
   "category": "art",
   "tab": "explore",
   "thumbnail": null,
-  "prompt": "{subject} as a bold acrylic painting, thick confident brushstrokes, saturated colour, canvas texture",
+  "prompt": "{subject}, painted in bold acrylics on stretched canvas with thick, confident brushstrokes, saturated colour and visible canvas weave.",
   "slots": [
     {
       "key": "subject",
@@ -21,5 +21,8 @@
   "reference_strength": 0,
   "tags": [
     "painting"
-  ]
+  ],
+  "preview_subject": "a fishing boat moored in a turquoise harbour at noon",
+  "style": "{subject}, painted in bold acrylics on stretched canvas with thick, confident brushstrokes, saturated colour and visible canvas weave.",
+  "text_layer": false
 }

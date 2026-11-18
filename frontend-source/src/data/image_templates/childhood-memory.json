@@ -4,7 +4,7 @@
   "category": "people",
   "tab": "templates",
   "thumbnail": null,
-  "prompt": "{subject} as a nostalgic childhood snapshot, soft afternoon light, slightly overexposed edges, family album feel",
+  "prompt": "A nostalgic family-album snapshot of {subject}, one child in focus, soft afternoon window light, slightly faded film colours and gently overexposed edges.",
   "slots": [
     {
       "key": "subject",
@@ -12,7 +12,7 @@
       "required": true
     }
   ],
-  "negative": "blurry, low quality, watermark, distorted",
+  "negative": "blurry, low quality, watermark, distorted, extra faces, duplicate person, deformed hands",
   "aspect": "4:3",
   "detail": "standard",
   "steps": null,
@@ -22,5 +22,8 @@
   "tags": [
     "portrait",
     "nostalgia"
-  ]
+  ],
+  "preview_subject": "a child blowing out candles on a birthday cake",
+  "style": "A nostalgic family-album snapshot of {subject}, one child in focus, soft afternoon window light, slightly faded film colours and gently overexposed edges.",
+  "text_layer": false
 }

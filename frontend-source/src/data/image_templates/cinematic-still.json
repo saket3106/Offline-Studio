@@ -4,7 +4,7 @@
   "category": "scenes",
   "tab": "explore",
   "thumbnail": null,
-  "prompt": "cinematic film still of {subject}, anamorphic widescreen framing, moody colour grade, dramatic lighting",
+  "prompt": "A widescreen cinematic film still of {subject}, anamorphic framing, a moody teal-and-amber grade, dramatic practical lighting and shallow depth of field.",
   "slots": [
     {
       "key": "subject",
@@ -21,5 +21,8 @@
   "reference_strength": 0,
   "tags": [
     "film"
-  ]
+  ],
+  "preview_subject": "a rain-soaked night street with one red umbrella crossing",
+  "style": "A widescreen cinematic film still of {subject}, anamorphic framing, a moody teal-and-amber grade, dramatic practical lighting and shallow depth of field.",
+  "text_layer": false
 }

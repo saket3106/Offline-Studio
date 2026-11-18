@@ -4,7 +4,7 @@
   "category": "art",
   "tab": "explore",
   "thumbnail": null,
-  "prompt": "{subject} built from layered paper cut-outs, gentle drop shadows between layers, flat colour, handmade feel",
+  "prompt": "{subject} built from layered paper cut-outs with gentle drop shadows between layers, flat colour and a handmade feel.",
   "slots": [
     {
       "key": "subject",
@@ -22,5 +22,8 @@
   "tags": [
     "craft",
     "paper"
-  ]
+  ],
+  "preview_subject": "a coral reef with tropical fish",
+  "style": "{subject} built from layered paper cut-outs with gentle drop shadows between layers, flat colour and a handmade feel.",
+  "text_layer": false
 }

@@ -4,7 +4,7 @@
   "category": "design",
   "tab": "templates",
   "thumbnail": null,
-  "prompt": "video thumbnail about {subject}, bold short caption \"{text}\", high contrast, expressive focal point",
+  "prompt": "A high-contrast video thumbnail scene of {subject}, one expressive focal point on the right third and a soft, plain, uncluttered background on the left.",
   "slots": [
     {
       "key": "subject",
@@ -26,5 +26,11 @@
   "reference_strength": 0,
   "tags": [
     "thumbnail"
-  ]
+  ],
+  "preview_subject": "a home espresso tutorial",
+  "style": "A high-contrast video thumbnail scene of {subject}, one expressive focal point on the right third and a soft, plain, uncluttered background on the left.",
+  "text_layer": true,
+  "preview_text": "Perfect Espresso",
+  "text_place": "left",
+  "text_face": "display"
 }

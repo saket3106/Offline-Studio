@@ -1,10 +1,10 @@
 {
   "id": "photo-booth-strip",
-  "title": "Photo booth strip",
+  "title": "Photo booth",
   "category": "people",
   "tab": "templates",
   "thumbnail": null,
-  "prompt": "vertical photo booth strip of four frames showing {subject} with different playful expressions, instant-film colours, white border",
+  "prompt": "A single instant photo-booth frame of {subject}: one person, a playful candid expression, flash-lit against a plain curtain, with instant-film colours and a white border.",
   "slots": [
     {
       "key": "subject",
@@ -12,8 +12,8 @@
       "required": true
     }
   ],
-  "negative": "blurry, low quality, watermark, distorted",
-  "aspect": "9:16",
+  "negative": "blurry, low quality, watermark, distorted, extra faces, duplicate person, deformed hands",
+  "aspect": "3:4",
   "detail": "standard",
   "steps": null,
   "guidance": null,
@@ -22,5 +22,8 @@
   "tags": [
     "portrait",
     "strip"
-  ]
+  ],
+  "preview_subject": "a laughing young man in a knit beanie",
+  "style": "A single instant photo-booth frame of {subject}: one person, a playful candid expression, flash-lit against a plain curtain, with instant-film colours and a white border.",
+  "text_layer": false
 }

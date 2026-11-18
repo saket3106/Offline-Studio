@@ -4,7 +4,7 @@
   "category": "design",
   "tab": "templates",
   "thumbnail": null,
-  "prompt": "{subject}, bold graphic poster, large expressive typography reading \"{text}\", flat colour blocks, strong grid, print texture",
+  "prompt": "A bold graphic poster illustration of {subject}, flat colour blocks and print texture, the subject in the lower two thirds and plain flat colour above it.",
   "slots": [
     {
       "key": "subject",
@@ -27,5 +27,11 @@
   "tags": [
     "poster",
     "typography"
-  ]
+  ],
+  "preview_subject": "a vintage cycling race",
+  "style": "A bold graphic poster illustration of {subject}, flat colour blocks and print texture, the subject in the lower two thirds and plain flat colour above it.",
+  "text_layer": true,
+  "preview_text": "Grand Tour",
+  "text_place": "top",
+  "text_face": "display"
 }

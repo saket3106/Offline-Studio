@@ -4,7 +4,7 @@
   "category": "art",
   "tab": "explore",
   "thumbnail": null,
-  "prompt": "{subject} as a low-poly 3D scene, faceted geometry, soft gradient lighting, clean minimal palette",
+  "prompt": "{subject} as a low-poly 3D scene, faceted geometry, soft gradient lighting and a clean, minimal palette.",
   "slots": [
     {
       "key": "subject",
@@ -22,5 +22,8 @@
   "tags": [
     "3d",
     "geometric"
-  ]
+  ],
+  "preview_subject": "a fox resting beside a mountain lake",
+  "style": "{subject} as a low-poly 3D scene, faceted geometry, soft gradient lighting and a clean, minimal palette.",
+  "text_layer": false
 }

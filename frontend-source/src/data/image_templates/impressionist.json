@@ -4,7 +4,7 @@
   "category": "art",
   "tab": "explore",
   "thumbnail": null,
-  "prompt": "{subject} in an impressionist manner, broken dabs of colour, shimmering outdoor light, soft focus",
+  "prompt": "{subject} painted in an impressionist manner, broken dabs of colour, shimmering outdoor light and soft edges.",
   "slots": [
     {
       "key": "subject",
@@ -21,5 +21,8 @@
   "reference_strength": 0,
   "tags": [
     "painting"
-  ]
+  ],
+  "preview_subject": "a poppy field with a red-roofed farmhouse",
+  "style": "{subject} painted in an impressionist manner, broken dabs of colour, shimmering outdoor light and soft edges.",
+  "text_layer": false
 }

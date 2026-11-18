@@ -1,6 +1,6 @@
 // Images page (parity Phase 4, brief §8.1–8.3): Explore / Templates / My images over the local FLUX pipeline.
 // Templates are original and offline (src/data/image_templates/*.json). Card previews are rendered locally with
-// the bundled FLUX model (tools/make_template_thumbs.py); until they load the card shows a gradient. Nothing is downloaded. Generation goes through the same chat route as
+// the bundled FLUX model (tools/make_template_thumbs.py, DPR-matched 512/1024/2048 WebP); until they load the card shows a gradient. Nothing is downloaded. Generation goes through the same chat route as
 // Image Studio, so progress, metadata and the Library keep working unchanged.
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -37,14 +37,16 @@ export function fillTemplate(template, slots = {}) {
   return prompt.replace(/\s{2,}/g, " ").trim();
 }
 
-/** The chat request the Images composer sends: same "Create a WxH image of …" form Image Studio uses. */
-export function imageRequestText({ text = "", style = null, headline = "", aspect = "16:9", level = "standard" }) {
-  const body = style ? fillTemplate(style, { subject: text, text: headline }) : String(text).trim();
-  if (!body) return "";
-  const size = aspectSize(aspect);
-  const shape = { "1024x576": "landscape", "768x768": "square", "576x1024": "portrait" }[size];
-  // Above Standard the Detail level chooses the resolution, so only the shape is named (as Image Studio does).
-  return level && level !== "standard" && shape ? "Create a " + shape + " image of " + body : "Create a " + size + " image of " + body;
+/** B1/B2: the structured half of an image request. The text the user typed is sent as it is (and shown as it is in
+ * the chat); the backend's ImageBrief reads sizes and formats from it, then applies these chips and the template. */
+export function imageBriefOptions({ style = null, aspect = "", aspectChanged = false, level = "", levelChanged = false, headline = "" } = {}) {
+  const out = { aspect_changed: !!aspectChanged, tier_changed: !!levelChanged };
+  if (aspect) out.aspect = aspect;
+  if (level) out.tier = level;
+  if (headline && String(headline).trim()) out.headline = String(headline).trim();
+  if (style) out.template = { id: style.id, title: style.title, style: style.style || style.prompt, aspect: style.aspect, negative: style.negative || "",
+    preview_subject: style.preview_subject || "", text_layer: !!style.text_layer, text_place: style.text_place || "", text_face: style.text_face || "" };
+  return out;
 }
 
 /** Library images grouped for My images: Today, Yesterday, This week, then by month. */
@@ -104,7 +106,9 @@ export function TemplateCard({ template, selected, onPick, compact = false, thum
     style={{ ...coverStyle(template), aspectRatio: compact ? undefined : aspectRatioCss(template.aspect) }}
     aria-pressed={!!selected} title={template.title + " · " + (IMAGE_CATEGORIES[template.category] || "")} onClick={() => onPick(template)}>
     <span className="image-card-art" aria-hidden="true"><Icon size={compact ? 20 : 30} strokeWidth={1.4} /></span>
-    {thumb && <img className={"image-card-thumb" + (loaded ? " is-loaded" : "")} src={thumb} alt="" aria-hidden="true" decoding="async" onLoad={() => setLoaded(true)} />}
+    {thumb && <img className={"image-card-thumb" + (loaded ? " is-loaded" : "")} src={typeof thumb === "string" ? thumb : thumb.src}
+      srcSet={typeof thumb === "string" ? undefined : thumb.srcSet || undefined} sizes={compact ? "120px" : "(max-width: 720px) 50vw, 260px"}
+      alt="" aria-hidden="true" decoding="async" loading="lazy" onLoad={() => setLoaded(true)} />}
     <span className="image-card-title">{template.title}</span>
   </button>;
 }
@@ -313,6 +317,7 @@ export function ImagesPage({ images = [], busy = false, detail = null, onGenerat
   const [headline, setHeadline] = useState("");
   const [style, setStyle] = useState(null);
   const [aspect, setAspect] = useState("16:9");
+  const [aspectTouched, setAspectTouched] = useState(false);
   const [seedLocked, setSeedLocked] = useState(false);
   const [seed, setSeed] = useState("");
   const field = useRef(null);
@@ -320,15 +325,17 @@ export function ImagesPage({ images = [], busy = false, detail = null, onGenerat
   const pick = template => {
     setStyle(s => (s?.id === template.id ? null : template));
     if (template.aspect) setAspect(template.aspect);
+    setAspectTouched(false);
     requestAnimationFrame(() => field.current?.focus());
   };
   const textSlot = style?.slots?.find(s => s.key === "text");
-  const request = imageRequestText({ text, style, headline, aspect, level: detail?.level });
   const canSend = !busy && !!text.trim();
   const generate = () => {
     if (!canSend) return;
-    const options = { seed: seedLocked && /^\d+$/.test(seed) ? Number(seed) : null, negative: style?.negative || "" };
-    onGenerate?.(request, options);
+    const options = { seed: seedLocked && /^\d+$/.test(seed) ? Number(seed) : null, negative: "",
+      brief: imageBriefOptions({ style, aspect, aspectChanged: aspectTouched, level: detail?.level, headline }) };
+    onGenerate?.(text.trim(), options);
+    setAspectTouched(false);
   };
   const randomSeed = () => String((crypto.getRandomValues(new Uint32Array(1))[0] % 2147483646) + 1);
   useEffect(() => { if (tab !== "my") requestAnimationFrame(() => field.current?.focus()); }, []);
@@ -364,7 +371,7 @@ export function ImagesPage({ images = [], busy = false, detail = null, onGenerat
       </div>
       <div className="images-composer-chips">
         <div className="images-chip-group" role="radiogroup" aria-label="Aspect ratio">
-          {IMAGE_ASPECTS.map(a => <button key={a.ratio} type="button" role="radio" aria-checked={aspect === a.ratio} className={"filter-chip" + (aspect === a.ratio ? " is-active" : "")} onClick={() => setAspect(a.ratio)} title={a.size.replace("x", " × ")}>{a.ratio}</button>)}
+          {IMAGE_ASPECTS.map(a => <button key={a.ratio} type="button" role="radio" aria-checked={aspect === a.ratio} className={"filter-chip" + (aspect === a.ratio ? " is-active" : "")} onClick={() => { setAspect(a.ratio); setAspectTouched(true); }} title={a.size.replace("x", " × ")}>{a.ratio}</button>)}
         </div>
         {detail?.ready && <div className="images-chip-group" role="radiogroup" aria-label="Quality">
           {DETAIL_LEVELS.map(([id, name, tip]) => <button key={id} type="button" role="radio" aria-checked={detail.level === id} className={"filter-chip" + (detail.level === id ? " is-active" : "")} title={tip} disabled={busy} onClick={() => detail.change(id)}>{name.replace("Extremely detailed", "Extreme")}</button>)}

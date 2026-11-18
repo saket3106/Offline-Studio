@@ -4,7 +4,7 @@
   "category": "scenes",
   "tab": "explore",
   "thumbnail": null,
-  "prompt": "aerial drone view of {subject}, high vantage point, long shadows, rich landscape detail",
+  "prompt": "A high drone photograph looking down on {subject}, with long late-afternoon shadows, rich landscape detail and a clean, level horizon.",
   "slots": [
     {
       "key": "subject",
@@ -21,5 +21,8 @@
   "reference_strength": 0,
   "tags": [
     "landscape"
-  ]
+  ],
+  "preview_subject": "terraced rice fields curving around a green hillside",
+  "style": "A high drone photograph looking down on {subject}, with long late-afternoon shadows, rich landscape detail and a clean, level horizon.",
+  "text_layer": false
 }

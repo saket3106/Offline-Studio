@@ -4,7 +4,7 @@
   "category": "design",
   "tab": "templates",
   "thumbnail": null,
-  "prompt": "plain t-shirt mockup laid flat, printed with a graphic of {subject}, fabric folds, natural light",
+  "prompt": "A plain t-shirt laid flat in natural light, printed with a graphic of {subject}, with soft fabric folds.",
   "slots": [
     {
       "key": "subject",
@@ -22,5 +22,8 @@
   "tags": [
     "apparel",
     "mockup"
-  ]
+  ],
+  "preview_subject": "a retro sunset over palm trees",
+  "style": "A plain t-shirt laid flat in natural light, printed with a graphic of {subject}, with soft fabric folds.",
+  "text_layer": false
 }

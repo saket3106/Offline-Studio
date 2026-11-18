@@ -4,7 +4,7 @@
   "category": "art",
   "tab": "explore",
   "thumbnail": null,
-  "prompt": "{subject} in loose watercolour, soft bleeding edges, visible paper texture, light washes with a few crisp details",
+  "prompt": "{subject} in loose watercolour, soft bleeding edges, visible paper texture and light washes with a few crisp details.",
   "slots": [
     {
       "key": "subject",
@@ -21,5 +21,8 @@
   "reference_strength": 0,
   "tags": [
     "painting"
-  ]
+  ],
+  "preview_subject": "a red fox in a snowy birch forest",
+  "style": "{subject} in loose watercolour, soft bleeding edges, visible paper texture and light washes with a few crisp details.",
+  "text_layer": false
 }

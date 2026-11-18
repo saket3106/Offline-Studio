@@ -4,17 +4,12 @@
   "category": "art",
   "tab": "explore",
   "thumbnail": null,
-  "prompt": "ornate tarot-style card illustrating {subject}, card title \"{text}\" on a banner, symmetrical framing border, gold line work, deep rich colours",
+  "prompt": "An ornate tarot-style card illustrating {subject}, a symmetrical decorative border, gold line work and deep, rich colours, with no lettering on the card.",
   "slots": [
     {
       "key": "subject",
       "label": "Subject",
       "required": true
-    },
-    {
-      "key": "text",
-      "label": "Card title",
-      "required": false
     }
   ],
   "negative": "blurry, low quality, watermark, distorted",
@@ -27,5 +22,8 @@
   "tags": [
     "card",
     "ornate"
-  ]
+  ],
+  "preview_subject": "a wolf howling at a crescent moon",
+  "style": "An ornate tarot-style card illustrating {subject}, a symmetrical decorative border, gold line work and deep, rich colours, with no lettering on the card.",
+  "text_layer": false
 }

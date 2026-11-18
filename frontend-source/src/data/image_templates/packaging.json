@@ -4,7 +4,7 @@
   "category": "design",
   "tab": "templates",
   "thumbnail": null,
-  "prompt": "product packaging design for {subject}, box shown at a three-quarter angle, tasteful label, soft studio light",
+  "prompt": "A product packaging design for {subject}, the box shown at a three-quarter angle with a tasteful graphic pattern, soft studio light and a plain backdrop.",
   "slots": [
     {
       "key": "subject",
@@ -21,5 +21,8 @@
   "reference_strength": 0,
   "tags": [
     "packaging"
-  ]
+  ],
+  "preview_subject": "a premium dark chocolate bar",
+  "style": "A product packaging design for {subject}, the box shown at a three-quarter angle with a tasteful graphic pattern, soft studio light and a plain backdrop.",
+  "text_layer": false
 }

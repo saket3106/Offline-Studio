@@ -4,7 +4,7 @@
   "category": "design",
   "tab": "templates",
   "thumbnail": null,
-  "prompt": "event flyer for {subject}, eye-catching layout, headline \"{text}\", clear hierarchy, modern sans-serif type",
+  "prompt": "An event flyer illustration for {subject}, a bold graphic scene in a warm limited palette, the subject in the lower half and plain open background above it.",
   "slots": [
     {
       "key": "subject",
@@ -27,5 +27,11 @@
   "tags": [
     "flyer",
     "print"
-  ]
+  ],
+  "preview_subject": "a summer jazz evening in the park",
+  "style": "An event flyer illustration for {subject}, a bold graphic scene in a warm limited palette, the subject in the lower half and plain open background above it.",
+  "text_layer": true,
+  "preview_text": "Jazz in the Park",
+  "text_place": "top",
+  "text_face": "sans"
 }

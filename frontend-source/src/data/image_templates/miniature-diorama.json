@@ -4,7 +4,7 @@
   "category": "scenes",
   "tab": "explore",
   "thumbnail": null,
-  "prompt": "{subject} as a tiny tilt-shift miniature diorama, handcrafted details, shallow focus, bright daylight",
+  "prompt": "{subject} as a tiny handcrafted tilt-shift diorama, bright daylight, shallow focus and charming miniature details.",
   "slots": [
     {
       "key": "subject",
@@ -21,5 +21,8 @@
   "reference_strength": 0,
   "tags": [
     "miniature"
-  ]
+  ],
+  "preview_subject": "a busy fruit market street",
+  "style": "{subject} as a tiny handcrafted tilt-shift diorama, bright daylight, shallow focus and charming miniature details.",
+  "text_layer": false
 }

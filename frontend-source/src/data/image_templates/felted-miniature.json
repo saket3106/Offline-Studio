@@ -4,7 +4,7 @@
   "category": "art",
   "tab": "explore",
   "thumbnail": null,
-  "prompt": "{subject} as a needle-felted wool miniature, fuzzy fibres, tiny stitched details, soft daylight, close macro shot",
+  "prompt": "{subject} as a needle-felted wool miniature, fuzzy fibres, tiny stitched details, soft daylight and a close macro view with a creamy background.",
   "slots": [
     {
       "key": "subject",
@@ -21,5 +21,8 @@
   "reference_strength": 0,
   "tags": [
     "craft"
-  ]
+  ],
+  "preview_subject": "a sleepy hedgehog curled on a mossy stone",
+  "style": "{subject} as a needle-felted wool miniature, fuzzy fibres, tiny stitched details, soft daylight and a close macro view with a creamy background.",
+  "text_layer": false
 }

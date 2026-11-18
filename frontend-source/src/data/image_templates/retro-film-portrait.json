@@ -4,7 +4,7 @@
   "category": "people",
   "tab": "templates",
   "thumbnail": null,
-  "prompt": "portrait of {subject} on warm 1970s film stock, gentle grain, faded colours, window light, candid pose",
+  "prompt": "A portrait of {subject} on warm 1970s film stock: one person, a candid pose, gentle grain, faded colours and soft window light.",
   "slots": [
     {
       "key": "subject",
@@ -12,7 +12,7 @@
       "required": true
     }
   ],
-  "negative": "blurry, low quality, watermark, distorted",
+  "negative": "blurry, low quality, watermark, distorted, extra faces, duplicate person, deformed hands",
   "aspect": "3:4",
   "detail": "detailed",
   "steps": null,
@@ -22,5 +22,8 @@
   "tags": [
     "portrait",
     "film"
-  ]
+  ],
+  "preview_subject": "a woman with freckles in a denim jacket",
+  "style": "A portrait of {subject} on warm 1970s film stock: one person, a candid pose, gentle grain, faded colours and soft window light.",
+  "text_layer": false
 }

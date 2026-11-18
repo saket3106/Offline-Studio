@@ -4,7 +4,7 @@
   "category": "people",
   "tab": "templates",
   "thumbnail": null,
-  "prompt": "professional studio headshot of {subject}, soft key light, neutral grey backdrop, shallow depth of field, crisp focus on the eyes",
+  "prompt": "A professional studio headshot of {subject}: one person, soft key light, a neutral grey backdrop, shallow depth of field and crisp focus on the eyes.",
   "slots": [
     {
       "key": "subject",
@@ -12,7 +12,7 @@
       "required": true
     }
   ],
-  "negative": "blurry, low quality, watermark, distorted",
+  "negative": "blurry, low quality, watermark, distorted, extra faces, duplicate person, deformed hands",
   "aspect": "3:4",
   "detail": "detailed",
   "steps": null,
@@ -22,5 +22,8 @@
   "tags": [
     "portrait",
     "photo"
-  ]
+  ],
+  "preview_subject": "a middle-aged man with a short grey beard in a navy blazer",
+  "style": "A professional studio headshot of {subject}: one person, soft key light, a neutral grey backdrop, shallow depth of field and crisp focus on the eyes.",
+  "text_layer": false
 }

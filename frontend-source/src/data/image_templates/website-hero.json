@@ -4,7 +4,7 @@
   "category": "design",
   "tab": "templates",
   "thumbnail": null,
-  "prompt": "website hero section for {subject}, large headline \"{text}\", supporting illustration, plenty of whitespace",
+  "prompt": "A website hero illustration for {subject}, a calm supporting illustration on the right half and a soft plain background on the left half.",
   "slots": [
     {
       "key": "subject",
@@ -27,5 +27,11 @@
   "tags": [
     "web",
     "ui"
-  ]
+  ],
+  "preview_subject": "a cloud backup service for photographers",
+  "style": "A website hero illustration for {subject}, a calm supporting illustration on the right half and a soft plain background on the left half.",
+  "text_layer": true,
+  "preview_text": "Your photos, safe",
+  "text_place": "left",
+  "text_face": "sans"
 }

@@ -4,7 +4,7 @@
   "category": "art",
   "tab": "explore",
   "thumbnail": null,
-  "prompt": "graphite pencil sketch of {subject}, confident construction lines, cross-hatched shading, off-white sketchbook paper",
+  "prompt": "A graphite pencil sketch of {subject}, confident construction lines and cross-hatched shading on off-white sketchbook paper.",
   "slots": [
     {
       "key": "subject",
@@ -21,5 +21,8 @@
   "reference_strength": 0,
   "tags": [
     "drawing"
-  ]
+  ],
+  "preview_subject": "an old bicycle leaning against a stone wall",
+  "style": "A graphite pencil sketch of {subject}, confident construction lines and cross-hatched shading on off-white sketchbook paper.",
+  "text_layer": false
 }

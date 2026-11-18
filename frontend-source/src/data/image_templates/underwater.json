@@ -4,7 +4,7 @@
   "category": "scenes",
   "tab": "explore",
   "thumbnail": null,
-  "prompt": "{subject} underwater, light rays from the surface, floating particles, deep blue gradient",
+  "prompt": "{subject} underwater, light rays from the surface, floating particles and a deep blue gradient.",
   "slots": [
     {
       "key": "subject",
@@ -21,5 +21,8 @@
   "reference_strength": 0,
   "tags": [
     "water"
-  ]
+  ],
+  "preview_subject": "a sea turtle gliding over a kelp forest",
+  "style": "{subject} underwater, light rays from the surface, floating particles and a deep blue gradient.",
+  "text_layer": false
 }

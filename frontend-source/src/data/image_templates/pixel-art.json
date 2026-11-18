@@ -4,7 +4,7 @@
   "category": "art",
   "tab": "explore",
   "thumbnail": null,
-  "prompt": "{subject} as 16-bit pixel art, limited palette, crisp pixel edges, side-on game scene",
+  "prompt": "{subject} as 16-bit pixel art, a limited palette, crisp pixel edges and a side-on game scene.",
   "slots": [
     {
       "key": "subject",
@@ -22,5 +22,8 @@
   "tags": [
     "pixel",
     "game"
-  ]
+  ],
+  "preview_subject": "a knight walking through a mushroom forest",
+  "style": "{subject} as 16-bit pixel art, a limited palette, crisp pixel edges and a side-on game scene.",
+  "text_layer": false
 }

@@ -4,7 +4,7 @@
   "category": "design",
   "tab": "templates",
   "thumbnail": null,
-  "prompt": "clean vertical infographic about {subject}, title \"{text}\" at the top, simple icons, clear sections, calm colour palette, lots of white space",
+  "prompt": "A clean vertical infographic illustration about {subject}: a few simple flat icons linked by a gentle path from top to bottom, a calm palette and plenty of white space, with plain white space at the top and soft grey bars where labels would go.",
   "slots": [
     {
       "key": "subject",
@@ -26,5 +26,11 @@
   "reference_strength": 0,
   "tags": [
     "infographic"
-  ]
+  ],
+  "preview_subject": "how coffee goes from bean to cup",
+  "style": "A clean vertical infographic illustration about {subject}: a few simple flat icons linked by a gentle path from top to bottom, a calm palette and plenty of white space, with plain white space at the top and soft grey bars where labels would go.",
+  "text_layer": true,
+  "preview_text": "Bean to Cup",
+  "text_place": "top",
+  "text_face": "sans"
 }

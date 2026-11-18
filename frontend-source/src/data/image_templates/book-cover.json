@@ -4,7 +4,7 @@
   "category": "design",
   "tab": "templates",
   "thumbnail": null,
-  "prompt": "book cover design for a story about {subject}, atmospheric central image, title \"{text}\", elegant typography",
+  "prompt": "A book cover illustration of {subject}, atmospheric and painterly, with one strong central image low in the frame and open, quiet sky filling the upper third.",
   "slots": [
     {
       "key": "subject",
@@ -27,5 +27,11 @@
   "tags": [
     "book",
     "cover"
-  ]
+  ],
+  "preview_subject": "a lone sailboat on a dark, moonlit sea",
+  "style": "A book cover illustration of {subject}, atmospheric and painterly, with one strong central image low in the frame and open, quiet sky filling the upper third.",
+  "text_layer": true,
+  "preview_text": "The Quiet Sea",
+  "text_place": "top",
+  "text_face": "serif"
 }

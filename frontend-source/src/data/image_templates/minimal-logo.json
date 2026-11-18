@@ -4,7 +4,7 @@
   "category": "design",
   "tab": "templates",
   "thumbnail": null,
-  "prompt": "minimal logo mark for {subject}, simple geometric symbol, wordmark \"{text}\" beside the symbol, single colour on white, generous negative space, vector style",
+  "prompt": "A minimal logo symbol for {subject}: one simple geometric mark in a single colour, placed in the left half of a plain white background, with nothing else in the picture.",
   "slots": [
     {
       "key": "subject",
@@ -27,5 +27,11 @@
   "tags": [
     "logo",
     "brand"
-  ]
+  ],
+  "preview_subject": "a mountain coffee roastery",
+  "style": "A minimal logo symbol for {subject}: one simple geometric mark in a single colour, placed in the left half of a plain white background, with nothing else in the picture.",
+  "text_layer": true,
+  "preview_text": "Ridge",
+  "text_place": "right",
+  "text_face": "sans"
 }

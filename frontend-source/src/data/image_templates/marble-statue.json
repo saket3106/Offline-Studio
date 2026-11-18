@@ -4,7 +4,7 @@
   "category": "art",
   "tab": "explore",
   "thumbnail": null,
-  "prompt": "{subject} carved as a white marble statue, polished surface, museum spotlight, dark plinth",
+  "prompt": "{subject} carved as a white marble statue with a polished surface, lit by a single museum spotlight on a dark plinth.",
   "slots": [
     {
       "key": "subject",
@@ -21,5 +21,8 @@
   "reference_strength": 0,
   "tags": [
     "sculpture"
-  ]
+  ],
+  "preview_subject": "a sleeping lion",
+  "style": "{subject} carved as a white marble statue with a polished surface, lit by a single museum spotlight on a dark plinth.",
+  "text_layer": false
 }
