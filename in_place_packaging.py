@@ -424,9 +424,19 @@ def manifest_inputs(canonical):
     if 'app.py' not in entries:raise ValueError('Application entry missing from manifest')
     return entries
 
+# Reviewed runtime packages under Source (one level deep). Their modules are approved like root modules:
+# contracts/__init__.py -> 'contracts', contracts/bridge.py -> 'contracts.bridge'.
+RUNTIME_PACKAGES={'contracts'}
+
 def runtime_modules(canonical,entries=None):
     entries=manifest_inputs(canonical) if entries is None else entries
-    return {Path(n).stem:Path(canonical)/n for n in entries if '/' not in n and n.endswith('.py') and Path(n).stem not in BUILD_ONLY_MODULES|{'app'}}
+    out={Path(n).stem:Path(canonical)/n for n in entries if '/' not in n and n.endswith('.py') and Path(n).stem not in BUILD_ONLY_MODULES|{'app'}}
+    for n in entries:
+        parts=n.split('/')
+        if len(parts)==2 and parts[0] in RUNTIME_PACKAGES and parts[1].endswith('.py') and f'{parts[0]}/__init__.py' in entries:
+            stem=parts[1][:-3]
+            out[parts[0] if stem=='__init__' else f'{parts[0]}.{stem}']=Path(canonical)/n
+    return out
 
 def validate_build_locations(canonical,distpath,workpath,specname):
     """Pin actual PyInstaller globals, not only an example command line."""
