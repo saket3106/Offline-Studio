@@ -13,6 +13,15 @@ import notices from "./frontendNotices.json";
 
 // One Dark / Light / System control at the top of Appearance. The choice is local; the resolved
 // dark/light is also saved through the desktop (window frame colour).
+// POLISH 1.5: switching Black / Paper / System cross-fades the page background over 200 ms (none under reduced motion).
+export function fadeTheme(apply) {
+  const root = document.documentElement;
+  if (window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches) { apply(); return; }
+  if (typeof document.startViewTransition === "function") { root.classList.add("theme-view-fade"); const vt = document.startViewTransition(apply); vt.finished?.finally?.(() => root.classList.remove("theme-view-fade")); return; }
+  root.classList.add("theme-fading"); apply();
+  clearTimeout(fadeTheme.timer); fadeTheme.timer = setTimeout(() => root.classList.remove("theme-fading"), 220);
+}
+
 export function ThemeSegment({ onTheme, bare = false }) {
   const [mode, setMode] = useState(() => readUI("themeMode", document.documentElement.dataset.theme || "dark"));
   useEffect(() => {
@@ -22,11 +31,11 @@ export function ThemeSegment({ onTheme, bare = false }) {
   }, []);
   const update = (k, v, set) => { writeUI(k, v); set(v); applyLocalDisplay(); };
   // One theme control: the choice is local; the resolved dark/light is also saved for the window frame.
-  const chooseTheme = (v) => {
+  const chooseTheme = (v) => fadeTheme(() => {
     update("themeMode", v, setMode);
     window.dispatchEvent(new Event("offline-studio-display"));
     onTheme?.(document.documentElement.dataset.theme === "light" ? "light" : "dark");
-  };
+  });
   return (
     <div className={bare ? "theme-segment-row is-bare" : "theme-segment-row"}>
         {!bare && <span id="theme-segment-label">Theme</span>}
@@ -38,7 +47,7 @@ export function ThemeSegment({ onTheme, bare = false }) {
             e.preventDefault(); const next = order[(at + step + order.length) % order.length]; chooseTheme(next);
             e.currentTarget.querySelector(`[data-value="${next}"]`)?.focus();
           }}>
-          {[["dark", "Dark"], ["light", "Light"], ["auto", "System"]].map(([v, t]) => (
+          {[["dark", "Black"], ["light", "Paper"], ["auto", "System"]].map(([v, t]) => (
             <button key={v} type="button" role="radio" data-value={v} aria-checked={mode === v} tabIndex={mode === v || (!["dark","light","auto"].includes(mode) && v === "dark") ? 0 : -1}
               className={mode === v ? "is-active" : ""} onClick={() => chooseTheme(v)}>{t}</button>
           ))}

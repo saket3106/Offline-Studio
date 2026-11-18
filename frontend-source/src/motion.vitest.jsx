@@ -43,7 +43,7 @@ describe('motion wiring',()=>{
     expect(main).toMatch(/inner\.animate\(\[\{ opacity: 0 \}, \{ opacity: 1 \}\], \{ duration: 120/);
     expect(css).toMatch(/\.plus-menu-panel \{ transform-origin: bottom left; animation: parity-menu-in 180ms var\(--ease-spring\)/);
     expect(css).toMatch(/parity-check-draw 160ms/);
-    expect(css).toMatch(/prefers-reduced-motion: reduce\) \{\n  \.plus-menu-panel/);
+    expect(css).toMatch(/prefers-reduced-motion: reduce\) \{\r?\n  \.plus-menu-panel/);
   });
 });
 
