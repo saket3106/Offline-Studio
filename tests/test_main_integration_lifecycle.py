@@ -55,7 +55,7 @@ class ModelCommitTests(unittest.TestCase):
   engine=SimpleNamespace(cfg={'chat_model':'New selected default'},chat_status=Mock(return_value={'modelName':'New selected default'}))
   b=SimpleNamespace(store=store,engines=engine,model='Old selected default',ready=Mock())
   b.refresh_models=lambda:app.App.refresh_models(b)
-  bridge=SimpleNamespace(backend=b,workspace_finished_ids=set(),event=Mock(),historyChanged=Mock())
+  bridge=SimpleNamespace(backend=b,workspace_finished_ids=set(),event=Mock(),historyChanged=Mock(),jobs=Mock())
   packet={'requestId':'selection','action':'modelLibrary','ok':True,'value':{'selected':True,'committed':True}}
   with patch.object(app,'ROUTER_MODEL','Old selected default'),patch.object(app,'models',return_value=['New selected default']):app.DesktopBridge._workspace_done(bridge,json.dumps(packet))
   self.assertEqual(b.model,'New selected default');store.set_chat_model.assert_not_called()

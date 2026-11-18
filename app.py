@@ -356,6 +356,7 @@ from tool_registry import ToolRegistry,CapabilityRegistry,CapabilityDispatcher,E
 
 
 from contracts import checked
+from contracts.jobs import JobBoard
 from router import has_document_reference, document_search_mode, route_request, get_relevant_tools, request_title, title_untitled_chats, tidy_title, sentence_case_existing_titles, recase_existing_titles
 
 
@@ -20583,7 +20584,7 @@ class DesktopBridge(QObject):
 
 
 
-        self.workspace_jobs={};self.workspace_finished_ids=set();self.workspace_busy=False
+        self.workspace_jobs={};self.workspace_finished_ids=set();self.workspace_busy=False;self.jobs=JobBoard(lambda e:self.event.emit(json.dumps(e)))
 
 
 
@@ -21131,7 +21132,7 @@ class DesktopBridge(QObject):
 
 
 
-            worker.progress.connect(lambda message,rid=request_id:self.event.emit(json.dumps({'type':'workspaceProgress','requestId':rid,'message':message})))
+            worker.progress.connect(lambda message,rid=request_id:(self.event.emit(json.dumps({'type':'workspaceProgress','requestId':rid,'message':message})),self.jobs.progress(rid,str(message))))
 
 
 
@@ -21168,6 +21169,7 @@ class DesktopBridge(QObject):
 
 
             self.backend.store.workspace.begin(request_id,'workspace:'+action)
+            self.jobs.queued(request_id,'workspace:'+action);self.jobs.started(request_id)
 
 
 
@@ -21244,6 +21246,7 @@ class DesktopBridge(QObject):
 
 
         ws.finish(result['requestId'],state,'WORKSPACE_ERROR' if not result.get('ok') else 'LIBRARY_PARTIAL' if state=='partial' else None)
+        self.jobs.finish(result['requestId'],{'success':'succeeded','cancelled':'cancelled'}.get(state,'failed'),None if state in ('success','cancelled') else 'Only part of the work finished.' if state=='partial' else str(result.get('error') or 'The task failed.'))
 
 
 
@@ -21454,10 +21457,12 @@ class DesktopBridge(QObject):
 
 
 
+    @Slot(result=str)
+    @checked
+    def getJobs(self):
+        return json.dumps({'ok':True,**self.jobs.snapshot()})
+
     @Slot(str)
-
-
-
     @checked
     def cancelWorkspace(self,request_id):
 

@@ -1,4 +1,5 @@
 import {SelectField} from "./controls.jsx";
+import {trackJobs} from './jobs.js';
 import React,{useState,useEffect,useRef,useMemo} from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
@@ -49,10 +50,13 @@ export function workspaceCall(bridge,action,args={},onStart=()=>{}) {
 
 
 
-function useJob(bridge){
+function useJob(bridge,kinds=[]){
 
   const [running,setRunning]=useState(''),[error,setError]=useState('');
 
+  // After a window reload, adopt a job of these kinds that is still running, and drop it when it ends.
+  const adopted=useRef('');
+  useEffect(()=>trackJobs(bridge,jobs=>{const own=Object.values(jobs).find(j=>kinds.includes(j.kind));if(own&&!adopted.current&&running===''){adopted.current=own.job_id;setRunning(own.job_id)}else if(adopted.current&&!jobs[adopted.current]){adopted.current='';setRunning('')}}),[bridge]);
   const run=async(action,args)=>{setError('');setRunning('starting');try{return await workspaceCall(bridge,action,args,setRunning)}catch(e){setError(e.message);return null}finally{setRunning('')}};
 
   return {running,error,run,stop:()=>bridge?.cancelWorkspace?.(running)};
@@ -65,7 +69,7 @@ export function DocumentWorkspace({bridge,onPrompt,onAttach}){
 
   const [library,setLibrary]=useState({documents:[],collections:[]}),[collection,setCollection]=useState(''),[source,setSource]=useState(''),[name,setName]=useState(''),[filter,setFilter]=useState(''),[query,setQuery]=useState(''),[exact,setExact]=useState(false),[semantic,setSemantic]=useState(false),[result,setResult]=useState(null),[tab,setTab]=useState('documents');
 
-  const job=useJob(bridge);
+  const job=useJob(bridge,['workspace:index','workspace:question','workspace:search']);
 
   const visibleDocuments=useMemo(()=>library.documents.filter(d=>(!collection||d.collections.includes(collection))&&d.name.toLowerCase().includes(filter.toLowerCase())),[library.documents,collection,filter]);
 
@@ -109,7 +113,7 @@ export function CodeWorkspace({bridge}){
 
   const [code,setCode]=useState(''),[kind,setKind]=useState('executable'),[result,setResult]=useState(null),[project,setProject]=useState(''),[query,setQuery]=useState(''),[overview,setOverview]=useState(null),[patchPath,setPatchPath]=useState(''),[original,setOriginal]=useState(''),[replacement,setReplacement]=useState(''),[patch,setPatch]=useState(null);
 
-  const job=useJob(bridge);
+  const job=useJob(bridge,['workspace:codeCheck','workspace:project','workspace:patchPreview','workspace:patchApply']);
 
   const browse=async(folder)=>{const r=parse(await call(bridge,'choosePath',folder?'directory':'file'));if(r.path)setProject(r.path)};
 
@@ -127,7 +131,7 @@ export function CodeWorkspace({bridge}){
 
 export function RecoverySettings({bridge,settings,update,busy}){
 
-  const job=useJob(bridge);const [result,setResult]=useState(null),[restore,setRestore]=useState('');
+  const job=useJob(bridge,['workspace:backup','workspace:restore','workspace:diagnostics']);const [result,setResult]=useState(null),[restore,setRestore]=useState('');
 
   const run=async(a,args)=>{const r=await job.run(a,args);if(r)setResult(r.value)};
 
@@ -139,7 +143,7 @@ export function RecoverySettings({bridge,settings,update,busy}){
 
 export function LocalImageTools({bridge,image,onUpdated,onVariationStarted}){
 
-  const job=useJob(bridge);const [operation,setOperation]=useState(image.recolorOptions?'recolor':'resize'),[options,setOptions]=useState({...image.recolorOptions,width:1024,height:1024,left:0,top:0,right:512,bottom:512,angle:90,format:'png'}),[result,setResult]=useState(null),[prompt,setPrompt]=useState(image.prompt||image.userPrompt||''),[variationError,setVariationError]=useState(''),[maskReady,setMaskReady]=useState(false);
+  const job=useJob(bridge,['workspace:imageEdit']);const [operation,setOperation]=useState(image.recolorOptions?'recolor':'resize'),[options,setOptions]=useState({...image.recolorOptions,width:1024,height:1024,left:0,top:0,right:512,bottom:512,angle:90,format:'png'}),[result,setResult]=useState(null),[prompt,setPrompt]=useState(image.prompt||image.userPrompt||''),[variationError,setVariationError]=useState(''),[maskReady,setMaskReady]=useState(false);
 
   const variation=async mode=>{const r=parse(await call(bridge,'imageVariation',image.id,prompt,mode));setVariationError(r.ok?'':r.error||'Variation could not start.');if(r.ok)onVariationStarted?.();};
 

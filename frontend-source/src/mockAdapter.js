@@ -390,6 +390,7 @@ export function createMockAdapter({
       }, 20);
     },
     cancelWorkspace: () => {},
+    getJobs: (done) => reply(done, {ok: true, running: [], finished: []}),
     // Read aloud: state events only (same shape as the native snapshot); never produces audio.
     getSpeechStatus: (cb) => reply(cb, speech),
     speakResponse: (id, text, cb) => {

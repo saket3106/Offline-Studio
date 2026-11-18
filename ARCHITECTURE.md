@@ -33,7 +33,7 @@ Detailed notes per area live in `docs/` (MAIN_APPLICATION.md, MODEL_RUNTIME.md, 
   disagree, or when a method or event is missing here.
 
 <!-- BEGIN GENERATED BRIDGE CONTRACT -->
-### Methods (136)
+### Methods (137)
 
 | Method | Arguments | Returns | Notes |
 |---|---|---|---|
@@ -86,6 +86,7 @@ Detailed notes per area live in `docs/` (MAIN_APPLICATION.md, MODEL_RUNTIME.md, 
 | `getChats` | - | json |  |
 | `getImageDetail` | - | json |  |
 | `getIntelligenceState` | - | json |  |
+| `getJobs` | - | json | Running and recently finished long jobs, so a reloaded window can resubscribe. |
 | `getLibraryImages` | - | json |  |
 | `getLibraryVersions` | image_id: str | json |  |
 | `getLibraryView` | visibility: str | json |  |
@@ -191,7 +192,7 @@ Detailed notes per area live in `docs/` (MAIN_APPLICATION.md, MODEL_RUNTIME.md, 
 | `intelligenceNotice` | chatId: id?, message: str, detail: any? |  |
 | `intelligenceResult` | chatId: id?, packet: object |  |
 | `intelligenceSettings` | value: object |  |
-| `job` | job_id: str, kind: str, state: str, seq: int | Long-job lifecycle (contracts.jobs). |
+| `job` | job_id: str, kind: str, state: str, seq: int, message: str?, fraction: number?, error: str? | Long-job lifecycle (contracts.jobs): queued, started, progress*, then one of succeeded, failed, cancelled. |
 | `libraryUpdated` | - |  |
 | `liveVoiceMode` | active: bool |  |
 | `liveVoiceSession` | - | Live voice session snapshot (fields vary by state). |

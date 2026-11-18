@@ -55,6 +55,8 @@ export interface BridgeMethods {
   getChats(done?: (result: string) => void): void;
   getImageDetail(done?: (result: string) => void): void;
   getIntelligenceState(done?: (result: string) => void): void;
+  /** Running and recently finished long jobs, so a reloaded window can resubscribe. */
+  getJobs(done?: (result: string) => void): void;
   getLibraryImages(done?: (result: string) => void): void;
   getLibraryVersions(image_id: string, done?: (result: string) => void): void;
   getLibraryView(visibility: string, done?: (result: string) => void): void;
@@ -169,7 +171,7 @@ export interface Event_chatChanged { type: "chatChanged"; id: string | number; m
 export interface Event_intelligenceNotice { type: "intelligenceNotice"; chatId?: string | number; message: string; detail?: unknown; }
 export interface Event_intelligenceResult { type: "intelligenceResult"; chatId?: string | number; packet: Record<string, unknown>; }
 export interface Event_intelligenceSettings { type: "intelligenceSettings"; value: Record<string, unknown>; }
-export interface Event_job { type: "job"; job_id: string; kind: string; state: string; seq: number; }
+export interface Event_job { type: "job"; job_id: string; kind: string; state: string; seq: number; message?: string; fraction?: number; error?: string; }
 export interface Event_libraryUpdated { type: "libraryUpdated"; }
 export interface Event_liveVoiceMode { type: "liveVoiceMode"; active: boolean; }
 export interface Event_liveVoiceSession { type: "liveVoiceSession"; }

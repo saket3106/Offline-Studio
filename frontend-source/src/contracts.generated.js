@@ -545,6 +545,11 @@ export const METHODS = {
   "required": 0,
   "returns": "json"
  },
+ "getJobs": {
+  "params": [],
+  "required": 0,
+  "returns": "json"
+ },
  "getLibraryImages": {
   "params": [],
   "required": 0,
@@ -1585,8 +1590,11 @@ export const EVENTS = {
   "value": "object"
  },
  "job": {
+  "error": "str?",
+  "fraction": "number?",
   "job_id": "str",
   "kind": "str",
+  "message": "str?",
   "seq": "int",
   "state": "str"
  },
