@@ -2,7 +2,7 @@ import {formatModelName,friendlyState} from "./uiLogic.js";
 import React,{useEffect,useRef,useState} from 'react';
 import {Cpu,HardDrive,ArrowDownToLine} from 'lucide-react';
 import {workspaceCall} from './workspace.jsx';
-const parse=v=>{try{return JSON.parse(v)}catch{return {}}};
+const parse=v=>{try{return JSON.parse(v)??{}}catch{return {}}};
 const call=(b,m,...a)=>new Promise(r=>b?.[m] ? b[m](...a,r):r(null));
 const gib=n=>`${(n/1024**3).toFixed(1)} GB`;
 // A failed refresh must retain the last successful registry for this bridge.

@@ -188,6 +188,7 @@ export function createMockAdapter({
     assistantSettings: (cb) => reply(cb, account),
     saveAssistantSettings: (raw, cb) => { const d = JSON.parse(raw || "{}"); if (d.disconnect) Object.assign(account, { email: "", smtpHost: "", smtpUser: "", passwordStored: false }); else for (const k of ["enabled", "email", "name", "smtpHost", "smtpPort", "smtpUser", "autoLowRisk"]) if (k in d) account[k] = d[k]; reply(cb, { ok: true, settings: account }); },
     getTrashedChats: (cb) => reply(cb, chats.filter((c) => trashed.has(c.id)).map((c) => ({ id: c.id, title: c.title, deleted: trashed.get(c.id) }))),
+    getLibraryVersions: (id, cb) => { const base = images.find((i) => i.id === id) || images[0]; reply(cb, { ok: true, images: base ? [base, { ...base, id: base.id + "-edit", parentId: base.id, displayName: base.displayName + " (edited)", operation: "edit" }] : [] }); },
     getBookmarks: (cb) => reply(cb, [{ messageId: 2, chatId: chats[0]?.id ?? 1, title: chats[0]?.title || "Mock chat", content: "A bookmarked mock answer." }]),
     currentChat: (cb) => reply(cb, current),
     getModelStatus: (cb) => reply(cb, status),
