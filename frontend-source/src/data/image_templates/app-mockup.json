@@ -1,0 +1,26 @@
+{
+  "id": "app-mockup",
+  "title": "App mockup",
+  "category": "design",
+  "tab": "templates",
+  "thumbnail": null,
+  "prompt": "mobile app screen mockup for {subject}, clean modern interface, cards and rounded buttons, shown on a plain phone frame",
+  "slots": [
+    {
+      "key": "subject",
+      "label": "Subject",
+      "required": true
+    }
+  ],
+  "negative": "blurry, low quality, watermark, distorted",
+  "aspect": "9:16",
+  "detail": "standard",
+  "steps": null,
+  "guidance": null,
+  "requires_photo": false,
+  "reference_strength": 0,
+  "tags": [
+    "ui",
+    "mockup"
+  ]
+}

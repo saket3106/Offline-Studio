@@ -1,0 +1,25 @@
+{
+  "id": "pencil-sketch",
+  "title": "Pencil sketch",
+  "category": "art",
+  "tab": "explore",
+  "thumbnail": null,
+  "prompt": "graphite pencil sketch of {subject}, confident construction lines, cross-hatched shading, off-white sketchbook paper",
+  "slots": [
+    {
+      "key": "subject",
+      "label": "Subject",
+      "required": true
+    }
+  ],
+  "negative": "blurry, low quality, watermark, distorted",
+  "aspect": "4:3",
+  "detail": "standard",
+  "steps": null,
+  "guidance": null,
+  "requires_photo": false,
+  "reference_strength": 0,
+  "tags": [
+    "drawing"
+  ]
+}

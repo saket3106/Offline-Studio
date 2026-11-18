@@ -1,0 +1,25 @@
+{
+  "id": "ink-comic-panel",
+  "title": "Ink comic panel",
+  "category": "art",
+  "tab": "explore",
+  "thumbnail": null,
+  "prompt": "{subject} as a single comic panel, bold black ink, halftone shading, dynamic angle, speech-free",
+  "slots": [
+    {
+      "key": "subject",
+      "label": "Subject",
+      "required": true
+    }
+  ],
+  "negative": "blurry, low quality, watermark, distorted",
+  "aspect": "4:3",
+  "detail": "standard",
+  "steps": null,
+  "guidance": null,
+  "requires_photo": false,
+  "reference_strength": 0,
+  "tags": [
+    "comic"
+  ]
+}

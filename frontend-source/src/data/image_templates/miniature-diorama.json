@@ -1,0 +1,25 @@
+{
+  "id": "miniature-diorama",
+  "title": "Miniature diorama",
+  "category": "scenes",
+  "tab": "explore",
+  "thumbnail": null,
+  "prompt": "{subject} as a tiny tilt-shift miniature diorama, handcrafted details, shallow focus, bright daylight",
+  "slots": [
+    {
+      "key": "subject",
+      "label": "Subject",
+      "required": true
+    }
+  ],
+  "negative": "blurry, low quality, watermark, distorted",
+  "aspect": "4:3",
+  "detail": "detailed",
+  "steps": null,
+  "guidance": null,
+  "requires_photo": false,
+  "reference_strength": 0,
+  "tags": [
+    "miniature"
+  ]
+}

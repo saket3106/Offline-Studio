@@ -1,0 +1,26 @@
+{
+  "id": "studio-headshot",
+  "title": "Studio headshot",
+  "category": "people",
+  "tab": "templates",
+  "thumbnail": null,
+  "prompt": "professional studio headshot of {subject}, soft key light, neutral grey backdrop, shallow depth of field, crisp focus on the eyes",
+  "slots": [
+    {
+      "key": "subject",
+      "label": "Subject",
+      "required": true
+    }
+  ],
+  "negative": "blurry, low quality, watermark, distorted",
+  "aspect": "3:4",
+  "detail": "detailed",
+  "steps": null,
+  "guidance": null,
+  "requires_photo": false,
+  "reference_strength": 0,
+  "tags": [
+    "portrait",
+    "photo"
+  ]
+}

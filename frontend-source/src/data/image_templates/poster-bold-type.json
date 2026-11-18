@@ -1,0 +1,31 @@
+{
+  "id": "poster-bold-type",
+  "title": "Bold poster",
+  "category": "design",
+  "tab": "templates",
+  "thumbnail": null,
+  "prompt": "{subject}, bold graphic poster, large expressive typography reading \"{text}\", flat colour blocks, strong grid, print texture",
+  "slots": [
+    {
+      "key": "subject",
+      "label": "Subject",
+      "required": true
+    },
+    {
+      "key": "text",
+      "label": "Headline",
+      "required": false
+    }
+  ],
+  "negative": "blurry, low quality, watermark, distorted",
+  "aspect": "3:4",
+  "detail": "detailed",
+  "steps": null,
+  "guidance": null,
+  "requires_photo": false,
+  "reference_strength": 0,
+  "tags": [
+    "poster",
+    "typography"
+  ]
+}

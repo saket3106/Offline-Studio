@@ -1,0 +1,26 @@
+{
+  "id": "product-photo",
+  "title": "Product photo",
+  "category": "design",
+  "tab": "templates",
+  "thumbnail": null,
+  "prompt": "clean product photograph of {subject}, seamless backdrop, soft reflections, commercial studio lighting",
+  "slots": [
+    {
+      "key": "subject",
+      "label": "Subject",
+      "required": true
+    }
+  ],
+  "negative": "blurry, low quality, watermark, distorted",
+  "aspect": "1:1",
+  "detail": "detailed",
+  "steps": null,
+  "guidance": null,
+  "requires_photo": false,
+  "reference_strength": 0,
+  "tags": [
+    "product",
+    "photo"
+  ]
+}

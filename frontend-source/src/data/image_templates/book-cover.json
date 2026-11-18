@@ -1,0 +1,31 @@
+{
+  "id": "book-cover",
+  "title": "Book cover",
+  "category": "design",
+  "tab": "templates",
+  "thumbnail": null,
+  "prompt": "book cover design for a story about {subject}, atmospheric central image, title \"{text}\", elegant typography",
+  "slots": [
+    {
+      "key": "subject",
+      "label": "Subject",
+      "required": true
+    },
+    {
+      "key": "text",
+      "label": "Title",
+      "required": false
+    }
+  ],
+  "negative": "blurry, low quality, watermark, distorted",
+  "aspect": "3:4",
+  "detail": "detailed",
+  "steps": null,
+  "guidance": null,
+  "requires_photo": false,
+  "reference_strength": 0,
+  "tags": [
+    "book",
+    "cover"
+  ]
+}

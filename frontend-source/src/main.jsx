@@ -48,6 +48,7 @@ import "./theme.css";
 import "./elevate.css";
 import { settingsMatches } from "./presentation.js";
 import {groupVersionFamilies,libraryViewState} from "./libraryView.js";
+import {ImagesPage,ImageTemplateStrip,StyleChip,imageRequestText} from "./images.jsx";
 import {WorkspaceMenu,PresentationContext,usePresentation,preferenceRequest,AppearancePreferences,ContextInspector,CommandPalette,ImageStudio,HeaderTelemetry,ToastHost,showToast,ShortcutsDialog,timeGreeting} from "./product.jsx";
 import { SpeechEndpoint, acceptsSession, voiceDeadline } from "./voiceCapture.js";
 import {VoiceBar,VoiceInputMeter} from "./VoiceSession.jsx";
@@ -4071,7 +4072,7 @@ function composerTextWidth(text,style){
   }catch{return null;}
 }
 
-function Composer({ autoRead = false, onAutoReadChange, bridge, chatId, busy, onSend, attachment, setAttachment, voiceState, voicePartial, voiceEvent, voiceError, clearVoiceError, onVoiceInserted, onVoiceToggle, dragActive = false, className = "", initialText = "", onPrefillConsumed, agentMode = false, agentInfo, onAgentModeChange, voiceMode = false, liveVoiceState = "idle", onLiveVoiceToggle, liveSession = {state:"idle"}, onLiveControl, toolbarExtras = null, onEditLast = null, reasoningModel = true }) {
+function Composer({ autoRead = false, onAutoReadChange, bridge, chatId, busy, onSend, attachment, setAttachment, voiceState, voicePartial, voiceEvent, voiceError, clearVoiceError, onVoiceInserted, onVoiceToggle, dragActive = false, className = "", initialText = "", onPrefillConsumed, agentMode = false, agentInfo, onAgentModeChange, voiceMode = false, liveVoiceState = "idle", onLiveVoiceToggle, liveSession = {state:"idle"}, onLiveControl, toolbarExtras = null, onEditLast = null, reasoningModel = true, autoSendPrefill = false, showImageStrip = false }) {
   // Attachments still being read or saved (pasted pictures, long pasted text): shown with progress, never sent.
   const [uploads, setUploads] = useState([]);
   const cancelledUploads = useRef(new Set());
@@ -4212,6 +4213,8 @@ function Composer({ autoRead = false, onAutoReadChange, bridge, chatId, busy, on
 
     if (!initialText) return;
 
+    if (autoSendPrefill) { onPrefillConsumed?.(); onSend?.(initialText, []); return; }
+
     setText(initialText);
 
     onPrefillConsumed?.();
@@ -4222,6 +4225,10 @@ function Composer({ autoRead = false, onAutoReadChange, bridge, chatId, busy, on
 
   // Tools picked from the + menu or the home quick actions sit as a chip at the start of the message box.
   const [tool, setTool] = useState(null);
+  // A template picked from the strip under the box while "Create image" is on; removing the chip clears it.
+  const [imageStyle, setImageStyle] = useState(null);
+  const [stripHidden, setStripHidden] = useState(false);
+  useEffect(() => { if (tool !== "image") { setImageStyle(null); setStripHidden(false); } }, [tool]);
   // Thinking effort is saved per chat (Ctrl+Shift+M); a chat without its own level uses the Settings default.
   const [effort, setEffort] = useState({ level: "auto", own: "", default: "auto" });
   useEffect(() => {
@@ -4358,7 +4365,7 @@ function Composer({ autoRead = false, onAutoReadChange, bridge, chatId, busy, on
 
     if (submitting.current) return;
     if (uploads.length) { showToast("Wait for the attachment to finish."); return; }
-    const value = applyComposerTool(tool, text.trim());
+    const value = tool === "image" && imageStyle ? imageRequestText({ text, style: imageStyle, aspect: imageStyle.aspect }) : applyComposerTool(tool, text.trim());
 
     if (!value) return;
 
@@ -4530,7 +4537,7 @@ function Composer({ autoRead = false, onAutoReadChange, bridge, chatId, busy, on
 
       {(attachment.length > 0 || uploads.length > 0) && <div className="attachment-strip">{attachment.map((file) => <FilePill key={file.path} file={file} onRemove={() => setAttachment((files) => files.filter((old) => old.path !== file.path))} />)}{uploads.map((file) => <FilePill key={file.id} file={file} onRemove={() => { cancelledUploads.current.add(file.id); setUploads(items => items.filter(item => item.id !== file.id)); }} />)}</div>}
 
-      <textarea ref={input} value={text} onChange={(e) => { clearVoiceError?.(); if (!voiceActive) voiceRange.current = null; setTranscriptOptions([]); draftDirty.current=true;setText(e.target.value); }} onPaste={handlePaste} onKeyDown={(e) => { if (e.key === "Backspace" && tool && !text && !e.ctrlKey) { e.preventDefault(); setTool(null); return; } if (e.key === "ArrowUp" && !text && !attachment.length && !uploads.length && !e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey && !e.nativeEvent.isComposing && onEditLast?.()) { e.preventDefault(); return; } const action = composerKeyAction(e); if (action === "send") { e.preventDefault(); if (!busy) send(); } else if (action === "indent") { e.preventDefault(); const textarea = input.current; if (textarea) { const start = textarea.selectionStart ?? 0; const end = textarea.selectionEnd ?? 0; const nextVal = text.substring(0, start) + "    " + text.substring(end); setText(nextVal); requestAnimationFrame(() => { textarea.selectionStart = textarea.selectionEnd = start + 4; }); } } }} placeholder={COMPOSER_TOOLS[tool]?.placeholder || (attachment.length ? "Tell Offline Studio what to do with this file…" : "Message Offline Studio…")} rows={1} aria-label="Message input" aria-describedby="composer-shortcuts" />
+      <textarea ref={input} value={text} onChange={(e) => { clearVoiceError?.(); if (!voiceActive) voiceRange.current = null; setTranscriptOptions([]); draftDirty.current=true;setText(e.target.value); }} onPaste={handlePaste} onKeyDown={(e) => { if (e.key === "Escape" && tool === "image" && showImageStrip && !stripHidden) { e.preventDefault(); setStripHidden(true); return; } if (e.key === "Backspace" && tool && !text && !e.ctrlKey) { e.preventDefault(); setTool(null); return; } if (e.key === "ArrowUp" && !text && !attachment.length && !uploads.length && !e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey && !e.nativeEvent.isComposing && onEditLast?.()) { e.preventDefault(); return; } const action = composerKeyAction(e); if (action === "send") { e.preventDefault(); if (!busy) send(); } else if (action === "indent") { e.preventDefault(); const textarea = input.current; if (textarea) { const start = textarea.selectionStart ?? 0; const end = textarea.selectionEnd ?? 0; const nextVal = text.substring(0, start) + "    " + text.substring(end); setText(nextVal); requestAnimationFrame(() => { textarea.selectionStart = textarea.selectionEnd = start + 4; }); } } }} placeholder={COMPOSER_TOOLS[tool]?.placeholder || (attachment.length ? "Tell Offline Studio what to do with this file…" : "Message Offline Studio…")} rows={1} aria-label="Message input" aria-describedby="composer-shortcuts" />
 
       <div className="composer-toolbar">
 
@@ -4555,6 +4562,7 @@ function Composer({ autoRead = false, onAutoReadChange, bridge, chatId, busy, on
           </div>
 
           {tool && <ToolChip tool={tool} onRemove={() => { setTool(null); input.current?.focus(); }} />}
+          {tool === "image" && <StyleChip style={imageStyle} onRemove={() => { setImageStyle(null); input.current?.focus(); }} />}
 
           {onAgentModeChange && <div className="composer-mode-control" role="group" aria-label="Conversation mode"><button type="button" className="agent-mode-toggle" aria-pressed={agentInfo?.available === true && agentMode} disabled={voiceMode || busy || agentInfo?.available !== true} title={voiceMode ? "End Live Voice before using Agent Mode" : agentInfo?.reason || (agentInfo ? (agentMode ? "Agent on — click to return to chat" : "Local Agent workspace tools") : "Checking local Agent dependencies…")} onClick={() => onAgentModeChange(!agentMode)}><ShieldCheck size={14}/>Agent</button></div>}
 
@@ -4589,6 +4597,8 @@ function Composer({ autoRead = false, onAutoReadChange, bridge, chatId, busy, on
     {transcriptOptions.length > 0 && <div className="voice-alternatives"><span>Other recognized phrases</span>{transcriptOptions.map((option) => <button key={option} type="button" onClick={() => chooseTranscript(option)}>{option}</button>)}</div>}
 
     {voiceError && !voiceMode && <div className="voice-error">{voiceError}</div>}
+
+    {tool === "image" && showImageStrip && !stripHidden && !voiceMode && <ImageTemplateStrip selected={imageStyle} onClose={() => { setStripHidden(true); input.current?.focus(); }} onPick={t => { setImageStyle(s => (s?.id === t.id ? null : t)); input.current?.focus(); }} />}
 
     <div className="sr-only" id="composer-shortcuts">Press Enter to send, Shift + Enter for a new line.</div>
 
@@ -5550,10 +5560,12 @@ function App() {
   const [activeView, setActiveView] = useUIState("route","chat");
 
   const activeViewRef=useRef("chat");activeViewRef.current=activeView;
-  useEffect(()=>{if(activeView==="studio")loadLibrary(false);},[activeView]);
+  useEffect(()=>{if(activeView==="studio"||activeView==="images")loadLibrary(false);},[activeView]);
   useEffect(()=>{if(activeView!=="assistant")return;call(bridge,"assistantSettings").then(raw=>{const s=parse(raw,{});if(s&&typeof s==="object")setAssistantSettings({autoLowRisk:s.autoLowRisk!==false});});},[activeView]);
 
   const [composerPrefill, setComposerPrefill] = useState("");
+  // The Images page sends its request straight away; other prefills only fill the message box.
+  const [composerAutoSend, setComposerAutoSend] = useState(false);
 
   const [libraryImages, setLibraryImages] = useState([]);
 
@@ -6896,7 +6908,7 @@ function App() {
   useEffect(() => { if (bridge) initFeedback(bridge); }, [bridge]);
   useEffect(() => { const reload = () => { loadSidebarProjects(); syncChats(); }; window.addEventListener("studio:projects-changed", reload); return () => window.removeEventListener("studio:projects-changed", reload); }, [loadSidebarProjects]);
   useEffect(() => {
-    const onNavigate = (event) => { const view = String(event.detail || ""); if (["projects","studio","knowledge","library","assistant","documents"].includes(view)) navigateTo(view); };
+    const onNavigate = (event) => { const view = String(event.detail || ""); if (["projects","studio","images","knowledge","library","assistant","documents"].includes(view)) navigateTo(view); };
     window.addEventListener("studio:navigate", onNavigate);
     return () => window.removeEventListener("studio:navigate", onNavigate);
   });
@@ -7093,7 +7105,7 @@ function App() {
     return messages.map((m, i) => i === at ? { ...m, branch: branchHint.branch } : m);
   }, [messages, branchHint]);
   const sideItems = useMemo(() => sidePanelItems(shownMessages), [shownMessages]);
-  const composerProps = { autoRead, onAutoReadChange: setAutoRead, bridge, chatId, busy, onSend: send, attachment, setAttachment, voiceState, voicePartial, voiceEvent, voiceError, voiceMode, liveVoiceState, liveSession, onLiveControl:liveControl, onLiveVoiceToggle:toggleLiveVoiceMode, clearVoiceError: () => setVoiceError(""), onVoiceInserted: () => setVoiceEvent(null), onVoiceToggle: toggleVoiceCapture, dragActive, reasoningModel: supportsThinking(modelHealth?.modelName || modelHealth?.modelPath || ""), onEditLast: () => { if (busy || voiceMode) return false; const index = lastEditableUserIndex(shownMessages); if (index < 0) return false; setEditRequest(r => ({ id: shownMessages[index].id, nonce: r.nonce + 1 })); return true; }, initialText: composerPrefill, onPrefillConsumed: () => setComposerPrefill(""), agentMode, agentInfo, onAgentModeChange: null, toolbarExtras: null };
+  const composerProps = { autoRead, onAutoReadChange: setAutoRead, bridge, chatId, busy, onSend: send, attachment, setAttachment, voiceState, voicePartial, voiceEvent, voiceError, voiceMode, liveVoiceState, liveSession, onLiveControl:liveControl, onLiveVoiceToggle:toggleLiveVoiceMode, clearVoiceError: () => setVoiceError(""), onVoiceInserted: () => setVoiceEvent(null), onVoiceToggle: toggleVoiceCapture, dragActive, reasoningModel: supportsThinking(modelHealth?.modelName || modelHealth?.modelPath || ""), onEditLast: () => { if (busy || voiceMode) return false; const index = lastEditableUserIndex(shownMessages); if (index < 0) return false; setEditRequest(r => ({ id: shownMessages[index].id, nonce: r.nonce + 1 })); return true; }, initialText: composerPrefill, autoSendPrefill: composerAutoSend, onPrefillConsumed: () => { setComposerPrefill(""); setComposerAutoSend(false); }, showImageStrip: !messages.length, agentMode, agentInfo, onAgentModeChange: null, toolbarExtras: null };
 
   return <PresentationContext.Provider value={presentation}><MotionConfig reducedMotion={presentation.ui_motion==="reduced"?"always":"user"}><div className={"app-shell"+(statusBarHidden?" status-bar-hidden":"")}><AppMenuBar commands={appCommands} theme={theme}/>{dragActive && <div className="window-drop-overlay" role="status" aria-live="polite"><div><span className="window-drop-icon"><Plus size={22} aria-hidden="true" /></span><strong>Add anything</strong><span>Drop files here to add them to the conversation</span></div></div>}<a className="skip-link" href="#main-content" onClick={e=>{e.preventDefault();document.getElementById("main-content")?.focus();}}>Skip to content</a>
       <Rail activeView={activeView} onNavigate={navigateTo} onHome={newChat} sidebarOpen={sidebarOpen} onExpandSidebar={()=>setSidebarOpen(true)} profile={<ProfileMenu theme={theme} onTheme={setThemeTo} onSettings={()=>openSettings("Chat")} onModels={()=>openSettings("Model Manager")} onShortcuts={()=>setShortcutsOpen(true)} onAbout={()=>setAboutOpen(true)} onMcp={()=>setMcpManagerOpen(true)} onRuntime={()=>openSettings("Model Status")} onAgentDesk={openAgentDesk} agentAvailable={agentInfo?.available===true}/>}/>
@@ -7216,7 +7228,7 @@ function App() {
 
         />
 
-      ) : activeView === "models" ? <section className="workspace-view models-workspace"><div className="workspace-heading"><h1>Models</h1><p>Choose the intelligence that runs on your computer.</p></div><ModelManager bridge={bridge} busy={busy||voiceMode} onHealth={setModelHealth} onSelection={refreshModelHealth}/></section> : activeView === "projects" ? <ProjectWorkspace bridge={bridge} chatId={chatId} onSelectChat={loadChat} requestedProject={requestedProject}/> : activeView === "documents" ? <DocumentWorkspace bridge={bridge} onPrompt={openImagePrompt} onAttach={async()=>{const files=parse(await call(bridge,"pickAttachment","document"),[]);setAttachment(Array.isArray(files)?files:[]);setActiveView("chat")}}/> : activeView === "studio" ? <div className="studio-with-references"><ImageStudio detail={imageDetail} images={libraryImages} busy={busy} status={studioStatus} onPreview={handleOpenLightbox} onPrompt={openImagePrompt} onSettings={()=>openSettings("Image Generation")} onLibrary={()=>{setActiveView("library");loadLibrary();}}/><details className="studio-references"><summary>Web references <span>Find reference photos for a real subject and use one as an edit image</span></summary><KnowledgeWorkspace referencesOnly bridge={bridge} busy={busy||voiceMode} onPrompt={openImagePrompt} onAttach={(path,prompt)=>{setAttachment([path]);openImagePrompt(prompt);setActiveView("chat")}}/></details></div> : <section className={"chat-workspace "+(messages.length?"is-active":"is-empty")}>
+      ) : activeView === "models" ? <section className="workspace-view models-workspace"><div className="workspace-heading"><h1>Models</h1><p>Choose the intelligence that runs on your computer.</p></div><ModelManager bridge={bridge} busy={busy||voiceMode} onHealth={setModelHealth} onSelection={refreshModelHealth}/></section> : activeView === "projects" ? <ProjectWorkspace bridge={bridge} chatId={chatId} onSelectChat={loadChat} requestedProject={requestedProject}/> : activeView === "documents" ? <DocumentWorkspace bridge={bridge} onPrompt={openImagePrompt} onAttach={async()=>{const files=parse(await call(bridge,"pickAttachment","document"),[]);setAttachment(Array.isArray(files)?files:[]);setActiveView("chat")}}/> : activeView === "images" ? <ImagesPage images={libraryImages} busy={busy} detail={imageDetail} onPreview={handleOpenLightbox} onOpenStudio={()=>setActiveView("studio")} onLibrary={()=>{setActiveView("library");loadLibrary(false);}} onGenerate={async(prompt,options)=>{if(busy)return;await newChat();studioOptionsRef.current=options&&(options.seed!=null||options.negative)?options:null;setComposerAutoSend(true);setComposerPrefill(prompt);}} onUploadPhoto={async(stylePrompt)=>{const files=parse(await call(bridge,"pickAttachment","image"),[]);if(!Array.isArray(files)||!files.length)return;await newChat();setAttachment(files.slice(0,1));setComposerPrefill(stylePrompt?"Restyle this photo as "+stylePrompt:"Edit this photo: ");}}/> : activeView === "studio" ? <div className="studio-with-references"><ImageStudio detail={imageDetail} images={libraryImages} busy={busy} status={studioStatus} onPreview={handleOpenLightbox} onPrompt={openImagePrompt} onSettings={()=>openSettings("Image Generation")} onLibrary={()=>{setActiveView("library");loadLibrary();}}/><details className="studio-references"><summary>Web references <span>Find reference photos for a real subject and use one as an edit image</span></summary><KnowledgeWorkspace referencesOnly bridge={bridge} busy={busy||voiceMode} onPrompt={openImagePrompt} onAttach={(path,prompt)=>{setAttachment([path]);openImagePrompt(prompt);setActiveView("chat")}}/></details></div> : <section className={"chat-workspace "+(messages.length?"is-active":"is-empty")}>
         {messages.length>0&&<section className="conversation">
 
         <div className="conversation-scroll"><div ref={scrollViewport} onScroll={(event) => { const el = event.currentTarget; const dist = el.scrollHeight - el.scrollTop - el.clientHeight; keepAtBottom.current = dist < 120; setShowScrollBottom(dist > 200); }} className="conversation-viewport"><div className="conversation-inner">
@@ -7255,7 +7267,7 @@ function App() {
       {label:"New conversation",hint:"Ctrl N",run:newChat},
       {label:"Search conversations",run:()=>{setSidebarOpen(true);requestAnimationFrame(()=>document.querySelector(".history-search")?.focus())}},
       {label:"Projects",run:()=>setActiveView("projects")}, {label:"Knowledge & research",run:()=>setActiveView("knowledge")}, {label:"Documents",run:()=>setActiveView("documents")},
-      {label:"Library",run:()=>{setActiveView("library");loadLibrary(false)}}, {label:"Image Studio",run:()=>setActiveView("studio")},
+      {label:"Library",run:()=>{setActiveView("library");loadLibrary(false)}}, {label:"Images",run:()=>setActiveView("images")}, {label:"Image Studio",run:()=>setActiveView("studio")},
       {label:"Models",keywords:"models GGUF import local",run:()=>setActiveView("models")},
       {label:"Appearance",keywords:"density font text size width accent theme",run:()=>openSettings("Appearance")},
       {label:"Settings",hint:"Ctrl ,",run:()=>openSettings("Chat")},

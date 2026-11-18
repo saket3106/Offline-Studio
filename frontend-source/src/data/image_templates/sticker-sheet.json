@@ -1,0 +1,25 @@
+{
+  "id": "sticker-sheet",
+  "title": "Sticker sheet",
+  "category": "design",
+  "tab": "templates",
+  "thumbnail": null,
+  "prompt": "sticker sheet of cute die-cut stickers about {subject}, thick white borders, glossy finish, flat lay",
+  "slots": [
+    {
+      "key": "subject",
+      "label": "Subject",
+      "required": true
+    }
+  ],
+  "negative": "blurry, low quality, watermark, distorted",
+  "aspect": "1:1",
+  "detail": "standard",
+  "steps": null,
+  "guidance": null,
+  "requires_photo": false,
+  "reference_strength": 0,
+  "tags": [
+    "stickers"
+  ]
+}

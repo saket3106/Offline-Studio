@@ -1,0 +1,26 @@
+{
+  "id": "caricature",
+  "title": "Caricature",
+  "category": "people",
+  "tab": "templates",
+  "thumbnail": null,
+  "prompt": "playful caricature of {subject}, exaggerated friendly features, clean ink lines, light watercolour wash, white background",
+  "slots": [
+    {
+      "key": "subject",
+      "label": "Subject",
+      "required": true
+    }
+  ],
+  "negative": "blurry, low quality, watermark, distorted",
+  "aspect": "3:4",
+  "detail": "standard",
+  "steps": null,
+  "guidance": null,
+  "requires_photo": false,
+  "reference_strength": 0,
+  "tags": [
+    "portrait",
+    "illustration"
+  ]
+}

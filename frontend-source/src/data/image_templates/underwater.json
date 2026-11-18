@@ -1,0 +1,25 @@
+{
+  "id": "underwater",
+  "title": "Underwater",
+  "category": "scenes",
+  "tab": "explore",
+  "thumbnail": null,
+  "prompt": "{subject} underwater, light rays from the surface, floating particles, deep blue gradient",
+  "slots": [
+    {
+      "key": "subject",
+      "label": "Subject",
+      "required": true
+    }
+  ],
+  "negative": "blurry, low quality, watermark, distorted",
+  "aspect": "16:9",
+  "detail": "detailed",
+  "steps": null,
+  "guidance": null,
+  "requires_photo": false,
+  "reference_strength": 0,
+  "tags": [
+    "water"
+  ]
+}

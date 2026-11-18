@@ -1,0 +1,26 @@
+{
+  "id": "photo-booth-strip",
+  "title": "Photo booth strip",
+  "category": "people",
+  "tab": "templates",
+  "thumbnail": null,
+  "prompt": "vertical photo booth strip of four frames showing {subject} with different playful expressions, instant-film colours, white border",
+  "slots": [
+    {
+      "key": "subject",
+      "label": "Subject",
+      "required": true
+    }
+  ],
+  "negative": "blurry, low quality, watermark, distorted",
+  "aspect": "9:16",
+  "detail": "standard",
+  "steps": null,
+  "guidance": null,
+  "requires_photo": false,
+  "reference_strength": 0,
+  "tags": [
+    "portrait",
+    "strip"
+  ]
+}

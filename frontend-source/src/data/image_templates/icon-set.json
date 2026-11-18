@@ -1,0 +1,25 @@
+{
+  "id": "icon-set",
+  "title": "Icon set",
+  "category": "design",
+  "tab": "templates",
+  "thumbnail": null,
+  "prompt": "set of nine consistent line icons about {subject}, even stroke weight, rounded corners, arranged on a 3×3 grid, white background",
+  "slots": [
+    {
+      "key": "subject",
+      "label": "Subject",
+      "required": true
+    }
+  ],
+  "negative": "blurry, low quality, watermark, distorted",
+  "aspect": "1:1",
+  "detail": "standard",
+  "steps": null,
+  "guidance": null,
+  "requires_photo": false,
+  "reference_strength": 0,
+  "tags": [
+    "icons"
+  ]
+}

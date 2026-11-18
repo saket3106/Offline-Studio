@@ -1,0 +1,25 @@
+{
+  "id": "interior-design",
+  "title": "Interior design",
+  "category": "scenes",
+  "tab": "explore",
+  "thumbnail": null,
+  "prompt": "interior design render of {subject}, natural materials, soft daylight, styled furniture, architectural photography",
+  "slots": [
+    {
+      "key": "subject",
+      "label": "Subject",
+      "required": true
+    }
+  ],
+  "negative": "blurry, low quality, watermark, distorted",
+  "aspect": "4:3",
+  "detail": "detailed",
+  "steps": null,
+  "guidance": null,
+  "requires_photo": false,
+  "reference_strength": 0,
+  "tags": [
+    "interior"
+  ]
+}

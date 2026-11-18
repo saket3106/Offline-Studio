@@ -1,0 +1,31 @@
+{
+  "id": "flyer",
+  "title": "Flyer",
+  "category": "design",
+  "tab": "templates",
+  "thumbnail": null,
+  "prompt": "event flyer for {subject}, eye-catching layout, headline \"{text}\", clear hierarchy, modern sans-serif type",
+  "slots": [
+    {
+      "key": "subject",
+      "label": "Subject",
+      "required": true
+    },
+    {
+      "key": "text",
+      "label": "Headline",
+      "required": false
+    }
+  ],
+  "negative": "blurry, low quality, watermark, distorted",
+  "aspect": "3:4",
+  "detail": "standard",
+  "steps": null,
+  "guidance": null,
+  "requires_photo": false,
+  "reference_strength": 0,
+  "tags": [
+    "flyer",
+    "print"
+  ]
+}

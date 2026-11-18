@@ -1,0 +1,26 @@
+{
+  "id": "low-poly",
+  "title": "Low-poly",
+  "category": "art",
+  "tab": "explore",
+  "thumbnail": null,
+  "prompt": "{subject} as a low-poly 3D scene, faceted geometry, soft gradient lighting, clean minimal palette",
+  "slots": [
+    {
+      "key": "subject",
+      "label": "Subject",
+      "required": true
+    }
+  ],
+  "negative": "blurry, low quality, watermark, distorted",
+  "aspect": "16:9",
+  "detail": "standard",
+  "steps": null,
+  "guidance": null,
+  "requires_photo": false,
+  "reference_strength": 0,
+  "tags": [
+    "3d",
+    "geometric"
+  ]
+}

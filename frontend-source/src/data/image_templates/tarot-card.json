@@ -1,0 +1,31 @@
+{
+  "id": "tarot-card",
+  "title": "Tarot-style card",
+  "category": "art",
+  "tab": "explore",
+  "thumbnail": null,
+  "prompt": "ornate tarot-style card illustrating {subject}, card title \"{text}\" on a banner, symmetrical framing border, gold line work, deep rich colours",
+  "slots": [
+    {
+      "key": "subject",
+      "label": "Subject",
+      "required": true
+    },
+    {
+      "key": "text",
+      "label": "Card title",
+      "required": false
+    }
+  ],
+  "negative": "blurry, low quality, watermark, distorted",
+  "aspect": "9:16",
+  "detail": "detailed",
+  "steps": null,
+  "guidance": null,
+  "requires_photo": false,
+  "reference_strength": 0,
+  "tags": [
+    "card",
+    "ornate"
+  ]
+}

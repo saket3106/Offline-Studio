@@ -1,0 +1,30 @@
+{
+  "id": "infographic",
+  "title": "Infographic",
+  "category": "design",
+  "tab": "templates",
+  "thumbnail": null,
+  "prompt": "clean vertical infographic about {subject}, title \"{text}\" at the top, simple icons, clear sections, calm colour palette, lots of white space",
+  "slots": [
+    {
+      "key": "subject",
+      "label": "Subject",
+      "required": true
+    },
+    {
+      "key": "text",
+      "label": "Title",
+      "required": false
+    }
+  ],
+  "negative": "blurry, low quality, watermark, distorted",
+  "aspect": "9:16",
+  "detail": "detailed",
+  "steps": null,
+  "guidance": null,
+  "requires_photo": false,
+  "reference_strength": 0,
+  "tags": [
+    "infographic"
+  ]
+}

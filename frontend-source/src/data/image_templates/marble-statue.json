@@ -1,0 +1,25 @@
+{
+  "id": "marble-statue",
+  "title": "Marble statue",
+  "category": "art",
+  "tab": "explore",
+  "thumbnail": null,
+  "prompt": "{subject} carved as a white marble statue, polished surface, museum spotlight, dark plinth",
+  "slots": [
+    {
+      "key": "subject",
+      "label": "Subject",
+      "required": true
+    }
+  ],
+  "negative": "blurry, low quality, watermark, distorted",
+  "aspect": "3:4",
+  "detail": "detailed",
+  "steps": null,
+  "guidance": null,
+  "requires_photo": false,
+  "reference_strength": 0,
+  "tags": [
+    "sculpture"
+  ]
+}

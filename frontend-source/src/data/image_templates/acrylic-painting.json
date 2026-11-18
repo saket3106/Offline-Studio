@@ -1,0 +1,25 @@
+{
+  "id": "acrylic-painting",
+  "title": "Acrylic painting",
+  "category": "art",
+  "tab": "explore",
+  "thumbnail": null,
+  "prompt": "{subject} as a bold acrylic painting, thick confident brushstrokes, saturated colour, canvas texture",
+  "slots": [
+    {
+      "key": "subject",
+      "label": "Subject",
+      "required": true
+    }
+  ],
+  "negative": "blurry, low quality, watermark, distorted",
+  "aspect": "4:3",
+  "detail": "detailed",
+  "steps": null,
+  "guidance": null,
+  "requires_photo": false,
+  "reference_strength": 0,
+  "tags": [
+    "painting"
+  ]
+}

@@ -1,0 +1,25 @@
+{
+  "id": "impressionist",
+  "title": "Impressionist",
+  "category": "art",
+  "tab": "explore",
+  "thumbnail": null,
+  "prompt": "{subject} in an impressionist manner, broken dabs of colour, shimmering outdoor light, soft focus",
+  "slots": [
+    {
+      "key": "subject",
+      "label": "Subject",
+      "required": true
+    }
+  ],
+  "negative": "blurry, low quality, watermark, distorted",
+  "aspect": "4:3",
+  "detail": "detailed",
+  "steps": null,
+  "guidance": null,
+  "requires_photo": false,
+  "reference_strength": 0,
+  "tags": [
+    "painting"
+  ]
+}

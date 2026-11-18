@@ -1,0 +1,25 @@
+{
+  "id": "cinematic-still",
+  "title": "Cinematic still",
+  "category": "scenes",
+  "tab": "explore",
+  "thumbnail": null,
+  "prompt": "cinematic film still of {subject}, anamorphic widescreen framing, moody colour grade, dramatic lighting",
+  "slots": [
+    {
+      "key": "subject",
+      "label": "Subject",
+      "required": true
+    }
+  ],
+  "negative": "blurry, low quality, watermark, distorted",
+  "aspect": "21:9",
+  "detail": "detailed",
+  "steps": null,
+  "guidance": null,
+  "requires_photo": false,
+  "reference_strength": 0,
+  "tags": [
+    "film"
+  ]
+}

@@ -16,7 +16,7 @@ import { formatModelName } from "./uiLogic.js";
 
 export const RAIL_DESTINATIONS = [
   { view: "chat", label: "Home", hint: "New chat · Ctrl N", Icon: House },
-  { view: "studio", label: "Images", hint: "Create and edit images", Icon: Images },
+  { view: "images", label: "Images", hint: "Styles, templates and your images", Icon: Images },
   { view: "library", label: "Library", hint: "Your images and documents", Icon: Library },
   { view: "projects", label: "Projects", hint: "Chats grouped by project", Icon: FolderOpen },
   { view: "knowledge", label: "Knowledge", hint: "Files, research and memory", Icon: BookOpen },
@@ -24,7 +24,7 @@ export const RAIL_DESTINATIONS = [
 ];
 
 export function Rail({ activeView, onNavigate, onHome, sidebarOpen, onExpandSidebar, profile }) {
-  const current = activeView === "documents" ? "library" : activeView;
+  const current = activeView === "documents" ? "library" : activeView === "studio" ? "images" : activeView;
   return <nav className="app-rail side-primary" aria-label="Primary destinations">
     <div className="rail-top">
       {!sidebarOpen && <button type="button" className="rail-button rail-expand" title="Open sidebar · Ctrl B" aria-label="Open sidebar" onClick={onExpandSidebar}><PanelLeftOpen size={18} /></button>}

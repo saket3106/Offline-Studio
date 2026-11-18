@@ -1,0 +1,26 @@
+{
+  "id": "childhood-memory",
+  "title": "Childhood memory",
+  "category": "people",
+  "tab": "templates",
+  "thumbnail": null,
+  "prompt": "{subject} as a nostalgic childhood snapshot, soft afternoon light, slightly overexposed edges, family album feel",
+  "slots": [
+    {
+      "key": "subject",
+      "label": "Subject",
+      "required": true
+    }
+  ],
+  "negative": "blurry, low quality, watermark, distorted",
+  "aspect": "4:3",
+  "detail": "standard",
+  "steps": null,
+  "guidance": null,
+  "requires_photo": false,
+  "reference_strength": 0,
+  "tags": [
+    "portrait",
+    "nostalgia"
+  ]
+}

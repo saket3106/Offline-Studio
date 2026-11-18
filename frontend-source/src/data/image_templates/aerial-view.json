@@ -1,0 +1,25 @@
+{
+  "id": "aerial-view",
+  "title": "Aerial view",
+  "category": "scenes",
+  "tab": "explore",
+  "thumbnail": null,
+  "prompt": "aerial drone view of {subject}, high vantage point, long shadows, rich landscape detail",
+  "slots": [
+    {
+      "key": "subject",
+      "label": "Subject",
+      "required": true
+    }
+  ],
+  "negative": "blurry, low quality, watermark, distorted",
+  "aspect": "16:9",
+  "detail": "detailed",
+  "steps": null,
+  "guidance": null,
+  "requires_photo": false,
+  "reference_strength": 0,
+  "tags": [
+    "landscape"
+  ]
+}

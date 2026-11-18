@@ -1,0 +1,25 @@
+{
+  "id": "watercolour",
+  "title": "Watercolour",
+  "category": "art",
+  "tab": "explore",
+  "thumbnail": null,
+  "prompt": "{subject} in loose watercolour, soft bleeding edges, visible paper texture, light washes with a few crisp details",
+  "slots": [
+    {
+      "key": "subject",
+      "label": "Subject",
+      "required": true
+    }
+  ],
+  "negative": "blurry, low quality, watermark, distorted",
+  "aspect": "4:3",
+  "detail": "detailed",
+  "steps": null,
+  "guidance": null,
+  "requires_photo": false,
+  "reference_strength": 0,
+  "tags": [
+    "painting"
+  ]
+}

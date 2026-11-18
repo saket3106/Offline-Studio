@@ -1,0 +1,26 @@
+{
+  "id": "retro-film-portrait",
+  "title": "Retro film portrait",
+  "category": "people",
+  "tab": "templates",
+  "thumbnail": null,
+  "prompt": "portrait of {subject} on warm 1970s film stock, gentle grain, faded colours, window light, candid pose",
+  "slots": [
+    {
+      "key": "subject",
+      "label": "Subject",
+      "required": true
+    }
+  ],
+  "negative": "blurry, low quality, watermark, distorted",
+  "aspect": "3:4",
+  "detail": "detailed",
+  "steps": null,
+  "guidance": null,
+  "requires_photo": false,
+  "reference_strength": 0,
+  "tags": [
+    "portrait",
+    "film"
+  ]
+}

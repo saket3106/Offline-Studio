@@ -1,0 +1,26 @@
+{
+  "id": "avatar-3d",
+  "title": "3D avatar",
+  "category": "people",
+  "tab": "templates",
+  "thumbnail": null,
+  "prompt": "stylised 3D avatar of {subject}, soft rounded shapes, matte materials, studio lighting, pastel gradient background",
+  "slots": [
+    {
+      "key": "subject",
+      "label": "Subject",
+      "required": true
+    }
+  ],
+  "negative": "blurry, low quality, watermark, distorted",
+  "aspect": "1:1",
+  "detail": "detailed",
+  "steps": null,
+  "guidance": null,
+  "requires_photo": false,
+  "reference_strength": 0,
+  "tags": [
+    "portrait",
+    "3d"
+  ]
+}

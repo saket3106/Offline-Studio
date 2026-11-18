@@ -1,0 +1,25 @@
+{
+  "id": "felted-miniature",
+  "title": "Felted miniature",
+  "category": "art",
+  "tab": "explore",
+  "thumbnail": null,
+  "prompt": "{subject} as a needle-felted wool miniature, fuzzy fibres, tiny stitched details, soft daylight, close macro shot",
+  "slots": [
+    {
+      "key": "subject",
+      "label": "Subject",
+      "required": true
+    }
+  ],
+  "negative": "blurry, low quality, watermark, distorted",
+  "aspect": "1:1",
+  "detail": "detailed",
+  "steps": null,
+  "guidance": null,
+  "requires_photo": false,
+  "reference_strength": 0,
+  "tags": [
+    "craft"
+  ]
+}

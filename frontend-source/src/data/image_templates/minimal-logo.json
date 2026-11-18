@@ -1,0 +1,31 @@
+{
+  "id": "minimal-logo",
+  "title": "Minimal logo",
+  "category": "design",
+  "tab": "templates",
+  "thumbnail": null,
+  "prompt": "minimal logo mark for {subject}, simple geometric symbol, wordmark \"{text}\" beside the symbol, single colour on white, generous negative space, vector style",
+  "slots": [
+    {
+      "key": "subject",
+      "label": "Subject",
+      "required": true
+    },
+    {
+      "key": "text",
+      "label": "Name",
+      "required": false
+    }
+  ],
+  "negative": "blurry, low quality, watermark, distorted",
+  "aspect": "1:1",
+  "detail": "standard",
+  "steps": null,
+  "guidance": null,
+  "requires_photo": false,
+  "reference_strength": 0,
+  "tags": [
+    "logo",
+    "brand"
+  ]
+}

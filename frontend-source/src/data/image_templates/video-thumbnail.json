@@ -1,0 +1,30 @@
+{
+  "id": "video-thumbnail",
+  "title": "Video thumbnail",
+  "category": "design",
+  "tab": "templates",
+  "thumbnail": null,
+  "prompt": "video thumbnail about {subject}, bold short caption \"{text}\", high contrast, expressive focal point",
+  "slots": [
+    {
+      "key": "subject",
+      "label": "Subject",
+      "required": true
+    },
+    {
+      "key": "text",
+      "label": "Caption",
+      "required": false
+    }
+  ],
+  "negative": "blurry, low quality, watermark, distorted",
+  "aspect": "16:9",
+  "detail": "standard",
+  "steps": null,
+  "guidance": null,
+  "requires_photo": false,
+  "reference_strength": 0,
+  "tags": [
+    "thumbnail"
+  ]
+}

@@ -1,0 +1,25 @@
+{
+  "id": "packaging",
+  "title": "Packaging",
+  "category": "design",
+  "tab": "templates",
+  "thumbnail": null,
+  "prompt": "product packaging design for {subject}, box shown at a three-quarter angle, tasteful label, soft studio light",
+  "slots": [
+    {
+      "key": "subject",
+      "label": "Subject",
+      "required": true
+    }
+  ],
+  "negative": "blurry, low quality, watermark, distorted",
+  "aspect": "1:1",
+  "detail": "detailed",
+  "steps": null,
+  "guidance": null,
+  "requires_photo": false,
+  "reference_strength": 0,
+  "tags": [
+    "packaging"
+  ]
+}

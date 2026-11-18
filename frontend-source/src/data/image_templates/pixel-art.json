@@ -1,0 +1,26 @@
+{
+  "id": "pixel-art",
+  "title": "16-bit pixel art",
+  "category": "art",
+  "tab": "explore",
+  "thumbnail": null,
+  "prompt": "{subject} as 16-bit pixel art, limited palette, crisp pixel edges, side-on game scene",
+  "slots": [
+    {
+      "key": "subject",
+      "label": "Subject",
+      "required": true
+    }
+  ],
+  "negative": "blurry, low quality, watermark, distorted",
+  "aspect": "1:1",
+  "detail": "standard",
+  "steps": null,
+  "guidance": null,
+  "requires_photo": false,
+  "reference_strength": 0,
+  "tags": [
+    "pixel",
+    "game"
+  ]
+}
