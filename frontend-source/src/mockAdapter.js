@@ -21,6 +21,8 @@ export function createMockAdapter({
     encodeURIComponent(
       '<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360"><rect width="640" height="360" fill="#26262b"/><circle cx="320" cy="180" r="85" fill="#a3a3ab"/><text x="30" y="330" fill="white" font-size="20">Synthetic preview · UI fixture</text></svg>',
     );
+  const trashed = new Map();
+  const account = { enabled: false, autoLowRisk: true, email: "", name: "", smtpHost: "", smtpPort: 587, smtpUser: "", passwordStored: false, outbox: [] };
   const chats = Array.from({ length: empty ? 1 : stress ? 5000 : 48 }, (_, i) => ({
     id: "fixture-" + i,
     title: i % 7 ? "Local research " + i : "New chat",
@@ -178,7 +180,14 @@ export function createMockAdapter({
     fileDragState: signal(),
     getSettings: (cb) => reply(cb, settings),
     // Like the backend (POLISH 1.3): a chat with no messages is flagged empty so Recents hides it.
-    getChats: (cb) => reply(cb, chats.map((c) => ({ ...c, empty: c.title === "New chat" && !(messages.get(c.id) || []).length }))),
+    getChats: (cb) => reply(cb, chats.filter((c) => !trashed.has(c.id)).map((c) => ({ ...c, empty: c.title === "New chat" && !(messages.get(c.id) || []).length }))),
+    // Recently deleted, like the real store: delete moves a chat to the trash, manageChats(ids, true) restores it.
+    deleteChat: (cid, cb) => { const ok = chats.some((c) => c.id === cid) && !trashed.has(cid); if (ok) trashed.set(cid, Date.now() / 1000); reply(cb, { ok }); historyChanged.emit(); },
+    manageChats: (raw, restore, cb) => { const ids = JSON.parse(raw || "[]"); let count = 0; for (const id of ids) { if (restore ? trashed.delete(id) : (!trashed.has(id) && trashed.set(id, Date.now() / 1000))) count++; } reply(cb, { ok: true, count }); historyChanged.emit(); },
+    // Email account fixture: same shape as AssistantHost.settings(); nothing is ever sent from the mock.
+    assistantSettings: (cb) => reply(cb, account),
+    saveAssistantSettings: (raw, cb) => { const d = JSON.parse(raw || "{}"); if (d.disconnect) Object.assign(account, { email: "", smtpHost: "", smtpUser: "", passwordStored: false }); else for (const k of ["enabled", "email", "name", "smtpHost", "smtpPort", "smtpUser", "autoLowRisk"]) if (k in d) account[k] = d[k]; reply(cb, { ok: true, settings: account }); },
+    getTrashedChats: (cb) => reply(cb, chats.filter((c) => trashed.has(c.id)).map((c) => ({ id: c.id, title: c.title, deleted: trashed.get(c.id) }))),
     getBookmarks: (cb) => reply(cb, [{ messageId: 2, chatId: chats[0]?.id ?? 1, title: chats[0]?.title || "Mock chat", content: "A bookmarked mock answer." }]),
     currentChat: (cb) => reply(cb, current),
     getModelStatus: (cb) => reply(cb, status),
@@ -231,6 +240,26 @@ export function createMockAdapter({
     },
     sendMessage: (text) => {
       clearInterval(timer);
+      // Same order as the real app: busy first, then the answer (text stream, or an image job with step progress).
+      event.emit(encode({ type: "busy", value: true, status: "Thinking…" }));
+      if (/^(?:create|generate|draw|make|paint|render|design)\b.*\b(?:image|picture|photo|illustration|drawing|logo|poster|wallpaper|art)\b/i.test(String(text))) {
+        const total = 8;
+        let step = 0;
+        const base = { id: 100, role: "assistant", content: "", taskType: "image", activeKind: "image", status: "Generating image", userPrompt: String(text), targetDimensions: "1024 x 1024" };
+        event.emit(encode({ type: "chat", id: 100, message: { ...base, imageProgress: { state: "PREPARING" } } }));
+        timer = setInterval(() => {
+          step += 1;
+          if (step <= total) {
+            event.emit(encode({ type: "messageUpdate", id: 100, message: { ...base, imageProgress: { state: "SAMPLING", completedSteps: step, totalSteps: total, percent: Math.round((step / total) * 100) } } }));
+            return;
+          }
+          clearInterval(timer);
+          const image = location.origin + "/src/fixtures/sample-image.jpg";
+          event.emit(encode({ type: "messageUpdate", id: 100, message: { id: 100, role: "assistant", type: "image", content: "", images: [image], attachment: image, dimensions: "1024 x 1024", userPrompt: String(text), duration: 9 } }));
+          event.emit(encode({ type: "busy", value: false, status: "Ready" }));
+        }, 1200);
+        return;
+      }
       const words = (
         "This response is streamed by the development mock adapter. No model or tool is running. " +
         text +
@@ -344,6 +373,7 @@ export function createMockAdapter({
             })),
             status,
           };
+        else if (action === "projectsList" && empty) value = { projects: [] };
         else if (action === "projectsList")
           value = {
             projects: [
@@ -370,6 +400,14 @@ export function createMockAdapter({
                       ? { references: [] }
                       : {};
         } else if (action === "remindersList") value = { reminders: [] };
+        // Read-only shapes the real workspace returns, so settings and Knowledge render their normal states.
+        else if (action === "memoryStatus" || action === "memoryEnable" || action === "memoryExclude")
+          value = { enabled: true, indexedMessages: empty ? 0 : 1240, pendingChats: 0, excludedChats: [], chats: chats.slice(0, 6).map((c) => ({ id: c.id, title: c.title, excluded: false })) };
+        else if (action === "memorySearch") value = { total: 0, sources: [], coverageComplete: true };
+        else if (action === "memoryEpisodes") value = [];
+        else if (action === "documents") value = { documents: [], collections: [] };
+        else if (action === "projectDetails") value = { id: JSON.parse(raw || "{}").id, name: "Synthetic research", instructions: "", chats: [], notes: [] };
+        else if (action === "diagnostics") value = { ok: true, checks: [] };
         else if (action === "documentLibrary")
           value = { documents: [], collections: [] };
         else {

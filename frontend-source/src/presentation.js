@@ -4,6 +4,18 @@ export function boundedNumber(value, fallback, min, max) {
   return Number.isFinite(n) && n > 0 ? Math.min(max, Math.max(min, n)) : fallback;
 }
 
+// A name for an image a person can read: never a data: URL or a raw path.
+export function imageDisplayName(path, title = "") {
+  const t = String(title || "").trim();
+  if (t) return t;
+  const p = String(path || "");
+  if (!p || /^data:|^blob:/i.test(p)) return "Untitled image";
+  let name = p.split(/[\\/]/).pop() || "";
+  try { name = decodeURIComponent(name); } catch {}
+  name = name.replace(/[?#].*$/, "");
+  return name || "Untitled image";
+}
+
 export function measuredGiB(value) {
   if (value === null || value === undefined || value === '') return null;
   const n = Number(value);

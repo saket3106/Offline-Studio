@@ -87,7 +87,8 @@ export function StatusChip({ modelHealth = {}, busy, status, elapsedSeconds, mes
   useEffect(() => { if (!note) return; const id = setTimeout(() => setNote(""), 4000); return () => clearTimeout(id); }, [note]);
   // PARITY A1: one waiting indicator. The answer row under the message names the blocking step; this chip keeps its
   // text and only pulses its dot while busy (no "Processing prompt", no second timer).
-  const label = note || (loaded ? "Ready" : "Idle");
+  // POLISH 2: live state without jargon. "Working" while anything runs (the step itself stays in the answer row).
+  const label = note || (busy ? "Working" : "Ready");
   const spoken = busy ? `${label}, working${status ? ` (${status})` : ""}` : label;
   const eject = async () => { setEjecting(true); try { await onUnload?.(); setNote("Models unloaded"); } catch (e) { setNote(String(e?.message || e)); } finally { setEjecting(false); } };
   return <Popover.Root>
@@ -99,13 +100,13 @@ export function StatusChip({ modelHealth = {}, busy, status, elapsedSeconds, mes
       <div className="status-popover-head"><strong>{model || "No model selected"}</strong><span>{loaded ? "Loaded on this computer" : "Not loaded"}</span></div>
       <dl className="status-popover-grid">
         <div><dt>Speed</dt><dd>{Number.isFinite(speed) && speed > 0 ? `${speed.toFixed(1)} tok/s` : "—"}</dd></div>
-        <div><dt>Context used</dt><dd>{share !== null ? `${Math.round(share * 100)}%` : "—"}</dd></div>
-        <div><dt>Free RAM</dt><dd>{ram || "—"}</dd></div>
-        <div><dt>Free VRAM</dt><dd>{gpu || "—"}</dd></div>
+        <div><dt>Conversation length</dt><dd>{share !== null ? `${Math.round(share * 100)}%` : "—"}</dd></div>
+        <div><dt>Memory free</dt><dd>{ram || "—"}</dd></div>
+        <div><dt>Graphics memory free</dt><dd>{gpu || "—"}</dd></div>
       </dl>
       <p className="status-popover-note"><ShieldCheck size={13} />Everything runs on this computer.</p>
       <div className="status-popover-actions">
-        <button type="button" onClick={onRuntime}><Gauge size={14} />Runtime status</button>
+        <button type="button" onClick={onRuntime}><Gauge size={14} />Model status</button>
         {loaded && <button type="button" onClick={eject} disabled={ejecting || busy || voiceMode} title={busy ? "Stop the answer before unloading" : "Unload models and free memory"}><PowerOff size={14} />Unload</button>}
       </div>
     </Popover.Popup></Popover.Positioner></Popover.Portal>

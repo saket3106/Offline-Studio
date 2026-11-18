@@ -49,7 +49,7 @@ import "./finish.css";
 import "./design.css";
 import "./theme.css";
 import "./elevate.css";
-import { settingsMatches } from "./presentation.js";
+import { settingsMatches, imageDisplayName } from "./presentation.js";
 import {groupVersionFamilies,libraryViewState} from "./libraryView.js";
 import {ImagesPage,ImageTemplateStrip,StyleChip,imageRequestText} from "./images.jsx";
 import {WorkspaceMenu,PresentationContext,usePresentation,preferenceRequest,AppearancePreferences,ContextInspector,CommandPalette,ImageStudio,HeaderTelemetry,ToastHost,showToast,ShortcutsDialog,timeGreeting} from "./product.jsx";
@@ -606,7 +606,7 @@ function ModelSelector({ modelHealth, currentChat, bridge, busy = false, onRefre
 
               <span style={{fontWeight: isSelected ? '600' : '400'}}>{m.name}</span>
 
-              <small style={{fontSize: "12px", color: 'var(--text-muted, #888)'}}>{m.architecture} · {m.quantizationLabel} · {(m.fileBytes / (1024**3)).toFixed(2)} GiB</small>
+              <small style={{fontSize: "12px", color: 'var(--text-muted, #888)'}}>{[m.architecture, m.quantizationLabel, Number(m.fileBytes) > 0 ? `${(Number(m.fileBytes) / 1024 ** 3).toFixed(1)} GB` : ""].filter(Boolean).join(" · ")}</small>
 
             </button>
 
@@ -1238,7 +1238,7 @@ function ImageGenerationProgress({ status = "", prompt = "", userPrompt = "", di
 
 
 
-function ImageLightbox({ imagePath, dimensions, onClose, onSave, onCopy, onReveal }) {
+function ImageLightbox({ imagePath, dimensions, title = "", onClose, onSave, onCopy, onReveal }) {
 
   const [zoom, setZoom] = useState(1);
 
@@ -1314,7 +1314,7 @@ function ImageLightbox({ imagePath, dimensions, onClose, onSave, onCopy, onRevea
 
           <div className="lightbox-info">
 
-            <span className="lightbox-filename">{imagePath.split(/[\\/]/).pop()}</span>
+            <span className="lightbox-filename" title={imageDisplayName(imagePath, title)}>{imageDisplayName(imagePath, title)}</span>
 
             {dimensions && <span className="lightbox-dimensions">{dimensions}</span>}
 
@@ -4215,15 +4215,22 @@ function Composer({ autoRead = false, onAutoReadChange, bridge, chatId, busy, on
 
       const r = trigger.getBoundingClientRect(), gap = 8;
 
-      const above = r.top - gap * 2, below = innerHeight - r.bottom - gap * 2;
+      // Keep the whole menu inside the window and below the app header: open on the side where it fits,
+      // otherwise on the roomier side with a scrolling body (full radius and padding are kept).
+      const header = document.querySelector(".topbar, .app-topbar, header.topbar")?.getBoundingClientRect().bottom || 0;
+      const ceiling = Math.max(gap, header + gap);
+      panel.style.maxHeight = "none";
+      const natural = panel.scrollHeight;
+      const above = r.top - gap - ceiling, below = innerHeight - r.bottom - gap * 2;
 
-      const topSide = above >= Math.min(panel.scrollHeight, 220) || above >= below;
+      const topSide = above >= natural || (below < natural && above >= below);
 
-      panel.style.maxHeight = `${Math.max(40, topSide ? above : below)}px`;
+      const room = Math.max(120, topSide ? above : below);
+      panel.style.maxHeight = `${room}px`;
 
       panel.style.left = `${Math.max(gap, Math.min(r.left, innerWidth - panel.offsetWidth - gap))}px`;
 
-      panel.style.top = `${topSide ? Math.max(gap, r.top - panel.offsetHeight - gap) : r.bottom + gap}px`;
+      panel.style.top = `${topSide ? Math.max(ceiling, r.top - Math.min(natural, room) - gap) : r.bottom + gap}px`;
 
     };
 
@@ -6176,10 +6183,11 @@ function App() {
 
   const syncChats = async () => {
 
-    const raw = await call(bridge, "getChats");
-
-    if (raw) setChats(parse(raw, []));
-    setChatsLoaded(true);
+    // The list leaves its skeleton however the read ends: chats, an empty list, or a failed read.
+    try {
+      const raw = await call(bridge, "getChats");
+      if (raw) setChats(parse(raw, []));
+    } catch {} finally { setChatsLoaded(true); }
   };
 
 
@@ -7392,10 +7400,17 @@ if(import.meta.env.DEV && location.pathname==='/__ui-kit') {
 
 // Settings > Email account: the one place to connect, check and disconnect the sending account.
 function EmailAccountSettings({ bridge }) {
-  const [account, setAccount] = useState(null);
-  useEffect(() => { let live = true; call(bridge, "assistantSettings").then(raw => { const s = parse(raw, null); if (live && s) setAccount(s); }); return () => { live = false; }; }, [bridge]);
+  const [account, setAccount] = useState(null), [failed, setFailed] = useState(false), [attempt, setAttempt] = useState(0);
+  // Resolve to the form or to a plain error with Retry; never sit on "Loading" (no reply within 8 s counts as failed).
+  useEffect(() => {
+    let live = true; setFailed(false);
+    const timer = setTimeout(() => { if (live) setFailed(true); }, 8000);
+    call(bridge, "assistantSettings").then(raw => { const s = parse(raw, null); if (!live) return; clearTimeout(timer); if (s && s.ok !== false) setAccount(s); else setFailed(true); }).catch(() => { if (live) { clearTimeout(timer); setFailed(true); } });
+    return () => { live = false; clearTimeout(timer); };
+  }, [bridge, attempt]);
   const save = async data => { const r = parse(await call(bridge, "saveAssistantSettings", JSON.stringify(data)), {}); if (r?.ok && r.settings) setAccount(r.settings); return r; };
-  if (!account) return <p className="assistant-note">Loading…</p>;
+  if (!account && failed) return <div className="settings-inline-state" role="alert"><p>Email settings couldn’t be read right now.</p><button type="button" className="settings-secondary-button" onClick={() => setAttempt(a => a + 1)}>Try again</button></div>;
+  if (!account) return <div className="settings-inline-state" aria-busy="true" aria-label="Loading email settings"><span className="skeleton-line" style={{width: "60%"}}/><span className="skeleton-line" style={{width: "40%"}}/></div>;
   const outbox = (account.outbox || []).filter(i => i.status === "scheduled" || i.status === "failed");
   return <>
     <EmailSetup account={account} onSave={save}/>
