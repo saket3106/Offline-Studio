@@ -40,6 +40,20 @@ try {
     await new Promise((r) => setTimeout(r, Number(process.argv[4]) || 8000));
     console.log("reloaded with " + arg);
   }
+  else if (cmd === "mouse") {
+    // mouse <file.json>: [[x,y],[x,y],...] per stroke (array of strokes), sent as real renderer mouse input
+    // (press, moves, release). Renderer-only: it never focuses or moves the OS window.
+    const strokes = JSON.parse(readFileSync(arg, "utf8"));
+    for (const pts of strokes) {
+      const [x0, y0] = pts[0];
+      await send("Input.dispatchMouseEvent", { type: "mouseMoved", x: x0, y: y0 });
+      await send("Input.dispatchMouseEvent", { type: "mousePressed", x: x0, y: y0, button: "left", buttons: 1, clickCount: 1 });
+      for (const [x, y] of pts.slice(1)) await send("Input.dispatchMouseEvent", { type: "mouseMoved", x, y, button: "left", buttons: 1 });
+      const [x1, y1] = pts[pts.length - 1];
+      await send("Input.dispatchMouseEvent", { type: "mouseReleased", x: x1, y: y1, button: "left", buttons: 0, clickCount: 1 });
+    }
+    console.log("strokes " + strokes.length);
+  }
   else if (cmd === "viewport") {
     // viewport <width> <height> emulates a window size; "viewport reset" clears it.
     if (arg === "reset") await send("Emulation.clearDeviceMetricsOverride");

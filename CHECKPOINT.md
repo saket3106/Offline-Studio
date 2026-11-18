@@ -9,6 +9,27 @@ time; chat must resolve follow-ups and give very detailed, accurate, cited answe
 (unit + real app), install in place, final report. Older STATE history (15t..15aa): git log, DECISIONS.md,
 Documentation/OfflineStudioAudit/FINAL_STATUS_REPORT_2026-11-15.md.
 
+## STATE 2026-11-18 afternoon (POLISH Step 1 P0 shipped on x; Step 0 harness next)
+Briefs: docs/parity/review-20261118/{POLISH_PASS_PROMPT,FUNCTIONAL_INTEGRITY_PROMPT}.md. Order: Polish 0 harness, Polish 1
+P0, FUNCTIONAL F0-F6, Polish 2-4, one combined report. Feature freeze.
+Installed: Route-20261118x. Chain ...v>w>x. Rollback: install --name Route-20261118w.
+Next build: prepare --prior Route-20261118x --name Route-20261118y.
+Commits: c042c34 editor crash (strokes in ref, rAF paint, undo/redo, 200-stroke test); 2003628 1.4 recase_title +
+recase_existing_titles (meta title_case_migration_v2, backup title_case_backup_v2; 246 of 951 titles changed on x,
+backup has 246); 9665e59 1.3 getChats empty flag, sidebar hides unpinned empty chats, New chat on empty chat = focus
+only, index idx_messages_chat; 3b7794d 1.5 Black/Paper/System + fadeTheme (view transition 200 ms); a5cb4da 1.2 route
+fade 120 ms (App effect on activeView animates main children), Settings scrim 180 ms + panel scale .98.
+VERIFIED-REAL on x (scratchpad p1probe.js, p1set.js; labels/durations only): 0 New chat rows in Recents; New chat
+twice keeps row count, stays empty, input focused; route animations [180,120]; settings dialog opacity:180 scale:180,
+overlay opacity:180; theme radios Black/Paper/System; startViewTransition available.
+Editor on x: NOT yet verified real. Real CDP mouse strokes (new qa/cdp.mjs "mouse" command) threw no errors but landed
+on .lightbox-image (a viewer opened by my probe covered the editor), then editor and viewer closed and the view went
+to an empty chat without my input -> owner likely active; I stopped driving the app. DB check: 0 messages/30 min, one
+empty draft row 1db550e7 (15:53, launch), nothing else. Re-run p1edit with the lightbox closed when the app is idle.
+Finding P1: lightbox icon buttons have no aria-label/title (fix in the Step 2 tooltip sweep).
+Line endings: Python write_text writes CRLF here; tests that match newlines must use ?
+.
+
 ## STATE 2026-11-18 late night (D2 skeletons + D3 sidebar rows shipped on w; D5 next)
 Installed: Route-20261118w. Chain ...u>v>w. Rollback: install --name Route-20261118v.
 Next build: prepare --prior Route-20261118w --name Route-20261118x.
@@ -132,9 +153,10 @@ OPEN (not fixed): local model facts can be wrong without web (Fairphone 5 year);
 react-hooks rule missing in assistantCards.jsx (config, pre-existing); Projects and Knowledge layouts unchanged (reviewed, consistent).
 
 ## NEXT STEP (exact, executable)
-D5 phase 4 (Images) against docs/parity/PARITY_DIFF.md once Saket has run inventory/CAPTURE_CHECKLIST.md. Without the
-capture: D2 empty states (icon, title, hint, one action) for chat history and Library, then build x
-(prepare --prior Route-20261118w).
+1) When the app is idle: verify the editor on x (open My images > Edit image with no lightbox open, cdp.mjs mouse
+strokes, then undo/redo; expect painted > 0, no errors). 2) POLISH Step 0: tools/qa/shoot.py (CDP
+Emulation.setDeviceMetricsOverride via qa/cdp.mjs viewport, Black+Paper, 1280x800 and 2560x1600@150%, mask titles and
+user images), tools/qa/motion probe -> motion.md, reviewer subagent -> review.md. 3) FUNCTIONAL F0-F6. 4) Polish 2-4.
 
 ## TOOLS / HOW
 PY=C:/Users/mesak/Documents/OfflineGPT/Recovery/Engineering/reports/production-repair-20261021/sdk-build-input-env/Scripts/python.exe
