@@ -136,7 +136,7 @@ try:
         js("[...document.querySelectorAll('button')].find(b=>b.title==='Switch to light theme').click()");wait(250);shot('light-chat-code')
         js("[...document.querySelectorAll('button')].find(b=>b.title==='Switch to dark theme').click()");wait(250)
         js("document.querySelector('.sidebar-close').click()");wait(300);shot('collapsed-sidebar')
-        js("[...document.querySelectorAll('button')].find(b=>b.title==='Expand sidebar').click()");wait(250)
+        js("[...document.querySelectorAll('button')].find(b=>b.getAttribute('aria-label')==='Open sidebar').click()");wait(250)
         js("[...document.querySelectorAll('.topbar button')].find(b=>b.title==='Settings').click()");wait(300);shot('settings')
         js("document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}))");wait(200)
     report['checks']['actual_qt_frontend']=True

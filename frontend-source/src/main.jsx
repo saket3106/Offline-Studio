@@ -29,7 +29,7 @@ import {
 
   Plus, PowerOff, RotateCcw, Search, Settings2, ShieldCheck, SlidersHorizontal, Sparkles, Square, Sun, Trash2,
 
-  WandSparkles, X, ZoomIn, ZoomOut, Cpu, Volume2, VolumeX, Play, Pause, Pin, Bookmark, BookmarkCheck, Bell, Globe, WifiOff, PanelLeftOpen, Mail, WrapText,
+  WandSparkles, X, ZoomIn, ZoomOut, Cpu, Volume2, VolumeX, Play, Pause, Pin, Bookmark, BookmarkCheck, Bell, Globe, WifiOff, Mail, WrapText,
 
   Keyboard
 } from "lucide-react";
@@ -7128,7 +7128,7 @@ function App() {
 
       <aside id="workspace-sidebar" aria-label="Workspace navigation" className={"sidebar " + (!sidebarOpen ? "sidebar-collapsed" : "")}><PanelResizeHandle variable="--sidebar-width" storageKey="sidebarWidth" min={220} max={360} side="right"/>
 
-        <div className="brand-row"><div className="brand-leading">{!sidebarOpen && <button className="brand-emblem" type="button" title="Expand sidebar" aria-label="Expand sidebar" aria-expanded={sidebarOpen} aria-controls="workspace-sidebar" onClick={() => setSidebarOpen(true)}><PanelLeftOpen size={17} /></button>}<span className="brand-title-clean">Offline Studio</span></div><IconButton className="sidebar-close" title="Collapse sidebar" aria-expanded={sidebarOpen} aria-controls="workspace-sidebar" onClick={() => setSidebarOpen(false)}><PanelLeftClose size={17} /></IconButton></div>
+        <div className="brand-row"><div className="brand-leading"><span className="brand-title-clean">Offline Studio</span></div><IconButton className="sidebar-close" title="Collapse sidebar" aria-expanded={sidebarOpen} aria-controls="workspace-sidebar" onClick={() => setSidebarOpen(false)}><PanelLeftClose size={17} /></IconButton></div>
 
         <button className="new-chat-button" onClick={newChat} title="New chat" aria-keyshortcuts="Control+N Meta+N"><Plus size={16} /><span>New chat</span><span className="shortcut">Ctrl N</span></button>
 

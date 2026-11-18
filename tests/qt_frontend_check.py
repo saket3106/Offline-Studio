@@ -479,7 +479,7 @@ require('missing_reviewed_mask_blocks_save_with_visible_error',eventually("docum
 
 # A menu selection must finish focus restoration before the inline editor opens.
 # Otherwise the restored trigger blurs and immediately submits the new editor.
-js("document.querySelector('.sidebar-collapsed .brand-emblem')?.click()")
+js("[...document.querySelectorAll('button')].find(b=>b.getAttribute('aria-label')==='Open sidebar')?.click()")
 wait(250)
 js("document.querySelector('.model-chip').focus(); document.querySelector('.history-menu-trigger').click()")
 wait(150)

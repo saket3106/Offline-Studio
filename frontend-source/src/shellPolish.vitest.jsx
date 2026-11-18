@@ -23,6 +23,7 @@ describe('rail',()=>{
     render(<Rail activeView="chat" onNavigate={()=>{}} onHome={()=>{}} sidebarOpen={false} onExpandSidebar={()=>{}} profile={null}/>);
     expect(screen.getByRole('button',{name:'Open sidebar'}).title).toBe('Open sidebar · Ctrl+B');
     expect(main).not.toContain('<IconButton title="Expand sidebar"');
+    expect(main).not.toContain('aria-label="Expand sidebar"');
   });
 });
 
