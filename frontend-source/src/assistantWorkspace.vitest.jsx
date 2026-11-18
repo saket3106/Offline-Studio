@@ -32,7 +32,7 @@ describe('assistant workspace',()=>{
  });
  it('auto-run toggle saves and runs merge newest first',()=>{
   const p=props();render(<AssistantWorkspace {...p}/>);
-  fireEvent.click(screen.getByRole('checkbox'));expect(p.onSettings).toHaveBeenCalledWith({autoLowRisk:false});
+  fireEvent.click(screen.getByRole('switch'));expect(p.onSettings).toHaveBeenCalledWith({autoLowRisk:false});
   const merged=mergeRun(mergeRun([], {id:'a',status:'done'}),{id:'b',status:'running'});
   expect(merged.map(r=>r.id)).toEqual(['b','a']);
   expect(mergeRun(merged,{id:'a',status:'error'})[1].status).toBe('error');

@@ -235,6 +235,23 @@ export function MemoryControls({bridge,onSource}) {
 }
 function EpisodeEditor({episode,run,onHidden}){const [text,setText]=useState(episode.summary),[saved,setSaved]=useState(false);return <article className="model-placement-note"><small>{episode.id} · {episode.corrected?'user-corrected':'extractive'}</small><textarea aria-label="Episodic summary" value={text} onChange={e=>setText(e.target.value)}/><div className="workspace-toolbar"><button onClick={async()=>{const r=await run('memoryCorrect',{id:episode.id,summary:text});if(r)setSaved(true)}}>{saved?'Correction saved':'Save correction'}</button><button onClick={async()=>{if(window.confirm('Hide this derived summary? Its source conversation stays intact.')){const r=await run('memoryCorrect',{id:episode.id,hide:true});if(r)onHidden()}}}>Hide summary</button></div></article>}
 
+/** E5: "New project" asks for a name and optional instructions in a small dialog. */
+function NewProjectDialog({ busy, onCancel, onCreate }) {
+  const [draft, setDraft] = useState({ name: '', instructions: '' });
+  const nameRef = useRef(null);
+  useEffect(() => { const t = setTimeout(() => nameRef.current?.focus(), 0); return () => clearTimeout(t); }, []);
+  return <div className="new-project-backdrop" onMouseDown={e => { if (e.target === e.currentTarget) onCancel(); }}>
+    <form className="new-project-dialog" role="dialog" aria-modal="true" aria-labelledby="new-project-title"
+      onKeyDown={e => { if (e.key === 'Escape') { e.stopPropagation(); onCancel(); } }}
+      onSubmit={e => { e.preventDefault(); if (draft.name.trim()) onCreate(draft); }}>
+      <h2 id="new-project-title">New project</h2>
+      <label><span>Name</span><input ref={nameRef} aria-label="Project name" value={draft.name} maxLength={120} placeholder="e.g. Kitchen renovation" onChange={e => setDraft(d => ({ ...d, name: e.target.value }))}/></label>
+      <label><span>Instructions <small>(optional)</small></span><textarea aria-label="Project instructions" rows={4} value={draft.instructions} maxLength={4000} placeholder="How should answers in this project sound or what should they focus on?" onChange={e => setDraft(d => ({ ...d, instructions: e.target.value }))}/></label>
+      <div className="new-project-actions"><button type="button" className="secondary-button" onClick={onCancel}>Cancel</button><button type="submit" className="primary-button" disabled={busy || !draft.name.trim()}>Create project</button></div>
+    </form>
+  </div>;
+}
+
 export function ProjectWorkspace({bridge, chatId, onSelectChat, requestedProject = ''}) {
   const [projects, setProjects] = useState([]);
   const [selected, setSelected] = useState(requestedProject || '');
@@ -303,9 +320,14 @@ export function ProjectWorkspace({bridge, chatId, onSelectChat, requestedProject
     setSavedFeedback('');
   };
 
+  const [creating, setCreating] = useState(false);
+  const createProject = async (draft) => {
+    const r = await run('projectSave', { id: '', name: draft.name.trim(), instructions: draft.instructions.trim() });
+    if (r) { setCreating(false); await refresh(); setSelected(r.id); setName(draft.name.trim()); setInstructions(draft.instructions.trim()); }
+  };
   const startNewProject = () => {
     setSelected('');
-    setName('New Project');
+    setName('New project');
     setInstructions('');
     setDetails(null);
     setSavedFeedback('');
@@ -382,6 +404,7 @@ export function ProjectWorkspace({bridge, chatId, onSelectChat, requestedProject
 
   return (
     <section className="document-workspace workspace-view local-workspace project-workspace">
+      {creating && <NewProjectDialog busy={busy} onCancel={() => setCreating(false)} onCreate={createProject}/>}
       <div className="workspace-heading sr-only"><h1>Projects</h1></div>
       <InlineError message={error} onRetry={refresh} className="workspace-error-banner"/>
 
@@ -444,7 +467,7 @@ export function ProjectWorkspace({bridge, chatId, onSelectChat, requestedProject
                   onClick={() => selectProject(p)}
                 >
                   <div className="project-card-header">
-                    <span className="project-card-title">{p.name || 'Untitled Project'}</span>
+                    <span className="project-card-title">{p.name || 'Untitled project'}</span>
                     <span className="project-card-count">
                       {p.chatCount ?? 0} {p.chatCount === 1 ? 'chat' : 'chats'}
                     </span>
@@ -473,21 +496,7 @@ export function ProjectWorkspace({bridge, chatId, onSelectChat, requestedProject
               <h2>Start a project</h2>
               <p>Keep chats, files, instructions and notes together in private projects on this computer.</p>
               <div className="project-empty-actions">
-                <input
-                  className="project-title-input"
-                  aria-label="New project name"
-                  placeholder="Enter project name…"
-                  value={name}
-                  onChange={e => setName(e.target.value)}
-                />
-                <button
-                  type="button"
-                  className="primary-button"
-                  disabled={busy || !name.trim()}
-                  onClick={handleSaveProject}
-                >
-                  <Plus size={16}/> Create project
-                </button>
+                <button type="button" className="primary-button" disabled={busy} onClick={() => setCreating(true)}><Plus size={16}/> New project</button>
               </div>
               <div className="project-starter-templates">
                 <span className="templates-label">Or start from a template</span>
@@ -570,7 +579,7 @@ export function ProjectWorkspace({bridge, chatId, onSelectChat, requestedProject
                     onClick={handleSaveProject}
                   >
                     {savedFeedback ? <Check size={14}/> : <Save size={14}/>}
-                    {savedFeedback || 'Save Project'}
+                    {savedFeedback || 'Save project'}
                   </button>
                   <button
                     type="button"
@@ -579,7 +588,7 @@ export function ProjectWorkspace({bridge, chatId, onSelectChat, requestedProject
                     onClick={handleAssignChat}
                     title={chatId ? 'Attach the currently open chat to this project' : 'Open a chat first to link it'}
                   >
-                    <Plus size={14}/> Link Current Chat
+                    <Plus size={14}/> Link current chat
                   </button>
                   <button
                     type="button"
@@ -596,8 +605,8 @@ export function ProjectWorkspace({bridge, chatId, onSelectChat, requestedProject
               {/* Instructions Card */}
               <div className="project-instructions-card">
                 <div className="project-card-heading">
-                  <strong>Project System Instructions</strong>
-                  <span className="project-card-sub">Injected into offline model context when chatting within this project.</span>
+                  <strong>Project instructions</strong>
+                  <span className="project-card-sub">Every chat in this project follows these.</span>
                 </div>
                 <textarea
                   aria-label="Project instructions"
@@ -672,7 +681,7 @@ export function ProjectWorkspace({bridge, chatId, onSelectChat, requestedProject
                   ) : (
                     <div className="project-empty-tab">
                       <p>No conversations linked to this project yet.</p>
-                      <small>Click "Link Current Chat" above to attach your active chat.</small>
+                      <small>Use “Link current chat” above to add the chat you have open.</small>
                     </div>
                   )}
                 </div>

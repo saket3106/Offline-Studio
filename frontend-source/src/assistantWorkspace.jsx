@@ -113,14 +113,16 @@ export function AssistantWorkspace({ runs, onCommand, onQuick, onDecide, onCance
         {QUICK.map((q) => <button key={q.label} className="assistant-tile" onClick={() => quick(q)} title={q.label}><q.Icon size={16} strokeWidth={1.75} aria-hidden="true"/>{q.label}</button>)}
       </div>
       {notice && <p className="assistant-notice" role="status">{notice}</p>}
-      <label className="assistant-toggle assistant-setting">
-        <input type="checkbox" checked={settings?.autoLowRisk !== false} onChange={(e) => onSettings({ autoLowRisk: e.target.checked })}/>
-        Run everyday actions (volume, media, opening apps and folders) without asking
-      </label>
+      <div className="assistant-setting-row">
+        <div><strong id="assistant-auto-label">Run everyday actions without asking</strong>
+          <span>Volume, media and opening apps or folders run right away. Anything disruptive still asks first.</span></div>
+        <button type="button" role="switch" aria-labelledby="assistant-auto-label" aria-checked={settings?.autoLowRisk !== false}
+          className={`pref-switch${settings?.autoLowRisk !== false ? " is-on" : ""}`} onClick={() => onSettings({ autoLowRisk: settings?.autoLowRisk === false })}><span/></button>
+      </div>
       <AssistantCards cards={cards} {...cardHandlers}/>
       {runs.length === 0 ? (
         <div className="assistant-suggestions">
-          <p>Try:</p>
+          <p>Try</p>
           {SUGGESTIONS.map((s) => <button key={s} className="assistant-chip" onClick={() => submit(s)}>{s}</button>)}
         </div>
       ) : (

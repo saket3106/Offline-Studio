@@ -34,7 +34,7 @@ import {
 
   WandSparkles, X, ZoomIn, ZoomOut, Cpu, Volume2, VolumeX, Play, Pause, Pin, Bookmark, BookmarkCheck, Bell, Globe, WifiOff, Mail, WrapText,
 
-  Keyboard
+  Keyboard, Upload
 } from "lucide-react";
 
 import "./styles.css";
@@ -49,7 +49,7 @@ import "./finish.css";
 import "./design.css";
 import "./theme.css";
 import "./elevate.css";
-import { settingsMatches, imageDisplayName, humanImageTitle, imageMetaLine } from "./presentation.js";
+import { settingsMatches, imageDisplayName, humanImageTitle, imageMetaLine, libraryTitle, libraryMetaLine } from "./presentation.js";
 import {groupVersionFamilies,libraryViewState} from "./libraryView.js";
 import {ImagesPage,ImageTemplateStrip,StyleChip,imageBriefOptions} from "./images.jsx";
 import {ErrorCard} from "./errorCard.jsx";
@@ -70,6 +70,7 @@ import "./home.css";
 import "./chat-surface.css";
 import "./images-page.css";
 import "./shell.css";
+import "./pages.css";
 
 // E1: the first home of a session shows the time-of-day greeting; each later new chat rotates to the next variant.
 const greetingTurns = { chat: undefined, n: -1 };
@@ -79,7 +80,7 @@ const PRODUCT_NAME = "Offline Studio";
 // PARITY D3: scroll position per chat for this session (absent = follow the newest message).
 const chatScrollPositions = new Map();
 
-import { ThemedSelect, SelectField } from "./controls.jsx";
+import { ThemedSelect, SelectField, MenuButton } from "./controls.jsx";
 import {DETAIL_LEVELS,InternetSettings,useImageDetail,ResearchPanel,KnowledgeWorkspace} from "./Intelligence.jsx";
 
 import { AgentWorkspacePanel, MCPServersManagerPanel, AgentExecutionTraceView, AgentLiveSteps } from "./agent.jsx";
@@ -2159,7 +2160,7 @@ function LibraryImageMenu({menu,onClose,onAction}) {
 
 
 
-function ImageLibrary({ images = [], loading = false, onRefresh, bridge, onSelectChat, onPrefillPrompt, onOpenLightbox, onVariationStarted, requestedImage, onRequestedConsumed }) {
+function ImageLibrary({ images = [], loading = false, onRefresh, bridge, onSelectChat, onPrefillPrompt, onOpenLightbox, onVariationStarted, requestedImage, onRequestedConsumed, onNewImage, onEditPhoto }) {
 
   const [searchQuery, setSearchQuery] = useState(()=>libraryViewState.searchQuery);
 
@@ -2236,6 +2237,14 @@ function ImageLibrary({ images = [], loading = false, onRefresh, bridge, onSelec
 
     return()=>{viewRequest.current++;};
 
+  }, [loadCurrentView]);
+  // E5: the library refreshes itself when the window regains focus (no Refresh button), at most every 5 s.
+  useEffect(() => {
+    let last = 0;
+    const onFocus = () => { if (Date.now() - last < 5000 || document.hidden) return; last = Date.now(); loadCurrentView(); };
+    window.addEventListener('focus', onFocus);
+    document.addEventListener('visibilitychange', onFocus);
+    return () => { window.removeEventListener('focus', onFocus); document.removeEventListener('visibilitychange', onFocus); };
   }, [loadCurrentView]);
 
 
@@ -2485,13 +2494,11 @@ function ImageLibrary({ images = [], loading = false, onRefresh, bridge, onSelec
 
           <SelectField aria-label="Image type" className="library-sort-select" value={kindFilter} onChange={e=>setKindFilter(e.target.value)}><option value="all">All types</option><option value="generated">Generated</option><option value="edited">Edited</option></SelectField>
 
-          <button type="button" className="details-btn" onClick={()=>{loadCurrentView();onRefresh?.();}} disabled={loading||viewLoading||!!bulkJob} title="Refresh library">
-
-            {loading||viewLoading ? <LoaderCircle size={14} className="spin" /> : <RotateCcw size={14} />}
-
-            <span>Refresh</span>
-
-          </button>
+          {(loading||viewLoading)&&<LoaderCircle size={14} className="spin library-autorefresh" aria-label="Updating the library"/>}
+          <MenuButton primary className="library-new" label="New" icon={<Plus size={15} aria-hidden="true"/>} items={[
+            {id:"new-image",label:"Create an image",Icon:ImagePlus,run:()=>onNewImage?.()},
+            {id:"edit-photo",label:"Edit a photo",Icon:Upload,run:()=>onEditPhoto?.("")}
+          ]}/>
 
         </div>
 
@@ -2685,19 +2692,11 @@ function ImageLibrary({ images = [], loading = false, onRefresh, bridge, onSelec
                   <div className="library-card-info">
 
                     <p className="library-card-prompt" title={promptDisplay}>
-
-                      {promptDisplay}
-
+                      {libraryTitle(img)}
                     </p>
-
                     <div className="library-card-meta">
-
-                      {img.hidden&&<span>{img.fileExists===false?'File missing':'In Trash'}</span>}
-
-                      <span>{dims || "Standard"}</span>
-
-                      {isUpscaled && <span className="library-card-badge">Upscaled</span>}
-
+                      {img.hidden&&<span>{img.fileExists===false?'File missing':'In trash'}</span>}
+                      <span>{libraryMetaLine({...img, upscaled: isUpscaled})}</span>
                     </div>
 
                   </div>
@@ -7267,6 +7266,7 @@ function App() {
     if (at == null || messages[at]?.role !== "user" || messages[at].branch) return messages;
     return messages.map((m, i) => i === at ? { ...m, branch: branchHint.branch } : m);
   }, [messages, branchHint]);
+  const uploadPhotoToChat = async (stylePrompt) => { const files = parse(await call(bridge, "pickAttachment", "image"), []); if (!Array.isArray(files) || !files.length) return; await newChat(); setAttachment(files.slice(0, 1)); setComposerPrefill(stylePrompt ? "Restyle this photo as " + stylePrompt : "Edit this photo: "); };
   const sideItems = useMemo(() => sidePanelItems(shownMessages), [shownMessages]);
   const composerProps = { autoRead, onAutoReadChange: setAutoRead, bridge, chatId, busy, onSend: send, attachment, setAttachment, voiceState, voicePartial, voiceEvent, voiceError, voiceMode, liveVoiceState, liveSession, onLiveControl:liveControl, onLiveVoiceToggle:toggleLiveVoiceMode, clearVoiceError: () => setVoiceError(""), onVoiceInserted: () => setVoiceEvent(null), onVoiceToggle: toggleVoiceCapture, dragActive, reasoningModel: supportsThinking(modelHealth?.modelName || modelHealth?.modelPath || ""), onEditLast: () => { if (busy || voiceMode) return false; const index = lastEditableUserIndex(shownMessages); if (index < 0) return false; setEditRequest(r => ({ id: shownMessages[index].id, nonce: r.nonce + 1 })); return true; }, initialText: composerPrefill, autoSendPrefill: composerAutoSend, onPrefillConsumed: () => { setComposerPrefill(""); setComposerAutoSend(false); }, showImageStrip: !messages.length, imageLevel: imageDetail?.level || "standard", agentMode, agentInfo, onAgentModeChange: null, toolbarExtras: null };
 
@@ -7366,7 +7366,7 @@ function App() {
           }}/> : activeView === "knowledge" ? <KnowledgeWorkspace bridge={bridge} busy={busy||voiceMode} onPrompt={openImagePrompt} onAttach={(path,prompt)=>{setAttachment([path]);openImagePrompt(prompt);setActiveView("chat")}}/> : activeView === "library" ? (
 
         <ImageLibrary
-
+          onNewImage={()=>setActiveView("images")} onEditPhoto={uploadPhotoToChat}
           requestedImage={requestedRecolor} onRequestedConsumed={()=>setRequestedRecolor(null)}
 
           images={libraryImages}
@@ -7393,7 +7393,7 @@ function App() {
 
         />
 
-      ) : activeView === "models" ? <section className="workspace-view models-workspace"><div className="workspace-heading"><h1>Models</h1><p>Choose the intelligence that runs on your computer.</p></div><ModelManager bridge={bridge} busy={busy||voiceMode} onHealth={setModelHealth} onSelection={refreshModelHealth}/></section> : activeView === "projects" ? <ProjectWorkspace bridge={bridge} chatId={chatId} onSelectChat={loadChat} requestedProject={requestedProject}/> : activeView === "documents" ? <DocumentWorkspace view={documentsView} bridge={bridge} onPrompt={openImagePrompt} onAttach={async()=>{const files=parse(await call(bridge,"pickAttachment","document"),[]);setAttachment(Array.isArray(files)?files:[]);setActiveView("chat")}}/> : activeView === "images" ? <ImagesPage images={libraryImages} busy={busy} detail={imageDetail} onPreview={handleOpenLightbox} onOpenStudio={()=>setActiveView("studio")} onLibrary={()=>{setActiveView("library");loadLibrary(false);}} onGenerate={async(prompt,options)=>{if(busy)return;await newChat();studioOptionsRef.current=options&&(options.seed!=null||options.negative||options.brief)?options:null;setComposerAutoSend(true);setComposerPrefill(prompt);}} onEdit={async(image,request)=>{if(busy)return;await newChat();try{await materializeChat();}catch(e){showToast(e.message);return;}const r=parse(request.kind==="region"?await call(bridge,"editImageRegion",image.id,request.prompt,request.mask,request.feather||0):await call(bridge,"imageVariation",image.id,request.prompt,"edit"),{});if(!r?.ok)showToast(r?.error||"The edit could not start.");else keepAtBottom.current=true;}} onUploadPhoto={async(stylePrompt)=>{const files=parse(await call(bridge,"pickAttachment","image"),[]);if(!Array.isArray(files)||!files.length)return;await newChat();setAttachment(files.slice(0,1));setComposerPrefill(stylePrompt?"Restyle this photo as "+stylePrompt:"Edit this photo: ");}}/> : activeView === "studio" ? <div className="studio-with-references"><ImageStudio detail={imageDetail} images={libraryImages} busy={busy} status={studioStatus} onPreview={handleOpenLightbox} onPrompt={openImagePrompt} onSettings={()=>openSettings("Image Generation")} onLibrary={()=>{setActiveView("library");loadLibrary();}}/><details className="studio-references"><summary>Web references <span>Find reference photos for a real subject and use one as an edit image</span></summary><KnowledgeWorkspace referencesOnly bridge={bridge} busy={busy||voiceMode} onPrompt={openImagePrompt} onAttach={(path,prompt)=>{setAttachment([path]);openImagePrompt(prompt);setActiveView("chat")}}/></details></div> : <section className={"chat-workspace "+(messages.length?"is-active":"is-empty")}>
+      ) : activeView === "models" ? <section className="workspace-view models-workspace"><div className="workspace-heading"><h1>Models</h1><p>Choose the intelligence that runs on your computer.</p></div><ModelManager bridge={bridge} busy={busy||voiceMode} onHealth={setModelHealth} onSelection={refreshModelHealth}/></section> : activeView === "projects" ? <ProjectWorkspace bridge={bridge} chatId={chatId} onSelectChat={loadChat} requestedProject={requestedProject}/> : activeView === "documents" ? <DocumentWorkspace view={documentsView} bridge={bridge} onPrompt={openImagePrompt} onAttach={async()=>{const files=parse(await call(bridge,"pickAttachment","document"),[]);setAttachment(Array.isArray(files)?files:[]);setActiveView("chat")}}/> : activeView === "images" ? <ImagesPage images={libraryImages} busy={busy} detail={imageDetail} onPreview={handleOpenLightbox} onOpenStudio={()=>setActiveView("studio")} onLibrary={()=>{setActiveView("library");loadLibrary(false);}} onGenerate={async(prompt,options)=>{if(busy)return;await newChat();studioOptionsRef.current=options&&(options.seed!=null||options.negative||options.brief)?options:null;setComposerAutoSend(true);setComposerPrefill(prompt);}} onEdit={async(image,request)=>{if(busy)return;await newChat();try{await materializeChat();}catch(e){showToast(e.message);return;}const r=parse(request.kind==="region"?await call(bridge,"editImageRegion",image.id,request.prompt,request.mask,request.feather||0):await call(bridge,"imageVariation",image.id,request.prompt,"edit"),{});if(!r?.ok)showToast(r?.error||"The edit could not start.");else keepAtBottom.current=true;}} onUploadPhoto={uploadPhotoToChat}/> : activeView === "studio" ? <div className="studio-with-references"><ImageStudio detail={imageDetail} images={libraryImages} busy={busy} status={studioStatus} onPreview={handleOpenLightbox} onPrompt={openImagePrompt} onSettings={()=>openSettings("Image Generation")} onLibrary={()=>{setActiveView("library");loadLibrary();}}/><details className="studio-references"><summary>Web references <span>Find reference photos for a real subject and use one as an edit image</span></summary><KnowledgeWorkspace referencesOnly bridge={bridge} busy={busy||voiceMode} onPrompt={openImagePrompt} onAttach={(path,prompt)=>{setAttachment([path]);openImagePrompt(prompt);setActiveView("chat")}}/></details></div> : <section className={"chat-workspace "+(messages.length?"is-active":"is-empty")}>
         {messages.length>0&&<section className="conversation">
 
         <div className="conversation-scroll"><div ref={scrollViewport} onScroll={(event) => { const el = event.currentTarget; const dist = el.scrollHeight - el.scrollTop - el.clientHeight; keepAtBottom.current = dist < 120; if (dist < 120) setShowScrollBottom(false); /* E2: shown only when new content arrives while scrolled up */ if (currentChatRef.current && pendingScrollRestore.current == null) { if (dist < 120) chatScrollPositions.delete(currentChatRef.current); else chatScrollPositions.set(currentChatRef.current, el.scrollTop); } }} className="conversation-viewport"><div className="conversation-inner">

@@ -1,0 +1,66 @@
+// E5: Library captions, Projects empty state, Knowledge menus, Assistant switch row.
+import React from 'react';
+import {readFileSync} from 'node:fs';
+import {describe,it,expect,vi,afterEach} from 'vitest';
+import {render,screen,fireEvent,act,cleanup} from '@testing-library/react';
+import {ProjectWorkspace} from './workspace.jsx';
+import {libraryTitle,libraryMetaLine} from './presentation.js';
+afterEach(cleanup);
+
+function bridgeWith(handler){
+  const listeners=new Set(),calls=[];
+  const sig=()=>({connect(){},disconnect(){}});
+  const target={event:{connect:f=>listeners.add(f),disconnect:f=>listeners.delete(f)},filesDropped:sig(),statusChanged:sig(),historyChanged:sig(),calls,
+    workspaceRequest:(action,raw,cb)=>{const a=JSON.parse(raw||'{}'),id='r'+calls.length;calls.push([action,a]);cb(JSON.stringify({ok:true,requestId:id}));
+      setTimeout(()=>listeners.forEach(f=>f(JSON.stringify({type:'workspaceResult',requestId:id,ok:true,value:handler(action,a)}))),0)}};
+  return new Proxy(target,{get(t,k){if(k in t||typeof k!=='string'||k==='then')return t[k];return (...args)=>{const cb=[...args].reverse().find(x=>typeof x==='function');const out=JSON.stringify({ok:true,value:{}});if(cb)cb(out);return out}}});
+}
+const flush=()=>act(()=>new Promise(r=>setTimeout(r,10)));
+
+describe('Library captions',()=>{
+  it('uses the stored title, else the first clause in sentence case, at most 40 characters',()=>{
+    expect(libraryTitle({displayName:'Acrylic forest'})).toBe('Acrylic forest');
+    expect(libraryTitle({userPrompt:'a red fox in snow, golden hour, 85mm'})).toBe('A red fox in snow');
+    expect(libraryTitle({userPrompt:'x'.repeat(60)}).length).toBe(40);
+    expect(libraryTitle({})).toBe('Image');
+  });
+  it('one muted line: resolution, kind, day',()=>{
+    const now=new Date(2026,10,19,12).getTime();
+    expect(libraryMetaLine({finalDimensions:'3840x2160',upscaled:true,created:now/1000},now)).toBe('4K · Upscaled · Today');
+    expect(libraryMetaLine({finalDimensions:'1024x1024',parentId:3,created:(now-86400000)/1000},now)).toBe('1K · Edited · Yesterday');
+  });
+  it('the Library has no Refresh button and a New menu',()=>{
+    const main=readFileSync('src/main.jsx','utf8');
+    expect(main).not.toMatch(/<span>Refresh<\/span>/);
+    expect(main).toMatch(/className="library-new" label="New"/);
+    expect(main).toMatch(/window\.addEventListener\('focus', onFocus\)/);
+  });
+});
+
+describe('Projects empty state',()=>{
+  it('one primary New project opens a dialog that creates the project',async()=>{
+    let projects=[];
+    const b=bridgeWith((action,a)=>{if(action==='projectsList')return {projects};if(action==='projectSave'){projects=[{id:'p9',name:a.name,instructions:a.instructions,chatCount:0}];return {id:'p9'};}return {};});
+    render(<ProjectWorkspace bridge={b} chatId="" onSelectChat={()=>{}}/>);await flush();await flush();
+    expect(screen.getByText('Start a project')).toBeTruthy();
+    expect(screen.queryByLabelText('New project name')).toBeNull();
+    expect(document.querySelectorAll('.template-card').length).toBe(3);
+    fireEvent.click(screen.getAllByRole('button',{name:/New project/}).find(x=>x.closest('.project-empty-actions')));
+    const dialog=screen.getByRole('dialog',{name:'New project'});
+    const create=screen.getByRole('button',{name:'Create project'});expect(create.disabled).toBe(true);
+    fireEvent.change(dialog.querySelector('input'),{target:{value:'QA kitchen'}});
+    fireEvent.click(create);await flush();await flush();
+    expect(b.calls.find(c=>c[0]==='projectSave')[1]).toMatchObject({id:'',name:'QA kitchen'});
+    expect(screen.queryByRole('dialog',{name:'New project'})).toBeNull();
+  });
+});
+
+describe('Knowledge and Assistant',()=>{
+  it('Knowledge uses shared tabs and Add / Index menus',()=>{
+    const src=readFileSync('src/Intelligence.jsx','utf8');
+    expect(src).toMatch(/<SlidingTabs className="knowledge-tabs"/);
+    expect(src).toMatch(/<MenuButton primary label="Add"/);
+    expect(src).toMatch(/<MenuButton label="Index"/);
+    expect(src).not.toMatch(/<RefreshCw size=\{15\}\/>Refresh<\/button>/);
+  });
+});

@@ -1,5 +1,35 @@
-import React, { Children, isValidElement, useId } from "react";
+import React, { Children, isValidElement, useId, useLayoutEffect, useRef, useState } from "react";
 import { Select } from "@base-ui/react/select";
+import { Menu } from "@base-ui/react/menu";
+
+/** E5: one tabs component with a sliding indicator (Knowledge and other pages). */
+export function SlidingTabs({ label, value, options, onChange, className = "" }) {
+  const ref = useRef(null);
+  const [bar, setBar] = useState(null);
+  useLayoutEffect(() => {
+    const el = ref.current?.querySelector('[aria-selected="true"]');
+    setBar(el ? { left: el.offsetLeft, width: el.offsetWidth } : null);
+  }, [value, options.length]);
+  return <div ref={ref} className={"sliding-tabs " + className} role="tablist" aria-label={label}>
+    {bar && <span className="sliding-tabs-indicator" aria-hidden="true" style={{ transform: `translateX(${bar.left}px)`, width: bar.width }} />}
+    {options.map(([id, text]) => <button key={id} type="button" role="tab" aria-selected={value === id} className={value === id ? "is-active" : ""} onClick={() => onChange(id)}>{text}</button>)}
+  </div>;
+}
+
+/** E5: a labeled button that opens a menu ("Add ⌄", "Index ⌄", "New ⌄"). */
+export function MenuButton({ label, icon = null, items = [], primary = false, disabled = false, className = "" }) {
+  return <Menu.Root>
+    <Menu.Trigger className={"menu-button" + (primary ? " is-primary" : "") + (className ? " " + className : "")} disabled={disabled}>
+      {icon}<span>{label}</span><ChevronDown size={14} aria-hidden="true" />
+    </Menu.Trigger>
+    <Menu.Portal><Menu.Positioner side="bottom" align="start" sideOffset={6} collisionPadding={8} className="action-menu-positioner">
+      <Menu.Popup className="action-menu-popup" aria-label={label}>
+        {items.filter(Boolean).map(({ id, label: text, Icon, disabled: off, run, hint }) =>
+          <Menu.Item key={id} disabled={!!off} onClick={run}>{Icon && <Icon size={16} aria-hidden="true" />}<span>{text}</span>{hint && <small className="menu-hint">{hint}</small>}</Menu.Item>)}
+      </Menu.Popup>
+    </Menu.Positioner></Menu.Portal>
+  </Menu.Root>;
+}
 import { Check, ChevronDown, ChevronUp } from "lucide-react";
 
 // Render the popup in the document, rather than delegating its colors and

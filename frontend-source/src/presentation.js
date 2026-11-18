@@ -15,6 +15,33 @@ export function humanImageTitle(prompt = "") {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
+/** E5 Library caption: the stored title, else the request's first clause in sentence case, at most 40 characters. */
+export function libraryTitle(img = {}) {
+  const stored = String(img.displayName || img.title || "").trim();
+  const raw = stored || String(img.userPrompt || img.user_prompt || img.prompt || "").replace(/^[^:]{0,24}:\s*/, "").split(/[,.;:\n]/)[0].trim();
+  if (!raw) return "Image";
+  const text = stored ? raw : raw.charAt(0).toUpperCase() + raw.slice(1);
+  return text.length > 40 ? text.slice(0, 39).trimEnd() + "…" : text;
+}
+
+/** E5 Library meta line: "4K · Upscaled · Today". */
+export function libraryMetaLine(img = {}, now = Date.now()) {
+  const m = /(\d+)\s*[×x]\s*(\d+)/.exec(String(img.finalDimensions || img.dimensions || ""));
+  const long = m ? Math.max(Number(m[1]), Number(m[2])) : 0;
+  const res = long >= 3400 ? "4K" : long >= 1800 ? "2K" : long >= 900 ? "1K" : m ? `${m[1]} × ${m[2]}` : "";
+  const native = String(img.nativeDimensions || img.native_dimensions || "");
+  const kind = img.upscaled || (native && m && native !== (img.finalDimensions || img.dimensions)) ? "Upscaled"
+    : (img.parentId || img.parent_id || img.operation === "edit") ? "Edited" : "";
+  let when = "";
+  const t = Number(img.created || img.createdAt || 0);
+  if (t) {
+    const ms = t < 1e12 ? t * 1000 : t, day = 86400000, start = new Date(now); start.setHours(0, 0, 0, 0);
+    when = ms >= start.getTime() ? "Today" : ms >= start.getTime() - day ? "Yesterday"
+      : new Date(ms).toLocaleDateString(undefined, { month: "short", day: "numeric", ...(new Date(ms).getFullYear() !== start.getFullYear() ? { year: "numeric" } : {}) });
+  }
+  return [res, kind, when].filter(Boolean).join(" · ");
+}
+
 /** "3840 × 2160 · Ultra · 4K · 58 s" for an image result. */
 export function imageMetaLine({ dims = "", tier = "", seconds = 0 } = {}) {
   const m = /^(\d+)\s*[×x]\s*(\d+)/.exec(String(dims || ""));
