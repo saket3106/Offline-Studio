@@ -43,9 +43,14 @@ describe('dataAccess boundary (development build)', () => {
     expect(seen).toEqual(['{"type":"libraryUpdated"}']);
     expect(() => fire('{"type":"busy","value":"yes","status":"x"}')).toThrow(/Bridge contract: event busy.value/);
   });
-  it('shows a toast in the shipped app when the backend refuses a call', () => {
+  it('the research progress event of every chat turn is in the contract (A4 root cause)', () => {
+    expect(checkEvent({type: 'intelligenceProgress', runId: 'r1', chatId: '7', stage: 'LOCAL_RETRIEVAL', detail: 'Searching', counts: {}, elapsedMs: 1.5})).toBeNull();
+  });
+  it('shows a toast in the shipped app only when the backend refuses a call, naming it, with Retry', () => {
     const main = readFileSync('src/main.jsx', 'utf8');
-    expect(main).toMatch(/addEventListener\(CONTRACT_ERROR_EVENT, \(\) => showToast\(/);
+    expect(main).toMatch(/addEventListener\(CONTRACT_ERROR_EVENT, \(e\) => showToast\(`Couldn’t \$\{actionLabel\(/);
+    expect(main).toMatch(/label: "Retry", run: e\.detail\.retry/);
+    expect(main).not.toMatch(/internal mismatch/);
     const da = readFileSync('src/dataAccess.js', 'utf8');
     expect(da).toMatch(/"contractError": true/);
     expect(da).toMatch(/logFrontendError/);

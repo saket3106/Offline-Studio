@@ -475,6 +475,18 @@ def write_turn_trace(worker,diagnostic,purpose='answer'):
 
 
 DATA_DIR.mkdir(parents=True,exist_ok=True)
+def install_app_log(folder):
+    """A4: warnings and errors (bridge contract breaks, view failures) go to logs/app.log, 1 MB x 3, no message content."""
+    from logging.handlers import RotatingFileHandler
+    try:
+        folder=Path(folder);folder.mkdir(parents=True,exist_ok=True)
+        root=logging.getLogger()
+        if any(getattr(h,'_studio_app_log',False) for h in root.handlers):return None
+        handler=RotatingFileHandler(folder/'app.log',maxBytes=1_000_000,backupCount=3,encoding='utf-8');handler._studio_app_log=True
+        handler.setLevel(logging.WARNING);handler.setFormatter(logging.Formatter('%(asctime)s [%(levelname)s] %(name)s: %(message)s'))
+        root.addHandler(handler);return handler
+    except OSError:return None
+install_app_log(DATA_DIR/'logs')
 
 
 

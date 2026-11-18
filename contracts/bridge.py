@@ -208,6 +208,9 @@ EVENTS = (
     E('chat', {'id': 'id', 'message': 'any'}, 'A streamed or finished message for chat id.'),
     E('chatChanged', {'id': 'id', 'messages': 'array'}),
     E('intelligenceNotice', {'chatId': 'id?', 'message': 'str', 'detail': 'any?'}),
+    E('intelligenceProgress', {'runId': 'str', 'chatId': 'id?', 'stage': 'str', 'detail': 'str?', 'counts': 'object?', 'elapsedMs': 'number?'},
+      'Local retrieval / web research stage for the current chat. A4: it was emitted on every turn but missing here, so every\n'
+      'send raised the "internal mismatch" toast (recording 2026-11-18, frames 03 and 05).'),
     E('intelligenceResult', {'chatId': 'id?', 'packet': 'object'}),
     E('intelligenceSettings', {'value': 'object'}),
     E('job', {'job_id': 'str', 'kind': 'str', 'state': 'str', 'seq': 'int', 'message': 'str?', 'fraction': 'number?', 'error': 'str?'}, 'Long-job lifecycle (contracts.jobs): queued, started, progress*, then one of succeeded, failed, cancelled.'),

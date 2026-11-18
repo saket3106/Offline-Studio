@@ -6,11 +6,16 @@ import { checkCall, checkEvent } from "./contracts.generated.js";
 const DEV = (() => { try { return !!import.meta.env?.DEV; } catch { return false; } })();
 export const CONTRACT_ERROR_EVENT = "studio:contract-error";
 
-export function reportContract(native, problem) {
+// A4: a contract break is logged with full detail and recovered from. An event that fails the check is still delivered
+// (listeners parse defensively), so the stream continues. Only an action the backend really refused tells the user,
+// once, naming the action and offering Retry.
+export function reportContract(native, problem, detail = null) {
   if (DEV) throw new Error("Bridge contract: " + problem);
-  try { native?.logFrontendError?.(JSON.stringify({ kind: "contract", message: problem }), () => {}); } catch { /* logging must not throw */ }
-  try { globalThis.dispatchEvent?.(new CustomEvent(CONTRACT_ERROR_EVENT, { detail: { problem } })); } catch { /* no window in tests */ }
+  try { native?.logFrontendError?.(JSON.stringify({ kind: "contract", message: problem, ...(detail || {}) }), () => {}); } catch { /* logging must not throw */ }
 }
+
+// "setChatEffort" -> "set chat effort" for the toast.
+export function actionLabel(name) { return String(name || "that action").replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase(); }
 
 // The event signal: each listener receives the raw string as before, after the contract check.
 function checkedSignal(native, signal) {
@@ -18,7 +23,11 @@ function checkedSignal(native, signal) {
   const wrapped = new WeakMap();
   return {
     connect(listener) {
-      const fn = (raw, ...rest) => { const problem = checkEvent(raw); if (problem) reportContract(native, problem); return listener(raw, ...rest); };
+      const fn = (raw, ...rest) => {
+        const problem = checkEvent(raw);
+        if (problem) reportContract(native, problem, { direction: "event", sample: String(raw).slice(0, 160) });
+        return listener(raw, ...rest);
+      };
       wrapped.set(listener, fn);
       return signal.connect(fn);
     },
@@ -41,11 +50,11 @@ export function createDesktopAdapter(native) {
         methods.set(key, (...args) => {
           const callArgs = typeof args[args.length - 1] === "function" ? args.slice(0, -1) : args;
           const problem = typeof key === "string" ? checkCall(key, callArgs) : null;
-          if (problem) reportContract(target, problem);
+          if (problem) reportContract(target, problem, { direction: "call", method: key });
           // The backend refused a call that broke the contract: tell the user (the backend already logged it).
           const done = args[args.length - 1];
           if (typeof done === "function") args[args.length - 1] = (result, ...rest) => {
-            if (typeof result === "string" && result.includes('"contractError": true')) { try { globalThis.dispatchEvent?.(new CustomEvent(CONTRACT_ERROR_EVENT, { detail: { problem: key + " refused by the backend" } })); } catch { /* no window */ } }
+            if (typeof result === "string" && result.includes('"contractError": true')) { try { globalThis.dispatchEvent?.(new CustomEvent(CONTRACT_ERROR_EVENT, { detail: { problem: key + " refused by the backend", action: key, retry: () => member.apply(target, args) } })); } catch { /* no window */ } }
             return done(result, ...rest);
           };
           return member.apply(target, args);

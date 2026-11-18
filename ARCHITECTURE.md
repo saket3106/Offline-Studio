@@ -175,7 +175,7 @@ Detailed notes per area live in `docs/` (MAIN_APPLICATION.md, MODEL_RUNTIME.md, 
 | `windowCommand` | command: str | json | Window menu commands: full screen (F11) and page zoom (Ctrl =, Ctrl -, Ctrl 0). Zoom lasts for this session. |
 | `workspaceRequest` | action: str, raw: str (JSON) | json |  |
 
-### Events (33)
+### Events (34)
 
 | Event | Fields | Notes |
 |---|---|---|
@@ -190,6 +190,8 @@ Detailed notes per area live in `docs/` (MAIN_APPLICATION.md, MODEL_RUNTIME.md, 
 | `chat` | id: id, message: any | A streamed or finished message for chat id. |
 | `chatChanged` | id: id, messages: array |  |
 | `intelligenceNotice` | chatId: id?, message: str, detail: any? |  |
+| `intelligenceProgress` | runId: str, chatId: id?, stage: str, detail: str?, counts: object?, elapsedMs: number? | Local retrieval / web research stage for the current chat. A4: it was emitted on every turn but missing here, so every
+send raised the "internal mismatch" toast (recording 2026-11-18, frames 03 and 05). |
 | `intelligenceResult` | chatId: id?, packet: object |  |
 | `intelligenceSettings` | value: object |  |
 | `job` | job_id: str, kind: str, state: str, seq: int, message: str?, fraction: number?, error: str? | Long-job lifecycle (contracts.jobs): queued, started, progress*, then one of succeeded, failed, cancelled. |

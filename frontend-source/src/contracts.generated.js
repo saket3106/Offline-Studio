@@ -1582,6 +1582,14 @@ export const EVENTS = {
   "detail": "any?",
   "message": "str"
  },
+ "intelligenceProgress": {
+  "chatId": "id?",
+  "counts": "object?",
+  "detail": "str?",
+  "elapsedMs": "number?",
+  "runId": "str",
+  "stage": "str"
+ },
  "intelligenceResult": {
   "chatId": "id?",
   "packet": "object"

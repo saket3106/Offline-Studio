@@ -15,7 +15,7 @@ import sys
 from .bridge import METHOD_BY_NAME, EVENT_BY_TYPE
 
 log = logging.getLogger('offline_studio.contracts')
-HUMAN_ERROR = "Offline Studio couldn't do that because of an internal mismatch. The details are in the app log."
+HUMAN_ERROR = "That action couldn't run. The details are in the app log."
 
 
 class ContractError(ValueError):
