@@ -242,3 +242,9 @@ Flaky: test_helper_process_guard live-parent case under heavy load (passes alone
 ## QUEUE / OPEN
 1 Real-speaker barge-in UNTESTED (internal-only rule). 2 Screen-by-screen visual polish; voice/multimodal; performance
 and accessibility audit. 3 Specialists (image/vision/voice/research/documents) still status-only in the registry.
+
+## 2026-11-19 marathon checkpoint (Route-20261119b installed)
+- Installed Route-20261119b (exe f6d38106…, uiMismatches none, DB backup ok, 956 chats). Prior builds kept: Route-20261119a, Route-20261118z2.
+- Commits: 2ce9c1c E5 part 2 Settings, 048be87 E6+E7, 5cfe842 D4/D5/C4 thumbs 36/36, plus release fixes (imaging.residency sealed, no PIL.ImageStat, WebP previews sealed).
+- IMPORTANT: run `node_modules/.bin/vite build` in frontend-source before prepare, or the release ships the old ui/.
+- Ledger todo: A3/A5 partial, A7, C1-C7, D6, F1-F5, F7, G1-G5. Motion probe: re-run against the installed build (last 18/20 under FLUX load).
