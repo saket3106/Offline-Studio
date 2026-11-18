@@ -26,10 +26,12 @@ def font_path(face):
 
 
 def _luminance(img, box):
-    from PIL import ImageStat
-    region = img.crop(box).convert('L')
-    stat = ImageStat.Stat(region)
-    return stat.mean[0], stat.stddev[0]
+    # Mean and standard deviation from the histogram (PIL.ImageStat is not a reviewed frozen dependency).
+    hist = img.crop(box).convert('L').histogram()
+    n = sum(hist) or 1
+    mean = sum(i * c for i, c in enumerate(hist)) / n
+    var = sum(c * (i - mean) ** 2 for i, c in enumerate(hist)) / n
+    return mean, var ** 0.5
 
 
 def _wrap(draw, text, font, max_w):
