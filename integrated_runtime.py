@@ -1286,6 +1286,49 @@ def _local_memory_profile(memory, requested_context, hardware_profile='balanced'
 
 
 
+def gpu_memory_used():
+    """A5: total GPU memory in use (bytes) from the driver, or None. Per-process VRAM is [N/A] under Windows WDDM."""
+    executable = shutil.which("nvidia-smi")
+    if not executable:
+        return None
+    try:
+        result = subprocess.run([executable, "--query-gpu=memory.used", "--format=csv,noheader,nounits"],
+                                capture_output=True, text=True, timeout=3, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        values = [int(float(v.strip())) for v in result.stdout.splitlines() if v.strip()]
+        return max(values) * 1024 * 1024 if values else None
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None
+
+
+def process_working_set(pid):
+    """A5: resident RAM (working set, bytes) of a process, or None."""
+    if not pid or os.name != "nt":
+        return None
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        class _Counters(ctypes.Structure):
+            _fields_ = [("cb", wintypes.DWORD), ("PageFaultCount", wintypes.DWORD), ("PeakWorkingSetSize", ctypes.c_size_t),
+                        ("WorkingSetSize", ctypes.c_size_t), ("QuotaPeakPagedPoolUsage", ctypes.c_size_t),
+                        ("QuotaPagedPoolUsage", ctypes.c_size_t), ("QuotaPeakNonPagedPoolUsage", ctypes.c_size_t),
+                        ("QuotaNonPagedPoolUsage", ctypes.c_size_t), ("PagefileUsage", ctypes.c_size_t),
+                        ("PeakPagefileUsage", ctypes.c_size_t)]
+        kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel.OpenProcess.restype = wintypes.HANDLE
+        handle = kernel.OpenProcess(0x1000 | 0x0010, False, int(pid))
+        if not handle:
+            return None
+        try:
+            counters = _Counters(); counters.cb = ctypes.sizeof(_Counters)
+            ok = ctypes.WinDLL("psapi").GetProcessMemoryInfo(wintypes.HANDLE(handle), ctypes.byref(counters), counters.cb)
+            return int(counters.WorkingSetSize) if ok else None
+        finally:
+            kernel.CloseHandle(wintypes.HANDLE(handle))
+    except Exception:
+        return None
+
+
 def available_cuda_memory():
 
 
@@ -9991,6 +10034,7 @@ class EngineManager:
 
 
             "freeGpuBytes": available_cuda_memory(),
+            "residentModels": self.resident_models(),
 
 
 
@@ -11412,7 +11456,8 @@ class EngineManager:
 
 
 
-                self._unload_chat_cancellable(progress, cancel_event)
+                # A5: FLUX runs next to the chat model only with 3 GiB to spare on the GPU and in RAM; otherwise one heavy model.
+                if not self._keep_chat_for_image():self._unload_chat_cancellable(progress, cancel_event)
 
 
 
@@ -11628,6 +11673,34 @@ class EngineManager:
 
 
 
+    def _keep_chat_for_image(self):
+        try:
+            from imaging.residency import keep_chat_for_image
+            runtime=self.runtime
+            if not (runtime and runtime.ready and not getattr(runtime,'projector_path','')):return False
+            flux=sum(Path(self.image_path(k)).stat().st_size for k in ('flux_model','flux_encoder','flux_vae') if self.cfg.get(k))
+            keep=keep_chat_for_image(available_cuda_memory(),physical_memory_status().get('available'),flux)
+            self.last_image_residency={'keptChat':keep,'fluxBytes':flux}
+            return keep
+        except Exception:
+            return False
+    def resident_models(self):
+        """A5: rows for the status popover (chat or vision LLM, a running FLUX job, warm Whisper)."""
+        try:
+            from imaging.residency import resident_rows
+            runtime=self.runtime;process=getattr(runtime,'process',None) if runtime else None
+            ready=bool(runtime and runtime.ready and process and process.poll() is None)
+            image=self.image_process;image_running=bool(image and image.poll() is None)
+            used=gpu_memory_used()
+            if not ready and not image_running and used is not None:self._gpu_idle_baseline=used
+            speech=getattr(self,'speech_resident',None)
+            speech=speech() if callable(speech) else None
+            return resident_rows(runtime_path=getattr(runtime,'model_path','') if ready else '',runtime_projector=getattr(runtime,'projector_path','') if ready else '',
+                runtime_ready=ready,runtime_ram=process_working_set(process.pid) if ready else None,vram_used=used,vram_idle=getattr(self,'_gpu_idle_baseline',None),
+                image_running=image_running,image_ram=process_working_set(image.pid) if image_running else None,
+                speech_backend=(speech or {}).get('backend'),speech_ram=(speech or {}).get('ramBytes'))
+        except Exception:
+            return []
     def release_image_engine(self):
 
 

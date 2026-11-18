@@ -153,6 +153,8 @@ export interface BridgeMethods {
   testModel(done?: () => void): void;
   testVisionModel(done?: () => void): void;
   toggleMCPTool(tool: string, enabled: boolean, done?: (result: string) => void): void;
+  /** A5: per-model Unload in the status popover (chat, vision or speech) */
+  unloadModel(kind: string, done?: (result: string) => void): void;
   unloadModels(done?: (result: string) => void): void;
   /** Window menu commands: full screen (F11) and page zoom (Ctrl =, Ctrl -, Ctrl 0). Zoom lasts for this session. */
   windowCommand(command: string, done?: (result: string) => void): void;

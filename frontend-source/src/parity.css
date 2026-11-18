@@ -667,3 +667,14 @@ html.theme-view-fade, html.theme-view-fade body, html.theme-view-fade body * { t
 .image-editor-limit { margin: 0 0 8px; padding: 8px 12px; border-radius: 12px; font-size: 13px; color: var(--danger); background: color-mix(in srgb, var(--danger) 10%, transparent); }
 .job-status.is-slow { color: var(--text-secondary, inherit); }
 .thinking .text-action { margin-left: 8px; font-size: 12.5px; }
+
+/* A5: per-model memory rows with their own Unload. */
+.status-popover-models { list-style: none; margin: 12px 0 0; padding: 10px 0 0; border-top: 1px solid var(--border-subtle); display: grid; gap: 8px; }
+.status-popover-models li { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-width: 0; }
+.status-model-text { display: grid; gap: 1px; min-width: 0; }
+.status-model-text strong { font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.status-model-text span { font-size: 12px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.status-popover-models button { flex: none; height: 28px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--border-subtle); background: transparent;
+  color: var(--text-primary); font: 500 12.5px/1 var(--font-sans); cursor: pointer; }
+.status-popover-models button:hover { background: var(--hover-bg); }
+.status-popover-models button:disabled { opacity: .5; cursor: default; }

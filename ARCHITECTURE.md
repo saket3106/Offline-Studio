@@ -33,7 +33,7 @@ Detailed notes per area live in `docs/` (MAIN_APPLICATION.md, MODEL_RUNTIME.md, 
   disagree, or when a method or event is missing here.
 
 <!-- BEGIN GENERATED BRIDGE CONTRACT -->
-### Methods (137)
+### Methods (138)
 
 | Method | Arguments | Returns | Notes |
 |---|---|---|---|
@@ -171,6 +171,7 @@ Detailed notes per area live in `docs/` (MAIN_APPLICATION.md, MODEL_RUNTIME.md, 
 | `testModel` | - | none |  |
 | `testVisionModel` | - | none |  |
 | `toggleMCPTool` | tool: str, enabled: bool | json |  |
+| `unloadModel` | kind: str | json | A5: per-model Unload in the status popover (chat, vision or speech) |
 | `unloadModels` | - | json |  |
 | `windowCommand` | command: str | json | Window menu commands: full screen (F11) and page zoom (Ctrl =, Ctrl -, Ctrl 0). Zoom lasts for this session. |
 | `workspaceRequest` | action: str, raw: str (JSON) | json |  |

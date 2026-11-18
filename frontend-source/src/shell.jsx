@@ -74,7 +74,14 @@ export function ProfileMenu({ theme, onTheme, onSettings, onModels, onShortcuts,
 /* ---------- Runtime status chip ------------------------------------------------------------------------------ */
 
 /** One quiet chip in place of the row of read-outs: "Ready" or the live status; details live in its popover. */
-export function StatusChip({ modelHealth = {}, busy, status, elapsedSeconds, messages = [], voiceMode, onRuntime, onUnload }) {
+// A5: one row per resident model, with measured RAM, estimated VRAM and its own Unload.
+const RESIDENT_KIND = { chat: "Chat", vision: "Image understanding", image: "Image generation", speech: "Speech recognition" };
+export function residentMemoryLine(row = {}) {
+  const ram = measuredGiB(row.ramBytes), vram = measuredGiB(row.vramBytes);
+  return [ram && `${ram} RAM`, vram && `${row.vramEstimated ? "≈" : ""}${vram} graphics`].filter(Boolean).join(" · ") || "Running";
+}
+
+export function StatusChip({ modelHealth = {}, busy, status, elapsedSeconds, messages = [], voiceMode, onRuntime, onUnload, onUnloadModel }) {
   const [note, setNote] = useState(""), [ejecting, setEjecting] = useState(false);
   const ram = measuredGiB(modelHealth.freeRamBytes), gpu = measuredGiB(modelHealth.freeGpuBytes);
   const loaded = modelHealth.runtimeLoaded ?? modelHealth.loaded;
@@ -91,6 +98,8 @@ export function StatusChip({ modelHealth = {}, busy, status, elapsedSeconds, mes
   const label = note || (busy ? "Working" : "Ready");
   const spoken = busy ? `${label}, working${status ? ` (${status})` : ""}` : label;
   const eject = async () => { setEjecting(true); try { await onUnload?.(); setNote("Models unloaded"); } catch (e) { setNote(String(e?.message || e)); } finally { setEjecting(false); } };
+  const residents = Array.isArray(modelHealth.residentModels) ? modelHealth.residentModels : [];
+  const ejectOne = async (row) => { setEjecting(true); try { await onUnloadModel?.(row.id); setNote(`${row.name} unloaded`); } catch (e) { setNote(String(e?.message || e)); } finally { setEjecting(false); } };
   return <Popover.Root>
     <Popover.Trigger className={"status-chip" + (busy ? " is-busy" : "") + (share !== null && share > .85 ? " is-high" : "")} aria-label={`Local runtime: ${spoken}`} title="Local runtime">
       <span className={"status-chip-dot" + (loaded ? " is-loaded" : "")} aria-hidden="true" />
@@ -104,6 +113,10 @@ export function StatusChip({ modelHealth = {}, busy, status, elapsedSeconds, mes
         <div><dt>Memory free</dt><dd>{ram || "—"}</dd></div>
         <div><dt>Graphics memory free</dt><dd>{gpu || "—"}</dd></div>
       </dl>
+      {residents.length > 0 && <ul className="status-popover-models" aria-label="Loaded models">{residents.map(row => <li key={row.id}>
+        <span className="status-model-text"><strong>{formatModelName(row.name).name || row.name}</strong><span>{RESIDENT_KIND[row.kind] || "Model"} · {residentMemoryLine(row)}</span></span>
+        {row.unloadable && <button type="button" onClick={() => ejectOne(row)} disabled={ejecting || busy || voiceMode} aria-label={`Unload ${formatModelName(row.name).name || row.name}`}>Unload</button>}
+      </li>)}</ul>}
       <p className="status-popover-note"><ShieldCheck size={13} />Everything runs on this computer.</p>
       <div className="status-popover-actions">
         <button type="button" onClick={onRuntime}><Gauge size={14} />Model status</button>

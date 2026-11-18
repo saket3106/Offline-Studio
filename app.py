@@ -82,6 +82,13 @@ _WARM_WHISPER = {'process': None, 'port': None, 'key': None, 'lock': threading.R
 
 
 
+def warm_whisper_status():
+    """A5: {'backend', 'ramBytes'} for the warm Whisper server, or None."""
+    from integrated_runtime import process_working_set
+    with _WARM_WHISPER['lock']:
+        process=_WARM_WHISPER.get('process');key=_WARM_WHISPER.get('key')
+        if process is None or process.poll() is not None or not key:return None
+        return {'backend':key[-1],'ramBytes':process_working_set(process.pid)}
 def warm_whisper_backend():
     """Backend ('cuda'/'cpu') of the live warm Whisper server, or None when there is none."""
     with _WARM_WHISPER['lock']:
@@ -14745,6 +14752,59 @@ class App(QMainWindow):
         try:self.emit_frontend({'type':'modelHealth','status':self.engines.chat_status(),'reason':reason})
         except Exception:logger.debug('Model health push failed',exc_info=True)
 
+    def unload_model(self,kind):
+        """A5: the status popover's per-model Unload (chat or vision LLM, or warm Whisper)."""
+        kind=str(kind or '').strip().lower()
+        if kind not in ('chat','vision','speech'):raise RuntimeError('That model cannot be unloaded from here.')
+        if self.busy:raise RuntimeError('Stop the current answer before unloading models.')
+        if getattr(self,'voice_mode_active',False):raise RuntimeError('End Live Voice before unloading models.')
+        if kind=='speech':stop_warm_whisper()
+        else:self.engines._unload_chat(reason='Unloaded on request')
+        self._push_model_health('unloaded')
+        return {'ok':True,'status':self.engines.chat_status()}
+    def _brief_planner_model(self):
+        """A5: the LLM image-brief planner uses the resident chat model, else Qwen3 4B, else None (rule parser)."""
+        try:
+            from imaging.residency import brief_planner_model
+            runtime=getattr(self.engines,'runtime',None);ready=bool(runtime and runtime.ready)
+            folder=Path(self.engines.image_path('gpt_oss_gguf')).parent
+            return brief_planner_model(getattr(runtime,'model_path','') if ready else '',bool(getattr(runtime,'projector_path','')) if ready else False,folder)
+        except Exception:
+            logger.debug('Brief planner choice failed',exc_info=True);return None
+    def _after_heavy_job(self,kind):
+        """A5: after a vision or image job, restore the chat model in the background so the next answer starts warm."""
+        try:
+            from imaging.residency import after_heavy_job
+            cfg=load_config();runtime=getattr(self.engines,'runtime',None)
+            resident=bool(runtime and runtime.ready and not getattr(runtime,'projector_path',''))
+            plan=after_heavy_job(kind,physical_memory_status().get('available'),
+                flux_bytes=(getattr(self.engines,'last_image_residency',None) or {}).get('fluxBytes',0),
+                queued_images=1 if self.busy else 0,chat_resident=resident,
+                low_ram_mode=str(cfg.get('model_lifecycle_mode','balanced')).lower()=='low_ram',
+                warm_start=str(cfg.get('model_warm_start','on')).lower()!='off')
+        except Exception:
+            logger.debug('Residency plan failed',exc_info=True);return None
+        self.last_residency_plan=plan
+        if plan['action']!='skip':QTimer.singleShot(int(plan['delay_ms']),lambda:self._restore_chat_model(kind))
+        return plan
+    def _restore_chat_model(self,kind):
+        if self.busy or getattr(self,'voice_mode_active',False):return 'busy'
+        runtime=getattr(self.engines,'runtime',None)
+        if runtime and runtime.ready:return 'resident'
+        def load():
+            started=time.perf_counter()
+            try:self.engines.ensure_chat()
+            except Exception as exc:logger.info('Background chat restore skipped: %s',exc);return
+            ms=round((time.perf_counter()-started)*1000)
+            try:
+                folder=DATA_DIR/'logs';folder.mkdir(parents=True,exist_ok=True)
+                with open(folder/'turn_trace.jsonl','a',encoding='utf-8') as handle:
+                    handle.write(json.dumps({'ts':round(time.time(),3),'purpose':'restore_after_'+kind,'modelLoadMs':ms})+'\n')
+            except Exception:logger.debug('Restore trace failed',exc_info=True)
+            try:QTimer.singleShot(0,lambda:self._push_model_health('loaded'))
+            except Exception:pass
+        threading.Thread(target=load,name='chat-restore',daemon=True).start()
+        return 'loading'
     def unload_models(self):
         """Header Eject / Settings "Force unload": free the chat model and warm speech recognition now."""
         if self.busy:raise RuntimeError('Stop the current answer before unloading models.')
@@ -14771,6 +14831,7 @@ class App(QMainWindow):
 
 
         self.engines.secondary_release=self._release_whisper_for_model;self.voice_profiles={};self._whisper_rewarm=False
+        self.engines.speech_resident=warm_whisper_status
         self.whisper_rewarm_timer=QTimer(self);self.whisper_rewarm_timer.timeout.connect(self._maybe_rewarm_whisper);self.whisper_rewarm_timer.start(500)
         self.reminder_seen=set();self.reminder_timer=QTimer(self);self.reminder_timer.timeout.connect(self._poll_reminders);self.reminder_timer.start(15000)
         self.build();self.refresh_history();self.refresh_models();self.new_chat(reuse_empty=True)
@@ -19217,6 +19278,7 @@ class App(QMainWindow):
 
 
     def vision_done(self,x):
+        QTimer.singleShot(0,lambda:self._after_heavy_job('vision'))
 
 
 
@@ -19261,6 +19323,7 @@ class App(QMainWindow):
 
 
     def vision_failed(self,e):
+        QTimer.singleShot(0,lambda:self._after_heavy_job('vision'))
 
 
 
@@ -19414,7 +19477,7 @@ class App(QMainWindow):
 
 
         brief_request=(getattr(self,'variation_overrides',None) or {}).pop('image_brief',None) if action=='generate_image' and not prompt_prepared else None
-        if action=='generate_image' and not prompt_prepared and (brief_request is not None or prompt_mode not in ('original','creative','llm_plan')):
+        if action=='generate_image' and not prompt_prepared and (brief_request is not None or prompt_mode not in ('original','creative','llm_plan') or (prompt_mode in ('creative','llm_plan') and self._brief_planner_model() is None)):
             started=time.perf_counter()
             brief,composed,negative,plan=image_brief_plan(effective_source,brief_request,cfg)
             self.pending_image_brief=brief
@@ -19469,7 +19532,7 @@ class App(QMainWindow):
 
 
 
-            thr=QThread();w=ImagePromptWorker(self.model,prompt,self.engines,mode=prompt_mode);w.moveToThread(thr);thr.started.connect(w.run);w.progress.connect(self.on_worker_progress)
+            thr=QThread();w=ImagePromptWorker(self._brief_planner_model() or self.model,prompt,self.engines,mode=prompt_mode);w.moveToThread(thr);thr.started.connect(w.run);w.progress.connect(self.on_worker_progress)
 
 
 
@@ -19570,6 +19633,7 @@ class App(QMainWindow):
 
 
     def image_done(self,path):
+        QTimer.singleShot(0,lambda:self._after_heavy_job('image'))
 
 
 
@@ -19800,6 +19864,7 @@ class App(QMainWindow):
 
 
     def image_failed(self,e):
+        QTimer.singleShot(0,lambda:self._after_heavy_job('image'))
 
 
 
@@ -23402,6 +23467,13 @@ class DesktopBridge(QObject):
 
     @checked
     def unloadModels(self):
+        return self._unload_models_slot()
+    @Slot(str,result=str)
+    @checked
+    def unloadModel(self,kind):
+        try:return json.dumps(self.backend.unload_model(kind),default=str)
+        except Exception as exc:return json.dumps({'ok':False,'error':str(exc)})
+    def _unload_models_slot(self):
         try:return json.dumps(self.backend.unload_models(),default=str)
         except Exception as exc:return json.dumps({'ok':False,'error':str(exc)})
 

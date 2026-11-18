@@ -130,6 +130,7 @@ METHODS = (
     M('sendStudioPrompt', (P('text', 'str'), P('options_json', 'str', json=True)), returns='json', doc='Image Studio Generate: the prompt goes through chat as before, with an optional locked seed and negative promp'),
     M('stop', (), returns='none'),
     M('unloadModels', (), returns='json'),
+    M('unloadModel', (P('kind', 'str'),), returns='json', doc='A5: per-model Unload in the status popover (chat, vision or speech)'),
     M('startVoiceInput', (), returns='none'),
     M('recordVoiceTiming', (P('raw', 'str', json=True),), returns='none'),
     M('cancelVoiceInput', (), returns='none'),

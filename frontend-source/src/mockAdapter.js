@@ -50,6 +50,11 @@ export function createMockAdapter({
     totalRamBytes: 16 * 1024 ** 3,
     loaded: false,
     backend: "UI fixture — no inference",
+    // A5: ?mock&resident shows the per-model memory rows in the status popover.
+    residentModels: /[?&]resident\b/.test(globalThis.location?.search || "") ? [
+      { id: "chat", kind: "chat", name: "Qwen3.5-9B-Q4_K_M", ramBytes: 1.4 * 1024 ** 3, vramBytes: 5.9 * 1024 ** 3, vramEstimated: true, unloadable: true },
+      { id: "speech", kind: "speech", name: "Whisper (CUDA)", ramBytes: 0.3 * 1024 ** 3, vramBytes: null, vramEstimated: false, unloadable: true },
+    ] : [],
   };
   let voice = { active: false, state: "idle" };
   let current = chats[0].id,
@@ -199,6 +204,7 @@ export function createMockAdapter({
     getBookmarks: (cb) => reply(cb, [{ messageId: 2, chatId: chats[0]?.id ?? 1, title: chats[0]?.title || "Mock chat", content: "A bookmarked mock answer." }]),
     currentChat: (cb) => reply(cb, current),
     getModelStatus: (cb) => reply(cb, status),
+    unloadModel: (kind, cb) => { status.residentModels = (status.residentModels || []).filter((r) => r.id !== kind); reply(cb, { ok: true, status }); },
     getModelLibraryVersion: (cb) => reply(cb, "1"),
     getModels: (cb) => reply(cb, []),
     getMessageFeedback: (cb) => reply(cb, { ok: true, feedback: { ...(window.__mockFeedback ||= {}) } }),

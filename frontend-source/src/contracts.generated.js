@@ -1505,6 +1505,17 @@ export const METHODS = {
   "required": 2,
   "returns": "json"
  },
+ "unloadModel": {
+  "params": [
+   [
+    "kind",
+    "str",
+    false
+   ]
+  ],
+  "required": 1,
+  "returns": "json"
+ },
  "unloadModels": {
   "params": [],
   "required": 0,
