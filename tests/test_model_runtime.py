@@ -275,6 +275,16 @@ class ModelRuntimeTests(unittest.TestCase):
         backend.operation_event_id='turn2';app.App.on_chat_metrics(backend,{'model_calls':0})
         self.assertNotIn('model_identity',backend._response_metrics['turn2'])
 
+    def test_live_metric_updates_fill_message_metrics_for_response_details(self):
+        # PARITY A1: stage timings show in Response details right after the answer, not only after a history reload.
+        import app
+        backend=SimpleNamespace(engines=SimpleNamespace(last_completion_identity=None),operation_event_id='turn1',emit_frontend=Mock())
+        app.App.on_chat_metrics(backend,{'model_load_ms':18.6,'retrieval_ms':0})
+        app.App.on_chat_metrics(backend,{'prefill_ms':1155.8,'prompt_tokens':989})
+        sent=backend.emit_frontend.call_args.args[0]['message']
+        self.assertEqual(sent['prefill_ms'],1155.8)
+        self.assertEqual(sent['metrics'],{'model_load_ms':18.6,'retrieval_ms':0,'prefill_ms':1155.8,'prompt_tokens':989})
+
     def test_context_is_capped_by_selected_metadata_before_launch(self):
         with tempfile.TemporaryDirectory() as folder:
             root=Path(folder);model=root/'m.gguf';model.write_bytes(b'fixture');runtime=_LocalLlamaServer(root)

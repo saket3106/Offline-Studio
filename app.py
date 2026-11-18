@@ -17041,7 +17041,13 @@ class App(QMainWindow):
 
 
 
-            self.emit_frontend({'type':'messageUpdate','id':self.operation_event_id,'message':data})
+            # The live message keeps these fields at the top level (older UI reads), and Response details reads
+            # message.metrics, which a history reload fills from the database: send this turn's metrics so far there
+            # too, so stage timings show without reopening the chat (PARITY A1).
+            so_far=self._response_metrics[self.operation_event_id]
+            live={k:v for k,v in so_far.items() if k!='metrics'}
+            if isinstance(so_far.get('metrics'),dict):live={**so_far['metrics'],**live}
+            self.emit_frontend({'type':'messageUpdate','id':self.operation_event_id,'message':{**data,'metrics':live}})
 
 
 
