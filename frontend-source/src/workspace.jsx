@@ -15,7 +15,8 @@ import {
   Calendar,
   ChevronRight,
   Save,
-  Layers
+  Layers,
+  Trash2
 } from 'lucide-react';
 
 const parse=(v,f={})=>{try{return JSON.parse(v)}catch{return f}};
@@ -266,6 +267,24 @@ export function ProjectWorkspace({bridge, chatId, onSelectChat, requestedProject
     }
   };
 
+  // Delete asks twice (the button turns into "Delete for good?" for 4 s); the project's chats are kept.
+  const [deleteArmed, setDeleteArmed] = useState(false);
+  useEffect(() => { if (!deleteArmed) return undefined; const t = setTimeout(() => setDeleteArmed(false), 4000); return () => clearTimeout(t); }, [deleteArmed]);
+  useEffect(() => { setDeleteArmed(false); }, [selected]);
+  const handleDeleteProject = async () => {
+    if (!selected) return;
+    if (!deleteArmed) { setDeleteArmed(true); return; }
+    setDeleteArmed(false);
+    const r = await run('projectDelete', { id: selected });
+    if (r?.deleted) {
+      setSelected(''); setName(''); setInstructions(''); setDetails(null);
+      setSavedFeedback(r.chatsKept ? `Project deleted · ${r.chatsKept} ${r.chatsKept === 1 ? 'chat' : 'chats'} kept` : 'Project deleted');
+      setTimeout(() => setSavedFeedback(''), 3000);
+      await refresh();
+      window.dispatchEvent(new Event('studio:projects-changed'));
+    }
+  };
+
   const handleAssignChat = async () => {
     if (!selected || !chatId) return;
     await run('projectAssign', { chatId, projectId: selected });
@@ -504,6 +523,15 @@ export function ProjectWorkspace({bridge, chatId, onSelectChat, requestedProject
                     title={chatId ? 'Attach the currently open chat to this project' : 'Open a chat first to link it'}
                   >
                     <Plus size={14}/> Link Current Chat
+                  </button>
+                  <button
+                    type="button"
+                    className={`secondary-button project-delete-btn${deleteArmed ? ' is-armed' : ''}`}
+                    disabled={busy || !selected}
+                    onClick={handleDeleteProject}
+                    title="Delete this project. Its chats are kept."
+                  >
+                    <Trash2 size={14}/> {deleteArmed ? 'Delete for good?' : 'Delete'}
                   </button>
                 </div>
               </div>

@@ -335,3 +335,6 @@ html { background: var(--bg-canvas) !important; }
 .help-list dd { margin: 2px 0 0; font-size: 13.5px; color: rgb(var(--muted-foreground)); line-height: 1.5; }
 .help-actions { display: flex; justify-content: flex-end; margin-top: 14px; }
 @media (prefers-reduced-motion: reduce) { .app-menubar-wrap { animation: none; } }
+
+/* Projects: Delete asks twice; the armed state reads as a warning without a colour shift on hover. */
+.project-delete-btn.is-armed { border-color: var(--danger, #d14343); color: var(--danger, #d14343); }

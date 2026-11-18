@@ -6890,6 +6890,7 @@ function App() {
     try { const {value} = await workspaceCall(bridge, "projectsList", {}); setSidebarProjects(Array.isArray(value?.projects) ? value.projects : Array.isArray(value) ? value : []); } catch { /* projects unavailable */ }
   }, [bridge]);
   useEffect(() => { loadSidebarProjects(); }, [loadSidebarProjects, activeView]);
+  useEffect(() => { const reload = () => { loadSidebarProjects(); syncChats(); }; window.addEventListener("studio:projects-changed", reload); return () => window.removeEventListener("studio:projects-changed", reload); }, [loadSidebarProjects]);
   useEffect(() => {
     const onNavigate = (event) => { const view = String(event.detail || ""); if (["projects","studio","knowledge","library","assistant","documents"].includes(view)) navigateTo(view); };
     window.addEventListener("studio:navigate", onNavigate);

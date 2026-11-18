@@ -20230,7 +20230,7 @@ class WorkspaceTask(QObject):
 
 
 
-            if action.startswith(('memory','projectSave','projectAssign','projectsList','projectNote','projectDetails','reminder')):
+            if action.startswith(('memory','projectSave','projectAssign','projectsList','projectNote','projectDetails','projectDelete','reminder')):
 
 
 

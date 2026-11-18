@@ -930,6 +930,16 @@ class ConversationMemory:
             if not row:return {}
             notes=self.con.execute('SELECT title,body,state FROM assistant_notes WHERE project_id=? ORDER BY created DESC LIMIT 8',(row[0],)).fetchall()
         return {'id':row[0],'name':row[1],'instructions':row[2],'notes':[dict(zip(('title','body','state'),r)) for r in notes]}
+    def delete_project(self,pid):
+        """Remove a project, its notes and its chat links. The chats themselves are kept (they return to the chat list)."""
+        if not pid:raise ValueError('Project not found.')
+        with self.lock,self.con:
+            if not self.con.execute('SELECT 1 FROM assistant_projects WHERE id=?',(pid,)).fetchone():raise ValueError('Project not found.')
+            chats=self.con.execute('SELECT count(*) FROM assistant_project_chats WHERE project_id=?',(pid,)).fetchone()[0]
+            self.con.execute('DELETE FROM assistant_project_chats WHERE project_id=?',(pid,))
+            self.con.execute('DELETE FROM assistant_notes WHERE project_id=?',(pid,))
+            self.con.execute('DELETE FROM assistant_projects WHERE id=?',(pid,))
+        return {'deleted':True,'chatsKept':chats}
     def projects(self):
         with self.lock:
             return [{'id':r[0],'name':r[1],'instructions':r[2],'chatCount':r[3]} for r in self.con.execute('SELECT p.id,p.name,p.instructions,count(pc.chat_id) FROM assistant_projects p LEFT JOIN assistant_project_chats pc ON pc.project_id=p.id GROUP BY p.id ORDER BY p.created')]
@@ -1201,6 +1211,7 @@ def memory_action(recall,action,args,cancel=None):
     if action=='projectsList':return recall.projects()
     if action=='projectSave':return recall.project(a['name'],a.get('instructions',''),a.get('id',''))
     if action=='projectAssign':return recall.assign(a['chatId'],a.get('projectId',''))
+    if action=='projectDelete':return recall.delete_project(a.get('id',''))
     if action=='projectNote':return recall.note(a.get('projectId',''),a['title'],a.get('body',''),a.get('state','NOTE'))
     if action=='projectDetails':
         with recall.lock:
