@@ -336,7 +336,10 @@ class AssistantDispatcherTests(unittest.TestCase):
     """The Assistant run loop executes every step through the shared dispatcher (fake PC, nothing is launched)."""
 
     def make(self):
-        import test_assistant_agent as helpers
+        try:
+            from tests import test_assistant_agent as helpers
+        except ImportError:
+            import test_assistant_agent as helpers
         self.case = helpers.AgentRuns("test_low_risk_runs_immediately")
         agent = self.case.make()
         return agent

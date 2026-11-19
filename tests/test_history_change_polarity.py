@@ -42,7 +42,10 @@ class HistoryChangePolarityTests(unittest.TestCase):
     def run_worker(self,answer):
         from app import ChatWorker
         from intelligence import analyze_request
-        from test_tool_workflow import ScriptedEngine
+        try:
+            from tests.test_tool_workflow import ScriptedEngine
+        except ImportError:
+            from test_tool_workflow import ScriptedEngine
         prompt='Summarize the project improvements we implemented. Cite the original sources.'
         sources=[source(1,'The parser has not been fixed.'),source(2,'We updated the citation module.')]
         analysis=analyze_request(prompt);analysis.update(memory_request=True,memory_sources=sources,max_retries=0,selective_review=False,agent_tools=[])

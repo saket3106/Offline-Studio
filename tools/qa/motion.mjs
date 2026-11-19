@@ -76,6 +76,7 @@ for (const kase of CASES) {
     const reduced = await c.evaluate("matchMedia('(prefers-reduced-motion: reduce)').matches");
     // Colour-only transitions (hover/state tints) are not motion; count opacity, transform, size and keyframes.
     const moving = anims.filter((a) => a.ms > 0 && !/(^| )(background-color|color|border-[a-z]+-color|outline-color|fill|stroke|box-shadow)$/.test(a.target));
+    meta.sort((a, b) => a.t - b.t);
     writeFileSync(path.join(dir, "frames.json"), JSON.stringify(meta));
     results.push({ name: kase.name, kind: kase.kind, target: kase.target, pass: reduced || moving.length > 0, maxMs: Math.max(0, ...moving.map((a) => a.ms)), animations: anims, frames: meta.length });
     process.stdout.write(moving.length ? "." : "F");

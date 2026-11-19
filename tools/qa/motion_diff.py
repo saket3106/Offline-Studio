@@ -37,6 +37,7 @@ def measure(case_dir):
     meta = json.loads(meta_file.read_text(encoding='utf-8'))
     if len(meta) < 2:
         return 0, len(meta)
+    meta = sorted(meta, key=lambda f: f['t'])
     imgs = [_load(case_dir, f) for f in meta]
     first, last = imgs[0], imgs[-1]
     begin = next((i for i, im in enumerate(imgs) if _changed(im, first) > PIXELS), None)

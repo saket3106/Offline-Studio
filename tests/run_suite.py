@@ -10,6 +10,7 @@ ROOT = Path(__file__).resolve().parents[1]
 out_path = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / 'logs' / 'unit-suite-summary.txt'
 out_path.parent.mkdir(parents=True, exist_ok=True)
 env = dict(os.environ, QT_QPA_PLATFORM='offscreen', PYTHONDONTWRITEBYTECODE='1')
+env['PYTHONPATH'] = os.pathsep.join(filter(None, [str(ROOT), str(ROOT / 'tests'), os.environ.get('PYTHONPATH', '')]))
 rows = []; totals = {'ran': 0, 'failed': 0, 'errors': 0, 'timeouts': 0}
 for test in sorted((ROOT / 'tests').glob('test_*.py')):
     started = time.time()

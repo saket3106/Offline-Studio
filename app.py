@@ -23467,7 +23467,11 @@ class DesktopBridge(QObject):
 
     @checked
     def unloadModels(self):
-        return self._unload_models_slot()
+        slot = getattr(self, '_unload_models_slot', None)
+        if callable(slot):
+            return slot()
+        try:return json.dumps(self.backend.unload_models(),default=str)
+        except Exception as exc:return json.dumps({'ok':False,'error':str(exc)})
     @Slot(str,result=str)
     @checked
     def unloadModel(self,kind):

@@ -7284,7 +7284,14 @@ function App() {
     return messages.map((m, i) => i === at ? { ...m, branch: branchHint.branch } : m);
   }, [messages, branchHint]);
   const uploadPhotoToChat = async (stylePrompt) => { const files = parse(await call(bridge, "pickAttachment", "image"), []); if (!Array.isArray(files) || !files.length) return; await newChat(); setAttachment(files.slice(0, 1)); setComposerPrefill(stylePrompt ? "Restyle this photo as " + stylePrompt : "Edit this photo: "); };
-  useEffect(() => { const t = setTimeout(() => warmTemplateThumbs(36), 50); return () => clearTimeout(t); }, []);
+  useEffect(() => {
+    if (typeof window !== "undefined" && typeof window.requestIdleCallback === "function") {
+      const handle = window.requestIdleCallback(() => warmTemplateThumbs(36), { timeout: 3000 });
+      return () => window.cancelIdleCallback(handle);
+    }
+    const t = setTimeout(() => warmTemplateThumbs(36), 1500);
+    return () => clearTimeout(t);
+  }, []);
   const sideItems = useMemo(() => sidePanelItems(shownMessages), [shownMessages]);
   const composerProps = { autoRead, onAutoReadChange: setAutoRead, bridge, chatId, busy, onSend: send, attachment, setAttachment, voiceState, voicePartial, voiceEvent, voiceError, voiceMode, liveVoiceState, liveSession, onLiveControl:liveControl, onLiveVoiceToggle:toggleLiveVoiceMode, clearVoiceError: () => setVoiceError(""), onVoiceInserted: () => setVoiceEvent(null), onVoiceToggle: toggleVoiceCapture, dragActive, reasoningModel: supportsThinking(modelHealth?.modelName || modelHealth?.modelPath || ""), onEditLast: () => { if (busy || voiceMode) return false; const index = lastEditableUserIndex(shownMessages); if (index < 0) return false; setEditRequest(r => ({ id: shownMessages[index].id, nonce: r.nonce + 1 })); return true; }, initialText: composerPrefill, autoSendPrefill: composerAutoSend, onPrefillConsumed: () => { setComposerPrefill(""); setComposerAutoSend(false); }, showImageStrip: !messages.length, imageLevel: imageDetail?.level || "standard", agentMode, agentInfo, onAgentModeChange: null, toolbarExtras: null };
 

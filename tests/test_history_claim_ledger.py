@@ -143,7 +143,10 @@ class ControllerEvidenceTests(unittest.TestCase):
     def test_missing_changes_preserves_timing_error_and_request_separately(self):
         from app import ChatWorker
         from intelligence import analyze_request
-        from test_tool_workflow import ScriptedEngine
+        try:
+            from tests.test_tool_workflow import ScriptedEngine
+        except ImportError:
+            from test_tool_workflow import ScriptedEngine
         records=[src(1,'Image request completed.',kind='APPLICATION_IMAGE_TELEMETRY',runtimeFacts={'duration_seconds':18.25}),
                  src(2,'Error: parsing failed.',kind='USER_ERROR_REPORT'),src(3,'Please improve the parser.',kind='USER_REQUEST')]
         prompt='Summarize our project improvements and recorded timings. Cite originals.'
@@ -180,7 +183,10 @@ class IndependentLanguageAndTransactionTests(unittest.TestCase):
 
 class RevalidatedOriginalTests(unittest.TestCase):
     def setUp(self):
-        import test_history_coverage as coverage
+        try:
+            from tests import test_history_coverage as coverage
+        except ImportError:
+            import test_history_coverage as coverage
         self.fixture=coverage.FollowupCoverageTests('runTest');self.fixture.setUp()
 
     def tearDown(self):self.fixture.tearDown()

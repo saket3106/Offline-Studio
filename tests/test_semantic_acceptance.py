@@ -1,7 +1,10 @@
 import copy
 import hashlib
 import unittest
-from semantic_acceptance import assess_record
+try:
+    from tests.semantic_acceptance import assess_record
+except ImportError:
+    from semantic_acceptance import assess_record
 
 
 class SemanticAcceptanceTests(unittest.TestCase):

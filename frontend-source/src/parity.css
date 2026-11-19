@@ -62,7 +62,7 @@ html { background: var(--bg-canvas) !important; }
 .app-rail .rail-button {
   position: relative; display: grid; place-items: center; width: 36px; height: 36px !important; min-height: 36px; padding: 0; margin: 0;
   border: 0; border-radius: 12px; background: transparent; color: var(--text-secondary); cursor: pointer;
-  transition: background-color var(--motion-fast) var(--ease-standard), color var(--motion-fast) var(--ease-standard);
+  transition: background-color var(--motion-route) var(--ease-standard), color var(--motion-route) var(--ease-standard);
 }
 .app-rail .rail-button > span:not(.rail-tip):not(.profile-menu-avatar) { display: none; }
 .app-rail .rail-button:hover { background: var(--hover-bg); color: var(--text-primary); }
@@ -156,7 +156,7 @@ html { background: var(--bg-canvas) !important; }
 .home-quick-action {
   display: inline-flex; align-items: center; gap: 7px; height: 32px; padding: 0 11px; border: 0; border-radius: 8px;
   background: transparent; color: var(--text-secondary); font: 400 14px/1 var(--font-sans); cursor: pointer;
-  transition: background-color var(--motion-fast) var(--ease-standard), color var(--motion-fast) var(--ease-standard);
+  transition: background-color var(--motion-route) var(--ease-standard), color var(--motion-route) var(--ease-standard);
 }
 .home-quick-action:hover, .home-quick-action:focus-visible { background: var(--hover-bg); color: var(--text-primary); }
 .home-quick-action svg { color: var(--text-muted); }
@@ -497,7 +497,7 @@ button:not(:disabled):active { transform: scale(.98); transition: transform var(
 .composer-wrap > .composer-shell .composer-tools, .composer-wrap > .composer-shell .composer-actions { min-height: 34px !important; }
 .plus-menu-item { row-gap: 0 !important; }
 /* PARITY D3 motion: menus grow from their trigger with a light spring; the checkmark draws in; Send <-> Stop morphs. */
-:root { --ease-spring: cubic-bezier(.34, 1.56, .64, 1); }
+:root { --ease-spring: cubic-bezier(.3, 1.3, .55, 1); }
 @keyframes parity-menu-in { from { opacity: 0; transform: scale(.94); } to { opacity: 1; transform: scale(1); } }
 @keyframes parity-check-draw { from { stroke-dashoffset: 24; } to { stroke-dashoffset: 0; } }
 @keyframes parity-icon-morph { from { opacity: 0; transform: scale(.55) rotate(-45deg); } to { opacity: 1; transform: none; } }
@@ -626,6 +626,7 @@ html.theme-fading, html.theme-fading body, html.theme-fading body * { transition
 /* Chat switch: an opened chat appears at once at 120 ms; only a newly sent message rises. */
 .conversation-inner .message-row:last-child { animation-duration: var(--motion-route) !important; }
 .chat-workspace.is-empty .chat-greeting, .chat-workspace.is-empty .composer-wrap, .chat-workspace.is-empty .home-quick-actions { animation-duration: var(--motion-route) !important; animation-delay: 0ms !important; }
+.sidebar .history-row, .sidebar .history-item { transition-duration: var(--motion-route) !important; }
 /* Settings dialog: 180 ms both ways; the select triggers inside no longer fade separately. */
 .settings-dialog .themed-select-trigger { transition: none !important; }
 /* Theme: during the 200 ms cross-fade, element colour transitions stand down so one fade drives the change. */

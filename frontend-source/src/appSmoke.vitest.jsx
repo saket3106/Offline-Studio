@@ -22,8 +22,8 @@ beforeAll(async()=>{
  history.replaceState(null,'','/?mock');
  const root=document.createElement('div');root.id='root';document.body.appendChild(root);
  await act(async()=>{await import('./main.jsx')});
- await waitFor(()=>expect(find('New chat')).toBeTruthy(),{timeout:8000});
-},20000);
+ await waitFor(()=>expect(find('New chat')).toBeTruthy(),{timeout:4000});
+});
 afterAll(()=>vi.restoreAllMocks());
 
 describe('app shell controls (main.jsx on the mock adapter)',()=>{

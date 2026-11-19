@@ -180,20 +180,29 @@ class ExplanationScopeTests(unittest.TestCase):
 
 class ControllerScopeTests(unittest.TestCase):
     def test_bounded_correction_reuses_existing_controller(self):
-        from test_tool_workflow import ToolWorkflowTests,ScriptedEngine
+        try:
+            from tests.test_tool_workflow import ToolWorkflowTests,ScriptedEngine
+        except ImportError:
+            from test_tool_workflow import ToolWorkflowTests,ScriptedEngine
         engine=ScriptedEngine([BAD,GOOD])
         _,done,failed,metrics=ToolWorkflowTests().run_worker(engine,(),PROMPT,retries=1)
         self.assertFalse(failed);self.assertTrue(done);self.assertIn('both writes are undone',done[0])
         self.assertEqual(len(engine.requests),2);self.assertEqual(metrics[-1]['validation_status'],'passed')
 
     def test_unresolved_policy_is_partial_not_a_success_certificate(self):
-        from test_tool_workflow import ToolWorkflowTests,ScriptedEngine
+        try:
+            from tests.test_tool_workflow import ToolWorkflowTests,ScriptedEngine
+        except ImportError:
+            from test_tool_workflow import ToolWorkflowTests,ScriptedEngine
         _,done,failed,metrics=ToolWorkflowTests().run_worker(ScriptedEngine([BAD]),(),PROMPT,retries=0)
         self.assertFalse(failed);self.assertTrue(done);self.assertNotIn('remains consistent',done[0])
         self.assertEqual(metrics[-1]['validation_status'],'partial')
 
     def test_arithmetic_sibling_survives_bad_policy(self):
-        from test_tool_workflow import ToolWorkflowTests,ScriptedEngine
+        try:
+            from tests.test_tool_workflow import ToolWorkflowTests,ScriptedEngine
+        except ImportError:
+            from test_tool_workflow import ToolWorkflowTests,ScriptedEngine
         prompt='1. Calculate 8 * 7.\n2. '+PROMPT
         bad='2. Proposed failure path:\n'+ '\n'.join('   '+line for line in BAD.splitlines())
         engine=ScriptedEngine([bad]*6)
