@@ -179,7 +179,7 @@ class PCControl:
     """Holds the tool implementations. OS access is injectable for tests."""
 
     def __init__(self, keypress=None, starter=None, runner=None, screenshot=None, notify=None, app_index=None,
-                 windows=None, focus=None, clipboard_get=None, clipboard_set=None):
+                 windows=None, focus=None, clipboard_get=None, clipboard_set=None, intelligence_mode="hybrid"):
         self.windows_fn, self.focus_fn = windows or win_list_windows, focus or win_focus_window
         self.clipboard_get, self.clipboard_set = clipboard_get or win_clipboard_get, clipboard_set or win_clipboard_set
         self.keypress = keypress or self._send_key
@@ -188,6 +188,8 @@ class PCControl:
         self.screenshot_fn = screenshot
         self.notify = notify or (lambda message: None)
         self.app_index = app_index
+        self.intelligence_mode = intelligence_mode or "hybrid"
+        self.last_played = ""
         self.timers: dict[str, threading.Timer] = {}
         self.tools = {t.name: t for t in self._catalog()}
 
@@ -207,7 +209,16 @@ class PCControl:
         if action not in {"play_pause", "next", "previous", "stop"}:
             raise ValueError("Unknown media action.")
         self.keypress(VK[action])
-        return {"ok": True, "message": {"play_pause": "Play/pause sent.", "next": "Next track.", "previous": "Previous track.", "stop": "Stopped playback."}[action]}
+        last = getattr(self, "last_played", "").strip()
+        if action == "play_pause":
+            msg = f"Sent play/pause signal ({last})." if last else "Play/pause sent."
+        elif action == "next":
+            msg = "Next track."
+        elif action == "previous":
+            msg = "Previous track."
+        else:
+            msg = f"Stopped playback ({last})." if last else "Stopped playback."
+        return {"ok": True, "message": msg}
 
     def volume(self, change: str = "", level: int | None = None):
         if level is not None:
@@ -454,7 +465,9 @@ class PCControl:
 
     def play_music(self, query: str = "", source: str = "youtube"):
         import assistant_actions as aa
-        return aa.play_music_action(query, source=source, starter=self.starter)
+        self.last_played = (query or "").strip()
+        intel_mode = getattr(self, "intelligence_mode", "hybrid")
+        return aa.play_music_action(query, source=source, starter=self.starter, intelligence_mode=intel_mode)
 
     def cancel_action(self):
         return {"ok": True, "message": "Cancelled."}

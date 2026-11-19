@@ -747,15 +747,98 @@ def detect(text: str) -> dict | None:
     return None
 
 
-def play_music_action(query: str, source: str = "youtube", starter=None) -> dict:
+def extract_youtube_video_id(html: str) -> str | None:
+    if not html:
+        return None
+    m = re.search(r'"videoRenderer":\s*\{"videoId":\s*"([a-zA-Z0-9_-]{11})"', html)
+    if m:
+        return m.group(1)
+    m = re.search(r'"compactVideoRenderer":\s*\{"videoId":\s*"([a-zA-Z0-9_-]{11})"', html)
+    if m:
+        return m.group(1)
+    matches = re.findall(r'/watch\?v=([a-zA-Z0-9_-]{11})', html)
+    for vid in matches:
+        return vid
+    matches = re.findall(r'"videoId":\s*"([a-zA-Z0-9_-]{11})"', html)
+    for vid in matches:
+        return vid
+    return None
+
+
+def resolve_youtube_video(query: str, timeout: float = 3.0, html_fetcher=None) -> str | None:
+    from urllib.parse import quote_plus
+    q = (query or "").strip()
+    if not q:
+        return None
+    url = f"https://www.youtube.com/results?search_query={quote_plus(q)}"
+    try:
+        if html_fetcher is not None:
+            html = html_fetcher(url)
+        else:
+            import urllib.request
+            req = urllib.request.Request(
+                url,
+                headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"}
+            )
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                html = resp.read().decode("utf-8", errors="replace")
+        return extract_youtube_video_id(html)
+    except Exception:
+        return None
+
+
+def find_local_music(query: str, music_dir: Path | None = None) -> Path | None:
+    if music_dir is None:
+        home = Path(os.environ.get("USERPROFILE", str(Path.home())))
+        music_dir = home / "Music"
+    if not music_dir or not music_dir.is_dir():
+        return None
+    q = (query or "").lower().strip()
+    if not q:
+        return None
+    audio_exts = {".mp3", ".wav", ".flac", ".m4a", ".aac", ".ogg", ".wma"}
+    try:
+        for p in music_dir.rglob("*"):
+            if p.is_file() and p.suffix.lower() in audio_exts:
+                if q in p.stem.lower():
+                    return p
+    except Exception:
+        pass
+    return None
+
+
+def play_music_action(query: str, source: str = "youtube", starter=None, intelligence_mode: str = "hybrid",
+                      html_fetcher=None, music_dir: Path | None = None) -> dict:
     from urllib.parse import quote_plus
     starter = starter or getattr(os, "startfile", None)
     if not starter:
         raise RuntimeError("Opening items is only supported on Windows.")
     q = (query or "").strip()
-    if source == "youtube" or not source:
-        url = f"https://www.youtube.com/results?search_query={quote_plus(q)}" if q else "https://www.youtube.com"
-        starter(url)
-        return {"ok": True, "message": f"Playing {q} on YouTube." if q else "Opening YouTube."}
-    return {"ok": True, "message": f"Playing {q}."}
+
+    # 1. Check local music first if requested or if offline
+    if source == "local" or intelligence_mode == "offline":
+        local_track = find_local_music(q, music_dir=music_dir)
+        if local_track:
+            starter(str(local_track))
+            return {"ok": True, "message": f"Playing local track: {local_track.name}", "url": str(local_track), "video_id": None}
+        if intelligence_mode == "offline":
+            search_url = f"https://www.youtube.com/results?search_query={quote_plus(q)}" if q else "https://www.youtube.com"
+            starter(search_url)
+            return {"ok": True, "message": f"Offline mode active; opened YouTube search for '{q}' in browser.", "url": search_url, "video_id": None}
+
+    # 2. Online YouTube resolution (intelligence_mode != 'offline')
+    if not q:
+        starter("https://www.youtube.com")
+        return {"ok": True, "message": "Opening YouTube.", "url": "https://www.youtube.com", "video_id": None}
+
+    vid = resolve_youtube_video(q, timeout=3.0, html_fetcher=html_fetcher)
+    if vid:
+        direct_url = f"https://www.youtube.com/watch?v={vid}"
+        starter(direct_url)
+        return {"ok": True, "message": f"Playing '{q}' on YouTube.", "url": direct_url, "video_id": vid}
+    else:
+        search_url = f"https://www.youtube.com/results?search_query={quote_plus(q)}"
+        starter(search_url)
+        return {"ok": True, "message": f"Opened YouTube search for '{q}' (could not resolve direct video).", "url": search_url, "video_id": None}
+
 
