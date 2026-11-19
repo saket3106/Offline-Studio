@@ -37,4 +37,45 @@ describe('assistant workspace',()=>{
   expect(merged.map(r=>r.id)).toEqual(['b','a']);
   expect(mergeRun(merged,{id:'a',status:'error'})[1].status).toBe('error');
  });
+ it('conversation layout displays oldest at top and newest at bottom with details disclosure',()=>{
+  const run1={id:'1',request:'first command',status:'done',reply:'First reply',startedAt:100,steps:[{tool:'media',status:'done',message:'Done'}]};
+  const run2={id:'2',request:'second command',status:'done',reply:'Second reply',startedAt:200,steps:[{tool:'volume',status:'done',message:'Volume set'}]};
+  const p=props({runs:[run2, run1]}); // runs has newest first as produced by mergeRun
+  render(<AssistantWorkspace {...p}/>);
+
+  // Bubbles: first command should appear before second command in chronological DOM
+  const bubbles = screen.getAllByText(/(?:First|Second) command/);
+  expect(bubbles[0].textContent).toBe('First command');
+  expect(bubbles[1].textContent).toBe('Second command');
+
+  // Details disclosure
+  const summaries = screen.getAllByText(/Steps \(1\/1\)/);
+  expect(summaries.length).toBe(2);
+ });
+ it('live state orb, speak replies switch, clear conversation and circular mic button',()=>{
+  const onClearHistory = vi.fn();
+  const run={id:'1',request:'test',status:'done',reply:'Done.',choices:['Option A', 'Option B']};
+  const p=props({runs:[run], onClearHistory, settings:{speakReplies:true}});
+  render(<AssistantWorkspace {...p}/>);
+
+  // Speak replies switch
+  const speakToggle = screen.getByRole('button', {name:'Speak replies'});
+  expect(speakToggle).toBeTruthy();
+  fireEvent.click(speakToggle);
+  expect(p.onSettings).toHaveBeenCalledWith({speakReplies:false});
+
+  // Clarify choices
+  const choiceA = screen.getByRole('button', {name:'Option A'});
+  fireEvent.click(choiceA);
+  expect(p.onCommand).toHaveBeenCalledWith('Option A');
+
+  // Clear conversation button
+  const clearBtn = screen.getByRole('button', {name:'Clear conversation'});
+  fireEvent.click(clearBtn);
+  expect(onClearHistory).toHaveBeenCalled();
+
+  // Circular mic button
+  const micBtn = screen.getByTitle('Talk to the assistant (live voice)');
+  expect(micBtn.className).toContain('circular');
+ });
 });
