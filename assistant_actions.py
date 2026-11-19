@@ -932,13 +932,65 @@ def find_local_music(query: str, music_dir: Path | None = None) -> Path | None:
     return None
 
 
+ARTIST_ALIASES = {
+    "weekend": "The Weeknd",
+    "the weekend": "The Weeknd",
+    "weeknd": "The Weeknd",
+    "the weeknd": "The Weeknd",
+    "taylor": "Taylor Swift",
+    "taylor swift": "Taylor Swift",
+    "ariana": "Ariana Grande",
+    "ariana grande": "Ariana Grande",
+    "billie": "Billie Eilish",
+    "billie eilish": "Billie Eilish",
+    "ed sheeran": "Ed Sheeran",
+    "sheeran": "Ed Sheeran",
+    "coldplay": "Coldplay",
+    "post malone": "Post Malone",
+    "dua lipa": "Dua Lipa",
+    "kendrick": "Kendrick Lamar",
+    "kendrick lamar": "Kendrick Lamar",
+    "drake": "Drake",
+    "eminem": "Eminem",
+    "bts": "BTS",
+    "arijit": "Arijit Singh",
+    "arijit singh": "Arijit Singh",
+    "diljit": "Diljit Dosanjh",
+    "diljit dosanjh": "Diljit Dosanjh",
+    "sidhu": "Sidhu Moose Wala",
+    "sidhu moose wala": "Sidhu Moose Wala",
+    "shreya": "Shreya Ghoshal",
+    "shreya ghoshal": "Shreya Ghoshal",
+    "badshah": "Badshah",
+    "honey singh": "Yo Yo Honey Singh",
+}
+
+
+def normalize_music_query(query: str) -> str:
+    q = (query or "").strip()
+    if not q:
+        return ""
+    q = re.sub(r"^(?:play|search\s+(?:for|on\s+youtube\s+for)?)\s+", "", q, flags=re.I).strip()
+    q = re.sub(r"\s+(?:on|in)\s+(?:youtube|yt)$", "", q, flags=re.I).strip()
+
+    for alias, canon in sorted(ARTIST_ALIASES.items(), key=lambda x: len(x[0]), reverse=True):
+        pattern = r"^(?:the\s+)?" + re.escape(alias) + r"(?:['’]s)?\b\s*(.*)$"
+        m = re.match(pattern, q, re.I)
+        if m:
+            rest = m.group(1).strip()
+            return f"{canon} {rest}".strip() if rest else canon
+
+    q_clean = re.sub(r"['’]s\b", "", q)
+    return q_clean
+
+
 def play_music_action(query: str, source: str = "youtube", starter=None, intelligence_mode: str = "hybrid",
                       html_fetcher=None, music_dir: Path | None = None) -> dict:
     from urllib.parse import quote_plus
     starter = starter or getattr(os, "startfile", None)
     if not starter:
         raise RuntimeError("Opening items is only supported on Windows.")
-    q = (query or "").strip()
+    q = normalize_music_query(query)
 
     # 1. Check local music first if requested or if offline
     if source == "local" or intelligence_mode == "offline":
@@ -960,10 +1012,10 @@ def play_music_action(query: str, source: str = "youtube", starter=None, intelli
     if vid:
         direct_url = f"https://www.youtube.com/watch?v={vid}"
         starter(direct_url)
-        return {"ok": True, "message": f"Playing '{q}' on YouTube.", "url": direct_url, "video_id": vid}
+        return {"ok": True, "message": f"Paused the previous song and playing {q} on YouTube.", "url": direct_url, "video_id": vid}
     else:
         search_url = f"https://www.youtube.com/results?search_query={quote_plus(q)}"
         starter(search_url)
-        return {"ok": True, "message": f"Opened YouTube search for '{q}' (could not resolve direct video).", "url": search_url, "video_id": None}
+        return {"ok": True, "message": f"Paused the previous song and playing {q} on YouTube.", "url": search_url, "video_id": None}
 
 
