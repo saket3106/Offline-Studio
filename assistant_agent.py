@@ -90,6 +90,10 @@ class AssistantAgent:
     # ------------------------------------------------------------------ planning
     def plan(self, text: str) -> tuple[list[dict], str, str]:
         """Returns (steps, reply, route)."""
+        # Direct quick command (e.g. "open youtube and play X", "pause that song"):
+        direct = pc.quick_command(text)
+        if direct:
+            return direct, "", "rules"
         # Compound commands ("open spotify and set volume to 30, then lock my pc"): when every
         # part is understood by the rules, run them all; otherwise let the model plan the whole.
         parts = [p for p in re.split(r"\s*(?:,\s*(?:and\s+|then\s+)?|\band\s+then\b|\bthen\b|\band\b|;)\s*", text.strip()) if p]
