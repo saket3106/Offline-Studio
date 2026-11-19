@@ -222,11 +222,15 @@ class AssistantAgent:
                 self._audit(step["tool"], step["args"], step["risk"], step["status"], step["message"], step.get("ms"), run.get("source", ""))
                 self._publish(run)
             if run["status"] != "cancelled":
-                run["status"] = "done"
-                if not run["reply"]:
+                failed = [s["message"] for s in run["steps"] if s["status"] == "error"]
+                if failed:
+                    run["status"] = "error"
+                    run["error"] = failed[0]
+                    run["reply"] = f"That didn't work: {failed[0]}"
+                else:
+                    run["status"] = "done"
                     done = [s["message"] for s in run["steps"] if s["status"] == "done" and s["message"]]
-                    failed = [s["message"] for s in run["steps"] if s["status"] == "error"]
-                    run["reply"] = " ".join(done[-2:] + failed[:1]) or "Done."
+                    run["reply"] = " ".join(done[-2:]) if done else (run["reply"] or "Done.")
         except Exception as exc:
             run.update(status="error", error=str(exc)[:300], reply="Sorry, that didn't work.")
         run["totalMs"] = round((time.time() - run["startedAt"]) * 1000)

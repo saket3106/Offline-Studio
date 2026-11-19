@@ -214,15 +214,23 @@ class PCControl:
 
     # ------------------------------------------------------------------ tools
     def media(self, action: str):
-        if action not in {"play_pause", "next", "previous", "stop"}:
-            raise ValueError("Unknown media action.")
-        self.keypress(VK[action])
+        act = str(action or "").strip().lower()
+        synonyms = {
+            "pause": "play_pause", "resume": "play_pause", "play": "play_pause", "play_pause": "play_pause",
+            "stop": "stop",
+            "next": "next", "skip": "next",
+            "previous": "previous", "back": "previous", "replay": "previous", "prev": "previous",
+        }
+        mapped = synonyms.get(act)
+        if not mapped:
+            raise ValueError(f"Unknown media action: {action}.")
+        self.keypress(VK[mapped])
         last = getattr(self, "last_played", "").strip()
-        if action == "play_pause":
+        if mapped == "play_pause":
             msg = f"Sent play/pause signal ({last})." if last else "Play/pause sent."
-        elif action == "next":
+        elif mapped == "next":
             msg = "Next track."
-        elif action == "previous":
+        elif mapped == "previous":
             msg = "Previous track."
         else:
             msg = f"Stopped playback ({last})." if last else "Stopped playback."
@@ -562,7 +570,7 @@ _WORD_NUM = {
 }
 
 _PREFIX = re.compile(
-    r"^(?:(?:hey|ok|okay)\s+(?:offline|studio|jarvis|assistant|computer)[,!]?\s*|"
+    r"^(?:(?:hey|okay|ok)\b\s*(?:offline|studio|jarvis|assistant|computer)?[,!]?\s*|"
     r"(?:please|can you please|could you please|would you please|can you|could you|would you|will you|"
     r"i want you to|i need you to|help me|let'?s|go ahead and|bhai|yaar|zara|kripya)\s*)+",
     re.I
@@ -588,6 +596,18 @@ def action_candidate(text: str) -> bool:
 
 def clean_utterance(text: str) -> str:
     t = (text or "").strip()
+    # Handle repeated sentences/phrases (e.g. "Pause that song. Okay. Pause that playing song.")
+    parts = [re.sub(r"[.!?]+$", "", p).strip() for p in re.split(r"[.!?]+", t) if p.strip()]
+    parts = [p for p in parts if not re.fullmatch(r"^(?:ok|okay|please|thanks|thank you|alright|right|sure|hey|hello|hi)[,.]*$", p, re.I)]
+    if len(parts) > 1:
+        # Check if segments share common commands/verbs; take the last non-empty actionable one
+        actionable = [p for p in parts if action_candidate(p)]
+        if actionable:
+            t = actionable[-1]
+        else:
+            t = parts[-1]
+    elif parts:
+        t = parts[0]
     t = re.sub(r"[.!?]+$", "", t).strip()
     prev = None
     while prev != t:
@@ -670,13 +690,13 @@ def quick_command(text: str) -> list[dict] | None:
         return [{"tool": "volume", "args": {"change": "mute"}}]
 
     # 5. Media Control
-    if re.fullmatch(r"(?:pause|resume|play)(?:\s+(?:the\s+)?(?:music|song|video|media|playback))?|rok\s+do|pause(?:\s+karo)?|gaana\s+roko|chalao|resume(?:\s+karo)?|gaana\s+chalao", t):
+    if re.fullmatch(r"(?:pause|resume|play)(?:\s+(?:that|the|this)?\s*(?:playing\s+)?(?:music|song|video|media|playback|track|audio))?|rok\s+do|pause(?:\s+karo)?|gaana\s+roko|chalao|resume(?:\s+karo)?|gaana\s+chalao|pause\s+it|resume\s+it|play\s+it", t):
         return [{"tool": "media", "args": {"action": "play_pause"}}]
-    if re.fullmatch(r"(?:next|skip)(?:\s+(?:the\s+)?(?:song|track|one|video))?|agla\s+gaana(?:\s+chalao)?|next\s+gaana|skip(?:\s+karo)?", t):
+    if re.fullmatch(r"(?:next|skip)(?:\s+(?:that|the|this)?\s*(?:song|track|one|video))?|agla\s+gaana(?:\s+chalao)?|next\s+gaana|skip(?:\s+karo)?|next\s+one|skip\s+it", t):
         return [{"tool": "media", "args": {"action": "next"}}]
-    if re.fullmatch(r"(?:previous|go back|last)(?:\s+(?:song|track|one|video))?|pichhla\s+gaana(?:\s+lagao)?|previous\s+gaana", t):
+    if re.fullmatch(r"(?:previous|go back|back|last|replay)(?:\s+(?:that|the|this)?\s*(?:song|track|one|video))?|pichhla\s+gaana(?:\s+lagao)?|previous\s+gaana|previous\s+one|last\s+one|replay\s+it", t):
         return [{"tool": "media", "args": {"action": "previous"}}]
-    if re.fullmatch(r"stop\s+(?:the\s+)?(?:music|song|video|media|playback)|gaana\s+band(?:\s+karo)?|playback\s+stop", t):
+    if re.fullmatch(r"stop(?:\s+(?:that|the|this)?\s*(?:playing\s+)?(?:music|song|video|media|playback|track|audio))?|gaana\s+band(?:\s+karo)?|playback\s+stop|stop\s+it", t):
         return [{"tool": "media", "args": {"action": "stop"}}]
 
     # 6. Brightness Control
