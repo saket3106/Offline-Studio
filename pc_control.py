@@ -180,7 +180,7 @@ class PCControl:
 
     def __init__(self, keypress=None, starter=None, runner=None, screenshot=None, notify=None, app_index=None,
                  windows=None, focus=None, clipboard_get=None, clipboard_set=None, intelligence_mode="hybrid",
-                 known_folders=None):
+                 known_folders=None, now_fn=None, power_status_fn=None):
         self.windows_fn, self.focus_fn = windows or win_list_windows, focus or win_focus_window
         self.clipboard_get, self.clipboard_set = clipboard_get or win_clipboard_get, clipboard_set or win_clipboard_set
         self.keypress = keypress or self._send_key
@@ -191,6 +191,8 @@ class PCControl:
         self.app_index = app_index
         self.intelligence_mode = intelligence_mode or "hybrid"
         self.known_folders_fn = known_folders or _known_folders
+        self.now_fn = now_fn or _dt.datetime.now
+        self.power_status_fn = power_status_fn
         self.last_played = ""
         self.timers: dict[str, threading.Timer] = {}
         self.tools = {t.name: t for t in self._catalog()}
@@ -326,14 +328,22 @@ class PCControl:
                             ("pt", ctypes.c_ulonglong), ("pa", ctypes.c_ulonglong), ("vt", ctypes.c_ulonglong), ("va", ctypes.c_ulonglong), ("ve", ctypes.c_ulonglong)]
             m = MEM(); m.len = ctypes.sizeof(MEM); ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(m))
             info["memory"] = f"{m.load}% RAM used ({m.avail / 2**30:.1f} GB free of {m.total / 2**30:.0f} GB)"
-            class PWR(ctypes.Structure):
-                _fields_ = [("ac", ctypes.c_byte), ("flag", ctypes.c_byte), ("pct", ctypes.c_byte), ("saver", ctypes.c_byte), ("life", ctypes.c_ulong), ("full", ctypes.c_ulong)]
-            p = PWR(); ctypes.windll.kernel32.GetSystemPowerStatus(ctypes.byref(p))
-            if 0 <= p.pct <= 100:
-                info["battery"] = f"{p.pct}% battery" + (", charging" if p.ac == 1 else ", on battery")
         except Exception:
             pass
-        info["time"] = _dt.datetime.now().strftime("%A %d %B, %I:%M %p")
+        try:
+            if self.power_status_fn:
+                p_ac, p_pct = self.power_status_fn()
+            else:
+                class PWR(ctypes.Structure):
+                    _fields_ = [("ac", ctypes.c_byte), ("flag", ctypes.c_byte), ("pct", ctypes.c_byte), ("saver", ctypes.c_byte), ("life", ctypes.c_ulong), ("full", ctypes.c_ulong)]
+                p = PWR(); ctypes.windll.kernel32.GetSystemPowerStatus(ctypes.byref(p))
+                p_ac, p_pct = p.ac, p.pct
+            if 0 <= p_pct <= 100:
+                info["battery"] = f"{p_pct}% battery" + (", charging" if p_ac == 1 else ", on battery")
+        except Exception:
+            pass
+        now = self.now_fn()
+        info["time"] = now.strftime("%A %d %B, %I:%M %p")
         return {"ok": True, "message": "; ".join(info.values()), "status": info}
 
     def find_files(self, query: str, limit: int = 8):
@@ -445,14 +455,14 @@ class PCControl:
         return {"ok": True, "message": "Shutdown cancelled."}
 
     def get_time(self):
-        now = _dt.datetime.now()
+        now = self.now_fn()
         time_str = now.strftime("%I:%M %p").lstrip("0")
-        return {"ok": True, "message": f"It is {time_str}."}
+        return {"ok": True, "message": f"It is {time_str}.", "time": time_str}
 
     def get_date(self):
-        now = _dt.datetime.now()
+        now = self.now_fn()
         date_str = now.strftime("%A, %B %d, %Y")
-        return {"ok": True, "message": f"Today is {date_str}."}
+        return {"ok": True, "message": f"Today is {date_str}.", "date": date_str}
 
     def open_recent_downloads(self):
         dl = self.known_folders_fn().get("downloads")
