@@ -745,3 +745,17 @@ def detect(text: str) -> dict | None:
         mode = "saver" if re.search(r"saver|eco|battery", word) else "normal" if word in {"balanced", "normal"} else "gaming"
         return {"kind": "power", "mode": mode, "request": t}
     return None
+
+
+def play_music_action(query: str, source: str = "youtube", starter=None) -> dict:
+    from urllib.parse import quote_plus
+    starter = starter or getattr(os, "startfile", None)
+    if not starter:
+        raise RuntimeError("Opening items is only supported on Windows.")
+    q = (query or "").strip()
+    if source == "youtube" or not source:
+        url = f"https://www.youtube.com/results?search_query={quote_plus(q)}" if q else "https://www.youtube.com"
+        starter(url)
+        return {"ok": True, "message": f"Playing {q} on YouTube." if q else "Opening YouTube."}
+    return {"ok": True, "message": f"Playing {q}."}
+

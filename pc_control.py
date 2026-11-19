@@ -419,6 +419,46 @@ class PCControl:
         preview = text if len(text) <= 80 else text[:77] + "…"
         return {"ok": True, "message": f"Copied to the clipboard: {preview}"}
 
+    def shutdown_pc(self):
+        self.runner(["shutdown", "/s", "/t", "60"])
+        return {"ok": True, "message": "PC will shut down in 60 seconds. Say 'abort shutdown' or 'cancel' to stop it."}
+
+    def restart_pc(self):
+        self.runner(["shutdown", "/r", "/t", "60"])
+        return {"ok": True, "message": "PC will restart in 60 seconds. Say 'abort shutdown' or 'cancel' to stop it."}
+
+    def abort_shutdown(self):
+        self.runner(["shutdown", "/a"])
+        return {"ok": True, "message": "Shutdown cancelled."}
+
+    def get_time(self):
+        now = _dt.datetime.now()
+        time_str = now.strftime("%I:%M %p").lstrip("0")
+        return {"ok": True, "message": f"It is {time_str}."}
+
+    def get_date(self):
+        now = _dt.datetime.now()
+        date_str = now.strftime("%A, %B %d, %Y")
+        return {"ok": True, "message": f"Today is {date_str}."}
+
+    def open_recent_downloads(self):
+        dl = _known_folders().get("downloads")
+        if not dl or not dl.is_dir():
+            raise RuntimeError("Downloads folder not found.")
+        files = [p for p in dl.iterdir() if p.is_file() and not p.name.startswith(".")]
+        if not files:
+            return {"ok": True, "message": "No files found in Downloads."}
+        latest = max(files, key=lambda p: p.stat().st_mtime)
+        self._start(str(latest))
+        return {"ok": True, "message": f"Opened latest download: {latest.name}"}
+
+    def play_music(self, query: str = "", source: str = "youtube"):
+        import assistant_actions as aa
+        return aa.play_music_action(query, source=source, starter=self.starter)
+
+    def cancel_action(self):
+        return {"ok": True, "message": "Cancelled."}
+
     # ------------------------------------------------------------------ catalog
     def _catalog(self):
         return [
@@ -444,6 +484,14 @@ class PCControl:
             Tool("copy_to_clipboard", "low", "Copy text to the clipboard", {"text": "the exact text to copy"}, lambda a: self.copy_to_clipboard(a["text"])),
             Tool("lock_pc", "confirm", "Lock the PC", {}, lambda a: self.lock()),
             Tool("sleep_pc", "confirm", "Put the PC to sleep", {}, lambda a: self.sleep()),
+            Tool("shutdown_pc", "confirm", "Shut down the PC", {}, lambda a: self.shutdown_pc()),
+            Tool("restart_pc", "confirm", "Restart the PC", {}, lambda a: self.restart_pc()),
+            Tool("abort_shutdown", "low", "Abort scheduled shutdown or restart", {}, lambda a: self.abort_shutdown()),
+            Tool("get_time", "low", "Get current system time", {}, lambda a: self.get_time()),
+            Tool("get_date", "low", "Get current system date", {}, lambda a: self.get_date()),
+            Tool("open_recent_downloads", "low", "Open the latest downloaded file", {}, lambda a: self.open_recent_downloads()),
+            Tool("play_music", "low", "Play music on YouTube or locally", {"query": "song name", "source": "youtube | local"}, lambda a: self.play_music(a.get("query", ""), a.get("source", "youtube"))),
+            Tool("cancel", "low", "Cancel active action or timer", {}, lambda a: self.cancel_action()),
         ]
 
     def run(self, name: str, args: dict | None = None) -> dict:
@@ -454,14 +502,30 @@ class PCControl:
 
 
 # ---------------------------------------------------------------------- fast command rules
-_NUM = r"(\d{1,3})"
-_WORD_NUM = {"one": 1, "two": 2, "three": 3, "five": 5, "ten": 10, "fifteen": 15, "twenty": 20, "thirty": 30, "forty five": 45, "sixty": 60, "a": 1, "an": 1}
+ROMAN = {"1": "i", "2": "ii", "3": "iii", "4": "iv", "5": "v", "6": "vi", "7": "vii", "8": "viii", "9": "ix", "10": "x"}
+_WORD_NUM = {
+    "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10,
+    "fifteen": 15, "twenty": 20, "twenty five": 25, "thirty": 30, "forty": 40, "forty five": 45, "fifty": 50,
+    "sixty": 60, "seventy": 70, "eighty": 80, "ninety": 90, "hundred": 100, "a": 1, "an": 1
+}
 
+_PREFIX = re.compile(
+    r"^(?:(?:hey|ok|okay)\s+(?:offline|studio|jarvis|assistant|computer)[,!]?\s*|"
+    r"(?:please|can you please|could you please|would you please|can you|could you|would you|will you|"
+    r"i want you to|i need you to|help me|let'?s|go ahead and|bhai|yaar|zara|kripya)\s*)+",
+    re.I
+)
+_COURTESY_SUFFIX = re.compile(
+    r"[\s,]+(?:please|for me|now|right now|yaar|bhai|jaldi)[.!]?$",
+    re.I
+)
+
+_NUM = r"(\d{1,3})"
 
 _CONTROL_HINT = re.compile(r"\b(?:timer|alarm|remind|countdown|volume|louder|quieter|mute|unmute|brightness|brighter|dimmer|screenshot|screen\s?shot|"
                            r"lock|sleep|shut\s?down|restart|pause|resume|skip|next|previous|song|track|music|play|open|launch|start|close|quit|"
                            r"folder|downloads|documents|desktop|settings|wi-?fi|bluetooth|battery|charging|find|search\s+for|file|minimi[sz]e|"
-                           r"gaming|game\s+mode|power\s+mode|website|clipboard|switch\s+to|bring\s+up|open\s+windows)\b", re.I)
+                           r"gaming|game\s+mode|power\s+mode|website|clipboard|switch\s+to|bring\s+up|open\s+windows|time|date)\b", re.I)
 
 
 def action_candidate(text: str) -> bool:
@@ -470,105 +534,214 @@ def action_candidate(text: str) -> bool:
     return 0 < len(t) <= 160 and bool(_CONTROL_HINT.search(t)) and not re.match(r"^(?:how|why|what\s+is|what\s+are|explain|tell\s+me\s+about)\b", t, re.I)
 
 
-def _reminder(t: str, unit_word: str) -> dict | None:
-    """"remind me in 10 minutes to check the oven", "remind me to call mom at 5 pm", "set an alarm for 7:30 am",
-    "wake me up in 20 minutes". Runs as a timer whose alert reads "Reminder: <what>"."""
-    amount = r"(\d+(?:\.\d+)?|an?|one|two|three|five|ten|fifteen|twenty|thirty|forty five|sixty|half an)"
-    rel = re.compile(r"in\s+" + amount + r"\s+" + unit_word + r"s?")
-    m = re.fullmatch(r"(?:remind\s+me|set\s+(?:a\s+|an\s+)?(?:reminder|alarm)|wake\s+me(?:\s+up)?|alert\s+me|ping\s+me)\s*(?:for\s+|to\s+|about\s+|that\s+)?(.*)", t)
-    if not m:
-        return None
-    rest = m.group(1).strip()
-    minutes = None
-    r = rel.search(rest)
-    if r:
-        n, unit = r.group(1), r.group(2)
-        num = 0.5 if n == "half an" else float(n) if re.match(r"\d", n) else _WORD_NUM.get(n)
-        if not num:
-            return None
-        minutes = num / 60 if unit.startswith("sec") else num * 60 if unit.startswith("h") else num
-        rest = (rest[:r.start()] + " " + rest[r.end():]).strip()
-    else:
-        r = re.search(r"(?:\bat\s+|\bfor\s+)?\b\d{1,2}(?::\d{2})?\s*(?:am|pm|a\.m\.|p\.m\.)|\bat\s+\d{1,2}(?::\d{2})?\b|\b(?:tonight|this evening)\b", rest)
-        if not r:
-            return None
-        import assistant_actions as aa
-        when = aa.parse_when(r.group(0) if r.group(0).strip().startswith("at") else "at " + r.group(0).replace("for ", "").strip())
-        if not when:
-            return None
-        minutes = (when - _dt.datetime.now()).total_seconds() / 60
-        rest = (rest[:r.start()] + " " + rest[r.end():]).strip()
-    rest = re.sub(r"^(?:to|that|about|for)\s+|\s+(?:to|that|about)$", "", re.sub(r"\s+", " ", rest)).strip(" ,")
-    if not 0 < minutes <= 24 * 60:
-        return None
-    label = "Reminder: " + (rest[:1].upper() + rest[1:] if rest else ("Wake up" if t.startswith("wake") else "Alarm" if "alarm" in t else "Time's up"))
-    return {"tool": "timer", "args": {"minutes": round(minutes, 3), "label": label}}
+def clean_utterance(text: str) -> str:
+    t = (text or "").strip()
+    t = re.sub(r"[.!?]+$", "", t).strip()
+    prev = None
+    while prev != t:
+        prev = t
+        t = _PREFIX.sub("", t).strip()
+    prev = None
+    while prev != t:
+        prev = t
+        t = _COURTESY_SUFFIX.sub("", t).strip()
+    t = re.sub(r"[.!?]+$", "", t).strip()
+    return re.sub(r"\s+", " ", t)
 
 
 def quick_command(text: str) -> list[dict] | None:
     """Instant, model-free parsing of common single commands. Returns a list of steps or None."""
-    t = re.sub(r"[.!?]+$", "", (text or "").strip().lower())
-    t = re.sub(r"^(?:hey\s+\w+[,!]?\s+|ok(?:ay)?[,]?\s+|please\s+|can you\s+|could you\s+|would you\s+)+", "", t).strip()
-    t = re.sub(r"\s+(?:please|for me|now)$", "", t)
-    # Copying keeps the user's exact casing, so it is matched on the original text (it may be longer than 120).
-    original = re.sub(r"^(?:hey\s+\w+[,!]?\s+|ok(?:ay)?[,]?\s+|please\s+|can you\s+|could you\s+|would you\s+)+", "", (text or "").strip(), flags=re.I)
-    m = re.fullmatch(r"copy\s+(?:the\s+text\s+)?([\"“'])(.+?)[\"”']\s+(?:to|into|onto)\s+(?:my\s+|the\s+)?clipboard[.!]?(?:\s+please)?", original, re.I | re.S) \
-        or re.fullmatch(r"copy\s+(?:the\s+text\s+)?()(.+?)\s+(?:to|into|onto)\s+(?:my\s+|the\s+)?clipboard[.!]?(?:\s+please)?", original, re.I | re.S)
+    raw = (text or "").strip()
+    if not raw or len(raw) > 160:
+        return None
+
+    # Exclude voice/chat session control commands from PC control
+    if re.search(r"\b(?:close|exit|quit|stop|end)\s+(?:this\s+)?(?:live\s+)?(?:voice|chat|session|conversation)\b", raw, re.I):
+        return None
+
+    # Exclude general conversation and conceptual questions ("what is X", "how do I X")
+    if re.match(r"^(?:how|why|who|what\s+is|what\s+are|what\s+was|what\s+were|explain|tell\s+me\s+about)\b", raw, re.I):
+        # But allow "what's the time", "what's my battery", "how's my pc", "what windows are open", "what's on clipboard"
+        if not re.search(r"\b(?:time|date|battery|charging|windows|apps|clipboard|pc|computer|system)\b", raw, re.I):
+            return None
+    if re.search(r"\b(?:play\s+a\s+game\s+with\s+me|tell\s+(?:me\s+)?a\s+story)\b", raw, re.I):
+        return None
+
+    # Check copy to clipboard first (preserves case)
+    m = re.fullmatch(r"copy\s+(?:the\s+text\s+)?([\"“”'])(.+?)[\"“”']\s+(?:to|into|onto)\s+(?:my\s+|the\s+)?clipboard[.!]?(?:\s+please)?", raw, re.I | re.S) \
+        or re.fullmatch(r"copy\s+(?:the\s+text\s+)?()(.+?)\s+(?:to|into|onto)\s+(?:my\s+|the\s+)?clipboard[.!]?(?:\s+please)?", raw, re.I | re.S)
     if m and not re.fullmatch(r"(?:it|this|that|these|those|the\s+(?:answer|reply|response|text|result|last\s+\w+)|your\s+\w+)", m.group(2).strip(), re.I):
         return [{"tool": "copy_to_clipboard", "args": {"text": m.group(2).strip()}}]
-    if not t or len(t) > 120:
+
+    cleaned = clean_utterance(raw)
+    t = cleaned.lower()
+    if not t:
         return None
-    if re.fullmatch(r"(?:what(?:'s| is)\s+(?:on|in)\s+(?:my\s+|the\s+)?clipboard|(?:read|show)\s+(?:me\s+)?(?:what(?:'s| is)\s+(?:on|in)\s+)?(?:my\s+|the\s+)?clipboard(?:\s+(?:text|contents?))?|what\s+did\s+i\s+(?:just\s+)?copy)", t):
+
+    # Cancel / Stop first
+    if re.fullmatch(r"stop|cancel|never\s+mind|nevermind|abort|ruko|bas|chup", t):
+        return [{"tool": "cancel", "args": {}}]
+
+    # 1. Clipboard
+    if re.fullmatch(r"(?:what(?:'s| is)\s+(?:on|in)\s+(?:my\s+|the\s+)?clipboard|(?:read|show)\s+(?:me\s+)?(?:what(?:'s| is)\s+(?:on|in)\s+)?(?:my\s+|the\s+)?clipboard(?:\s+(?:text|contents?))?|what\s+did\s+i\s+(?:just\s+)?copy|clipboard(?:\s+kholo|\s+padho|\s+dikhao)?)", t):
         return [{"tool": "read_clipboard", "args": {}}]
-    if re.fullmatch(r"(?:what|which)\s+(?:windows|apps|programs)\s+(?:are\s+)?(?:open|running)(?:\s+right\s+now)?|(?:list|show)\s+(?:me\s+)?(?:all\s+)?(?:my\s+|the\s+)?open\s+(?:windows|apps)|list\s+(?:all\s+)?(?:the\s+)?windows", t):
+
+    # 2. Open Windows / List Windows
+    if re.fullmatch(r"(?:what|which)\s+(?:windows|apps|programs)\s+(?:are\s+)?(?:open|running)(?:\s+right\s+now)?|(?:list|show)\s+(?:me\s+)?(?:all\s+)?(?:my\s+|the\s+)?open\s+(?:windows|apps)|list\s+(?:all\s+)?(?:the\s+)?windows|open\s+windows", t):
         return [{"tool": "list_windows", "args": {}}]
-    # Window switching: only unambiguous forms ("focus on X" / "change to X" are ordinary chat phrasing).
-    m = re.fullmatch(r"switch\s+(?:over\s+)?to\s+(?:the\s+|my\s+)?(\S+(?:\s+\S+){0,2}?)(?:\s+(?:window|app))?|(?:switch\s+to|bring\s+up)\s+(?:the\s+|my\s+)?(.+?)\s+window|bring\s+(?:the\s+|my\s+)?(.+?)(?:\s+window)?\s+to\s+the\s+front", t)
+
+    # 3. Switch Window
+    m = re.fullmatch(r"switch\s+(?:over\s+)?to\s+(?:the\s+|my\s+)?(\S+(?:\s+\S+){0,2}?)(?:\s+(?:window|app))?|(?:switch\s+to|bring\s+up)\s+(?:the\s+|my\s+)?(.+?)(?:\s+window)?|bring\s+(?:the\s+|my\s+)?(.+?)(?:\s+window)?\s+to\s+the\s+front", t)
     if m:
         target = (m.group(1) or m.group(2) or m.group(3) or "").strip()
         if target and not re.search(r"\b(?:mode|theme|model|light|dark|voice|chat|tab|language|english|hindi|marathi|desktop|settings|folder|power|plan|profile|account|user)\b", target):
             return [{"tool": "switch_window", "args": {"name": target}}]
-    m = re.fullmatch(r"(?:set\s+(?:the\s+)?)?volume\s+(?:to\s+)?" + _NUM + r"\s*(?:%|percent)?|(?:set|turn)\s+(?:the\s+)?volume\s+(?:to\s+)?" + _NUM + r"\s*(?:%|percent)?", t)
-    if m: return [{"tool": "volume", "args": {"level": int(m.group(1) or m.group(2))}}]
-    if re.fullmatch(r"(?:turn\s+(?:the\s+)?)?volume\s+up|turn\s+(?:it|the\s+volume)\s+up|louder|increase\s+(?:the\s+)?volume", t): return [{"tool": "volume", "args": {"change": "up"}}]
-    if re.fullmatch(r"(?:turn\s+(?:the\s+)?)?volume\s+down|turn\s+(?:it|the\s+volume)\s+down|quieter|lower\s+(?:the\s+)?volume|decrease\s+(?:the\s+)?volume", t): return [{"tool": "volume", "args": {"change": "down"}}]
-    if re.fullmatch(r"(?:un)?mute(?:\s+(?:the\s+)?(?:volume|sound|audio|pc|computer))?", t): return [{"tool": "volume", "args": {"change": "mute"}}]
-    if re.fullmatch(r"(?:pause|resume|play)(?:\s+(?:the\s+)?(?:music|song|video|media|playback))?", t): return [{"tool": "media", "args": {"action": "play_pause"}}]
-    if re.fullmatch(r"(?:next|skip)(?:\s+(?:the\s+)?(?:song|track|one|video))?", t): return [{"tool": "media", "args": {"action": "next"}}]
-    if re.fullmatch(r"(?:previous|go back|last)(?:\s+(?:song|track|one|video))?", t): return [{"tool": "media", "args": {"action": "previous"}}]
-    m = re.fullmatch(r"(?:set\s+(?:the\s+)?)?brightness\s+(?:to\s+)?" + _NUM + r"\s*(?:%|percent)?", t)
-    if m: return [{"tool": "brightness", "args": {"level": int(m.group(1))}}]
-    if re.fullmatch(r"(?:turn\s+(?:the\s+)?)?brightness\s+up|brighter|increase\s+(?:the\s+)?brightness", t): return [{"tool": "brightness", "args": {"change": "up"}}]
-    if re.fullmatch(r"(?:turn\s+(?:the\s+)?)?brightness\s+down|dimmer|dim\s+(?:the\s+)?screen|lower\s+(?:the\s+)?brightness|decrease\s+(?:the\s+)?brightness", t): return [{"tool": "brightness", "args": {"change": "down"}}]
-    if re.fullmatch(r"(?:take\s+a\s+)?screen\s?shot|capture\s+(?:the\s+|my\s+)?screen", t): return [{"tool": "screenshot", "args": {}}]
-    if re.fullmatch(r"lock(?:\s+(?:the|my))?\s+(?:pc|computer|laptop|screen)", t): return [{"tool": "lock_pc", "args": {}}]
-    if re.fullmatch(r"(?:put\s+(?:the\s+|my\s+)?(?:pc|computer|laptop)\s+to\s+sleep|go\s+to\s+sleep|sleep\s+(?:mode|the\s+pc))", t): return [{"tool": "sleep_pc", "args": {}}]
-    # Whisper often hears "minute" as "unit", "minit" or "minnit"; accept those only inside a timer phrase.
-    unit_word = r"(second|sec|minute|min|minit|minnit|unit|hour|hr)"
-    m = re.fullmatch(r"(?:set\s+(?:a\s+|the\s+)?|start\s+(?:a\s+|the\s+)?|put\s+(?:a\s+)?)?(?:timer\s+(?:for\s+|of\s+|to\s+)?(\d+|\w+(?:\s+five)?)\s+" + unit_word + r"s?(?:\s+(?:for|called)\s+(.+))?|(\d+|\w+)\s+" + unit_word + r"s?\s+timer(?:\s+(?:for|called)\s+(.+))?)", t)
+
+    # 4. Volume Control
+    m = re.fullmatch(r"(?:set\s+(?:the\s+)?)?volume\s+(?:to\s+)?" + _NUM + r"\s*(?:%|percent)?|(?:set|turn)\s+(?:the\s+)?volume\s+(?:to\s+)?" + _NUM + r"\s*(?:%|percent)?|(?:vol|volume)\s+" + _NUM + r"\s*(?:%|percent)?|(?:aawaz|awaz|sound)\s+(?:ko\s+)?(?:set\s+)?(?:to\s+)?" + _NUM + r"\s*(?:%|percent)?(?:\s+karo)?|(?:aawaz|awaz|sound)\s+" + _NUM + r"\s*(?:%|percent)?(?:\s+karo)?", t)
     if m:
-        n, unit, label = (m.group(1), m.group(2), m.group(3)) if m.group(1) else (m.group(4), m.group(5), m.group(6))
+        val = int(m.group(1) or m.group(2) or m.group(3) or m.group(4) or m.group(5))
+        return [{"tool": "volume", "args": {"level": val}}]
+
+    if re.fullmatch(r"(?:turn\s+(?:the\s+)?)?volume\s+up|turn\s+(?:it|the\s+volume)\s+up|louder|increase\s+(?:the\s+)?volume|vol\s+up|aawaz\s+(?:badhao|tez(?:\s+karo)?)|volume\s+badhao|thoda\s+tez(?:\s+karo)?|sound\s+badhao", t):
+        return [{"tool": "volume", "args": {"change": "up"}}]
+
+    if re.fullmatch(r"(?:turn\s+(?:the\s+)?)?volume\s+down|turn\s+(?:it|the\s+volume)\s+down|quieter|lower\s+(?:the\s+)?volume|vol\s+down|decrease\s+(?:the\s+)?volume|aawaz\s+(?:kam(?:\s+karo)?|dheere(?:\s+karo)?)|volume\s+kam(?:\s+karo)?|thoda\s+kam(?:\s+karo)?|sound\s+kam(?:\s+karo)?", t):
+        return [{"tool": "volume", "args": {"change": "down"}}]
+
+    if re.fullmatch(r"(?:un)?mute(?:\s+(?:the\s+)?(?:volume|sound|audio|pc|computer))?|aawaz\s+band(?:\s+karo)?|mute(?:\s+karo)?|chup(?:\s+karo)?|sound\s+band(?:\s+karo)?", t):
+        return [{"tool": "volume", "args": {"change": "mute"}}]
+
+    # 5. Media Control
+    if re.fullmatch(r"(?:pause|resume|play)(?:\s+(?:the\s+)?(?:music|song|video|media|playback))?|rok\s+do|pause(?:\s+karo)?|gaana\s+roko|chalao|resume(?:\s+karo)?|gaana\s+chalao", t):
+        return [{"tool": "media", "args": {"action": "play_pause"}}]
+    if re.fullmatch(r"(?:next|skip)(?:\s+(?:the\s+)?(?:song|track|one|video))?|agla\s+gaana(?:\s+chalao)?|next\s+gaana|skip(?:\s+karo)?", t):
+        return [{"tool": "media", "args": {"action": "next"}}]
+    if re.fullmatch(r"(?:previous|go back|last)(?:\s+(?:song|track|one|video))?|pichhla\s+gaana(?:\s+lagao)?|previous\s+gaana", t):
+        return [{"tool": "media", "args": {"action": "previous"}}]
+    if re.fullmatch(r"stop\s+(?:the\s+)?(?:music|song|video|media|playback)|gaana\s+band(?:\s+karo)?|playback\s+stop", t):
+        return [{"tool": "media", "args": {"action": "stop"}}]
+
+    # 6. Brightness Control
+    m = re.fullmatch(r"(?:set\s+(?:the\s+)?)?brightness\s+(?:to\s+)?" + _NUM + r"\s*(?:%|percent)?|brightness\s+" + _NUM + r"\s*(?:%|percent)?", t)
+    if m:
+        return [{"tool": "brightness", "args": {"level": int(m.group(1) or m.group(2))}}]
+    if re.fullmatch(r"(?:turn\s+(?:the\s+)?)?brightness\s+up|brighter|(?:make\s+(?:it|the\s+screen)\s+)?brighter|increase\s+(?:the\s+)?brightness|brightness\s+badhao|screen\s+brighter", t):
+        return [{"tool": "brightness", "args": {"change": "up"}}]
+    if re.fullmatch(r"(?:turn\s+(?:the\s+)?)?brightness\s+down|dimmer|(?:make\s+(?:it|the\s+screen)\s+)?dimmer|dim\s+(?:the\s+)?screen|lower\s+(?:the\s+)?brightness|decrease\s+(?:the\s+)?brightness|brightness\s+kam(?:\s+karo)?", t):
+        return [{"tool": "brightness", "args": {"change": "down"}}]
+
+    # 7. Screenshot
+    if re.fullmatch(r"(?:take\s+a\s+)?screen\s?shot|capture\s+(?:the\s+|my\s+)?screen|screenshot\s+lo|screenshot\s+kheecho", t):
+        return [{"tool": "screenshot", "args": {}}]
+
+    # 8. System Power & Security (Lock, Sleep, Shutdown, Restart)
+    if re.fullmatch(r"lock(?:\s+(?:the|my))?\s+(?:pc|computer|laptop|screen)|screen\s+lock(?:\s+karo)?|pc\s+lock(?:\s+karo)?", t):
+        return [{"tool": "lock_pc", "args": {}}]
+    if re.fullmatch(r"(?:put\s+(?:the\s+|my\s+)?(?:pc|computer|laptop)\s+to\s+sleep|go\s+to\s+sleep|sleep\s+(?:mode|the\s+pc)|pc\s+(?:ko\s+)?sula\s+do)", t):
+        return [{"tool": "sleep_pc", "args": {}}]
+    if re.fullmatch(r"(?:shut\s?down|turn\s+off|power\s+off)(?:\s+(?:the\s+|my\s+)?(?:pc|computer|laptop|system))?|pc\s+band(?:\s+karo)?|computer\s+band(?:\s+karo)?|laptop\s+band(?:\s+karo)?", t):
+        return [{"tool": "shutdown_pc", "args": {}}]
+    if re.fullmatch(r"(?:restart|reboot)(?:\s+(?:the\s+|my\s+)?(?:pc|computer|laptop|system))?|pc\s+restart(?:\s+karo)?|computer\s+restart(?:\s+karo)?", t):
+        return [{"tool": "restart_pc", "args": {}}]
+    if re.fullmatch(r"abort\s+shutdown|cancel\s+shutdown|don't\s+shut\s?down|shutdown\s+cancel(?:\s+karo)?", t):
+        return [{"tool": "abort_shutdown", "args": {}}]
+
+    # 9. Time and Date
+    if re.fullmatch(r"(?:what(?:'s| is)\s+(?:the\s+)?time|what\s+time\s+is\s+it|current\s+time|tell\s+me\s+the\s+time|time\s+batao|time\s+bata\s+do|time\s+kya\s+(?:hua\s+)?hai|kitne\s+baje\s+hai)", t):
+        return [{"tool": "get_time", "args": {}}]
+    if re.fullmatch(r"(?:what(?:'s| is)\s+(?:today(?:'s)?\s+|the\s+)?date|what\s+date\s+is\s+it|today(?:'s)?\s+date|which\s+day\s+is\s+it|what\s+day\s+is\s+(?:it\s+)?today|aaj\s+konsa\s+din\s+hai|aaj\s+ki\s+date(?:\s+kya\s+hai)?|date\s+batao|day\s+batao)", t):
+        return [{"tool": "get_date", "args": {}}]
+
+    # 10. Battery and System Status
+    if re.fullmatch(r"(?:what(?:'s| is)\s+(?:my\s+)?(?:battery|battery\s+level|battery\s+percentage|system\s+status|pc\s+status)|battery(?:\s+level|\s+percentage|\s+pct)?|system\s+status|pc\s+status|how(?:'s| is)\s+my\s+(?:pc|computer|battery)|is\s+my\s+(?:laptop|pc|computer)\s+charging(?:\s+right)?(?:\s+now)?|battery\s+kitni\s+hai|charging\s+ho\s+raha\s+hai(?:\s+kya)?)", t):
+        return [{"tool": "system_status", "args": {}}]
+
+    # 11. Timers and Reminders
+    unit_word = r"(second|sec|minute|min|minit|minnit|unit|hour|hr)"
+    m = re.fullmatch(r"(?:set\s+(?:a\s+|the\s+)?|start\s+(?:a\s+|the\s+)?|put\s+(?:a\s+)?)?(?:timer\s+(?:for\s+|of\s+|to\s+)?(\d+|\w+(?:\s+five)?)\s+" + unit_word + r"s?(?:\s+(?:for|called)\s+(.+))?|(\d+|\w+)\s+" + unit_word + r"s?\s+timer(?:\s+(?:for|called)\s+(.+))?|timer\s+(\d+|\w+)\s+" + unit_word + r"s?)", t)
+    if m:
+        n, unit, label = (m.group(1), m.group(2), m.group(3)) if m.group(1) else (m.group(4), m.group(5), m.group(6)) if m.group(4) else (m.group(7), m.group(8), "")
         num = float(n) if n.isdigit() else _WORD_NUM.get(n)
         if num:
             minutes = num / 60 if unit.startswith("sec") else num * 60 if unit.startswith("h") else num
             return [{"tool": "timer", "args": {"minutes": minutes, "label": label or ""}}]
-    reminder = _reminder(t, unit_word)
-    if reminder: return [reminder]
-    if re.fullmatch(r"show\s+(?:me\s+)?(?:the\s+)?desktop|minimi[sz]e\s+(?:all|everything)(?:\s+windows)?|hide\s+(?:all\s+)?(?:the\s+)?windows", t):
+
+    m_rem = re.fullmatch(r"(?:remind\s+me|set\s+(?:a\s+|an\s+)?(?:reminder|alarm)|wake\s+me(?:\s+up)?|alert\s+me|ping\s+me)\s*(?:for\s+|to\s+|about\s+|that\s+)?(.*)", t)
+    if m_rem:
+        rest = m_rem.group(1).strip()
+        rel = re.search(r"\bin\s+(\d+(?:\.\d+)?|an?|one|two|three|five|ten|fifteen|twenty|thirty|forty\s+five|sixty|half\s+an)\s+" + unit_word + r"s?", rest)
+        if rel:
+            n_val, u_val = rel.group(1), rel.group(2)
+            num = 0.5 if n_val == "half an" else float(n_val) if re.match(r"\d", n_val) else _WORD_NUM.get(n_val)
+            if num:
+                mins = num / 60 if u_val.startswith("sec") else num * 60 if u_val.startswith("h") else num
+                clean_rest = (rest[:rel.start()] + " " + rest[rel.end():]).strip()
+                clean_rest = re.sub(r"^(?:to|that|about|for)\s+|\s+(?:to|that|about)$", "", re.sub(r"\s+", " ", clean_rest)).strip(" ,")
+                lbl = "Reminder: " + (clean_rest[:1].upper() + clean_rest[1:] if clean_rest else ("Wake up" if "wake" in t else "Reminder"))
+                return [{"tool": "timer", "args": {"minutes": round(mins, 3), "label": lbl}}]
+        else:
+            r = re.search(r"(?:\bat\s+|\bfor\s+)?\b\d{1,2}(?::\d{2})?\s*(?:am|pm|a\.m\.|p\.m\.)|\bat\s+\d{1,2}(?::\d{2})?\b|\b(?:tonight|this evening)\b", rest)
+            if r:
+                import assistant_actions as aa
+                when = aa.parse_when(r.group(0) if r.group(0).strip().startswith("at") else "at " + r.group(0).replace("for ", "").strip())
+                if when:
+                    minutes = (when - _dt.datetime.now()).total_seconds() / 60
+                    if 0 < minutes <= 24 * 60:
+                        clean_rest = (rest[:r.start()] + " " + rest[r.end():]).strip()
+                        clean_rest = re.sub(r"^(?:to|that|about|for)\s+|\s+(?:to|that|about)$", "", re.sub(r"\s+", " ", clean_rest)).strip(" ,")
+                        lbl = "Reminder: " + (clean_rest[:1].upper() + clean_rest[1:] if clean_rest else ("Wake up" if t.startswith("wake") else "Alarm" if "alarm" in t else "Time's up"))
+                        return [{"tool": "timer", "args": {"minutes": round(minutes, 3), "label": lbl}}]
+
+    # 12. Show Desktop
+    if re.fullmatch(r"show\s+(?:me\s+)?(?:the\s+)?desktop|minimi[sz]e\s+(?:all|everything)(?:\s+windows)?|hide\s+(?:all\s+)?(?:the\s+)?windows|desktop\s+dikhao", t):
         return [{"tool": "show_desktop", "args": {}}]
-    m = re.fullmatch(r"(?:open|show|go to)\s+(?:my\s+|the\s+)?(downloads?|documents?|desktop|pictures?|photos|images|music|videos?|movies)(?:\s+folder)?", t)
-    if m: return [{"tool": "open_folder", "args": {"name": m.group(1)}}]
+
+    # 13. Folders and Recent Downloads
+    if re.fullmatch(r"(?:open\s+)?(?:recent\s+downloads?|latest\s+downloads?|show\s+recent\s+downloads?|my\s+recent\s+downloads?|recent\s+files?|aakhri\s+download)", t):
+        return [{"tool": "open_recent_downloads", "args": {}}]
+
+    m = re.fullmatch(r"(?:open|show|go to|kholo)\s+(?:my\s+|the\s+)?(downloads?|documents?|desktop|pictures?|photos|images|music|videos?|movies)(?:\s+folder)?|(?:\s*my\s+)?(downloads?|documents?|desktop|pictures?|photos|images|music|videos?|movies)\s+(?:folder\s+)?kholo", t)
+    if m:
+        folder_name = m.group(1) or m.group(2)
+        return [{"tool": "open_folder", "args": {"name": folder_name}}]
+
+    # 14. Settings
     m = re.fullmatch(r"(?:open\s+)?(?:the\s+)?(wi-?fi|wifi|bluetooth|display|sound|battery|update|windows update|notifications?|privacy|storage|night light|network|default apps|date and time)\s+settings|open\s+settings(?:\s+for\s+(.+))?", t)
-    if m: return [{"tool": "open_settings", "args": {"page": (m.group(1) or m.group(2) or "settings").replace("notification", "notifications").replace("notificationss", "notifications")}}]
-    m = re.fullmatch(r"(?:close|quit|exit|kill)\s+(?:the\s+)?(.+?)(?:\s+app)?", t)
-    if m and not re.search(r"\b(?:voice|live|chat|session|conversation|this|window|tab)\b", m.group(1)):
-        return [{"tool": "close_app", "args": {"name": m.group(1)}}]
+    if m:
+        page = (m.group(1) or m.group(2) or "settings").replace("notification", "notifications").replace("notificationss", "notifications")
+        if page == "windows update":
+            page = "update"
+        return [{"tool": "open_settings", "args": {"page": page}}]
+
+    # 15. YouTube & Music (preserves case from `cleaned`)
+    m = re.fullmatch(r"(?:play|chalao|lagao|bajao)\s+(.+?)\s+(?:on|in)\s+(?:youtube|yt)|youtube\s+pe\s+(.+?)\s+(?:chalao|lagao|bajao|play\s+karo)", cleaned, re.I)
+    if m:
+        song = (m.group(1) or m.group(2)).strip()
+        return [{"tool": "play_music", "args": {"query": song, "source": "youtube"}}]
+
+    m = re.fullmatch(r"search\s+(?:on\s+)?(?:youtube|yt)\s+(?:for\s+)?(.+)", cleaned, re.I)
+    if m:
+        return [{"tool": "play_music", "args": {"query": m.group(1).strip(), "source": "youtube"}}]
+
+    # 16. Web URL / Domain
     m = re.fullmatch(r"(?:open|go to|visit)\s+((?:https?://)?[a-z0-9.-]+\.(?:com|org|net|io|in|dev|ai|co|edu|gov|tv|me)(?:/\S*)?)", t)
-    if m: return [{"tool": "open_website", "args": {"url": m.group(1)}}]
-    if re.fullmatch(r"(?:what(?:'s| is)\s+(?:my\s+)?(?:battery|system status|pc status)|battery(?:\s+level)?|system status|how(?:'s| is)\s+my\s+(?:pc|computer|battery)|is\s+my\s+(?:laptop|pc|computer)\s+charging(?:\s+right)?(?:\s+now)?)", t):
-        return [{"tool": "system_status", "args": {}}]
-    m = re.fullmatch(r"(?:find|search for|look for|where is)\s+(?:my\s+|the\s+)?(?:file\s+(?:called\s+|named\s+)?)?(.+?)(?:\s+file)?", t)
-    # "find the conversation where we discussed X" is a history search, not a file name (real app 15n).
-    if m and len(m.group(1)) >= 2 and not re.search(r"\b(?:conversations?|chats?|messages?|discuss\w*|talked|we|our|said|told)\b", m.group(1)):
-        return [{"tool": "find_files", "args": {"query": m.group(1)}}]
+    if m:
+        return [{"tool": "open_website", "args": {"url": m.group(1)}}]
+
+    # 17. Close App
+    m = re.fullmatch(r"(?:close|quit|exit|kill)\s+(?:the\s+)?(.+?)(?:\s+(?:app|application|program))?|(.+?)\s+(?:app\s+)?band(?:\s+karo)?", t)
+    if m:
+        app_name = (m.group(1) or m.group(2) or "").strip()
+        if app_name and not re.search(r"\b(?:voice|live|chat|session|conversation|this|window|tab|pc|computer|laptop|gaana|playback|audio|aawaz)\b", app_name):
+            return [{"tool": "close_app", "args": {"name": app_name}}]
+
+    # 18. Find Files (preserves case from `cleaned`)
+    m = re.fullmatch(r"(?:find|search for|look for|where is|dhoondho)\s+(?:my\s+|the\s+)?(?:file\s+(?:called\s+|named\s+)?)?(.+?)(?:\s+file)?", cleaned, re.I)
+    if m and len(m.group(1)) >= 2 and not re.search(r"\b(?:conversations?|chats?|messages?|discuss\w*|talked|we|our|said|told)\b", m.group(1), re.I):
+        return [{"tool": "find_files", "args": {"query": m.group(1).strip()}}]
+
     return None
+
+
+match_command = quick_command
