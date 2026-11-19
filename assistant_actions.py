@@ -1016,6 +1016,6 @@ def play_music_action(query: str, source: str = "youtube", starter=None, intelli
     else:
         search_url = f"https://www.youtube.com/results?search_query={quote_plus(q)}"
         starter(search_url)
-        return {"ok": True, "message": f"Paused the previous song and playing {q} on YouTube.", "url": search_url, "video_id": None}
+        return {"ok": True, "message": f"Opened YouTube search for '{q}' (could not resolve direct video).", "url": search_url, "video_id": None}
 
 

@@ -231,8 +231,9 @@ class AssistantAgent:
                     run["reply"] = f"That didn't work: {failed[0]}"
                 else:
                     run["status"] = "done"
-                    done = [s["message"] for s in run["steps"] if s["status"] == "done" and s["message"]]
-                    run["reply"] = " ".join(done[-2:]) if done else (run["reply"] or "Done.")
+                    if not run["reply"]:
+                        done = [s["message"] for s in run["steps"] if s["status"] == "done" and s["message"]]
+                        run["reply"] = " ".join(done[-2:]) if done else "Done."
         except Exception as exc:
             run.update(status="error", error=str(exc)[:300], reply="Sorry, that didn't work.")
         run["totalMs"] = round((time.time() - run["startedAt"]) * 1000)

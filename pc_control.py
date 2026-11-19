@@ -613,13 +613,14 @@ class PCControl:
     def play_music(self, query: str = "", source: str = "youtube"):
         import assistant_actions as aa
         normalized_q = aa.normalize_music_query(query)
+        had_previous = bool(getattr(self, "last_played", "").strip())
         # Tab pile-up prevention: pause previous playback before launching new YouTube video
-        if source == "youtube":
+        if had_previous and source == "youtube":
             self.keypress(VK["play_pause"])
         self.last_played = normalized_q
         intel_mode = getattr(self, "intelligence_mode", "hybrid")
         res = aa.play_music_action(normalized_q, source=source, starter=self.starter, intelligence_mode=intel_mode)
-        if res.get("ok") and source == "youtube" and normalized_q:
+        if had_previous and res.get("ok") and source == "youtube" and normalized_q:
             res["message"] = f"Paused the previous song and playing {normalized_q} on YouTube."
         return res
 
@@ -707,7 +708,8 @@ def action_candidate(text: str) -> bool:
 def clean_utterance(text: str) -> str:
     t = (text or "").strip()
     # Handle repeated sentences/phrases (e.g. "Pause that song. Okay. Pause that playing song.")
-    parts = [re.sub(r"[.!?]+$", "", p).strip() for p in re.split(r"[.!?]+", t) if p.strip()]
+    # Do not split on dots within domains, filenames or numbers
+    parts = [re.sub(r"[.!?]+$", "", p).strip() for p in re.split(r"\s*[.!?]+\s+", t) if p.strip()]
     parts = [p for p in parts if not re.fullmatch(r"^(?:ok|okay|please|thanks|thank you|alright|right|sure|hey|hello|hi)[,.]*$", p, re.I)]
     if len(parts) > 1:
         # Check if segments share common commands/verbs; take the last non-empty actionable one
@@ -902,18 +904,14 @@ def quick_command(text: str) -> list[dict] | None:
         return [{"tool": "open_settings", "args": {"page": page}}]
 
     # 15. YouTube & Music (preserves case from `cleaned`)
-    m = re.fullmatch(r"(?:(?:open|go\s+to|launch)\s+(?:youtube|yt)\s+(?:and\s+)?(?:play|search(?:\s+for)?)|(?:play|chalao|lagao|bajao))\s+(.+?)(?:\s+(?:on|in)\s+(?:youtube|yt))?|youtube\s+pe\s+(.+?)\s+(?:chalao|lagao|bajao|play\s+karo)", cleaned, re.I)
+    m = re.fullmatch(r"(?:(?:open|go\s+to|launch)\s+(?:youtube|yt)\s+(?:and\s+)?(?:play|search(?:\s+for)?)\s+(.+))|(?:play|chalao|lagao|bajao)\s+(.+?)\s+(?:on|in)\s+(?:youtube|yt)|youtube\s+pe\s+(.+?)\s+(?:chalao|lagao|bajao|play\s+karo)", cleaned, re.I)
     if m:
-        song = (m.group(1) or m.group(2)).strip()
-        import assistant_actions as aa
-        norm_song = aa.normalize_music_query(song)
-        return [{"tool": "play_music", "args": {"query": norm_song, "source": "youtube"}}]
+        song = (m.group(1) or m.group(2) or m.group(3)).strip()
+        return [{"tool": "play_music", "args": {"query": song, "source": "youtube"}}]
 
     m = re.fullmatch(r"search\s+(?:on\s+)?(?:youtube|yt)\s+(?:for\s+)?(.+)", cleaned, re.I)
     if m:
-        import assistant_actions as aa
-        norm_song = aa.normalize_music_query(m.group(1).strip())
-        return [{"tool": "play_music", "args": {"query": norm_song, "source": "youtube"}}]
+        return [{"tool": "play_music", "args": {"query": m.group(1).strip(), "source": "youtube"}}]
 
     # 16. Web URL / Domain
     m = re.fullmatch(r"(?:open|go to|visit)\s+((?:https?://)?[a-z0-9.-]+\.(?:com|org|net|io|in|dev|ai|co|edu|gov|tv|me)(?:/\S*)?)", t)

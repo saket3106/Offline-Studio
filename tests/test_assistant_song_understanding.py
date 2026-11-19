@@ -36,13 +36,14 @@ class SongUnderstandingAndDirectActionTests(unittest.TestCase):
     def test_quick_command_open_youtube_and_play(self):
         """'Open youtube and play X' parses into 1 single direct play_music action."""
         steps = pc.quick_command("Open youtube and play weekend's latest song")
-        self.assertEqual(steps, [{"tool": "play_music", "args": {"query": "The Weeknd latest song", "source": "youtube"}}])
+        self.assertEqual(steps, [{"tool": "play_music", "args": {"query": "weekend's latest song", "source": "youtube"}}])
 
         steps2 = pc.quick_command("open yt and play starboy")
         self.assertEqual(steps2, [{"tool": "play_music", "args": {"query": "starboy", "source": "youtube"}}])
 
     def test_play_music_pauses_previous_and_honest_reply(self):
         """play_music sends play_pause media key before launching YouTube video and reports honest reply."""
+        self.control.last_played = "Old Song"
         res = self.control.play_music("weekend's latest song", source="youtube")
         # Media key for play_pause sent to pause previous playback
         self.assertIn(pc.VK["play_pause"], self.keys)
