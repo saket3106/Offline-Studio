@@ -69,37 +69,88 @@ class TestFolderResolver(unittest.TestCase):
             self.assertEqual(opened, [])
             self.assertIn("No files found", res["message"])
 
-    def test_open_recent_downloads_picks_latest_file(self):
+    def test_open_recent_downloads_reveals_pdf_by_default(self):
         opened = []
+        runner_calls = []
         with tempfile.TemporaryDirectory() as tmpdir:
             dl_dir = Path(tmpdir) / "Downloads"
             dl_dir.mkdir()
 
-            f1 = dl_dir / "older_document.pdf"
+            f1 = dl_dir / "older_document.txt"
             f1.write_text("older")
-            # Explicitly set mtime in the past
             os.utime(f1, (time.time() - 3600, time.time() - 3600))
 
-            f2 = dl_dir / "newest_invoice.pdf"
-            f2.write_text("newest")
+            f2 = dl_dir / "invoice.pdf"
+            f2.write_text("newest pdf")
             os.utime(f2, (time.time(), time.time()))
 
-            # Hidden / dot file should be ignored
+            # Dot file and subdirectory should be ignored
             f_dot = dl_dir / ".unfinished_download"
             f_dot.write_text("dot")
             os.utime(f_dot, (time.time() + 100, time.time() + 100))
+            (dl_dir / "SomeFolder").mkdir()
 
-            # Directory should be ignored
-            sub_dir = dl_dir / "SomeFolder"
-            sub_dir.mkdir()
-
-            c = pc.PCControl(starter=opened.append, known_folders=lambda: {"downloads": dl_dir})
+            c = pc.PCControl(
+                starter=opened.append,
+                runner=runner_calls.append,
+                known_folders=lambda: {"downloads": dl_dir}
+            )
             res = c.open_recent_downloads()
 
             self.assertTrue(res["ok"])
             self.assertEqual(res["path"], str(f2))
-            self.assertEqual(opened, [str(f2)])
-            self.assertIn("newest_invoice.pdf", res["message"])
+            self.assertEqual(res["message"], "Here's your latest download: invoice.pdf")
+            self.assertEqual(opened, [], "Default behavior must NOT open file directly")
+            self.assertEqual(runner_calls, [["explorer.exe", f"/select,{str(f2)}"]])
+
+    def test_open_recent_downloads_exe_requires_confirmation(self):
+        opened = []
+        runner_calls = []
+        with tempfile.TemporaryDirectory() as tmpdir:
+            dl_dir = Path(tmpdir) / "Downloads"
+            dl_dir.mkdir()
+
+            installer = dl_dir / "setup.exe"
+            installer.write_bytes(b"dummy exe")
+
+            c = pc.PCControl(
+                starter=opened.append,
+                runner=runner_calls.append,
+                known_folders=lambda: {"downloads": dl_dir}
+            )
+
+            # 1. Default: reveals in Explorer, never executes
+            res = c.open_recent_downloads()
+            self.assertTrue(res["ok"])
+            self.assertEqual(opened, [], "setup.exe must not be executed by default")
+            self.assertEqual(runner_calls, [["explorer.exe", f"/select,{str(installer)}"]])
+            self.assertEqual(res["message"], "Here's your latest download: setup.exe")
+
+            # 2. open_file=True without confirmation raises RuntimeError
+            with self.assertRaises(RuntimeError) as cm:
+                c.open_recent_downloads(open_file=True, confirm_dangerous=False)
+            self.assertIn("cannot be opened without confirmation", str(cm.exception))
+            self.assertEqual(opened, [])
+
+            # 3. open_file=True with confirmation allows launch
+            res_confirmed = c.open_recent_downloads(open_file=True, confirm_dangerous=True)
+            self.assertTrue(res_confirmed["ok"])
+            self.assertEqual(opened, [str(installer)])
+            self.assertIn("Opened setup.exe", res_confirmed["message"])
+
+    def test_open_recent_downloads_direct_open_safe_file(self):
+        opened = []
+        with tempfile.TemporaryDirectory() as tmpdir:
+            dl_dir = Path(tmpdir) / "Downloads"
+            dl_dir.mkdir()
+            doc = dl_dir / "report.pdf"
+            doc.write_text("safe pdf")
+
+            c = pc.PCControl(starter=opened.append, known_folders=lambda: {"downloads": dl_dir})
+            res = c.open_recent_downloads(open_file=True)
+            self.assertTrue(res["ok"])
+            self.assertEqual(opened, [str(doc)])
+            self.assertEqual(res["message"], "Opened report.pdf.")
 
     def test_quick_command_recent_downloads_phrasings(self):
         phrasings = [

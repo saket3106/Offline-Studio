@@ -33,6 +33,9 @@ SETTINGS_ALIASES = {"wi-fi": "wifi", "wireless": "wifi", "internet": "network", 
                     "audio": "sound", "updates": "update", "windows update": "update", "game mode": "gaming", "time": "date and time"}
 
 
+DANGEROUS_DOWNLOAD_EXTS = {".exe", ".msi", ".bat", ".cmd", ".ps1", ".vbs", ".js", ".jar", ".lnk", ".scr", ".com", ".reg", ".pif", ".hta"}
+
+
 def _known_folders() -> dict:
     home = Path(os.environ.get("USERPROFILE", str(Path.home())))
     return {"downloads": home / "Downloads", "documents": home / "Documents", "desktop": home / "Desktop", "pictures": home / "Pictures",
@@ -464,7 +467,7 @@ class PCControl:
         date_str = now.strftime("%A, %B %d, %Y")
         return {"ok": True, "message": f"Today is {date_str}.", "date": date_str}
 
-    def open_recent_downloads(self):
+    def open_recent_downloads(self, open_file: bool = False, confirm_dangerous: bool = False):
         dl = self.known_folders_fn().get("downloads")
         if not dl or not Path(dl).is_dir():
             raise RuntimeError("Downloads folder not found.")
@@ -473,8 +476,19 @@ class PCControl:
         if not files:
             return {"ok": True, "message": "No files found in Downloads.", "path": None}
         latest = max(files, key=lambda p: p.stat().st_mtime)
+        is_exec = latest.suffix.lower() in DANGEROUS_DOWNLOAD_EXTS
+
+        if not open_file:
+            # Default safe behavior: reveal the file in Explorer
+            self.runner(["explorer.exe", f"/select,{str(latest)}"])
+            return {"ok": True, "message": f"Here's your latest download: {latest.name}", "path": str(latest), "action": "revealed", "is_executable": is_exec}
+
+        # User explicitly asked to open it directly
+        if is_exec and not confirm_dangerous:
+            raise RuntimeError(f"{latest.name} is an executable program or script. It cannot be opened without confirmation.")
+
         self._start(str(latest))
-        return {"ok": True, "message": f"Opened latest download: {latest.name}", "path": str(latest)}
+        return {"ok": True, "message": f"Opened {latest.name}.", "path": str(latest), "action": "opened", "is_executable": is_exec}
 
     def play_music(self, query: str = "", source: str = "youtube"):
         import assistant_actions as aa
@@ -515,7 +529,10 @@ class PCControl:
             Tool("abort_shutdown", "low", "Abort scheduled shutdown or restart", {}, lambda a: self.abort_shutdown()),
             Tool("get_time", "low", "Get current system time", {}, lambda a: self.get_time()),
             Tool("get_date", "low", "Get current system date", {}, lambda a: self.get_date()),
-            Tool("open_recent_downloads", "low", "Open the latest downloaded file", {}, lambda a: self.open_recent_downloads()),
+            Tool("open_recent_downloads", "low", "Reveal the latest downloaded file in Explorer",
+                 {"open_file": "true to open directly (optional)", "confirm": "true to confirm opening executable (optional)"},
+                 lambda a: self.open_recent_downloads(open_file=str(a.get("open_file", "")).lower() in {"true", "1", "yes"},
+                                                      confirm_dangerous=str(a.get("confirm", "")).lower() in {"true", "1", "yes"})),
             Tool("play_music", "low", "Play music on YouTube or locally", {"query": "song name", "source": "youtube | local"}, lambda a: self.play_music(a.get("query", ""), a.get("source", "youtube"))),
             Tool("cancel", "low", "Cancel active action or timer", {}, lambda a: self.cancel_action()),
         ]
