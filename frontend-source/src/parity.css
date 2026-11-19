@@ -131,7 +131,7 @@ html { background: var(--bg-canvas) !important; }
 .status-popover {
   z-index: 70; width: 300px; padding: 14px; border-radius: 14px; color: var(--text-primary);
   box-shadow: 0 16px 40px -18px rgba(0, 0, 0, .45); font: 400 13px/1.45 var(--font-sans);
-  transform-origin: var(--transform-origin); transition: opacity var(--motion-fast) var(--ease-standard), transform var(--motion-fast) var(--ease-standard);
+  transform-origin: var(--transform-origin); transition: opacity var(--motion-overlay) var(--ease-standard), transform var(--motion-overlay) var(--ease-standard);
 }
 .status-popover[data-starting-style], .status-popover[data-ending-style] { opacity: 0; transform: scale(.97); }
 .status-popover-head { display: flex; flex-direction: column; gap: 2px; margin-bottom: 12px; overflow-wrap: anywhere; }
@@ -511,7 +511,7 @@ button:not(:disabled):active { transform: scale(.98); transition: transform var(
 .effort-menu [role="menuitem"].is-current svg path, .model-popover svg.lucide-check path, .mode-chip-check svg path,
 .action-menu-popup [aria-checked="true"] svg.lucide-check path {
   stroke-dasharray: 24; animation: parity-check-draw 160ms var(--ease-out, ease-out) 60ms both; }
-.send-button .send-icon-morph { display: inline-grid; place-items: center; animation: parity-icon-morph 160ms var(--ease-spring) both; }
+.send-button .send-icon-morph { display: inline-grid; place-items: center; animation: parity-icon-morph var(--motion-route, 120ms) var(--ease-spring) both; }
 @media (prefers-reduced-motion: reduce) {
   .plus-menu-panel, .model-popover, .mode-chip-menu, .send-button .send-icon-morph,
   .effort-menu [role="menuitem"].is-current svg path, .model-popover svg.lucide-check path, .mode-chip-check svg path { animation: none !important; }
@@ -621,9 +621,11 @@ html.theme-fading, html.theme-fading body, html.theme-fading body * { transition
 /* Routes: one 120 ms transition. The older 180 ms studio-fade no longer stacks on top of it. */
 .workspace-view, .assistant-workspace, .project-workspace, .model-manager { animation-duration: var(--motion-route) !important; }
 .rail-indicator { transition-duration: var(--motion-route) !important; }
-.image-card-thumb, .image-preview, .image-result-reveal { transition-duration: var(--motion-route) !important; }
+.image-preview, .image-result-reveal { transition-duration: var(--motion-route) !important; }
+.workspace-view.images-page .image-card-thumb { transition: none !important; }
 /* Chat switch: an opened chat appears at once at 120 ms; only a newly sent message rises. */
 .conversation-inner .message-row:last-child { animation-duration: var(--motion-route) !important; }
+.chat-workspace.is-empty .chat-greeting, .chat-workspace.is-empty .composer-wrap, .chat-workspace.is-empty .home-quick-actions { animation-duration: var(--motion-route) !important; animation-delay: 0ms !important; }
 /* Settings dialog: 180 ms both ways; the select triggers inside no longer fade separately. */
 .settings-dialog .themed-select-trigger { transition: none !important; }
 /* Theme: during the 200 ms cross-fade, element colour transitions stand down so one fade drives the change. */

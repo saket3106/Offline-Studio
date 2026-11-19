@@ -9,6 +9,7 @@ import {
   ChevronDown, Gauge, MoreHorizontal, RectangleHorizontal,
 } from "lucide-react";
 import { humanImageTitle } from "./presentation.js";
+import { SlidingTabs } from "./controls.jsx";
 
 /** E3: the three honest quality tiers (C2), shown as one chip inside the composer. */
 export const IMAGE_TIERS = [["fast", "Fast · 1K", "Quickest"], ["quality", "Quality · 2K", "Sharper, takes longer"], ["ultra", "Ultra · 4K", "Most detail, slowest"]];
@@ -471,10 +472,7 @@ export function ImagesPage({ images = [], busy = false, detail = null, onGenerat
   return <section className="workspace-view images-page" aria-label="Images">
     <header className="images-head">
       <h1>Images</h1>
-      <div className="images-tabs" role="tablist" aria-label="Images sections">
-        {[["explore", "Explore"], ["templates", "Templates"], ["my", "My images"]].map(([id, name]) =>
-          <button key={id} type="button" role="tab" aria-selected={tab === id} className={tab === id ? "is-active" : ""} onClick={() => setTab(id)}>{name}</button>)}
-      </div>
+      <SlidingTabs label="Images sections" value={tab} options={[["explore", "Explore"], ["templates", "Templates"], ["my", "My images"]]} onChange={setTab} className="images-tabs" />
       <button type="button" className="secondary-button images-advanced" onClick={onOpenStudio} title="Advanced studio · Ctrl Shift I"><SlidersHorizontal size={15} /> Advanced studio</button>
     </header>
     <div className="images-body" ref={body}>
