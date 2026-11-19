@@ -63,8 +63,10 @@ class AssistantAgent:
         if path is None:
             return
         safe = {k: (f"<{len(str(v))} chars>" if k in self._PRIVATE_ARGS else str(v)[:200]) for k, v in dict(args or {}).items()}
-        if "clipboard" in tool or set(safe) & self._PRIVATE_ARGS:  # their result messages repeat the private text
-            message = f"<{len(str(message or ''))} chars>"
+        if tool in ("switch_window",) and "name" in safe:
+            safe["name"] = "<window title masked>"
+        if "clipboard" in tool or set(safe) & self._PRIVATE_ARGS or "window" in tool:
+            message = f"<{len(str(message or ''))} chars (masked)>"
         row = {"at": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "tool": tool, "args": safe, "risk": risk,
                "status": status, "message": str(message or "")[:200], "ms": ms, "source": source}
         try:

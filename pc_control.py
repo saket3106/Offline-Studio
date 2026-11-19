@@ -140,7 +140,9 @@ def win_list_windows() -> list[dict]:
         if length:
             buf = ctypes.create_unicode_buffer(length + 1); u.GetWindowTextW(hwnd, buf, length + 1)
             if buf.value.strip() and buf.value not in {"Program Manager", "Windows Input Experience"}:
-                out.append({"handle": int(hwnd), "title": buf.value.strip(), "process": process_name(hwnd), "minimized": bool(u.IsIconic(hwnd))})
+                cls_buf = ctypes.create_unicode_buffer(256)
+                u.GetClassNameW(hwnd, cls_buf, 256)
+                out.append({"handle": int(hwnd), "title": buf.value.strip(), "process": process_name(hwnd), "class": cls_buf.value.strip(), "minimized": bool(u.IsIconic(hwnd))})
         return True
 
     u.EnumWindows(visit, 0)
@@ -154,6 +156,18 @@ def win_focus_window(handle: int) -> bool:
     # Windows only lets the foreground app hand focus over; a tap of Alt marks this as user input.
     u.keybd_event(0x12, 0, 0, 0); u.keybd_event(0x12, 0, 2, 0)
     return bool(u.SetForegroundWindow(handle))
+
+
+def win_close_window(handle: int) -> bool:
+    """Posts WM_CLOSE (0x0010) to the window handle, allowing graceful exit without killing the process."""
+    u, _ = _win32()
+    return bool(u.PostMessageW(handle, 0x0010, 0, 0))
+
+
+def win_is_window(handle: int) -> bool:
+    """Checks whether the window handle is still valid."""
+    u, _ = _win32()
+    return bool(u.IsWindow(handle))
 
 
 def match_window(windows: list[dict], name: str) -> dict | None:
@@ -183,8 +197,11 @@ class PCControl:
 
     def __init__(self, keypress=None, starter=None, runner=None, screenshot=None, notify=None, app_index=None,
                  windows=None, focus=None, clipboard_get=None, clipboard_set=None, intelligence_mode="hybrid",
-                 known_folders=None, now_fn=None, power_status_fn=None, reminder_engine=None):
+                 known_folders=None, now_fn=None, power_status_fn=None, reminder_engine=None,
+                 close_window=None, is_window=None):
         self.windows_fn, self.focus_fn = windows or win_list_windows, focus or win_focus_window
+        self.close_window_fn = close_window or win_close_window
+        self.is_window_fn = is_window or win_is_window
         self.clipboard_get, self.clipboard_set = clipboard_get or win_clipboard_get, clipboard_set or win_clipboard_set
         self.keypress = keypress or self._send_key
         self.starter = starter or getattr(os, "startfile", None)
@@ -292,8 +309,94 @@ class PCControl:
             raise RuntimeError(f"I couldn't find {name} installed on this PC.")
         self._start(matches[0]["target"]); return {"ok": True, "message": f"Opening {matches[0]['name']}."}
 
+    @staticmethod
+    def resolve_windows_to_close(windows: list[dict], name: str) -> list[dict]:
+        raw = (name or "").strip()
+        q = raw.lower()
+        q = re.sub(r"^(?:the|my)\s+", "", q).strip()
+        q = re.sub(r"\s+(?:which|that)\s+is\s+opened(?:\s+in\s+taskbar)?$", "", q).strip()
+        q = re.sub(r"\s+(?:which|that)\s+is\s+open$", "", q).strip()
+        q = re.sub(r"\s+opened(?:\s+in\s+taskbar)?$", "", q).strip()
+        q = re.sub(r"\s+in\s+taskbar$", "", q).strip()
+
+        # Active / current window
+        if q in ("this", "this window", "current", "current window", "active", "active window"):
+            return [windows[0]] if windows else []
+
+        # File Explorer / folder count e.g. 'two open file explorers', '2 file explorers', 'file explorers'
+        m_exp = re.search(r"\b(?:(\w+|\d+)\s+)?(?:open\s+)?(?:file\s+explorers?|explorer\s+windows?)\b", q)
+        if m_exp or q in ("file explorer", "file explorers", "explorers", "explorer"):
+            cnt_str = m_exp.group(1) if m_exp else None
+            word_num = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5}
+            count = word_num.get(cnt_str, int(cnt_str) if cnt_str and cnt_str.isdigit() else None)
+            matched = [w for w in windows if (w.get("process", "").lower() == "explorer" or
+                                              "cabinetwclass" in w.get("class", "").lower() or
+                                              "explorer" in w.get("title", "").lower())]
+            if count:
+                return matched[:count]
+            return matched if "explorers" in q else (matched[:1] if matched else [])
+
+        # Folder: e.g. 'the application folder which is opened', 'downloads folder', 'folder'
+        m_folder = re.search(r"(?:(?:open\s+)?(?:the\s+)?(.+?)\s+folder)|(?:folder\s+(.+))", q)
+        if m_folder or "folder" in q:
+            folder_term = (m_folder.group(1) or m_folder.group(2) or "").strip() if m_folder else q.replace("folder", "").strip()
+            folder_term = re.sub(r"^(?:the|open)\s+", "", folder_term).strip()
+            matched = []
+            for w in windows:
+                if w.get("process", "").lower() == "explorer" or "cabinetwclass" in w.get("class", "").lower():
+                    if not folder_term or folder_term in w.get("title", "").lower():
+                        matched.append(w)
+            if matched:
+                return matched
+            if not folder_term:
+                matched = [w for w in windows if w.get("process", "").lower() == "explorer" or "cabinetwclass" in w.get("class", "").lower()]
+                if matched:
+                    return matched[:1]
+
+        # Settings
+        if "setting" in q:
+            matched = [w for w in windows if w.get("process", "").lower() in ("systemsettings", "applicationframehost") or "setting" in w.get("title", "").lower()]
+            if matched:
+                return matched
+
+        # App title or process matching (e.g. Lenovo Vantage)
+        squashed = q.replace(" ", "")
+        matched = []
+        for w in windows:
+            p = w.get("process", "").lower().replace(" ", "")
+            t = w.get("title", "").lower()
+            if squashed == p or q in t or squashed in p or t in q:
+                matched.append(w)
+        return matched
+
     def close_app(self, name: str):
-        exe = re.sub(r"[^A-Za-z0-9 ._-]", "", name).strip()
+        raw = (name or "").strip()
+        if not raw:
+            raise ValueError("Which app should I close?")
+        wins = self.windows_fn() or []
+        targets = self.resolve_windows_to_close(wins, raw)
+        if targets:
+            for w in targets:
+                h = w.get("handle")
+                if h:
+                    self.close_window_fn(h)
+
+            # Wait up to 3.0s checking if windows are still open
+            deadline = time.time() + 3.0
+            still_open = []
+            while time.time() < deadline:
+                still_open = [w for w in targets if w.get("handle") and self.is_window_fn(w["handle"])]
+                if not still_open:
+                    break
+                time.sleep(0.05)
+
+            display = raw
+            if still_open:
+                return {"ok": True, "message": f"{display} is still open — it may be asking to save.", "closed": False}
+            return {"ok": True, "message": f"Closed {display}.", "closed": True}
+
+        # Fallback to process termination if not an open window
+        exe = re.sub(r"[^A-Za-z0-9 ._-]", "", raw).strip()
         if not exe:
             raise ValueError("Which app should I close?")
         image = exe if exe.lower().endswith(".exe") else exe.replace(" ", "") + ".exe"
@@ -303,7 +406,7 @@ class PCControl:
         result = self.runner(["taskkill", "/IM", image])
         if getattr(result, "returncode", 1) != 0:
             raise RuntimeError(f"{exe} doesn't seem to be running.")
-        return {"ok": True, "message": f"Asked {exe} to close."}
+        return {"ok": True, "message": f"Asked {exe} to close.", "closed": True}
 
     def screenshot(self):
         if not self.screenshot_fn:
@@ -807,10 +910,12 @@ def quick_command(text: str) -> list[dict] | None:
         return [{"tool": "open_website", "args": {"url": m.group(1)}}]
 
     # 17. Close App
-    m = re.fullmatch(r"(?:close|quit|exit|kill)\s+(?:the\s+)?(.+?)(?:\s+(?:app|application|program))?|(.+?)\s+(?:app\s+)?band(?:\s+karo)?", t)
+    if re.fullmatch(r"close\s+(?:this|the\s+current|the\s+active|current|active)\s+window", t):
+        return [{"tool": "close_app", "args": {"name": "current window"}}]
+    m = re.fullmatch(r"(?:close|quit|exit|kill)\s+(?:the\s+)?(.+?)(?:\s+(?:app|application|program|window))?|(.+?)\s+(?:app|application|window)?\s*band(?:\s+karo)?", cleaned, re.I)
     if m:
         app_name = (m.group(1) or m.group(2) or "").strip()
-        if app_name and not re.search(r"\b(?:voice|live|chat|session|conversation|this|window|tab|pc|computer|laptop|gaana|playback|audio|aawaz)\b", app_name):
+        if app_name and not re.search(r"\b(?:voice|live|chat|session|conversation|pc|computer|laptop|gaana|playback|audio|aawaz)\b", app_name, re.I):
             return [{"tool": "close_app", "args": {"name": app_name}}]
 
     # 18. Find Files (preserves case from `cleaned`)
