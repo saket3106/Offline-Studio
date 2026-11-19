@@ -179,7 +179,8 @@ class PCControl:
     """Holds the tool implementations. OS access is injectable for tests."""
 
     def __init__(self, keypress=None, starter=None, runner=None, screenshot=None, notify=None, app_index=None,
-                 windows=None, focus=None, clipboard_get=None, clipboard_set=None, intelligence_mode="hybrid"):
+                 windows=None, focus=None, clipboard_get=None, clipboard_set=None, intelligence_mode="hybrid",
+                 known_folders=None):
         self.windows_fn, self.focus_fn = windows or win_list_windows, focus or win_focus_window
         self.clipboard_get, self.clipboard_set = clipboard_get or win_clipboard_get, clipboard_set or win_clipboard_set
         self.keypress = keypress or self._send_key
@@ -189,6 +190,7 @@ class PCControl:
         self.notify = notify or (lambda message: None)
         self.app_index = app_index
         self.intelligence_mode = intelligence_mode or "hybrid"
+        self.known_folders_fn = known_folders or _known_folders
         self.last_played = ""
         self.timers: dict[str, threading.Timer] = {}
         self.tools = {t.name: t for t in self._catalog()}
@@ -256,7 +258,7 @@ class PCControl:
 
     def open_folder(self, name: str):
         key = FOLDER_ALIASES.get(name.strip().lower(), name.strip().lower())
-        folder = _known_folders().get(key)
+        folder = self.known_folders_fn().get(key)
         if folder is None:
             raise ValueError("Known folders: downloads, documents, desktop, pictures, music, videos.")
         self._start(str(folder)); return {"ok": True, "message": f"Opened {key.capitalize()}."}
@@ -453,15 +455,16 @@ class PCControl:
         return {"ok": True, "message": f"Today is {date_str}."}
 
     def open_recent_downloads(self):
-        dl = _known_folders().get("downloads")
-        if not dl or not dl.is_dir():
+        dl = self.known_folders_fn().get("downloads")
+        if not dl or not Path(dl).is_dir():
             raise RuntimeError("Downloads folder not found.")
-        files = [p for p in dl.iterdir() if p.is_file() and not p.name.startswith(".")]
+        dl_path = Path(dl)
+        files = [p for p in dl_path.iterdir() if p.is_file() and not p.name.startswith(".")]
         if not files:
-            return {"ok": True, "message": "No files found in Downloads."}
+            return {"ok": True, "message": "No files found in Downloads.", "path": None}
         latest = max(files, key=lambda p: p.stat().st_mtime)
         self._start(str(latest))
-        return {"ok": True, "message": f"Opened latest download: {latest.name}"}
+        return {"ok": True, "message": f"Opened latest download: {latest.name}", "path": str(latest)}
 
     def play_music(self, query: str = "", source: str = "youtube"):
         import assistant_actions as aa
