@@ -573,6 +573,131 @@ class Outbox:
             self._save(items)
 
 
+class ReminderEngine:
+    """Persistent reminder engine with a single armed threading.Timer and atomic JSON writes."""
+
+    def __init__(self, path: Path | str, notify=None, on_missed=None, time_fn=None):
+        self.path = Path(path)
+        self.notify = notify or (lambda msg: None)
+        self.on_missed = on_missed or (lambda items: None)
+        self.time_fn = time_fn or time.time
+        self.lock = threading.RLock()
+        self.active_timer: threading.Timer | None = None
+
+    def _load(self) -> list[dict]:
+        try:
+            if not self.path.is_file():
+                return []
+            return json.loads(self.path.read_text(encoding="utf-8"))
+        except Exception:
+            return []
+
+    def _save(self, items: list[dict]):
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = self.path.with_suffix(f".tmp.{os.getpid()}")
+        tmp.write_text(json.dumps(items, indent=2), encoding="utf-8")
+        os.replace(tmp, self.path)
+
+    def start(self) -> list[dict]:
+        """Call on application startup: sweeps missed reminders and arms next timer."""
+        with self.lock:
+            items = self._load()
+            now = self.time_fn()
+            missed = []
+            for it in items:
+                if it.get("status") == "pending" and it.get("due_at", 0) <= now:
+                    it["status"] = "missed"
+                    missed.append(it)
+            if missed:
+                self._save(items)
+                self.on_missed(missed)
+            self._rearm_locked(now)
+            return missed
+
+    def add(self, text: str, due_at: float) -> dict:
+        now = self.time_fn()
+        item = {
+            "id": f"rem_{uuid.uuid4().hex[:10]}",
+            "text": str(text).strip(),
+            "due_at": float(due_at),
+            "created_at": now,
+            "status": "pending"
+        }
+        with self.lock:
+            items = self._load()
+            items.append(item)
+            self._save(items)
+            self._rearm_locked(now)
+        return item
+
+    def cancel(self, reminder_id: str) -> bool:
+        with self.lock:
+            items = self._load()
+            hit = False
+            for it in items:
+                if it.get("id") == reminder_id and it.get("status") == "pending":
+                    it["status"] = "cancelled"
+                    hit = True
+            if hit:
+                self._save(items)
+                self._rearm_locked(self.time_fn())
+            return hit
+
+    def list(self, status: str | None = None) -> list[dict]:
+        with self.lock:
+            items = self._load()
+            if status:
+                return [it for it in items if it.get("status") == status]
+            return items
+
+    def _rearm_locked(self, now: float):
+        if self.active_timer:
+            try:
+                self.active_timer.cancel()
+            except Exception:
+                pass
+            self.active_timer = None
+
+        items = self._load()
+        pending = [it for it in items if it.get("status") == "pending" and it.get("due_at", 0) > now]
+        if not pending:
+            return
+
+        earliest = min(pending, key=lambda it: it["due_at"])
+        delay = max(0.01, earliest["due_at"] - now)
+
+        def _fire():
+            self._on_timer_fire()
+
+        self.active_timer = threading.Timer(delay, _fire)
+        self.active_timer.daemon = True
+        self.active_timer.start()
+
+    def _on_timer_fire(self):
+        with self.lock:
+            now = self.time_fn()
+            items = self._load()
+            due = []
+            for it in items:
+                if it.get("status") == "pending" and it.get("due_at", 0) <= now + 0.1:
+                    it["status"] = "fired"
+                    due.append(it)
+            if due:
+                self._save(items)
+                for it in due:
+                    self.notify(f"Reminder: {it['text']}")
+            self._rearm_locked(now)
+
+    def stop(self):
+        with self.lock:
+            if self.active_timer:
+                try:
+                    self.active_timer.cancel()
+                except Exception:
+                    pass
+                self.active_timer = None
+
+
 # ---------------------------------------------------------------- time parsing
 
 _WEEKDAYS = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]

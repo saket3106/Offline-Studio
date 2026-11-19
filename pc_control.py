@@ -183,7 +183,7 @@ class PCControl:
 
     def __init__(self, keypress=None, starter=None, runner=None, screenshot=None, notify=None, app_index=None,
                  windows=None, focus=None, clipboard_get=None, clipboard_set=None, intelligence_mode="hybrid",
-                 known_folders=None, now_fn=None, power_status_fn=None):
+                 known_folders=None, now_fn=None, power_status_fn=None, reminder_engine=None):
         self.windows_fn, self.focus_fn = windows or win_list_windows, focus or win_focus_window
         self.clipboard_get, self.clipboard_set = clipboard_get or win_clipboard_get, clipboard_set or win_clipboard_set
         self.keypress = keypress or self._send_key
@@ -196,6 +196,7 @@ class PCControl:
         self.known_folders_fn = known_folders or _known_folders
         self.now_fn = now_fn or _dt.datetime.now
         self.power_status_fn = power_status_fn
+        self.reminder_engine = reminder_engine
         self.last_played = ""
         self.timers: dict[str, threading.Timer] = {}
         self.tools = {t.name: t for t in self._catalog()}
@@ -310,12 +311,20 @@ class PCControl:
         if not 0 < minutes <= 24 * 60:
             raise ValueError("Timers can be 1 second to 24 hours.")
         tid = f"t{int(time.time() * 1000)}"
-        text = label.strip() if label.strip().startswith("Reminder:") else (label.strip() or "Timer") + " is done."
+        label_str = label.strip()
+
+        if self.reminder_engine and label_str.startswith("Reminder:"):
+            rem_text = label_str[9:].strip()
+            item = self.reminder_engine.add(rem_text, self.reminder_engine.time_fn() + minutes * 60)
+            return {"ok": True, "message": f"Okay, I'll remind you in {self._fmt_minutes(minutes)}: {rem_text}.",
+                    "timerId": item["id"], "reminderId": item["id"]}
+
+        text = label_str if label_str.startswith("Reminder:") else (label_str or "Timer") + " is done."
         t = threading.Timer(minutes * 60, lambda: (self.timers.pop(tid, None), self.notify(text)))
         t.daemon = True; t.start(); self.timers[tid] = t
-        if label.strip().startswith("Reminder:"):
-            return {"ok": True, "message": f"Okay, I'll remind you in {self._fmt_minutes(minutes)}: {label.strip()[9:].strip()}.", "timerId": tid}
-        return {"ok": True, "message": f"Timer set for {self._fmt_minutes(minutes)}" + (f" ({label.strip()})." if label.strip() else "."), "timerId": tid}
+        if label_str.startswith("Reminder:"):
+            return {"ok": True, "message": f"Okay, I'll remind you in {self._fmt_minutes(minutes)}: {label_str[9:].strip()}.", "timerId": tid}
+        return {"ok": True, "message": f"Timer set for {self._fmt_minutes(minutes)}" + (f" ({label_str})." if label_str else "."), "timerId": tid}
 
     @staticmethod
     def _fmt_minutes(minutes: float) -> str:

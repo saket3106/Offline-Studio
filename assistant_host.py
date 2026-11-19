@@ -38,6 +38,13 @@ class AssistantHost:
         self.index = app_index or aa.AppIndex()
         self.power = power or aa.PowerController()
         self.outbox = aa.Outbox(self.data_dir / "assistant_outbox.json")
+        self.reminders = getattr(aa, "ReminderEngine", None) and aa.ReminderEngine(
+            self.data_dir / "assistant_reminders.json",
+            notify=self._notify_reminder,
+            on_missed=self._on_missed_reminders
+        )
+        if self.reminders:
+            self.reminders.start()
         self.sender, self.launcher, self.draft_fn, self.classify_fn = sender, launcher, draft_fn, classify_fn
         self.browser, self.messenger = browser, messenger
         self.contacts = aa.Contacts(self.data_dir / "assistant_contacts.json")
@@ -68,12 +75,24 @@ class AssistantHost:
         except Exception:
             return ""
 
+    def _notify_reminder(self, message: str):
+        if self.emit:
+            self.emit({"type": "assistant_notification", "message": message})
+
+    def _on_missed_reminders(self, items: list[dict]):
+        if items and self.emit:
+            count = len(items)
+            titles = ", ".join(f"'{it.get('text', '')}'" for it in items[:3])
+            summary = f"Missed reminder{'s' if count > 1 else ''} while Offline Studio was closed: {titles}"
+            self.emit({"type": "assistant_notification", "message": summary, "missed": True})
+
     def settings(self) -> dict:
         cfg = self.cfg()
         return {"enabled": self.enabled(), "autoLowRisk": bool(cfg.get("assistant_auto_low_risk", True)), "email": cfg.get("assistant_email", ""), "name": cfg.get("assistant_sender_name", ""),
                 "smtpHost": cfg.get("assistant_smtp_host", ""), "smtpPort": int(cfg.get("assistant_smtp_port", 587) or 587),
                 "smtpUser": cfg.get("assistant_smtp_user", ""), "passwordStored": bool(self.secret and self.secret.path.exists()),
-                "outbox": [i for i in self.outbox.list() if i["status"] in {"scheduled", "sending", "failed"}][-20:]}
+                "outbox": [i for i in self.outbox.list() if i["status"] in {"scheduled", "sending", "failed"}][-20:],
+                "reminders": [r for r in self.reminders.list(status="pending")][-20:] if self.reminders else []}
 
     # ------------------------------------------------------------- planning
     def plan(self, text: str, source: str = "chat") -> dict | None:
