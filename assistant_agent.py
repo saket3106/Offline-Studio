@@ -187,7 +187,7 @@ class AssistantAgent:
             t0 = time.perf_counter()
             steps, reply, route = planned if planned is not None else self.plan(run["request"])
             run.update(route=route, planMs=round((time.perf_counter() - t0) * 1000), reply=reply,
-                       steps=[{"tool": s["tool"], "args": dict(s.get("args") or {}), "risk": self.risk(s["tool"]), "status": "pending", "message": ""} for s in steps])
+                       steps=[{"tool": s["tool"], "args": dict(s.get("args") or {}), "risk": self.risk(s["tool"]), "status": "pending", "message": "", "request": s.get("request") or run["request"]} for s in steps])
             if not run["steps"]:
                 run["status"] = "done"
                 run["reply"] = run["reply"] or "I didn't find a PC action in that. Try “open Spotify”, “volume 30” or “find my resume”."
@@ -320,6 +320,7 @@ class AssistantAgent:
             step = {"tool": tool, "args": dict(args or {})}
             result = self._dispatch(step, self._context([step], "button"))
             self._audit(tool, args, "low", "done", result.get("message", ""), source="button")
+            result.setdefault("ok", True)
             return result
         except Exception as exc:
             self._audit(tool, args, "low", "error", str(exc), source="button")
