@@ -610,9 +610,14 @@ def quick_command(text: str) -> list[dict] | None:
     if re.search(r"\b(?:play\s+a\s+game\s+with\s+me|tell\s+(?:me\s+)?a\s+story)\b", raw, re.I):
         return None
 
-    # Check copy to clipboard first (preserves case)
-    m = re.fullmatch(r"copy\s+(?:the\s+text\s+)?([\"“”'])(.+?)[\"“”']\s+(?:to|into|onto)\s+(?:my\s+|the\s+)?clipboard[.!]?(?:\s+please)?", raw, re.I | re.S) \
-        or re.fullmatch(r"copy\s+(?:the\s+text\s+)?()(.+?)\s+(?:to|into|onto)\s+(?:my\s+|the\s+)?clipboard[.!]?(?:\s+please)?", raw, re.I | re.S)
+    # Check copy to clipboard first (preserves case of copied text)
+    unprefixed = (raw or "").strip()
+    prev = None
+    while prev != unprefixed:
+        prev = unprefixed
+        unprefixed = _PREFIX.sub("", unprefixed).strip()
+    m = re.fullmatch(r"copy\s+(?:the\s+text\s+)?([\"“”'])(.+?)[\"“”']\s+(?:to|into|onto)\s+(?:my\s+|the\s+)?clipboard[.!]?(?:\s+please)?", unprefixed, re.I | re.S) \
+        or re.fullmatch(r"copy\s+(?:the\s+text\s+)?()(.+?)\s+(?:to|into|onto)\s+(?:my\s+|the\s+)?clipboard[.!]?(?:\s+please)?", unprefixed, re.I | re.S)
     if m and not re.fullmatch(r"(?:it|this|that|these|those|the\s+(?:answer|reply|response|text|result|last\s+\w+)|your\s+\w+)", m.group(2).strip(), re.I):
         return [{"tool": "copy_to_clipboard", "args": {"text": m.group(2).strip()}}]
 
