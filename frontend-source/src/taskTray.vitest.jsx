@@ -23,7 +23,7 @@ describe('task tray (owner: tasks at the top right, not in the middle of the cha
   fireEvent.click(screen.getByRole('button',{name:'Cancel task'}));
   expect(handlers.onCancel).toHaveBeenCalledWith('e1');
  });
- it('lists PC-assistant runs, stops active ones and clears finished tasks',()=>{
+ it('lists PC-assistant runs, stops active ones and clears finished tasks with Clear all completed',()=>{
   const handlers=h();
   render(<TaskTray cards={[{id:'d',kind:'launch',status:'done',summary:'Opened Notepad'}]} runs={[{id:'r',request:'turn on gaming mode',status:'running',startedAt:Date.now()/1000}]}
     renderRun={(run)=><p>run {run.id}</p>} {...handlers}/>);
@@ -31,8 +31,16 @@ describe('task tray (owner: tasks at the top right, not in the middle of the cha
   expect(screen.getByText('1 active · 1 finished')).toBeTruthy();
   fireEvent.click(screen.getByRole('button',{name:'Stop task'}));
   expect(handlers.onStopRun).toHaveBeenCalledWith('r');
-  fireEvent.click(screen.getByRole('button',{name:'Clear finished'}));
+  fireEvent.click(screen.getByRole('button',{name:'Clear all completed'}));
   expect(handlers.onDismiss).toHaveBeenCalledWith('d');
+ });
+ it('individual remove X button dismisses finished or cancels active task immediately',()=>{
+  const handlers=h();
+  render(<TaskTray cards={[{id:'d1',kind:'launch',status:'done',summary:'Opened Notepad'}]} {...handlers}/>);
+  fireEvent.click(screen.getByRole('button',{name:'Tasks'}));
+  const removeBtn=screen.getByRole('button',{name:'Remove task'});
+  fireEvent.click(removeBtn);
+  expect(handlers.onDismiss).toHaveBeenCalledWith('d1');
  });
  it('Escape closes the panel',()=>{
   render(<TaskTray cards={[]} {...h()}/>);

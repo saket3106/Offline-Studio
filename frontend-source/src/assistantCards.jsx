@@ -65,7 +65,7 @@ function AssistantCard({ card, onExecute, onCancel, onDismiss, onSaveEmail, inTr
   const [configured, setConfigured] = useState(!!card.configured);
   const [phone, setPhone] = useState(card.phone || ""); const [text, setText] = useState(card.text || "");
   useEffect(() => { if (card.status === "awaiting" && card.kind === "email") { setSubject(card.subject || ""); setBody(card.body || ""); setTo((v) => v || card.to || ""); } }, [card.status, card.subject, card.body]);
-  useEffect(() => { if (!inTray && ["done", "cancelled"].includes(card.status)) { const t = setTimeout(() => onDismiss(card.id), card.status === "done" ? 8000 : 2500); return () => clearTimeout(t); } }, [card.status]);
+  useEffect(() => { if (!inTray && ["done", "cancelled"].includes(card.status)) { const t = setTimeout(() => onDismiss(card.id), 2500); return () => clearTimeout(t); } }, [card.status, inTray, card.id]);
   const awaiting = card.status === "awaiting"; const running = card.status === "running";
   const final = ["done", "scheduled", "cancelled"].includes(card.status);
   const confirm = () => {
@@ -152,7 +152,7 @@ function Toast({ card, onCancel, onDismiss }) {
   const Icon = ICONS[card.kind] || Mail;
   useEffect(() => {
     if (card.status !== "done" && card.status !== "cancelled") return undefined;
-    const timer = setTimeout(() => onDismiss(card.id), 5000); return () => clearTimeout(timer);
+    const timer = setTimeout(() => onDismiss(card.id), 2500); return () => clearTimeout(timer);
   }, [card.status, card.id]); // eslint-disable-line react-hooks/exhaustive-deps
   const title = card.status === "drafting" ? "Writing email…" : card.status === "running" ? "Working…"
     : card.status === "scheduled" ? (card.kind === "email" ? "Email scheduled" : "Scheduled") : card.status === "cancelled" ? "Cancelled" : card.kind === "email" ? "Email sent" : "Done";
@@ -223,7 +223,7 @@ export function TaskTray({ cards = [], runs = [], renderRun, onExecute, onCancel
         <div className="task-panel" role="dialog" aria-label="Tasks">
           <header className="task-panel-head">
             <div><strong>Tasks</strong><small>{items.length ? `${active} active · ${finished.length} finished` : "Nothing yet"}</small></div>
-            {finished.length > 0 && <button type="button" className="task-link" onClick={clearFinished}>Clear finished</button>}
+            {finished.length > 0 && <button type="button" className="task-link" onClick={clearFinished} aria-label="Clear all completed">Clear all completed</button>}
             <button type="button" className="assistant-close" aria-label="Close tasks" onClick={() => setOpen(false)}><X size={15} strokeWidth={1.75}/></button>
           </header>
           {!items.length && <p className="task-empty">Ask for something to do, like “email Sam the report”, “open Spotify” or “turn on gaming mode”. It shows up here for you to check, change or cancel.</p>}

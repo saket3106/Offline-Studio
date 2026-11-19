@@ -47,4 +47,20 @@ describe('assistant action cards',()=>{
   const merged=mergeAssistantCard([launch],{id:'a',status:'done',summary:'Launching'});
   expect(merged).toHaveLength(1);expect(merged[0].status).toBe('done');expect(merged[0].app.name).toBe('Grand Theft Auto V');
  });
+ it('completed task toast has X dismiss button and auto-dismisses after 2.5s',()=>{
+  vi.useFakeTimers();
+  const h=handlers();
+  render(<AssistantCards cards={[{id:'t1',kind:'launch',status:'done',summary:'Opened Chrome'}]} {...h}/>);
+  const dismissBtn=screen.getByRole('button',{name:'Dismiss'});
+  expect(dismissBtn).toBeTruthy();
+  fireEvent.click(dismissBtn);
+  expect(h.onDismiss).toHaveBeenCalledWith('t1');
+
+  // verify timer
+  h.onDismiss.mockClear();
+  render(<AssistantCards cards={[{id:'t2',kind:'launch',status:'done',summary:'Opened Spotify'}]} {...h}/>);
+  vi.advanceTimersByTime(2500);
+  expect(h.onDismiss).toHaveBeenCalledWith('t2');
+  vi.useRealTimers();
+ });
 });
