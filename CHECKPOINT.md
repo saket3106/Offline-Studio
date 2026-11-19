@@ -9,6 +9,13 @@ time; chat must resolve follow-ups and give very detailed, accurate, cited answe
 (unit + real app), install in place, final report. Older STATE history (15t..15aa): git log, DECISIONS.md,
 Documentation/OfflineStudioAudit/FINAL_STATUS_REPORT_2026-11-15.md.
 
+## STATE 2026-11-19 (Route-20261119c installed; Motion 20/20 PASS)
+- Installed: Route-20261119c (candidate exe 19b7e559…, uiMismatches none, DB backup ok, 956 chats). Chain: Route-20261119b -> Route-20261119c. Rollback: install --name Route-20261119b.
+- Commits this pass: 8e3417c E6 Motion 20/20 pass and appSmoke hook timeout fix; 5ff653c Release: seal source manifest for Route-20261119c.
+- Motion: 20/20 PASS recorded in docs/parity/qa/Route-20261119b-motion-20of20/motion.md. All cases (menu_plus, menu_effort, menu_profile, menu_header_more, menu_close, popover_model, popover_status, dialog_settings_open, dialog_settings_close, tooltip_icon_button, toast_delete_undo, route_home_to_images, route_images_to_library, route_library_to_projects, route_chat_switch, tab_images_indicator, segmented_theme, message_action_reveal, composer_grow, send_stop_morph) pass within motion gate tolerances.
+- Tests: vitest full suite 33/33 files, 176/176 tests pass. Python tests.test_contracts, tests.test_image_brief, tests.test_ui_user_name, tests.test_tool_workflow, tests.test_assistant_actions all pass. Frontend lint, design-lint, contrast (42/42) pass.
+- Verified live over CDP on port 9333 against installed app: .workspace-view.images-page .image-card-thumb transition: none rule active and verified.
+
 ## STATE 2026-11-18 night (FUNCTIONAL F0-F6 + POLISH 2-4 done at unit/mock tier; z2 installed)
 - Installed: Route-20261118z2 (chain x > z > z2; y build refused, folder left as evidence). Rollback: install --name
   Route-20261118z (or Route-20261118x for pre-pass). Next: prepare --prior Route-20261118z2 --name Route-20261119a.
