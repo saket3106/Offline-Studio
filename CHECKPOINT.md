@@ -1,12 +1,13 @@
 # Offline Studio — Assistant reliability and polish (2026-11-24, Claude session)
 
 ## Mission / current phase
-Release phase. Source work is committed. Next: gated in-place release `InPlace-AssistantPolish-20261124` from prior `InPlace-Conversation-20261124` (its COMPILED_SOURCE_ACCEPTANCE matches the installed exe `e70f4a6df117…`). Earlier Codex frontend refresh report: `Documentation/StudioFrontend20261124/REPORT.md`.
+Complete. `InPlace-AssistantPolish-20261124` installed 2026-11-24 from prior `InPlace-Conversation-20261124`. Installed exe SHA-256 `51293cbc9e073360143edc2afae7da8f741d22bc8cad5b050ae67ec3356ad1ad`; ui assets match Source/ui. Backup: `Backups/Updates/pre-InPlace-AssistantPolish-20261124` (dbBackupCheck ok). Rollback: `tools/release_inplace.py rollback --name InPlace-AssistantPolish-20261124`.
 
 ## Next step (exact)
-1. `tools/release_inplace.py prepare --prior InPlace-Conversation-20261124 --name InPlace-AssistantPolish-20261124`, then `build`. Require BUILD_RESULT and PACKAGING_COMPATIBILITY = PASS.
-2. Check busy/draft over CDP (or confirm the app is idle), close the app, wait 19 s, then `install`.
-3. Launch `Application\Offline Studio.exe` with `QTWEBENGINE_REMOTE_DEBUGGING=127.0.0.1:9333` and verify the Assistant view over CDP: full-width column, status chip, choices, persisted history.
+None required. Optional: live-check clarifying choices and history persistence with a real Assistant command once the owner is present (sending commands acts on the PC).
+
+## Live verification (VERIFIED-REAL, CDP 9333, read-only)
+Assistant view at 1420 px viewport: workspace 1000 px (was 430), input placeholder fits, no horizontal overflow, status chip "Ready", history storage key initialised, zero console errors or exceptions. No commands sent; composer was empty.
 
 ## Done (git, Source)
 - 1b4f933 Codex baseline [UNIT-TESTED].
@@ -15,10 +16,11 @@ Release phase. Source work is committed. Next: gated in-place release `InPlace-A
 - 66768ef `assistant_agent._clarifying_choices`: ambiguous app matches become a question with one-tap choices [UNIT-TESTED].
 - 730daab Assistant UI: workspace fills its max width (a column-flex parent had shrunk it to 430 px); topbar chip reads "Needs your OK" while a run awaits approval; Clear removes finished runs; header shows "Speaking"; mock adapter gains assistant handlers [VERIFIED-MOCK].
 - 1f10c26 Finished Assistant runs persist in localStorage (`offline-studio-assistant-history`, last 40); Clear empties it [VERIFIED-MOCK].
-- Checks: vitest 184/184, lint/design-lint/contrast/contract-calls PASS, assistant tests OK.
+- 52e60d6 main.jsx helpers stay runnable in Node contract tests; chip test updated.
+- Checks: Python suite 2475 (the 2 regressions from this work fixed and rerun), vitest 184/184, lint/design-lint/contrast/contract-calls PASS, assistant tests OK.
 
 ## In progress
-Release (see Next step). The app was idle and running without CDP; no llama-server was running.
+None. Offline Studio is running the new build with CDP on 127.0.0.1:9333.
 
 ## Findings ledger
 - `frontend-source/src/assistantWorkspace.css:2` — `.assistant-workspace` needs `width:100%` because `main.main-panel` is `flex-direction: column` and `margin:0 auto` shrinks the item.
