@@ -65,7 +65,7 @@ class RegistryContractTests(unittest.TestCase):
         self.assertEqual(len(ids), len(set(ids)))
         self.assertEqual({s.name for s in registry.specs("chat")}, {t["name"] for t in ToolRegistry().describe_tools()})
         self.assertEqual({s.name for s in registry.specs("agent")}, set(agent_mcp.capability_catalog({"visionAvailable": True})))
-        self.assertEqual({s.name for s in registry.specs("assistant")}, {"open_app", "lock_pc", "list_windows", "power_mode", "email"})
+        self.assertEqual({s.name for s in registry.specs("assistant")}, {"open_app", "lock_pc", "list_windows", "power_mode", "email", "weather_forecast"})
         self.assertEqual(len(registry.specs("specialist")), 5)
         for spec in registry.specs():
             self.assertEqual(spec_problems(spec), [], spec.id)

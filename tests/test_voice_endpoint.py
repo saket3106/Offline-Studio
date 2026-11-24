@@ -27,7 +27,7 @@ class EndpointTests(unittest.TestCase):
 
  def test_drained_tts_stream_has_terminal_ack_without_another_media_event(self):
   import voice_runtime
-  tree=ast.parse((S/'voice_runtime.py').read_text());node=next(n for n in ast.walk(tree) if isinstance(n,ast.FunctionDef) and n.name=='finish_stream')
+  tree=ast.parse((S/'voice_runtime.py').read_text(encoding='utf-8'));node=next(n for n in ast.walk(tree) if isinstance(n,ast.FunctionDef) and n.name=='finish_stream')
   env={k:getattr(voice_runtime,k) for k in ('re','normalize_speech_text')};exec(compile(ast.Module([node],[]),'voice-runtime-method','exec'),env)
   fake=SimpleNamespace(token='turn',streaming=True,stream_buffer='',streaming_finished=False,chunks=['Already spoken.'],current=None,ready=[],inflight=False,next_index=1,text='Already spoken.',position=0,state='loading',_request_next=Mock(),stop=Mock(),idle=Mock(),emit=Mock())
   env['finish_stream'](fake)
@@ -36,7 +36,7 @@ class EndpointTests(unittest.TestCase):
   env['finish_stream'](fake);self.assertEqual(fake.state,'speaking');fake.emit.assert_not_called()
 
  def test_warmup_error_without_synthesis_token_is_not_dropped(self):
-  tree=ast.parse((S/'voice_runtime.py').read_text());node=next(n for n in ast.walk(tree) if isinstance(n,ast.FunctionDef) and n.name=='_read')
+  tree=ast.parse((S/'voice_runtime.py').read_text(encoding='utf-8'));node=next(n for n in ast.walk(tree) if isinstance(n,ast.FunctionDef) and n.name=='_read')
   env={'json':json};exec(compile(ast.Module([node],[]),'voice-runtime-method','exec'),env)
   process=SimpleNamespace(readAllStandardOutput=lambda:b'{"id":"warm","error":"model could not initialize"}\n')
   fake=SimpleNamespace(process=process,buffer=b'',token='',warmup_id='warm',state='warming',_fail=Mock(),emit=Mock())

@@ -24,6 +24,8 @@ function make(reply,{enabled=false,busy=false}={}){
  deps.stopBargeIn=()=>events.push(['bargeInStopped']);deps.stopWarmMic=()=>events.push(['micReleased']);
  // Existing handler materializes a client draft before requesting Live Voice.
  deps.materializeChat=async()=>{};
+ // Assistant view routes the same toggle to setAssistantVoiceMode; these scenarios run from chat.
+ deps.activeViewRef={current:'chat'};
  const fn=new Function(...Object.keys(deps),handler+';return toggleLiveVoiceMode;')(...Object.values(deps));
  return {fn,events,ref,transition,requests:()=>requests};
 }
