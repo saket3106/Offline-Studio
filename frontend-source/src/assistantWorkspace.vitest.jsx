@@ -110,7 +110,7 @@ describe('assistant workspace',()=>{
   expect(p.onCommand).toHaveBeenCalledWith('Option A');
 
   // Clear conversation button
-  const clearBtn = screen.getByRole('button', {name:'Hide earlier replies'});
+  const clearBtn = screen.getByRole('button', {name:'Clear conversation'});
   fireEvent.click(clearBtn);
   expect(onClearHistory).toHaveBeenCalled();
 

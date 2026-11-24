@@ -109,6 +109,11 @@ const parse = (value, fallback = null) => { try { const v = JSON.parse(value); r
 const readTheme = () => { try { const mode = JSON.parse(localStorage.getItem("offlinegpt-ui-themeMode") || "null"); if (mode === "dark" || mode === "light") return mode; return localStorage.getItem("offline-gpt-theme") || "dark"; } catch { return "dark"; } };
 
 const writeTheme = (value) => { try { localStorage.setItem("offline-gpt-theme", value); } catch { /* Python settings also persist the selected theme. */ } };
+const ASSISTANT_HISTORY_KEY = "offline-studio-assistant-history";
+const ASSISTANT_FINISHED = new Set(["done", "error", "failed", "skipped", "cancelled", "stopped"]);
+const isStoredAssistantRun = run => run && ["assistant", "assistant-voice"].includes(run.source) && ASSISTANT_FINISHED.has(run.status);
+export const readAssistantHistory = () => { try { const rows = JSON.parse(localStorage.getItem(ASSISTANT_HISTORY_KEY) || "[]"); return Array.isArray(rows) ? rows.filter(isStoredAssistantRun).slice(0, 40) : []; } catch { return []; } };
+const writeAssistantHistory = (runs) => { try { localStorage.setItem(ASSISTANT_HISTORY_KEY, JSON.stringify((runs || []).filter(isStoredAssistantRun).slice(0, 40))); } catch { /* history is a convenience */ } };
 
 // Keep the helper executable in the deterministic Node contract tests too;
 // the real desktop path always supplies the shared data-access implementation.
@@ -5692,7 +5697,9 @@ function App() {
 
   const [status, setStatus] = useState("Local models idle");
   const [assistantCards, setAssistantCards] = useState([]);
-  const [assistantRuns, setAssistantRuns] = useState([]);
+  const [assistantRuns, setAssistantRuns] = useState(readAssistantHistory);
+  // Finished Assistant conversations survive a restart; live runs are never stored.
+  useEffect(() => { writeAssistantHistory(assistantRuns); }, [assistantRuns]);
   const [assistantSettings, setAssistantSettings] = useState({autoLowRisk: true});
 
   const [modelHealth, setModelHealth] = useState({});

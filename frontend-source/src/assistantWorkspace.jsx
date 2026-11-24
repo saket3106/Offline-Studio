@@ -339,7 +339,7 @@ export function AssistantWorkspace({
         </div>
         <div className="assistant-hero-actions">
           {hasConversation && <button type="button" className="assistant-header-button" onClick={clearConversation}
-            title="Hide earlier replies" aria-label="Hide earlier replies"><Trash2 size={15} aria-hidden="true"/></button>}
+            title="Clear conversation" aria-label="Clear conversation"><Trash2 size={15} aria-hidden="true"/></button>}
           <button ref={toolsButton} type="button" className="assistant-header-button" aria-expanded={showControls}
             aria-controls="assistant-controls"
             onClick={() => setShowControls(value => !value)}>
