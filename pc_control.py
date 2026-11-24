@@ -6,6 +6,7 @@ tools always need the user's approval first. Nothing here touches the network.
 """
 from __future__ import annotations
 
+import base64
 import ctypes
 import datetime as _dt
 import os
@@ -16,6 +17,18 @@ import time
 from pathlib import Path
 
 CREATE_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+
+_WINRT_ASYNC = """
+$asTask = [System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object {
+    $_.Name -eq 'AsTask' -and $_.IsGenericMethodDefinition -and
+    $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation'+[char]96+'1'
+} | Select-Object -First 1
+function Await-WinRTResult($operation, [Type]$type) {
+    $task = $asTask.MakeGenericMethod($type).Invoke($null, @($operation))
+    if (-not $task.Wait(4000)) { throw 'Windows request timed out.' }
+    return $task.Result
+}
+"""
 
 # Virtual-key codes for media/volume keys (sent like a keyboard would).
 VK = {"play_pause": 0xB3, "next": 0xB0, "previous": 0xB1, "stop": 0xB2, "mute": 0xAD, "volume_down": 0xAE, "volume_up": 0xAF}
@@ -32,6 +45,18 @@ SETTINGS_PAGES = {
 SETTINGS_ALIASES = {"wi-fi": "wifi", "wireless": "wifi", "internet": "network", "brightness": "display", "volume": "sound",
                     "audio": "sound", "updates": "update", "windows update": "update", "game mode": "gaming", "time": "date and time"}
 
+
+# Sites people name like apps ("open youtube"). Used only when no installed app matches the name.
+KNOWN_SITES = {
+    "youtube": "https://www.youtube.com", "yt": "https://www.youtube.com", "gmail": "https://mail.google.com",
+    "google": "https://www.google.com", "google maps": "https://maps.google.com", "maps": "https://maps.google.com",
+    "google drive": "https://drive.google.com", "drive": "https://drive.google.com", "github": "https://github.com",
+    "whatsapp web": "https://web.whatsapp.com", "instagram": "https://www.instagram.com", "facebook": "https://www.facebook.com",
+    "twitter": "https://x.com", "x": "https://x.com", "linkedin": "https://www.linkedin.com", "reddit": "https://www.reddit.com",
+    "netflix": "https://www.netflix.com", "amazon": "https://www.amazon.in", "flipkart": "https://www.flipkart.com",
+    "wikipedia": "https://www.wikipedia.org", "outlook": "https://outlook.live.com", "hotstar": "https://www.hotstar.com",
+    "prime video": "https://www.primevideo.com", "spotify web": "https://open.spotify.com",
+}
 
 DANGEROUS_DOWNLOAD_EXTS = {".exe", ".msi", ".bat", ".cmd", ".ps1", ".vbs", ".js", ".jar", ".lnk", ".scr", ".com", ".reg", ".pif", ".hta"}
 
@@ -268,6 +293,46 @@ class PCControl:
         for _ in range(steps): self.keypress(key)
         return {"ok": True, "message": f"Volume {change} ~{steps * 2}%."}
 
+    def pause_named_media(self, title: str):
+        title = str(title).strip()
+        if not title or len(title) > 120:
+            raise ValueError("Say the media title you want to pause.")
+        encoded = base64.b64encode(title.encode("utf-8")).decode("ascii")
+        script = """
+$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName System.Runtime.WindowsRuntime
+$managerType = [Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager, Windows.Media.Control, ContentType=WindowsRuntime]
+$propertiesType = [Windows.Media.Control.GlobalSystemMediaTransportControlsSessionMediaProperties, Windows.Media.Control, ContentType=WindowsRuntime]
+""" + _WINRT_ASYNC + """
+$title = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('__TITLE__'))
+$manager = Await-WinRTResult ($managerType::RequestAsync()) $managerType
+$session = $manager.GetCurrentSession()
+if ($null -eq $session) { Write-Output 'Missing'; exit }
+$properties = Await-WinRTResult ($session.TryGetMediaPropertiesAsync()) $propertiesType
+if ($properties.Title -notmatch ('(?<!\\w)' + [Regex]::Escape($title) + '(?!\\w)')) {
+    Write-Output 'Mismatch'; exit
+}
+if ($session.GetPlaybackInfo().PlaybackStatus.ToString() -eq 'Paused') {
+    Write-Output 'AlreadyPaused'; exit
+}
+if (-not (Await-WinRTResult ($session.TryPauseAsync()) ([bool]))) { Write-Output 'Failed'; exit }
+for ($check = 0; $check -lt 8; $check++) {
+    if ($session.GetPlaybackInfo().PlaybackStatus.ToString() -eq 'Paused') { Write-Output 'Paused'; exit }
+    Start-Sleep -Milliseconds 100
+}
+Write-Output 'Unverified'
+""".replace("__TITLE__", encoded)
+        result = self.runner(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script])
+        status = (getattr(result, "stdout", "") or "").strip()
+        if result.returncode == 0:
+            if status == "Paused":
+                return {"ok": True, "message": f"Paused {title}."}
+            if status == "AlreadyPaused":
+                return {"ok": True, "message": f"{title} is already paused."}
+            if status in {"Missing", "Mismatch"}:
+                raise RuntimeError(f"Windows does not show {title} in the current media session.")
+        raise RuntimeError("Windows did not confirm that playback paused.")
+
     def brightness(self, level: int | None = None, change: str = ""):
         current = None
         out = self.runner(["powershell", "-NoProfile", "-NonInteractive", "-Command",
@@ -294,6 +359,55 @@ class PCControl:
             raise ValueError("Known folders: downloads, documents, desktop, pictures, music, videos.")
         self._start(str(folder)); return {"ok": True, "message": f"Opened {key.capitalize()}."}
 
+    def set_radio(self, radio: str, state: str):
+        kinds = {"bluetooth": "Bluetooth", "wifi": "WiFi"}
+        states = {"on": "On", "off": "Off"}
+        kind, setting = kinds.get(str(radio).lower()), states.get(str(state).lower())
+        if kind is None or setting is None:
+            raise ValueError("Choose Bluetooth or Wi-Fi and specify on or off.")
+        script = """
+$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName System.Runtime.WindowsRuntime
+$null = [Windows.Devices.Radios.Radio, Windows.System.Devices, ContentType=WindowsRuntime]
+$null = [Windows.Devices.Radios.RadioAccessStatus, Windows.System.Devices, ContentType=WindowsRuntime]
+$null = [Windows.Devices.Radios.RadioState, Windows.System.Devices, ContentType=WindowsRuntime]
+""" + _WINRT_ASYNC + """$kind = '__KIND__'
+$state = [Windows.Devices.Radios.RadioState]::__STATE__
+$radios = @(Await-WinRTResult ([Windows.Devices.Radios.Radio]::GetRadiosAsync()) ([System.Collections.Generic.IReadOnlyList[Windows.Devices.Radios.Radio]]) |
+    Where-Object { $_.Kind.ToString() -eq $kind })
+if (-not $radios.Count) { Write-Output 'Missing'; exit }
+$changes = @($radios | Where-Object { $_.State -ne $state })
+if ($changes.Count) {
+    $access = Await-WinRTResult ([Windows.Devices.Radios.Radio]::RequestAccessAsync()) ([Windows.Devices.Radios.RadioAccessStatus])
+    if ($access.ToString() -ne 'Allowed') { Write-Output $access.ToString(); exit }
+    foreach ($device in $changes) {
+        $result = Await-WinRTResult ($device.SetStateAsync($state)) ([Windows.Devices.Radios.RadioAccessStatus])
+        if ($result.ToString() -ne 'Allowed') { Write-Output $result.ToString(); exit }
+    }
+}
+for ($check = 0; $check -lt 12; $check++) {
+    if (-not @($radios | Where-Object { $_.State -ne $state }).Count) {
+        Write-Output ('Verified:' + $state.ToString()); exit
+    }
+    Start-Sleep -Milliseconds 100
+}
+Write-Output 'Unverified'
+""".replace("__KIND__", kind).replace("__STATE__", setting)
+        result = self.runner(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script])
+        receipt = (getattr(result, "stdout", "") or "").strip()
+        label = "Bluetooth" if kind == "Bluetooth" else "Wi-Fi"
+        if result.returncode == 0:
+            if receipt == f"Verified:{setting}":
+                return {"ok": True, "message": f"{label} is {setting.lower()}."}
+            if receipt == "DeniedByUser":
+                self.open_settings(radio)
+                raise RuntimeError(f"Windows denied access to change {label}. I opened its settings.")
+            if receipt == "Missing":
+                raise RuntimeError(f"Windows did not find a {label} radio.")
+            if receipt == "DeniedBySystem":
+                raise RuntimeError(f"Windows policy denied the {label} change.")
+        raise RuntimeError(f"Windows did not confirm the {label} change.")
+
     def open_settings(self, page: str = "settings"):
         key = SETTINGS_ALIASES.get(page.strip().lower(), page.strip().lower())
         uri = SETTINGS_PAGES.get(key)
@@ -304,10 +418,18 @@ class PCControl:
     def open_app(self, name: str):
         if not self.app_index:
             raise RuntimeError("App index unavailable.")
-        matches = self.app_index.resolve(name)
-        if not matches:
-            raise RuntimeError(f"I couldn't find {name} installed on this PC.")
-        self._start(matches[0]["target"]); return {"ok": True, "message": f"Opening {matches[0]['name']}."}
+        from assistant_actions import launch_app
+        try:
+            match = self.app_index.launch_choice(name)
+        except ValueError:
+            # "Open YouTube" / "open Gmail": no installed app, so open the site instead of failing.
+            site = KNOWN_SITES.get(re.sub(r"\s+", " ", (name or "").strip().lower()))
+            if site is None:
+                raise
+            self._start(site)
+            return {"ok": True, "message": f"Opened {site.split('//', 1)[-1].removeprefix('www.')}.", "url": site}
+        launch_app(match, starter=self.starter)
+        return {"ok": True, "message": f"Opened {match['name']}."}
 
     @staticmethod
     def resolve_windows_to_close(windows: list[dict], name: str) -> list[dict]:
@@ -365,7 +487,7 @@ class PCControl:
         for w in windows:
             p = w.get("process", "").lower().replace(" ", "")
             t = w.get("title", "").lower()
-            if squashed == p or q in t or squashed in p or t in q:
+            if (p and (squashed == p or squashed in p)) or (t and (q in t or t in q)):
                 matched.append(w)
         return matched
 
@@ -373,8 +495,20 @@ class PCControl:
         raw = (name or "").strip()
         if not raw:
             raise ValueError("Which app should I close?")
+        protected = {"explorer", "offline studio", "offlinestudio", "winlogon", "csrss", "svchost", "lsass"}
+        if raw.casefold().removesuffix(".exe") in protected:
+            raise RuntimeError("System processes and Offline Studio itself cannot be closed here.")
         wins = self.windows_fn() or []
         targets = self.resolve_windows_to_close(wins, raw)
+        closeable = [
+            window for window in targets
+            if window.get("process", "").casefold().removesuffix(".exe") not in protected
+            or (window.get("process", "").casefold().removesuffix(".exe") == "explorer"
+                and window.get("class", "").casefold() in {"cabinetwclass", "explorewclass"})
+        ]
+        if targets and not closeable:
+            raise RuntimeError("No closeable app windows matched that request.")
+        targets = closeable
         if targets:
             for w in targets:
                 h = w.get("handle")
@@ -400,7 +534,7 @@ class PCControl:
         if not exe:
             raise ValueError("Which app should I close?")
         image = exe if exe.lower().endswith(".exe") else exe.replace(" ", "") + ".exe"
-        if image.lower() in {"explorer.exe", "offline studio.exe", "offlinestudio.exe", "winlogon.exe", "csrss.exe", "svchost.exe", "lsass.exe"}:
+        if image.casefold().removesuffix(".exe") in protected:
             raise RuntimeError("I won't close a system process or Offline Studio itself.")
         # Graceful close request (no /F): the app may ask to save unsaved work.
         result = self.runner(["taskkill", "/IM", image])
@@ -612,17 +746,22 @@ class PCControl:
 
     def play_music(self, query: str = "", source: str = "youtube"):
         import assistant_actions as aa
+        # "Play Minecraft" means the installed game, not a YouTube video about it.
+        if source == "youtube" and self.app_index and query and not re.search(r"\b(?:song|songs|music|gaana|track|album|video|by)\b", query, re.I):
+            try:
+                top = (self.app_index.resolve(query, limit=1) or [None])[0]
+            except Exception:
+                top = None
+            if top and top.get("source") in {"steam", "epic"} and top.get("score", 0) >= 1.3:
+                from assistant_actions import launch_app
+                launch_app(top, starter=self.starter)
+                return {"ok": True, "message": f"Launching {top['name']}."}
         normalized_q = aa.normalize_music_query(query)
-        had_previous = bool(getattr(self, "last_played", "").strip())
-        # Tab pile-up prevention: pause previous playback before launching new YouTube video
-        if had_previous and source == "youtube":
-            self.keypress(VK["play_pause"])
-        self.last_played = normalized_q
         intel_mode = getattr(self, "intelligence_mode", "hybrid")
-        res = aa.play_music_action(normalized_q, source=source, starter=self.starter, intelligence_mode=intel_mode)
-        if had_previous and res.get("ok") and source == "youtube" and normalized_q:
-            res["message"] = f"Paused the previous song and playing {normalized_q} on YouTube."
-        return res
+        result = aa.play_music_action(normalized_q, source=source, starter=self.starter, intelligence_mode=intel_mode)
+        if result.get("ok") and (result.get("video_id") or source == "local"):
+            self.last_played = normalized_q
+        return result
 
     def cancel_action(self):
         return {"ok": True, "message": "Cancelled."}
@@ -630,8 +769,12 @@ class PCControl:
     # ------------------------------------------------------------------ catalog
     def _catalog(self):
         return [
+            Tool("pause_named_media", "low", "Pause the current Windows media session if it matches the title",
+                 {"title": "existing media title"}, lambda a: self.pause_named_media(a["title"])),
             Tool("open_app", "low", "Open an installed app or game", {"name": "app or game name"}, lambda a: self.open_app(a["name"])),
             Tool("close_app", "confirm", "Close a running app (it may ask to save)", {"name": "app name, e.g. spotify or chrome"}, lambda a: self.close_app(a["name"])),
+            Tool("set_radio", "confirm", "Turn Bluetooth or Wi-Fi on or off (may disconnect devices)",
+                 {"radio": "bluetooth | wifi", "state": "on | off"}, lambda a: self.set_radio(a["radio"], a["state"])),
             Tool("media", "low", "Media keys", {"action": "play_pause | next | previous | stop"}, lambda a: self.media(a["action"])),
             Tool("volume", "low", "Change or set the volume", {"change": "up | down | mute (optional)", "level": "0-100 (optional)"},
                  lambda a: self.volume(a.get("change", ""), int(a["level"]) if str(a.get("level", "")).strip() not in {"", "None"} else None)),
@@ -739,6 +882,8 @@ def quick_command(text: str) -> list[dict] | None:
     if not raw or len(raw) > 160:
         return None
 
+    raw = re.sub(r"^(?:(?:stop|wait|no wait)[,\s.!]+)+(?=(?:open|launch|close|turn|switch|set|play)\b)",
+                 "", raw, flags=re.I)
     # Exclude voice/chat session control commands from PC control
     if re.search(r"\b(?:close|exit|quit|stop|end)\s+(?:this\s+)?(?:live\s+)?(?:voice|chat|session|conversation)\b", raw, re.I):
         return None
@@ -763,6 +908,7 @@ def quick_command(text: str) -> list[dict] | None:
         return [{"tool": "copy_to_clipboard", "args": {"text": m.group(2).strip()}}]
 
     cleaned = clean_utterance(raw)
+    cleaned = re.sub(r"^(?:now|then)[,\s]+(?=(?:close|open|launch|play|pause|switch)\b)", "", cleaned, flags=re.I)
     t = cleaned.lower()
     if not t:
         return None
@@ -792,18 +938,30 @@ def quick_command(text: str) -> list[dict] | None:
         val = int(m.group(1) or m.group(2) or m.group(3) or m.group(4) or m.group(5))
         return [{"tool": "volume", "args": {"level": val}}]
 
-    if re.fullmatch(r"(?:turn\s+(?:the\s+)?)?volume\s+up|turn\s+(?:it|the\s+volume)\s+up|louder|increase\s+(?:the\s+)?volume|vol\s+up|aawaz\s+(?:badhao|tez(?:\s+karo)?)|volume\s+badhao|thoda\s+tez(?:\s+karo)?|sound\s+badhao", t):
+    if re.fullmatch(r"(?:max(?:imum)?|full)\s+volume|volume\s+(?:to\s+)?(?:max(?:imum)?|full)|(?:aawaz|awaaz|awaz)\s+(?:full|poori)(?:\s+karo)?", t):
+        return [{"tool": "volume", "args": {"level": 100}}]
+
+    _bit = r"(?:(?:make\s+it|make\s+the\s+(?:sound|volume)|turn\s+it)\s+)?(?:a\s+(?:bit|little)\s+|a\s+little\s+bit\s+|slightly\s+|thoda\s+)?"
+    if re.fullmatch(r"(?:turn\s+(?:the\s+)?)?volume\s+up|turn\s+(?:it|the\s+volume)\s+up|" + _bit + r"louder|increase\s+(?:the\s+)?volume|vol\s+up|(?:aawaz|awaaz|awaz)\s+(?:badhao|tez(?:\s+karo)?)|volume\s+badhao|thoda\s+tez(?:\s+karo)?|sound\s+badhao", t):
         return [{"tool": "volume", "args": {"change": "up"}}]
 
-    if re.fullmatch(r"(?:turn\s+(?:the\s+)?)?volume\s+down|turn\s+(?:it|the\s+volume)\s+down|quieter|lower\s+(?:the\s+)?volume|vol\s+down|decrease\s+(?:the\s+)?volume|aawaz\s+(?:kam(?:\s+karo)?|dheere(?:\s+karo)?)|volume\s+kam(?:\s+karo)?|thoda\s+kam(?:\s+karo)?|sound\s+kam(?:\s+karo)?", t):
+    if re.fullmatch(r"(?:turn\s+(?:the\s+)?)?volume\s+down|turn\s+(?:it|the\s+volume)\s+down|" + _bit + r"(?:quieter|softer)|lower\s+(?:the\s+)?volume|vol\s+down|decrease\s+(?:the\s+)?volume|(?:aawaz|awaaz|awaz)\s+(?:kam(?:\s+karo)?|dheere(?:\s+karo)?)|volume\s+kam(?:\s+karo)?|thoda\s+kam(?:\s+karo)?|sound\s+kam(?:\s+karo)?", t):
         return [{"tool": "volume", "args": {"change": "down"}}]
 
     if re.fullmatch(r"(?:un)?mute(?:\s+(?:the\s+)?(?:volume|sound|audio|pc|computer))?|aawaz\s+band(?:\s+karo)?|mute(?:\s+karo)?|chup(?:\s+karo)?|sound\s+band(?:\s+karo)?", t):
         return [{"tool": "volume", "args": {"change": "mute"}}]
 
     # 5. Media Control
+    if re.fullmatch(r"pause (?:the |this |that )?(?:open|current|playing) (?:song|video|track|music)", t):
+        return [{"tool": "media", "args": {"action": "play_pause"}}]
     if re.fullmatch(r"(?:pause|resume|play)(?:\s+(?:that|the|this)?\s*(?:playing\s+)?(?:music|song|video|media|playback|track|audio))?|rok\s+do|pause(?:\s+karo)?|gaana\s+roko|chalao|resume(?:\s+karo)?|gaana\s+chalao|pause\s+it|resume\s+it|play\s+it", t):
         return [{"tool": "media", "args": {"action": "play_pause"}}]
+    if re.fullmatch(r"continue(?:\s+playing)?(?:\s+(?:the\s+)?(?:song|music|video))?|unpause(?:\s+it)?|keep\s+playing", t):
+        return [{"tool": "media", "args": {"action": "play_pause"}}]
+    if re.fullmatch(r"play\s+(?:the\s+)?next(?:\s+(?:song|track|one|video))?|(?:go\s+to\s+)?(?:the\s+)?next\s+(?:song|track|video)|skip\s+(?:this|the)\s+(?:song|track|one|video)", t):
+        return [{"tool": "media", "args": {"action": "next"}}]
+    if re.fullmatch(r"(?:play\s+(?:the\s+)?previous|go\s+back\s+to\s+the\s+(?:last|previous))(?:\s+(?:song|track|one|video))?", t):
+        return [{"tool": "media", "args": {"action": "previous"}}]
     if re.fullmatch(r"(?:next|skip)(?:\s+(?:that|the|this)?\s*(?:song|track|one|video))?|agla\s+gaana(?:\s+chalao)?|next\s+gaana|skip(?:\s+karo)?|next\s+one|skip\s+it", t):
         return [{"tool": "media", "args": {"action": "next"}}]
     if re.fullmatch(r"(?:previous|go back|back|last|replay)(?:\s+(?:that|the|this)?\s*(?:song|track|one|video))?|pichhla\s+gaana(?:\s+lagao)?|previous\s+gaana|previous\s+one|last\s+one|replay\s+it", t):
@@ -843,7 +1001,7 @@ def quick_command(text: str) -> list[dict] | None:
         return [{"tool": "get_date", "args": {}}]
 
     # 10. Battery and System Status
-    if re.fullmatch(r"(?:what(?:'s| is)\s+(?:my\s+)?(?:battery|battery\s+level|battery\s+percentage|system\s+status|pc\s+status)|battery(?:\s+level|\s+percentage|\s+pct)?|system\s+status|pc\s+status|how(?:'s| is)\s+my\s+(?:pc|computer|battery)|is\s+my\s+(?:laptop|pc|computer)\s+charging(?:\s+right)?(?:\s+now)?|battery\s+kitni\s+hai|charging\s+ho\s+raha\s+hai(?:\s+kya)?)", t):
+    if re.fullmatch(r"(?:what(?:'s| is)\s+(?:my\s+)?(?:battery|battery\s+level|battery\s+percentage|system\s+status|pc\s+status)|battery(?:\s+level|\s+percentage|\s+pct)?|system\s+status|pc\s+status|how(?:'s| is)\s+my\s+(?:pc|computer|battery)|is\s+my\s+(?:laptop|pc|computer)\s+charging(?:\s+right)?(?:\s+now)?|battery\s+kitni\s+hai|charging\s+ho\s+raha\s+hai(?:\s+kya)?|battery\s+status|how\s+much\s+(?:battery|charge)\s+(?:do\s+i\s+have|is\s+left|left|remaining)(?:\s+left)?|(?:check|show)\s+(?:my\s+|the\s+)?battery)", t):
         return [{"tool": "system_status", "args": {}}]
 
     # 11. Timers and Reminders
@@ -887,13 +1045,21 @@ def quick_command(text: str) -> list[dict] | None:
         return [{"tool": "show_desktop", "args": {}}]
 
     # 13. Folders and Recent Downloads
-    if re.fullmatch(r"(?:open\s+)?(?:recent\s+downloads?|latest\s+downloads?|show\s+recent\s+downloads?|my\s+recent\s+downloads?|recent\s+files?|aakhri\s+download)", t):
+    if re.fullmatch(r"(?:(?:open|show|show\s+me|reveal)\s+)?(?:my\s+|the\s+)?(?:most\s+)?(?:recent|latest|last|newest)\s+(?:downloads?|downloaded\s+file|file\s+i\s+downloaded)|recent\s+files?|aakhri\s+download", t):
         return [{"tool": "open_recent_downloads", "args": {}}]
 
-    m = re.fullmatch(r"(?:open|show|go to|kholo)\s+(?:my\s+|the\s+)?(downloads?|documents?|desktop|pictures?|photos|images|music|videos?|movies)(?:\s+folder)?|(?:\s*my\s+)?(downloads?|documents?|desktop|pictures?|photos|images|music|videos?|movies)\s+(?:folder\s+)?kholo", t)
+    m = re.fullmatch(r"(?:open|show|show\s+me|go to|kholo)\s+(?:my\s+|the\s+)?(downloads?|documents?|desktop|pictures?|photos|images|music|videos?|movies)(?:\s+folder)?|(?:\s*my\s+)?(downloads?|documents?|desktop|pictures?|photos|images|music|videos?|movies)\s+(?:folder\s+)?kholo", t)
     if m:
         folder_name = m.group(1) or m.group(2)
         return [{"tool": "open_folder", "args": {"name": folder_name}}]
+
+    radio = r"(bluetooth|wi-?fi|wi fi)"
+    device = r"(?:\s+on\s+(?:(?:my|the|this)\s+)?(?:laptop|pc|computer|device))?"
+    m = re.fullmatch(r"(?:turn|switch|set)\s+(on|off)\s+(?:the\s+|my\s+)?" + radio + device
+                     + r"|(?:turn|switch|set)\s+(?:the\s+|my\s+)?" + radio + r"\s+(?:to\s+)?(on|off)" + device, t)
+    if m:
+        kind = "bluetooth" if (m.group(2) or m.group(3)) == "bluetooth" else "wifi"
+        return [{"tool": "set_radio", "args": {"radio": kind, "state": m.group(1) or m.group(4)}}]
 
     # 14. Settings
     m = re.fullmatch(r"(?:open\s+)?(?:the\s+)?(wi-?fi|wifi|bluetooth|display|sound|battery|update|windows update|notifications?|privacy|storage|night light|network|default apps|date and time)\s+settings|open\s+settings(?:\s+for\s+(.+))?", t)
@@ -902,6 +1068,11 @@ def quick_command(text: str) -> list[dict] | None:
         if page == "windows update":
             page = "update"
         return [{"tool": "open_settings", "args": {"page": page}}]
+
+    # Named media on YouTube is never an installed-app lookup.
+    m = re.fullmatch(r"(?:open|launch|put on|start)\s+(.+?)\s+(?:on|in)\s+youtube", cleaned, re.I)
+    if m:
+        return [{"tool": "play_music", "args": {"query": m[1], "source": "youtube"}}]
 
     # 15. YouTube & Music (preserves case from `cleaned`)
     m = re.fullmatch(r"(?:(?:open|go\s+to|launch)\s+(?:youtube|yt)\s+(?:and\s+)?(?:play|search(?:\s+for)?)\s+(.+))|(?:play|chalao|lagao|bajao)\s+(.+?)\s+(?:on|in)\s+(?:youtube|yt)|youtube\s+pe\s+(.+?)\s+(?:chalao|lagao|bajao|play\s+karo)", cleaned, re.I)
@@ -913,12 +1084,40 @@ def quick_command(text: str) -> list[dict] | None:
     if m:
         return [{"tool": "play_music", "args": {"query": m.group(1).strip(), "source": "youtube"}}]
 
+    # 15b. Plain "play X" / Hinglish "X bajao": play_music tries an installed game, then YouTube.
+    m = re.fullmatch(r"(?:play|put\s+on|bajao|lagao|sunao)\s+(?:me\s+)?(?:some\s+|the\s+song\s+|the\s+)?(.+?)", cleaned, re.I) \
+        or re.fullmatch(r"(.+?)\s+(?:(?:wala\s+|ka\s+)?(?:gaana|gana|song)\s+)?(?:bajao|chalao|lagao|sunao|play\s+karo)", cleaned, re.I)
+    if m:
+        q = m.group(1).strip()
+        if len(q.split()) <= 8 and not re.match(r"(?:something|anything|whatever|a\s+(?:song|game)\b|me\b|with\b|around\b)", q, re.I) \
+                and not re.search(r"\b(?:radio|podcast|for\s+me|you\s+like)\b", q, re.I) \
+                and not re.fullmatch(r"(?:it|this|that|music|songs?|again|on|gaana|gana|.*\bgames?\b.*|(?:the\s+)?(?:next|previous|last)\b.*)", q, re.I) \
+                and not re.search(r"\b(?:on|in)\s+(?:spotify|apple\s+music|vlc|groove)\b", q, re.I):
+            return [{"tool": "play_music", "args": {"query": q, "source": "youtube"}}]
+
+    # 15c. Web search in the browser.
+    m = re.fullmatch(r"(?:search\s+(?:on\s+)?google\s+(?:for\s+)?|google\s+(?:search\s+)?(?:for\s+)?|search\s+the\s+web\s+for\s+|look\s+up\s+online\s+)(.+)", cleaned, re.I)
+    if m:
+        from urllib.parse import quote_plus
+        return [{"tool": "open_website", "args": {"url": "https://www.google.com/search?q=" + quote_plus(m.group(1).strip())}}]
+
     # 16. Web URL / Domain
     m = re.fullmatch(r"(?:open|go to|visit)\s+((?:https?://)?[a-z0-9.-]+\.(?:com|org|net|io|in|dev|ai|co|edu|gov|tv|me)(?:/\S*)?)", t)
     if m:
         return [{"tool": "open_website", "args": {"url": m.group(1)}}]
 
+    # "Open in the background" describes the target window, not a second request.
+    if t.startswith("close "):
+        cleaned = re.sub(r"\s+(?:(?:which|that)\s+(?:is|are)\s+)?(?:open(?:ed)?\s+)?in\s+(?:the\s+)?(?:background|taskbar)$",
+                         "", cleaned, flags=re.I)
+        t = cleaned.lower()
+
     # 17. Close App
+    m = re.fullmatch(r"close\s+(?:all\s+(?:of\s+)?)?(?:the\s+)?(.+?)\s+windows?"
+                     r"(?:\s+(?:(?:that\s+are|which\s+are)\s+)?open(?:ed)?)?"
+                     r"(?:\s+in\s+(?:the\s+)?(?:background|taskbar))?", cleaned, re.I)
+    if m and m.group(1).casefold() not in {"this", "current", "active"}:
+        return [{"tool": "close_app", "args": {"name": m.group(1)}}]
     if re.fullmatch(r"close\s+(?:this|the\s+current|the\s+active|current|active)\s+window|close\s+it", t):
         return [{"tool": "close_app", "args": {"name": "current window"}}]
     m = re.fullmatch(r"(?:close|quit|exit|kill)\s+(?:the\s+)?(.+?)(?:\s+(?:app|application|program|window))?|(.+?)\s+(?:app|application|window)?\s*band(?:\s+karo)?", cleaned, re.I)
@@ -926,6 +1125,16 @@ def quick_command(text: str) -> list[dict] | None:
         app_name = (m.group(1) or m.group(2) or "").strip()
         if app_name and not re.search(r"\b(?:voice|live|chat|session|conversation|pc|computer|laptop|gaana|playback|audio|aawaz)\b", app_name, re.I):
             return [{"tool": "close_app", "args": {"name": app_name}}]
+
+    if t in {"open file explorer", "launch file explorer"}:
+        return [{"tool": "open_app", "args": {"name": "File Explorer"}}]
+    m = re.fullmatch(r"(?:open|launch|start)\s+(?:the\s+)?(.+?)(?:\s+app)?|(.+?)\s+(?:app\s+)?(?:kholo|chalu\s+karo|open\s+karo)", cleaned, re.I)
+    if m and re.match(r"start\b", cleaned, re.I) and re.search(r"\b(?:timer|countdown|alarm|recording|over|again|a\b|an\b)", m.group(1) or "", re.I):
+        m = None
+    if m:
+        m = re.match(r"(.*)", (m.group(1) or m.group(2)).strip())
+    if m and not re.search(r"\b(?:file|folder|document|photo|chat|conversation|voice|session|and|then)\b|[;,]", m.group(1), re.I):
+        return [{"tool": "open_app", "args": {"name": m.group(1)}}]
 
     # 18. Find Files (preserves case from `cleaned`)
     m = re.fullmatch(r"(?:find|search for|look for|where is|dhoondho)\s+(?:my\s+|the\s+)?(?:file\s+(?:called\s+|named\s+)?)?(.+?)(?:\s+file)?", cleaned, re.I)
