@@ -126,6 +126,8 @@ html { background: var(--bg-canvas) !important; }
 .status-chip-dot { background: transparent; box-shadow: inset 0 0 0 1.5px var(--text-muted); }
 .status-chip-dot.is-loaded { background: var(--text-primary); box-shadow: none; }
 .status-chip.is-busy .status-chip-dot { background: var(--text-primary); box-shadow: none; animation: parity-pulse 1.4s var(--ease-standard) infinite; }
+.status-chip.is-attention .status-chip-dot { background: var(--text-primary); box-shadow: 0 0 0 3px var(--bg-surface-2, transparent); }
+.status-chip.is-attention .status-chip-text { color: var(--text-primary); font-weight: 600; }
 .status-chip.is-high .status-chip-text::after { content: " · context nearly full"; color: var(--text-muted); }
 @keyframes parity-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .3; } }
 .status-popover {

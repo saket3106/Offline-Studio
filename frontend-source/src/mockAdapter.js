@@ -198,6 +198,30 @@ export function createMockAdapter({
     manageChats: (raw, restore, cb) => { const ids = JSON.parse(raw || "[]"); let count = 0; for (const id of ids) { if (restore ? trashed.delete(id) : (!trashed.has(id) && trashed.set(id, Date.now() / 1000))) count++; } reply(cb, { ok: true, count }); historyChanged.emit(); },
     // Email account fixture: same shape as AssistantHost.settings(); nothing is ever sent from the mock.
     assistantSettings: (cb) => reply(cb, account),
+    // Assistant run fixture: nothing touches the PC. "steam" shows clarifying choices, "shut down" waits for Allow.
+    assistantCommand: (text, cb) => {
+      const runs = (window.__mockRuns ||= {});
+      const id = "run-" + Date.now(), lower = String(text).toLowerCase();
+      const tool = /shut ?down/.test(lower) ? "shutdown_pc" : /steam/.test(lower) ? "open_app" : /play/.test(lower) ? "play_music" : "open_app";
+      const run = { id, request: text, source: "assistant", status: "running", startedAt: Date.now() / 1000, reply: "", route: "rules",
+        steps: [{ tool, args: tool === "play_music" ? { query: text.replace(/^play\s+/i, ""), source: "youtube" } : tool === "open_app" ? { name: text.replace(/^open\s+/i, "") } : {}, risk: tool === "shutdown_pc" ? "confirm" : "low", status: tool === "shutdown_pc" ? "awaiting" : "running", message: "" }] };
+      if (tool === "shutdown_pc") run.status = "awaiting";
+      runs[id] = run;
+      reply(cb, { ok: true, run });
+      if (tool !== "shutdown_pc") setTimeout(() => {
+        const done = tool === "open_app" && /steam/.test(lower)
+          ? { ...run, status: "done", reply: "Which app did you mean?", choices: ["Open Steam", "Open Steam VR"], steps: [{ ...run.steps[0], status: "error", message: "Which app did you mean: Steam or Steam VR? Say its full name." }] }
+          : { ...run, status: "done", reply: tool === "play_music" ? `Playing ${run.steps[0].args.query} on YouTube.` : `Opened ${run.steps[0].args.name}.`, steps: [{ ...run.steps[0], status: "done", message: "Done." }] };
+        runs[id] = done; event.emit(encode({ type: "assistantRun", run: done }));
+      }, 700);
+    },
+    assistantDecide: (runId, index, allow, cb) => {
+      const run = (window.__mockRuns || {})[runId]; if (!run) return reply(cb, { ok: false });
+      const done = { ...run, status: "done", reply: allow ? "Shutting down in 60 seconds. Say cancel shutdown to stop it." : "Skipped.", steps: run.steps.map((s, i) => i === index ? { ...s, status: allow ? "done" : "skipped", message: allow ? "Shutdown scheduled." : "Skipped." } : s) };
+      window.__mockRuns[runId] = done; reply(cb, { ok: true }); event.emit(encode({ type: "assistantRun", run: done }));
+    },
+    assistantStop: (runId, cb) => reply(cb, { ok: true }),
+    assistantQuick: (tool, raw, cb) => reply(cb, { ok: true, message: "Done." }),
     saveAssistantSettings: (raw, cb) => { const d = JSON.parse(raw || "{}"); if (d.disconnect) Object.assign(account, { email: "", smtpHost: "", smtpUser: "", passwordStored: false }); else for (const k of ["enabled", "email", "name", "smtpHost", "smtpPort", "smtpUser", "autoLowRisk", "speakReplies"]) if (k in d) account[k] = d[k]; reply(cb, { ok: true, settings: account }); },
     getTrashedChats: (cb) => reply(cb, chats.filter((c) => trashed.has(c.id)).map((c) => ({ id: c.id, title: c.title, deleted: trashed.get(c.id) }))),
     getLibraryVersions: (id, cb) => { const base = images.find((i) => i.id === id) || images[0]; reply(cb, { ok: true, images: base ? [base, { ...base, id: base.id + "-edit", parentId: base.id, displayName: base.displayName + " (edited)", operation: "edit" }] : [] }); },

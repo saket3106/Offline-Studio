@@ -81,7 +81,7 @@ export function residentMemoryLine(row = {}) {
   return [ram && `${ram} RAM`, vram && `${row.vramEstimated ? "≈" : ""}${vram} graphics`].filter(Boolean).join(" · ") || "Running";
 }
 
-export function StatusChip({ modelHealth = {}, busy, status, elapsedSeconds, messages = [], voiceMode, onRuntime, onUnload, onUnloadModel }) {
+export function StatusChip({ modelHealth = {}, busy, status, elapsedSeconds, messages = [], voiceMode, attention, onRuntime, onUnload, onUnloadModel }) {
   const [note, setNote] = useState(""), [ejecting, setEjecting] = useState(false);
   const ram = measuredGiB(modelHealth.freeRamBytes), gpu = measuredGiB(modelHealth.freeGpuBytes);
   const loaded = modelHealth.runtimeLoaded ?? modelHealth.loaded;
@@ -95,13 +95,13 @@ export function StatusChip({ modelHealth = {}, busy, status, elapsedSeconds, mes
   // PARITY A1: one waiting indicator. The answer row under the message names the blocking step; this chip keeps its
   // text and only pulses its dot while busy (no "Processing prompt", no second timer).
   // POLISH 2: live state without jargon. "Working" while anything runs (the step itself stays in the answer row).
-  const label = note || (busy ? "Working" : "Ready");
+  const label = note || (busy ? "Working" : attention || "Ready");
   const spoken = busy ? `${label}, working${status ? ` (${status})` : ""}` : label;
   const eject = async () => { setEjecting(true); try { await onUnload?.(); setNote("Models unloaded"); } catch (e) { setNote(String(e?.message || e)); } finally { setEjecting(false); } };
   const residents = Array.isArray(modelHealth.residentModels) ? modelHealth.residentModels : [];
   const ejectOne = async (row) => { setEjecting(true); try { await onUnloadModel?.(row.id); setNote(`${row.name} unloaded`); } catch (e) { setNote(String(e?.message || e)); } finally { setEjecting(false); } };
   return <Popover.Root>
-    <Popover.Trigger className={"status-chip" + (busy ? " is-busy" : "") + (share !== null && share > .85 ? " is-high" : "")} aria-label={`Local runtime: ${spoken}`} title="Local runtime">
+    <Popover.Trigger className={"status-chip" + (busy ? " is-busy" : "") + (attention && !busy ? " is-attention" : "") + (share !== null && share > .85 ? " is-high" : "")} aria-label={`Local runtime: ${spoken}`} title="Local runtime">
       <span className={"status-chip-dot" + (loaded ? " is-loaded" : "")} aria-hidden="true" />
       <span className="status-chip-text">{label}</span>
     </Popover.Trigger>
