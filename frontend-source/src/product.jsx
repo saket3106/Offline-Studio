@@ -322,7 +322,7 @@ export function ShortcutsDialog({ open, onClose }) {
       <Dialog.Popup className="command-dialog shortcuts-dialog">
         <header><Dialog.Title>Keyboard shortcuts</Dialog.Title><Dialog.Close className="icon-button" aria-label="Close keyboard shortcuts"><X size={17} /></Dialog.Close></header>
         <Dialog.Description className="sr-only">Keys that work anywhere in Offline Studio.</Dialog.Description>
-        <dl className="shortcut-list">{KEYBOARD_SHORTCUTS.map(([label, keys]) => <div key={label}><dt>{label}</dt><dd>{keys.split(' ').map((k) => <kbd key={k}>{k}</kbd>)}</dd></div>)}</dl>
+        <dl className="shortcut-list">{KEYBOARD_SHORTCUTS.map(([label, keys]) => <div key={label}><dt>{label}</dt><dd>{keys.split(' ').map((key, index) => <kbd key={index}>{key}</kbd>)}</dd></div>)}</dl>
       </Dialog.Popup>
     </Dialog.Portal>
   </Dialog.Root>;

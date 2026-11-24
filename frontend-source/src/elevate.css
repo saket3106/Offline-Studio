@@ -213,7 +213,7 @@
 
 /* ---------- Assistant: a title, one command line, quiet shortcuts */
 .assistant-workspace { padding-top: clamp(28px, 7vh, 72px) !important; }
-.assistant-hero { margin-bottom: 22px !important; }
+.assistant-hero { margin-bottom: 0; }
 .assistant-hero .assistant-orb { width: 40px !important; height: 40px !important; }
 .assistant-workspace .assistant-command {
   min-height: 54px; padding: 6px 6px 6px 20px !important; border-radius: 20px !important; gap: 6px;
@@ -235,7 +235,7 @@
 .assistant-workspace .assistant-tile svg { color: currentColor !important; opacity: .85; }
 .assistant-workspace .assistant-tile:hover { background: var(--bg-surface-1) !important; color: var(--text-primary) !important; }
 .assistant-workspace .assistant-setting { font-size: 13px !important; color: var(--text-muted) !important; margin-top: 18px !important; }
-.assistant-workspace .assistant-suggestions { gap: 2px 4px !important; margin-top: 18px !important; padding-top: 18px; border-top: 1px solid var(--border-hairline); }
+.assistant-workspace .assistant-suggestions { margin-top: 0; padding-top: 0; }
 .assistant-workspace .assistant-suggestions > p { font-size: 13px !important; color: var(--text-muted) !important; width: 100%; margin: 0 0 4px 12px !important; }
 .assistant-workspace .assistant-chip {
   height: 36px !important; padding: 0 12px !important; border: 0 !important; border-radius: 12px !important; background: transparent !important;

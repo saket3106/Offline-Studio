@@ -198,7 +198,7 @@ export function createMockAdapter({
     manageChats: (raw, restore, cb) => { const ids = JSON.parse(raw || "[]"); let count = 0; for (const id of ids) { if (restore ? trashed.delete(id) : (!trashed.has(id) && trashed.set(id, Date.now() / 1000))) count++; } reply(cb, { ok: true, count }); historyChanged.emit(); },
     // Email account fixture: same shape as AssistantHost.settings(); nothing is ever sent from the mock.
     assistantSettings: (cb) => reply(cb, account),
-    saveAssistantSettings: (raw, cb) => { const d = JSON.parse(raw || "{}"); if (d.disconnect) Object.assign(account, { email: "", smtpHost: "", smtpUser: "", passwordStored: false }); else for (const k of ["enabled", "email", "name", "smtpHost", "smtpPort", "smtpUser", "autoLowRisk"]) if (k in d) account[k] = d[k]; reply(cb, { ok: true, settings: account }); },
+    saveAssistantSettings: (raw, cb) => { const d = JSON.parse(raw || "{}"); if (d.disconnect) Object.assign(account, { email: "", smtpHost: "", smtpUser: "", passwordStored: false }); else for (const k of ["enabled", "email", "name", "smtpHost", "smtpPort", "smtpUser", "autoLowRisk", "speakReplies"]) if (k in d) account[k] = d[k]; reply(cb, { ok: true, settings: account }); },
     getTrashedChats: (cb) => reply(cb, chats.filter((c) => trashed.has(c.id)).map((c) => ({ id: c.id, title: c.title, deleted: trashed.get(c.id) }))),
     getLibraryVersions: (id, cb) => { const base = images.find((i) => i.id === id) || images[0]; reply(cb, { ok: true, images: base ? [base, { ...base, id: base.id + "-edit", parentId: base.id, displayName: base.displayName + " (edited)", operation: "edit" }] : [] }); },
     getBookmarks: (cb) => reply(cb, [{ messageId: 2, chatId: chats[0]?.id ?? 1, title: chats[0]?.title || "Mock chat", content: "A bookmarked mock answer." }]),
@@ -345,6 +345,7 @@ export function createMockAdapter({
     },
     // Live Voice fixture: drive the composer voice bar through its states.
     // ?voice=thinking|speaking|transcribing|error picks the starting state.
+    setAssistantVoiceMode: (next, cb) => bridge.setLiveVoiceMode(next, cb),
     setLiveVoiceMode: (next, cb) => {
       const state = new URLSearchParams(location.search).get("voice") || "listening";
       voice = next ? { active: true, sessionId: "mock-voice", generation: 1, revision: 1, state, captureReady: true, prepared: true, muted: false } : { active: false, state: "idle", sessionId: "mock-voice", generation: 1, revision: 99 };
@@ -404,7 +405,7 @@ export function createMockAdapter({
           value =
             op === "list"
               ? { documents: [], chunks: 0, embeddedChunks: 0, databaseBytes: 0 }
-              : op === "runs"
+              : op === "search" ? { sources: [] } : op === "runs"
                 ? { runs: researchRuns }
                 : op === "memories"
                   ? { memories: [] }

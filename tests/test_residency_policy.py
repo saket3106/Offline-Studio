@@ -96,7 +96,7 @@ class Wiring(unittest.TestCase):
         for handler in ('image_done', 'image_failed', 'vision_done', 'vision_failed'):
             self.assertRegex(app, rf"def {handler}\([^)]*\):\s*\n\s*QTimer\.singleShot\(0,lambda:self\._after_heavy_job")
         self.assertIn('if not self._keep_chat_for_image():self._unload_chat_cancellable', runtime)
-        self.assertIn('"residentModels": self.resident_models(),', runtime)
+        self.assertIn('"residentModels": self.resident_models() if diagnostics else [],', runtime)
 
     def test_working_set_of_this_process(self):
         from integrated_runtime import process_working_set

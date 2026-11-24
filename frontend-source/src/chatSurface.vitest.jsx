@@ -46,7 +46,7 @@ describe('thought row, tables, actions, jump',()=>{
     expect(css).toMatch(/\.table-block:hover \.table-toolbar/);
   });
   it('action row fades in over 120 ms',()=>{ expect(css).toMatch(/msg-actions-in 120ms/); });
-  it('jump to latest shows only when scrolled up and new content arrives',()=>{
-    expect(main).toMatch(/setShowScrollBottom\(true\)/);
+  it('jump to latest remains available when reading far above the newest message',()=>{
+    expect(main).toMatch(/setShowScrollBottom\(dist > 200\)/);
   });
 });

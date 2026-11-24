@@ -41,14 +41,12 @@ class SongUnderstandingAndDirectActionTests(unittest.TestCase):
         steps2 = pc.quick_command("open yt and play starboy")
         self.assertEqual(steps2, [{"tool": "play_music", "args": {"query": "starboy", "source": "youtube"}}])
 
-    def test_play_music_pauses_previous_and_honest_reply(self):
-        """play_music sends play_pause media key before launching YouTube video and reports honest reply."""
+    def test_youtube_search_does_not_toggle_other_media_or_claim_playback(self):
         self.control.last_played = "Old Song"
         res = self.control.play_music("weekend's latest song", source="youtube")
-        # Media key for play_pause sent to pause previous playback
-        self.assertIn(pc.VK["play_pause"], self.keys)
-        # Message clearly states previous playback was paused
-        self.assertEqual(res["message"], "Paused the previous song and playing The Weeknd latest song on YouTube.")
+        self.assertEqual(self.keys, [])
+        self.assertIn("opened YouTube search", res["message"])
+        self.assertEqual(self.control.last_played, "Old Song")
         self.assertTrue(len(self.started_targets) > 0)
         self.assertIn("The+Weeknd+latest+song", self.started_targets[-1])
 

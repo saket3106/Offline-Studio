@@ -758,6 +758,11 @@ class SearchProviders:
             except (ValueError,ResearchError):continue
             if len(result)>=limit:break
         return result
+    def current_weather(self, place):
+        """Reuse the bounded weather provider without a general search query."""
+        self.client.check()
+        return self.fetch_result(self._weather(place, 1)[0])
+
     def _weather(self,place,limit):
         """Live forecast as a citable source: Open-Meteo geocoding, then MET Norway's forecast API.
 

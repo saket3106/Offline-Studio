@@ -13,8 +13,8 @@ prepare: seals SOURCE_MANIFEST.sha256 (changed + new tracked source files) and r
 build:   runs PyInstaller with the reviewed build environment; the spec's own gates write
          PACKAGING_COMPATIBILITY.json and COMPILED_SOURCE_ACCEPTANCE.json.
 install: refuses while Offline Studio runs; backs up exe, ui and a SQLite .backup() copy into
-         Backups/Updates/ (only the newest KEEP_UPDATE_BACKUPS sets are kept), then copies the built
-         exe and Source/ui into Application. Nothing else is added to Application.
+         Backups/Updates/, then swaps the verified exe and Source/ui into Application.
+         Failed swaps restore artifacts. Prior backups and user data are retained.
 rollback: restores the exe and ui saved by install.
 """
 import argparse, copy, hashlib, json, os, shutil, sqlite3, subprocess, sys, time, zipfile
@@ -22,7 +22,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 SOURCE = ROOT / 'Source'; APP = ROOT / 'Application'; CURRENT = ROOT / 'Recovery' / 'Current'
-UPDATE_BACKUPS = ROOT / 'Backups' / 'Updates'; KEEP_UPDATE_BACKUPS = 2
+UPDATE_BACKUPS = ROOT / 'Backups' / 'Updates'
 
 
 def data_dir():
@@ -31,15 +31,6 @@ def data_dir():
     return shared if shared.is_dir() else APP
 
 
-def prune_update_backups():
-    """Keep only the newest update backup sets; each set is exe + ui zip + database copy sharing one tag."""
-    sets = {}
-    for f in UPDATE_BACKUPS.glob('*-pre-*'):
-        sets.setdefault(f.name.split('-pre-', 1)[1].rsplit('.', 1)[0].removesuffix('.zip'), []).append(f)
-    newest = sorted(sets, key=lambda tag: max(f.stat().st_mtime for f in sets[tag]), reverse=True)
-    for tag in newest[KEEP_UPDATE_BACKUPS:]:
-        for f in sets[tag]:
-            f.unlink()
 sys.path.insert(0, str(SOURCE))
 from in_place_packaging import digest, manifest_inputs  # noqa: E402
 
@@ -141,28 +132,122 @@ def running():
     return 'Offline Studio.exe' in out
 
 
+def artifact_hashes(directory):
+    """Verify a physical artifact tree before copying or swapping."""
+    result = {}
+    for path in directory.rglob('*'):
+        if path.is_symlink() or path.is_junction():
+            raise ValueError(f'Redirected artifact: {path}')
+        if path.is_file():
+            result[path.relative_to(directory).as_posix()] = digest(path)
+    return result
+
+
+def swap_artifacts(installed, staged, retained, expected_exe, expected_ui):
+    """Install the UI first, then atomically replace the closed executable."""
+    exe_name = 'Offline Studio.exe'
+    live_exe, live_ui = installed / exe_name, installed / 'ui'
+    old_exe, old_ui = retained / exe_name, retained / 'ui'
+    assert not old_exe.exists() and not old_ui.exists(), 'Rollback paths already exist'
+    shutil.copy2(live_exe, old_exe)
+    ui_moved = ui_installed = exe_installed = False
+    try:
+        os.replace(live_ui, old_ui)
+        ui_moved = True
+        os.replace(staged / 'ui', live_ui)
+        ui_installed = True
+        os.replace(staged / exe_name, live_exe)
+        exe_installed = True
+        if digest(live_exe) != expected_exe or artifact_hashes(live_ui) != expected_ui:
+            raise ValueError('Installed artifacts do not match verified inputs')
+    except BaseException:
+        if exe_installed:
+            os.replace(old_exe, live_exe)
+        if ui_installed:
+            os.replace(live_ui, staged / 'ui')
+        if ui_moved:
+            os.replace(old_ui, live_ui)
+        raise
+
+
 def install(name):
-    release = CURRENT / name; built = release / 'Offline GPT.inplace' / 'Offline Studio.exe'
-    accepted = json.loads((release / 'COMPILED_SOURCE_ACCEPTANCE.json').read_text())
-    assert digest(built) == accepted['exeSha256'], 'Built exe does not match its compiled acceptance receipt'
-    if running(): raise SystemExit('Offline Studio is running; close it first.')
-    backups = UPDATE_BACKUPS; backups.mkdir(parents=True, exist_ok=True); tag = f'pre-{name}'
-    shutil.copy2(APP / 'Offline Studio.exe', backups / f'Offline Studio.exe.bak-{tag}')
-    with zipfile.ZipFile(backups / f'ui-{tag}.zip', 'w', zipfile.ZIP_DEFLATED) as z:
-        for f in (APP / 'ui').rglob('*'):
-            if f.is_file(): z.write(f, f.relative_to(APP / 'ui'))
-    src = sqlite3.connect(f'file:{data_dir() / "offline_gpt.sqlite3"}?mode=ro', uri=True); dst = sqlite3.connect(backups / f'offline_gpt-{tag}.sqlite3')
-    src.backup(dst); check = dst.execute('pragma quick_check').fetchone()[0]; chats = dst.execute('select count(*) from chats').fetchone()[0]; dst.close(); src.close()
+    release = CURRENT / name
+    exe_name = 'Offline Studio.exe'
+    live_exe = APP / exe_name
+    built = release / 'Offline GPT.inplace' / exe_name
+    build_path = release / 'BUILD_RESULT.json'
+    build = json.loads(build_path.read_text())
+    compiled_path = release / 'COMPILED_SOURCE_ACCEPTANCE.json'
+    compatibility_path = release / 'PACKAGING_COMPATIBILITY.json'
+    verified_manifest = build['sourceManifestSha256']
+    revalidation_path = release / 'ARTIFACT_REVALIDATION.json'
+    if revalidation_path.is_file():
+        review = json.loads(revalidation_path.read_text())
+        compiled_path = release / 'COMPILED_SOURCE_ACCEPTANCE_FINAL.json'
+        compatibility_path = release / 'PACKAGING_COMPATIBILITY_FINAL.json'
+        assert review['status'] == 'PASS' and review['compiledInputsUnchanged'] is True
+        assert review['buildReceiptSha256'] == digest(build_path)
+        assert review['exeSha256'] == build['candidateExeSha256']
+        assert review['compiledSha256'] == digest(compiled_path)
+        assert review['compatibilitySha256'] == digest(compatibility_path)
+        verified_manifest = review['sourceManifestSha256']
+    accepted = json.loads(compiled_path.read_text())
+    compatibility = json.loads(compatibility_path.read_text())
+    approved = manifest_inputs(SOURCE)
+    manifest_hash = digest(SOURCE / 'SOURCE_MANIFEST.sha256')
+    assert compatibility['status'] == 'PASS' and build['exitCode'] == 0
+    assert manifest_hash == verified_manifest == compatibility['sourceManifestSha256']
+    assert digest(built) == build['candidateExeSha256'] == accepted['exeSha256']
+    assert digest(live_exe) == build['previousExeSha256'], 'Installed executable changed since build'
+    if running():
+        raise SystemExit('Offline Studio is running; close it first.')
+    for path in (APP, APP / 'ui', SOURCE / 'ui', release, live_exe):
+        if path.is_symlink() or path.is_junction() or path.resolve() != path:
+            raise ValueError(f'Redirected installation path: {path}')
+    expected_ui = artifact_hashes(SOURCE / 'ui')
+    assert expected_ui and all(approved.get('ui/' + p) == h for p, h in expected_ui.items())
+    before_ui = artifact_hashes(APP / 'ui')
+    stage = release / 'install-staging'
+    retained = release / 'installed-before-swap'
+    tag = f'pre-{name}'
+    backups = UPDATE_BACKUPS
+    backups.mkdir(parents=True, exist_ok=True)
+    backup_exe = backups / f'Offline Studio.exe.bak-{tag}'
+    backup_ui = backups / f'ui-{tag}.zip'
+    backup_db = backups / f'offline_gpt-{tag}.sqlite3'
+    assert not any(p.exists() for p in (backup_exe, backup_ui, backup_db)), 'Backup tag already exists'
+    shutil.copy2(live_exe, backup_exe)
+    assert digest(backup_exe) == build['previousExeSha256']
+    with zipfile.ZipFile(backup_ui, 'x', zipfile.ZIP_DEFLATED) as archive:
+        for path in before_ui:
+            archive.write(APP / 'ui' / path, path)
+    with zipfile.ZipFile(backup_ui) as archive:
+        assert {p: hashlib.sha256(archive.read(p)).hexdigest() for p in archive.namelist()} == before_ui
+    with sqlite3.connect((data_dir() / 'offline_gpt.sqlite3').as_uri() + '?mode=ro', uri=True) as source:
+        with sqlite3.connect(backup_db) as target:
+            source.backup(target)
+            check = target.execute('PRAGMA quick_check').fetchone()[0]
+            chats = target.execute('SELECT count(*) FROM chats').fetchone()[0]
     assert check == 'ok', 'Database backup failed integrity check'
-    shutil.copy2(built, APP / 'Offline Studio.exe')
-    for f in (SOURCE / 'ui').rglob('*'):
-        if f.is_file():
-            target = APP / 'ui' / f.relative_to(SOURCE / 'ui'); target.parent.mkdir(parents=True, exist_ok=True); shutil.copy2(f, target)
-    mismatched = [str(f.relative_to(SOURCE / 'ui')) for f in (SOURCE / 'ui').rglob('*') if f.is_file() and digest(f) != digest(APP / 'ui' / f.relative_to(SOURCE / 'ui'))]
-    result = {'installedExeSha256': digest(APP / 'Offline Studio.exe'), 'expected': accepted['exeSha256'], 'uiMismatches': mismatched, 'backupTag': tag, 'chatsInBackup': chats, 'dbBackupCheck': check}
-    (release / 'INSTALL_RESULT.json').write_text(json.dumps(result, indent=2)); print(json.dumps(result, indent=2))
-    assert result['installedExeSha256'] == accepted['exeSha256'] and not mismatched
-    prune_update_backups()
+
+    stage.mkdir()
+    retained.mkdir()
+    shutil.copytree(SOURCE / 'ui', stage / 'ui')
+    shutil.copy2(built, stage / exe_name)
+    assert digest(stage / exe_name) == accepted['exeSha256'] and artifact_hashes(stage / 'ui') == expected_ui
+    if running() or digest(live_exe) != build['previousExeSha256'] or artifact_hashes(APP / 'ui') != before_ui:
+        raise RuntimeError('Application changed during preparation')
+    swap_artifacts(APP, stage, retained, accepted['exeSha256'], expected_ui)
+    result = {
+        'installedExeSha256': digest(live_exe),
+        'expected': accepted['exeSha256'],
+        'uiMismatches': [],
+        'backupTag': tag,
+        'chatsInBackup': chats,
+        'dbBackupCheck': check,
+    }
+    (release / 'INSTALL_RESULT.json').write_text(json.dumps(result, indent=2))
+    print(json.dumps(result, indent=2))
 
 
 def rollback(name):

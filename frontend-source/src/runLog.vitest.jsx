@@ -11,7 +11,9 @@ describe('assistant run card',()=>{
   const h=handlers();
   render(<RunCard run={{id:'r1',request:'turn on gaming mode',status:'awaiting',route:'rules',steps:[{tool:'power_mode',args:{mode:'performance'},risk:'confirm',status:'awaiting'}]}} {...h}/>);
   const card=screen.getByRole('group',{name:'Confirm Power mode'});
-  expect(card.textContent).toContain('Needs your OK.');expect(card.textContent).toContain('performance');expect(card.textContent).toContain('Nothing runs until you choose');
+  expect(screen.getByRole('status').textContent).toBe('Needs your OK');expect(card.textContent).toContain('performance');expect(card.textContent).toContain('Changes something on this PC');
+  expect(screen.getByRole('button',{name:'Allow'})).toBeTruthy();
+  expect(screen.getByRole('button',{name:'Skip'})).toBeTruthy();
   fireEvent.click(screen.getByRole('button',{name:'Allow'}));expect(h.onDecide).toHaveBeenCalledWith('r1',0,true);
   fireEvent.click(screen.getByRole('button',{name:'Skip'}));expect(h.onDecide).toHaveBeenCalledWith('r1',0,false);
  });
@@ -23,3 +25,4 @@ describe('assistant run card',()=>{
   expect(container.textContent).not.toMatch(/Execution log|\d+ ms|\d\.\d s/);
  });
 });
+

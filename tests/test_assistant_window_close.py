@@ -62,7 +62,7 @@ class AssistantWindowCloseTests(unittest.TestCase):
             ("close the two open file explorers", "two open file explorers"),
             ("close the application folder which is opened", "application folder which is opened"),
             ("close settings", "settings"),
-            ("close the settings which is opened in taskbar", "settings which is opened in taskbar"),
+            ("close the settings which is opened in taskbar", "settings"),
             ("close Lenovo Vantage", "lenovo vantage"),
             ("close this window", "current window"),
             ("close current window", "current window"),

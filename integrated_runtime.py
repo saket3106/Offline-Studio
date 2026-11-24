@@ -9533,7 +9533,10 @@ class EngineManager:
 
 
 
-    def chat_status(self):
+    def chat_status(self, *, diagnostics=True):
+        runtime = self.runtime
+        process = getattr(runtime, "process", None)
+        external_process = getattr(self.lm_runtime, "bionic_process", None)
 
 
 
@@ -9689,7 +9692,7 @@ class EngineManager:
 
 
 
-        memory = physical_memory_status()
+        memory = physical_memory_status() if diagnostics else {}
 
 
 
@@ -9745,11 +9748,11 @@ class EngineManager:
 
 
 
-        bundled_server_running = bool(self.runtime and self.runtime._is_healthy()) if backend == "bundled" else False
+        bundled_server_running = bool(runtime and runtime._is_healthy()) if backend == "bundled" else False
 
 
 
-        runtime_loaded = self.lm_runtime.model_is_loaded() if backend == "lmstudio" else bool(self.runtime and self.runtime.ready and bundled_server_running and not getattr(self.runtime,"projector_path",""))
+        runtime_loaded = self.lm_runtime.model_is_loaded() if backend == "lmstudio" else bool(runtime and runtime.ready and bundled_server_running and not getattr(runtime,"projector_path",""))
 
 
 
@@ -9757,11 +9760,11 @@ class EngineManager:
 
 
 
-        runtime_path = str(getattr(self.runtime,"model_path","")) if runtime_loaded and backend == "bundled" else ""
+        runtime_path = str(getattr(runtime,"model_path","")) if runtime_loaded and backend == "bundled" else ""
 
 
 
-        runtime_descriptor = getattr(self.runtime,"model_descriptor",None) if runtime_loaded and backend == "bundled" else None
+        runtime_descriptor = getattr(runtime,"model_descriptor",None) if runtime_loaded and backend == "bundled" else None
 
 
 
@@ -9773,7 +9776,7 @@ class EngineManager:
 
 
 
-            loaded = bool(model_exists and str(model_path.resolve()) == str(getattr(self.runtime, "model_path", "")) and not getattr(self.runtime, "projector_path", ""))
+            loaded = bool(model_exists and str(model_path.resolve()) == str(getattr(runtime, "model_path", "")) and not getattr(runtime, "projector_path", ""))
 
 
 
@@ -9857,7 +9860,7 @@ class EngineManager:
 
 
 
-        context = max(2048, min(8192, int(self.cfg.get("chat_context", 4096)))) if backend == "lmstudio" else (self.runtime.context if loaded and self.runtime else max(2048, min(4096, int(self.cfg.get("chat_context", 4096)))))
+        context = max(2048, min(8192, int(self.cfg.get("chat_context", 4096)))) if backend == "lmstudio" else (runtime.context if loaded and runtime else max(2048, min(4096, int(self.cfg.get("chat_context", 4096)))))
 
 
 
@@ -9865,7 +9868,7 @@ class EngineManager:
 
 
 
-            bionic_pid = self.lm_runtime.bionic_process.pid if self.lm_runtime.bionic_process and self.lm_runtime.bionic_process.poll() is None else None
+            bionic_pid = external_process.pid if external_process and external_process.poll() is None else None
 
 
 
@@ -9885,11 +9888,11 @@ class EngineManager:
 
 
 
-        behavior=getattr(self.runtime,'behavior',None) if loaded and backend=='bundled' else None
+        behavior=getattr(runtime,'behavior',None) if loaded and backend=='bundled' else None
 
 
 
-        descriptor=getattr(self.runtime,'model_descriptor',None) if loaded and backend=='bundled' else None
+        descriptor=getattr(runtime,'model_descriptor',None) if loaded and backend=='bundled' else None
 
 
 
@@ -10021,20 +10024,20 @@ class EngineManager:
 
 
 
-            "freeRamBytes": memory["available"],
+            "freeRamBytes": memory.get("available"),
 
 
 
-            "totalRamBytes": memory["total"],
+            "totalRamBytes": memory.get("total"),
 
 
 
-            "pagefileAvailableBytes": memory["pagefile_available"],
+            "pagefileAvailableBytes": memory.get("pagefile_available"),
 
 
 
-            "freeGpuBytes": available_cuda_memory(),
-            "residentModels": self.resident_models(),
+            "freeGpuBytes": available_cuda_memory() if diagnostics else None,
+            "residentModels": self.resident_models() if diagnostics else [],
 
 
 
@@ -10110,7 +10113,7 @@ class EngineManager:
 
 
 
-            "backendProcessId": bionic_pid if backend == "lmstudio" else getattr(getattr(self.runtime, "process", None), "pid", None) if runtime_loaded and self.runtime else None,
+            "backendProcessId": bionic_pid if backend == "lmstudio" else getattr(process, "pid", None) if runtime_loaded else None,
 
 
 
@@ -10118,7 +10121,7 @@ class EngineManager:
 
 
 
-            **self.vision_model_status(),
+            **(self.vision_model_status() if diagnostics else {}),
 
 
 
@@ -10166,7 +10169,8 @@ class EngineManager:
 
 
 
-            status = self.chat_status()
+            # Prompt assembly needs identity, not two driver subprocesses or vision diagnostics.
+            status = self.chat_status(diagnostics=False)
 
 
 

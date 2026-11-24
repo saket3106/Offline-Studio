@@ -1,3 +1,4 @@
+import { Dialog } from "@base-ui/react/dialog";
 import {SelectField} from "./controls.jsx";
 import {trackJobs} from './jobs.js';
 import React,{useState,useEffect,useRef,useMemo} from 'react';
@@ -239,17 +240,21 @@ function EpisodeEditor({episode,run,onHidden}){const [text,setText]=useState(epi
 function NewProjectDialog({ busy, onCancel, onCreate }) {
   const [draft, setDraft] = useState({ name: '', instructions: '' });
   const nameRef = useRef(null);
-  useEffect(() => { const t = setTimeout(() => nameRef.current?.focus(), 0); return () => clearTimeout(t); }, []);
-  return <div className="new-project-backdrop" onMouseDown={e => { if (e.target === e.currentTarget) onCancel(); }}>
-    <form className="new-project-dialog" role="dialog" aria-modal="true" aria-labelledby="new-project-title"
-      onKeyDown={e => { if (e.key === 'Escape') { e.stopPropagation(); onCancel(); } }}
-      onSubmit={e => { e.preventDefault(); if (draft.name.trim()) onCreate(draft); }}>
-      <h2 id="new-project-title">New project</h2>
-      <label><span>Name</span><input ref={nameRef} aria-label="Project name" value={draft.name} maxLength={120} placeholder="e.g. Kitchen renovation" onChange={e => setDraft(d => ({ ...d, name: e.target.value }))}/></label>
-      <label><span>Instructions <small>(optional)</small></span><textarea aria-label="Project instructions" rows={4} value={draft.instructions} maxLength={4000} placeholder="How should answers in this project sound or what should they focus on?" onChange={e => setDraft(d => ({ ...d, instructions: e.target.value }))}/></label>
-      <div className="new-project-actions"><button type="button" className="secondary-button" onClick={onCancel}>Cancel</button><button type="submit" className="primary-button" disabled={busy || !draft.name.trim()}>Create project</button></div>
-    </form>
-  </div>;
+  return <Dialog.Root open onOpenChange={open => { if (!open) onCancel(); }}>
+    <Dialog.Portal>
+      <Dialog.Backdrop className="new-project-backdrop" />
+      <div className="new-project-positioner">
+        <Dialog.Popup className="new-project-dialog" initialFocus={nameRef}>
+          <form onSubmit={event => { event.preventDefault(); if (!busy && draft.name.trim()) onCreate(draft); }}>
+            <Dialog.Title>New project</Dialog.Title>
+            <label><span>Name</span><input ref={nameRef} aria-label="Project name" value={draft.name} maxLength={120} placeholder="e.g. Kitchen renovation" onChange={e => setDraft(d => ({ ...d, name: e.target.value }))}/></label>
+            <label><span>Instructions <small>(optional)</small></span><textarea aria-label="Project instructions" rows={4} value={draft.instructions} maxLength={4000} placeholder="How should answers in this project sound or what should they focus on?" onChange={e => setDraft(d => ({ ...d, instructions: e.target.value }))}/></label>
+            <div className="new-project-actions"><button type="button" className="secondary-button" onClick={onCancel}>Cancel</button><button type="submit" className="primary-button" disabled={busy || !draft.name.trim()}>Create project</button></div>
+          </form>
+        </Dialog.Popup>
+      </div>
+    </Dialog.Portal>
+  </Dialog.Root>;
 }
 
 export function ProjectWorkspace({bridge, chatId, onSelectChat, requestedProject = ''}) {
@@ -313,28 +318,24 @@ export function ProjectWorkspace({bridge, chatId, onSelectChat, requestedProject
     };
   }, [selected, bridge]);
 
-  const selectProject = (p) => {
-    setSelected(p.id);
-    setName(p.name || '');
-    setInstructions(p.instructions || '');
+  // Hydrate once per selection, including a project opened from the sidebar.
+  // Refreshing the catalog while editing must preserve the local draft.
+  const draftProject = useRef(null);
+  useEffect(() => {
+    if (!selected) { draftProject.current = null; return; }
+    const project = projects.find(item => item.id === selected);
+    if (!project || draftProject.current === selected) return;
+    draftProject.current = selected;
+    setName(project.name || '');
+    setInstructions(project.instructions || '');
     setSavedFeedback('');
-  };
+  }, [projects, selected]);
 
   const [creating, setCreating] = useState(false);
   const createProject = async (draft) => {
     const r = await run('projectSave', { id: '', name: draft.name.trim(), instructions: draft.instructions.trim() });
     if (r) { setCreating(false); await refresh(); setSelected(r.id); setName(draft.name.trim()); setInstructions(draft.instructions.trim()); }
   };
-  const startNewProject = () => {
-    setSelected('');
-    setName('New project');
-    setInstructions('');
-    setDetails(null);
-    setSavedFeedback('');
-    // "New" lands in the name field, selected, so typing replaces the placeholder name.
-    requestAnimationFrame(() => { const field = document.querySelector('.project-title-input'); field?.focus(); field?.select?.(); });
-  };
-
   const handleSaveProject = async () => {
     if (!name.trim()) return;
     const r = await run('projectSave', { id: selected, name, instructions });
@@ -417,7 +418,7 @@ export function ProjectWorkspace({bridge, chatId, onSelectChat, requestedProject
               type="button"
               className="secondary-button project-new-btn"
               disabled={busy}
-              onClick={startNewProject}
+              onClick={() => setCreating(true)}
               title="Create a new workspace project"
             >
               <Plus size={14}/> New
@@ -435,25 +436,18 @@ export function ProjectWorkspace({bridge, chatId, onSelectChat, requestedProject
             />
           </div>
 
-          {/* Legacy fallback select kept hidden for compatibility */}
-          <div className="sr-only">
+          {projects.length > 0 && <div className="project-compact-picker">
             <SelectField
               aria-label="Current project"
               value={selected}
-              onChange={e => {
-                const id = e.target.value;
-                setSelected(id);
-                const p = projects.find(x => x.id === id);
-                setName(p?.name || '');
-                setInstructions(p?.instructions || '');
-              }}
+              onChange={event => setSelected(event.target.value)}
             >
-              <option value="">New project</option>
+              {!selected && <option value="">Choose a project</option>}
               {projects.map(p => (
                 <option key={p.id} value={p.id}>{p.name} ({p.chatCount} chats)</option>
               ))}
             </SelectField>
-          </div>
+          </div>}
 
           <div className="project-list" role="list" aria-label="Project list">
             {filteredProjects.map(p => {
@@ -464,7 +458,7 @@ export function ProjectWorkspace({bridge, chatId, onSelectChat, requestedProject
                   type="button"
                   role="listitem"
                   className={`project-card ${isCurrent ? 'is-selected' : ''}`}
-                  onClick={() => selectProject(p)}
+                  onClick={() => setSelected(p.id)}
                 >
                   <div className="project-card-header">
                     <span className="project-card-title">{p.name || 'Untitled project'}</span>

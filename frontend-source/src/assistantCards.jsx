@@ -153,7 +153,7 @@ function Toast({ card, onCancel, onDismiss }) {
   useEffect(() => {
     if (card.status !== "done" && card.status !== "cancelled") return undefined;
     const timer = setTimeout(() => onDismiss(card.id), 2500); return () => clearTimeout(timer);
-  }, [card.status, card.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [card.status, card.id]);
   const title = card.status === "drafting" ? "Writing email…" : card.status === "running" ? "Working…"
     : card.status === "scheduled" ? (card.kind === "email" ? "Email scheduled" : "Scheduled") : card.status === "cancelled" ? "Cancelled" : card.kind === "email" ? "Email sent" : "Done";
   const when = card.sendAt ? new Date(card.sendAt * 1000).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" }) : "";

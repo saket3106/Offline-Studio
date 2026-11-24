@@ -20,11 +20,18 @@
 }
 
 /* Paper: flat like Black; sidebar and rail share one surface; a single hairline against the canvas. */
-:root[data-theme="light"] .sidebar .new-chat-button { background: transparent !important; border: 0 !important; box-shadow: none !important; }
-:root[data-theme="light"] .sidebar .new-chat-button:hover { background: rgb(var(--bg-hover)) !important; }
 :root[data-theme="light"] .sidebar, :root[data-theme="light"] .app-rail { background: var(--bg-surface-1) !important; }
 :root[data-theme="light"] .app-rail { border-right: 0 !important; box-shadow: none !important; }
 :root[data-theme="light"] .sidebar { border-right: 1px solid var(--border-hairline) !important; box-shadow: none !important; }
+
+/* Keep the primary sidebar action discoverable in both themes. */
+.sidebar .new-chat-button {
+  background: var(--bg-surface-1) !important; border: 1px solid var(--border-subtle) !important;
+  box-shadow: 0 1px 2px rgb(0 0 0 / .06);
+}
+.sidebar .new-chat-button:hover {
+  background: var(--bg-surface-2) !important; border-color: var(--border-subtle) !important;
+}
 
 /* Header: [Temporary] [status] [Search] [⋯], 18 px icons at stroke 1.75 in 32 × 32 hit areas, 4 px apart. */
 .topbar-right { display: flex; align-items: center; gap: 4px !important; }

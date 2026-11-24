@@ -1,10 +1,11 @@
+import {VoiceBar} from "./VoiceSession.jsx";
 import React, { useEffect, useRef, useState } from "react";
 import { AssistantCards } from "./assistantCards.jsx";
 import "./assistantWorkspace.css";
 import {
   ShieldAlert, Play, SkipBack, SkipForward, Volume1, Volume2, VolumeX,
   SunDim, Sun, Camera, FolderDown, Settings, BatteryCharging, Mic,
-  Square, AppWindow, ClipboardList, Clock, Trash2, ChevronDown, Sparkles
+  Square, AppWindow, ClipboardList, Clock, Trash2, ChevronDown, Sparkles, ArrowUp, ArrowDown, SlidersHorizontal, AudioLines
 } from "lucide-react";
 
 // Assistant workspace ("Jarvis"): one command box that controls this PC through allowlisted
@@ -12,7 +13,7 @@ import {
 // as "assistantRun" events and are passed in as `runs`.
 
 export const TOOL_LABELS = {
-  open_app: "Open app", close_app: "Close app", media: "Media", volume: "Volume", brightness: "Brightness",
+  weather_forecast: "Use online weather", set_radio: "Change wireless radio", open_app: "Open app", close_app: "Close app", media: "Media", pause_named_media: "Pause playback", volume: "Volume", brightness: "Brightness",
   open_folder: "Open folder", open_settings: "Settings", screenshot: "Screenshot", timer: "Timer", system_status: "System status",
   find_files: "Find files", open_file: "Open file", lock_pc: "Lock PC", sleep_pc: "Sleep", list_windows: "Open windows", switch_window: "Switch window",
   read_clipboard: "Read clipboard", copy_to_clipboard: "Copy to clipboard", power_mode: "Power mode", email: "Email",
@@ -43,11 +44,7 @@ export const SUGGESTIONS = [
   "Play bohemian rhapsody on YouTube",
   "Open Spotify and set the volume to 30",
   "What's the time",
-  "Open my latest download",
   "Set a timer for 10 minutes",
-  "Find my resume",
-  "Turn on gaming mode",
-  "Remind me at 5pm to call Sarah",
 ];
 
 export const STATUS_TEXT = {
@@ -73,19 +70,28 @@ export function RunCard({ run, onDecide, onCancel, onOpenFile, onChoiceSelect })
   const active = ["planning", "running", "awaiting"].includes(run.status);
   const doneCount = run.steps?.filter((s) => s.status === "done").length || 0;
   const totalCount = run.steps?.length || 0;
+  const waiting = run.steps?.findIndex(step => step.status === "awaiting") ?? -1;
+  const step = waiting >= 0 ? run.steps[waiting] : null;
+  const showTrace = totalCount > 1 || run.steps?.some(item => item.files?.length ||
+    (item.status !== "awaiting" && item.message && item.message !== run.reply));
+  const responseStatus = run.status === "planning" ? "Thinking…" : STATUS_TEXT[run.status] || "";
 
   return (
-    <article className={`assistant-bubble-group is-${run.status}`} aria-label={`Command: ${run.request}`}>
+    <article className={`assistant-bubble-group is-${run.status}`} aria-label={`Request: ${run.request}`}>
       {/* User command bubble */}
       <div className="assistant-bubble user-bubble">
+        <span className="assistant-message-origin">You</span>
         <p className="assistant-bubble-text">{toSentenceCase(run.request)}</p>
       </div>
 
       {/* Assistant reply bubble */}
       <div className="assistant-bubble assistant-response-bubble">
-        {run.status === "planning" && (
-          <p className="assistant-bubble-text is-status" role="status">Thinking about the steps…</p>
-        )}
+        <div className="assistant-response-heading">
+          <span className="assistant-message-origin">Assistant</span>
+          {responseStatus && run.status !== "done" && (
+            <span className={`assistant-run-state is-${run.status}`} role="status">{responseStatus}</span>
+          )}
+        </div>
 
         {/* Natural assistant reply */}
         {run.reply && <p className="assistant-bubble-text assistant-reply-copy">{run.reply}</p>}
@@ -111,8 +117,17 @@ export function RunCard({ run, onDecide, onCancel, onOpenFile, onChoiceSelect })
           </div>
         )}
 
-        {/* Collapsible Steps disclosure */}
-        {totalCount > 0 && (
+        {step && <div className="assistant-confirm" role="group" aria-label={`Confirm ${TOOL_LABELS[step.tool] || step.tool}`}>
+          <p className="assistant-confirm-text">
+            <ShieldAlert size={16} aria-hidden="true"/>
+            <span><strong>{TOOL_LABELS[step.tool] || step.tool}</strong><br/>{argsText(step.args)}<small className="assistant-confirm-reason">{RISK_TEXT[step.risk]}</small></span>
+          </p>
+          <div className="assistant-step-actions">
+            <button className="assistant-primary assistant-small" onClick={() => onDecide(run.id, waiting, true)}>Allow</button>
+            <button className="assistant-secondary assistant-small" onClick={() => onDecide(run.id, waiting, false)}>Skip</button>
+          </div>
+        </div>}
+        {showTrace && (
           <details className="assistant-steps-details">
             <summary className="assistant-steps-summary">
               <span>Steps ({doneCount}/{totalCount})</span>
@@ -149,21 +164,7 @@ export function RunCard({ run, onDecide, onCancel, onOpenFile, onChoiceSelect })
                       </ul>
                     )}
                   </div>
-                  {step.status === "awaiting" && (
-                    <div className="assistant-confirm" role="group" aria-label={`Confirm ${TOOL_LABELS[step.tool] || step.tool}`}>
-                      <p className="assistant-confirm-text">
-                        <ShieldAlert size={15} aria-hidden="true"/>
-                        <span>
-                          <strong>Needs your OK.</strong> {RISK_TEXT[step.risk] || "This action waits for you"}: {TOOL_LABELS[step.tool] || step.tool}
-                          {argsText(step.args) ? ` · ${argsText(step.args)}` : ""}. Nothing runs until you choose.
-                        </span>
-                      </p>
-                      <div className="assistant-step-actions">
-                        <button className="assistant-primary assistant-small" onClick={() => onDecide(run.id, i, true)}>Allow</button>
-                        <button className="assistant-secondary assistant-small" onClick={() => onDecide(run.id, i, false)}>Skip</button>
-                      </div>
-                    </div>
-                  )}
+
                 </li>
               ))}
             </ol>
@@ -171,9 +172,9 @@ export function RunCard({ run, onDecide, onCancel, onOpenFile, onChoiceSelect })
         )}
 
         {/* Active execution status & cancel button */}
-        {active && (
+        {active && !step && (
           <div className="assistant-bubble-footer">
-            <span className="assistant-step-state">Running…</span>
+            <span className="assistant-step-state">{run.status === "running" ? "Working on this…" : ""}</span>
             <button className="assistant-secondary assistant-small" onClick={() => onCancel(run.id)}>Stop</button>
           </div>
         )}
@@ -184,18 +185,20 @@ export function RunCard({ run, onDecide, onCancel, onOpenFile, onChoiceSelect })
 
 export function AssistantWorkspace({
   runs = [], onCommand, onQuick, onDecide, onCancel, onOpenFile,
-  settings, onSettings, voiceActive, onToggleVoice, cards, cardHandlers,
+  settings, onSettings, voiceActive, liveSession, voiceError, onLiveControl, onToggleVoice, cards, cardHandlers,
   onClearHistory, isSpeaking
 }) {
   const [text, setText] = useState("");
   const [notice, setNotice] = useState("");
-  const [showMoreQuick, setShowMoreQuick] = useState(false);
+  const [showControls, setShowControls] = useState(false);
+  const [showLatest, setShowLatest] = useState(false);
   const [clearedBefore, setClearedBefore] = useState(0);
   const [history, setHistory] = useState([]);
   const [historyIdx, setHistoryIdx] = useState(-1);
 
   const input = useRef(null);
-  const feedEndRef = useRef(null);
+  const scrollRegion = useRef(null);
+  const followConversation = useRef(true);
 
   useEffect(() => { input.current?.focus(); }, []);
 
@@ -203,28 +206,35 @@ export function AssistantWorkspace({
   const visibleRuns = runs.filter((r) => ((r.startedAt || 0) * 1000) >= clearedBefore);
   const hasConversation = visibleRuns.length > 0;
 
-  // Auto-scroll to bottom of conversation feed on new message or status change
   useEffect(() => {
-    if (hasConversation && typeof feedEndRef.current?.scrollIntoView === "function") {
-      feedEndRef.current.scrollIntoView({ behavior: "smooth" });
+    const region = scrollRegion.current;
+    if (hasConversation && followConversation.current && region) {
+      region.scrollTop = region.scrollHeight;
     }
-  }, [visibleRuns.length, visibleRuns[0]?.status, visibleRuns[0]?.reply, visibleRuns[0]?.steps?.length]);
+  }, [visibleRuns.length, visibleRuns[0]?.status, visibleRuns[0]?.reply, visibleRuns[0]?.revision]);
 
   const submit = (value) => {
     const v = (value ?? text).trim();
     if (!v) return;
     setHistory((prev) => [v, ...prev.filter((h) => h !== v)].slice(0, 50));
     setHistoryIdx(-1);
+    followConversation.current = true;
+    setShowLatest(false);
     onCommand(v);
     setText("");
   };
 
   const quick = async (q) => {
-    const r = await onQuick(q.tool, q.args);
-    setNotice(r?.ok === false ? (r.error || "That didn’t work.") : (r?.message || `${q.label} done.`));
+    try {
+      const result = await onQuick(q.tool, q.args);
+      setNotice(result?.ok === true ? (result.message || `${q.label} done.`) : (result?.error || "The action could not run."));
+    } catch {
+      setNotice("The action could not run.");
+    }
   };
 
   const handleKeyDown = (e) => {
+    if (e.nativeEvent.isComposing || (voiceActive && e.key === "Escape")) return;
     if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
       submit();
@@ -263,134 +273,102 @@ export function AssistantWorkspace({
     onClearHistory?.();
   };
 
-  // Derive Orb State: idle | listening | thinking | doing | speaking | done | error
   const activeRun = visibleRuns.find((r) => ["planning", "running", "awaiting"].includes(r.status));
-  let orbState = "idle";
-  if (isSpeaking) {
-    orbState = "speaking";
-  } else if (voiceActive) {
-    orbState = "listening";
-  } else if (activeRun) {
-    orbState = activeRun.status === "planning" ? "thinking" : "doing";
-  } else if (visibleRuns[0]?.status === "error") {
-    orbState = "error";
-  } else if (visibleRuns[0]?.status === "done" && (Date.now() - ((visibleRuns[0].startedAt || 0) * 1000) < 3000)) {
-    orbState = "done";
-  }
-
-  const STATE_LABELS = {
-    idle: "Ready",
-    listening: "Listening…",
-    thinking: "Thinking…",
-    doing: "Working…",
-    speaking: "Speaking…",
-    done: "Done",
-    error: "Needs attention",
-  };
-
-  const visibleQuick = showMoreQuick ? QUICK : QUICK.slice(0, 6);
+  const activity = activeRun?.status === "awaiting" ? "Needs your approval" :
+    activeRun?.status === "running" ? "Working on your request" :
+    activeRun?.status === "planning" ? "Thinking" : "Ready";
+  const toolsButton = useRef(null);
+  const callStarted = useRef(false);
+  useEffect(() => {
+    if (voiceActive) callStarted.current = true;
+    else if (callStarted.current) input.current?.focus();
+  }, [voiceActive]);
+  const showControlsPanel = showControls && (
+    <div className="assistant-controls-panel" id="assistant-controls" role="region" aria-label="Assistant controls">
+      <div className="assistant-controls-section-heading">
+        <h2>Preferences</h2>
+        <p>Sound and action defaults</p>
+      </div>
+      <div className="assistant-control-preferences">
+        <label className="assistant-toggle-label">
+          <span>Speak typed replies</span>
+          <button type="button" aria-label="Speak replies" aria-pressed={settings?.speakReplies !== false}
+            className={`pref-switch${settings?.speakReplies !== false ? " is-on" : ""}`}
+            onClick={() => onSettings?.({speakReplies: settings?.speakReplies === false})}><span/></button>
+        </label>
+        <label className="assistant-toggle-label">
+          <span>Run everyday actions without asking</span>
+          <button type="button" role="switch" aria-label="Run everyday actions without asking"
+            aria-checked={settings?.autoLowRisk !== false}
+            className={`pref-switch${settings?.autoLowRisk !== false ? " is-on" : ""}`}
+            onClick={() => onSettings?.({autoLowRisk: settings?.autoLowRisk === false})}><span/></button>
+        </label>
+      </div>
+      <div className="assistant-quick-heading">
+        <h2>Quick actions</h2>
+        <span>Run a common task</span>
+      </div>
+      <div className="assistant-quick" role="group" aria-label="Quick controls">
+        {QUICK.map(q => <button key={q.label} type="button" className="assistant-tile" title={q.label} onClick={() => quick(q)}>
+          <q.Icon size={15} aria-hidden="true"/>{q.label}
+        </button>)}
+      </div>
+    </div>
+  );
 
   // Chronological order for conversation layout (oldest at top, newest at bottom)
   const chronologicalRuns = [...visibleRuns].reverse();
 
   return (
-    <section className={`assistant-workspace${hasConversation ? " has-conversation" : ""}`} aria-label="Assistant">
-      {/* Top Header Area */}
-      <header className={`assistant-hero${hasConversation ? " is-compact" : ""}`}>
+    <section className={`assistant-workspace${hasConversation ? " has-conversation" : ""}`} aria-label="Assistant"
+      onKeyDown={event => {
+        if (event.key === "Escape" && showControls && !event.defaultPrevented) {
+          event.preventDefault();
+          setShowControls(false);
+          toolsButton.current?.focus();
+        }
+      }}>
+
+      <header className="assistant-hero">
         <div className="assistant-hero-left">
-          <div className={`assistant-orb state-${orbState}`} aria-label={`Assistant state: ${STATE_LABELS[orbState]}`}>
-            <span className="assistant-orb-inner"/>
-          </div>
+          <span className="assistant-header-mark" aria-hidden="true"><AudioLines size={19}/></span>
           <div>
             <h1>Assistant</h1>
-            <span className={`assistant-status-pill state-${orbState}`}>
-              {STATE_LABELS[orbState]}
-            </span>
+            {!voiceActive && <span className="assistant-header-status" role="status">{isSpeaking ? "Speaking" : activity}</span>}
           </div>
         </div>
-
-        {/* Header Controls: Speak replies toggle & Clear conversation */}
         <div className="assistant-hero-actions">
-          <label className="assistant-toggle-label">
-            <span>Speak replies</span>
-            <button
-              type="button"
-              aria-label="Speak replies"
-              aria-pressed={settings?.speakReplies !== false}
-              className={`pref-switch${settings?.speakReplies !== false ? " is-on" : ""}`}
-              onClick={() => onSettings?.({ speakReplies: settings?.speakReplies === false })}
-            >
-              <span/>
-            </button>
-          </label>
-
-          {hasConversation && (
-            <button
-              type="button"
-              className="assistant-header-button"
-              onClick={clearConversation}
-              title="Clear conversation (keeps reminders)"
-              aria-label="Clear conversation"
-            >
-              <Trash2 size={14} strokeWidth={1.75} aria-hidden="true"/>
-              <span>Clear</span>
-            </button>
-          )}
-        </div>
-      </header>
-
-      {/* Quick Actions (6 shown, collapsible rest) */}
-      <div className="assistant-quick-section">
-        <div className="assistant-quick" role="group" aria-label="Quick controls">
-          {visibleQuick.map((q) => (
-            <button key={q.label} className="assistant-tile" onClick={() => quick(q)} title={q.label}>
-              <q.Icon size={14} strokeWidth={1.75} aria-hidden="true"/>
-              {q.label}
-            </button>
-          ))}
-          <button
-            type="button"
-            className="assistant-tile assistant-tile-more"
-            onClick={() => setShowMoreQuick(!showMoreQuick)}
-            aria-expanded={showMoreQuick}
-          >
-            {showMoreQuick ? "Less" : `More (${QUICK.length - 6})`}
+          {hasConversation && <button type="button" className="assistant-header-button" onClick={clearConversation}
+            title="Hide earlier replies" aria-label="Hide earlier replies"><Trash2 size={15} aria-hidden="true"/></button>}
+          <button ref={toolsButton} type="button" className="assistant-header-button" aria-expanded={showControls}
+            aria-controls="assistant-controls"
+            onClick={() => setShowControls(value => !value)}>
+            <SlidersHorizontal size={15} aria-hidden="true"/><span>Controls</span>
           </button>
         </div>
-      </div>
-
+        {showControlsPanel}
+      </header>
+      <div className="assistant-scroll-region" ref={scrollRegion} onScroll={(event) => {
+        const {scrollHeight, scrollTop, clientHeight} = event.currentTarget;
+        followConversation.current = scrollHeight - scrollTop - clientHeight < 80;
+        setShowLatest(!followConversation.current);
+      }}>
       {notice && <p className="assistant-notice" role="status">{notice}</p>}
-
-      {/* Auto-low-risk setting row */}
-      <div className="assistant-setting-row">
-        <div>
-          <strong id="assistant-auto-label">Run everyday actions without asking</strong>
-          <span>Volume, media and opening apps or folders run right away. Anything disruptive still asks first.</span>
-        </div>
-        <button
-          type="button"
-          role="switch"
-          aria-labelledby="assistant-auto-label"
-          aria-checked={settings?.autoLowRisk !== false}
-          className={`pref-switch${settings?.autoLowRisk !== false ? " is-on" : ""}`}
-          onClick={() => onSettings({ autoLowRisk: settings?.autoLowRisk === false })}
-        >
-          <span/>
-        </button>
-      </div>
-
       {/* Action cards (email, WhatsApp, approval dialogs) */}
       <AssistantCards cards={cards} {...cardHandlers}/>
 
       {/* Main Conversation Feed (Oldest top, Newest bottom) */}
       {!hasConversation ? (
-        <div className="assistant-suggestions">
-          <p>Try</p>
-          {SUGGESTIONS.map((s) => (
-            <button key={s} className="assistant-chip" onClick={() => submit(s)}>
-              {s}
-            </button>
-          ))}
+
+        <div className="assistant-welcome">
+          <span className="assistant-welcome-mark" aria-hidden="true"><Sparkles size={29} strokeWidth={1.5}/></span>
+          <h2>What can I help you with?</h2>
+          <div className="assistant-suggestions">
+            {SUGGESTIONS.slice(0, 4).map(s => <button key={s} className="assistant-chip"
+              onClick={() => { setText(s); input.current?.focus(); }} disabled={voiceActive}>
+              {s}<ArrowUp size={14} aria-hidden="true"/>
+            </button>)}
+          </div>
         </div>
       ) : (
         <div className="assistant-feed" aria-label="Conversation" aria-live="polite">
@@ -404,12 +382,19 @@ export function AssistantWorkspace({
               onChoiceSelect={submit}
             />
           ))}
-          <div ref={feedEndRef} className="assistant-feed-anchor" aria-hidden="true"/>
         </div>
       )}
+      </div>
 
       {/* Pinned Bottom Composer */}
       <div className="assistant-composer-container">
+        {showLatest && hasConversation && <button className="assistant-latest" type="button" onClick={() => {
+          followConversation.current = true;
+          if (scrollRegion.current) scrollRegion.current.scrollTop = scrollRegion.current.scrollHeight;
+          setShowLatest(false);
+        }}><ArrowDown size={14} aria-hidden="true"/> Latest reply</button>}
+        {voiceError && !voiceActive && <p className="assistant-notice" role="alert">{voiceError}</p>}
+        {voiceActive && liveSession ? <VoiceBar session={liveSession} onControl={onLiveControl}/> :
         <form className="assistant-command" onSubmit={(e) => { e.preventDefault(); submit(); }}>
           <input
             ref={input}
@@ -417,7 +402,7 @@ export function AssistantWorkspace({
             onChange={(e) => setText(e.target.value)}
             onKeyDown={handleKeyDown}
             aria-label="Tell the assistant what to do"
-            placeholder="Tell me what to do — “open Spotify and set volume to 30”"
+            placeholder="Ask anything or say what you need"
           />
           <button
             type="button"
@@ -428,10 +413,10 @@ export function AssistantWorkspace({
           >
             {voiceActive ? <Square size={13} strokeWidth={2}/> : <Mic size={16} strokeWidth={1.75}/>}
           </button>
-          <button type="submit" className="assistant-primary" disabled={!text.trim()}>
-            Run
+          <button type="submit" className="assistant-primary assistant-send" aria-label="Send" disabled={!text.trim()}>
+            <ArrowUp size={17} aria-hidden="true"/>
           </button>
-        </form>
+        </form>}
       </div>
     </section>
   );
@@ -441,7 +426,9 @@ export function mergeRun(runs, run) {
   if (!run?.id) return runs;
   const i = runs.findIndex((r) => r.id === run.id);
   if (i < 0) return [run, ...runs].slice(0, 30);
+  if (run.revision && (runs[i].revision || 0) >= run.revision) return runs;
   const next = runs.slice();
   next[i] = run;
   return next;
 }
+

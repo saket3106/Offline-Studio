@@ -129,6 +129,7 @@ export interface BridgeMethods {
   sendStudioPrompt(text: string, options_json: string, done?: (result: string) => void): void;
   /** Agent permission level, saved at once: 'risky_only' (default) or 'full_access'. */
   setAgentAutonomy(mode: string, done?: (result: string) => void): void;
+  setAssistantVoiceMode(enabled: boolean, done?: (result: string) => void): void;
   /** Effort chip / Ctrl+Shift+M. Without a chat yet, the level is kept for the chat the next message creates. */
   setChatEffort(cid: string, level: string, done?: (result: string) => void): void;
   setChatModel(cid: string, model: string, done?: (result: string) => void): void;

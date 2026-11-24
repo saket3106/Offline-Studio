@@ -1,6 +1,8 @@
 """Local Kokoro CPU synthesis and bounded Qt playback. No network access."""
 
 import hashlib
+import html
+import unicodedata
 
 import json
 
@@ -48,7 +50,7 @@ def sanitize_spoken_text(text):
     text = re.sub(r'!\[([^]]*)\]\([^)]*\)', r'\1', text)
     text = re.sub(r'\[([^]]+)\]\([^)]*\)', r'\1', text)
     # Strip markdown table lines
-    text = re.sub(r'(?m)^\s*\|.*?\|\s*$', '', text)
+    text = re.sub(r'(?m)(?:^[ \t]*\|[^\n]*(?:\n|$))+', '\nThe table is available in the chat.\n', text)
     # Strip URLs
     text = re.sub(r'https?://\S+', '', text)
     # Strip absolute Windows/POSIX file paths
@@ -67,6 +69,9 @@ def normalize_speech_text(text):
 
     text = str(text or '')
 
+    text = unicodedata.normalize('NFC', html.unescape(text))
+    text = re.sub(r'[\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]', '', text)
+    text = re.sub(r'\bG HUB\b', 'G Hub', text, flags=re.I)
     # Strip emojis (Unicode ranges for emoticons, symbols, pictographs)
 
     emoji_pattern = re.compile('[\U00010000-\U0010ffff]', flags=re.UNICODE)
@@ -1391,6 +1396,7 @@ def make_controller(parent, asset_dir, config, save_config, cache_dir=None):
             self.next_index = 0
 
             self.in_code_block = False
+            self.in_table = False
 
             self.code_announced = False
 
@@ -1471,10 +1477,25 @@ def make_controller(parent, asset_dir, config, save_config, cache_dir=None):
                         self._request_next()
                     continue
 
+                # Wait for a full row before splitting. Contents remain in the written answer.
+                if re.match(r'^[ \t]*\|', buf):
+                    end = buf.find('\n')
+                    if end < 0:
+                        break
+                    self.stream_buffer = buf[end + 1:]
+                    if not self.in_table:
+                        self.in_table = True
+                        self.chunks.append("The table is available in the chat.")
+                        self.metrics['total_chunks'] = len(self.chunks)
+                        self._request_next()
+                    continue
+                if buf.strip():
+                    self.in_table = False
+
                 # 2. Extract completed sentences or clauses
-                m = re.search(r'([.!?\n]+)(?:\s+|$)|([\u0964\u0965]+)\s*', buf)
+                m = re.search(r'[.!?।॥](?=\s)|\n', buf)
                 if not m and len(buf) >= target_cap:
-                    m = re.search(r'([;:,\u2014\u2013-]+)(?:\s+|$)', buf)
+                    m = re.search(r'[;:,—–](?=\s)', buf)
                     if not m:
                         # The first spoken phrase must not wait for the entire
                         # answer's period. Break only at a real word boundary.
@@ -1484,12 +1505,7 @@ def make_controller(parent, asset_dir, config, save_config, cache_dir=None):
                     raw_chunk = buf[:idx_m].strip()
                     self.stream_buffer = buf[idx_m:]
                     if raw_chunk:
-                        # Strip markdown tables, URLs, raw file paths
-                        clean_chunk = re.sub(r'(?m)^\s*\|.*?\|\s*$', '', raw_chunk)
-                        clean_chunk = re.sub(r'https?://\S+', '', clean_chunk)
-                        clean_chunk = re.sub(r'\b[A-Za-z]:\\[^\s"\'<>]+', '', clean_chunk)
-                        clean = normalize_speech_text(clean_chunk)
-                        clean = re.sub(r'[*_`#~]+', '', clean).strip()
+                        clean = sanitize_spoken_text(raw_chunk)
                         if clean:
                             if not self.chunks:
                                 self.metrics['first_chunk_chars'] = len(clean)
@@ -1507,12 +1523,7 @@ def make_controller(parent, asset_dir, config, save_config, cache_dir=None):
             rem = self.stream_buffer.strip()
             self.stream_buffer = ''
             if rem and not getattr(self, 'in_code_block', False):
-                clean_chunk = re.sub(r'```.*?```', '', rem, flags=re.S)
-                clean_chunk = re.sub(r'(?m)^\s*\|.*?\|\s*$', '', clean_chunk)
-                clean_chunk = re.sub(r'https?://\S+', '', clean_chunk)
-                clean_chunk = re.sub(r'\b[A-Za-z]:\\[^\s"\'<>]+', '', clean_chunk)
-                clean = normalize_speech_text(clean_chunk)
-                clean = re.sub(r'[*_`#~]+', '', clean).strip()
+                clean = '' if self.in_table and rem.startswith('|') else sanitize_spoken_text(rem)
                 if clean:
                     if not self.chunks:
                         self.metrics['first_chunk_chars'] = len(clean)

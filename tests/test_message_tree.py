@@ -156,6 +156,25 @@ class BranchTests(unittest.TestCase):
         value = self.store.con.execute("SELECT value FROM intelligence_meta WHERE key=?", ("bookmark:" + str(new_a2),)).fetchone()
         self.assertEqual(value[0], "saved")
 
+    def test_regeneration_preserves_visible_message_id_and_fork(self):
+        from types import SimpleNamespace
+        excluded = self._id("a1")
+        question = self._id("q2")
+        with self.store.con:
+            self.store.con.execute(
+                "INSERT INTO message_forks VALUES(?,?,?,?)", (self.cid, 2, 1, 2)
+            )
+            self.store.con.execute(
+                "INSERT INTO intelligence_meta VALUES(?,?)", ("bookmark:" + str(question), "saved")
+            )
+        self.store.replacement_response = (self.cid, excluded)
+        bridge = SimpleNamespace(backend=SimpleNamespace(store=self.store))
+        rows = app.DesktopBridge.messages_for(bridge, self.cid)
+        self.assertEqual([row["content"] for row in rows], ["q1", "q2", "a2"])
+        self.assertEqual(rows[1]["sourceMessageId"], question)
+        self.assertTrue(rows[1]["bookmarked"])
+        self.assertEqual(rows[1]["branch"], {"forkIndex": 2, "slot": 1, "count": 2})
+
     def test_only_user_messages_branch(self):
         with self.assertRaises(ValueError):
             self.store.branch_at(self.cid, self._id("a1"))

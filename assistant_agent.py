@@ -20,7 +20,7 @@ import pc_control as pc
 from tool_registry import (AssistantActionAdapter, CapabilityDispatcher, CapabilityRegistry, ExecutionContext,
                            model_content)
 
-ASSISTANT_TOOLS = {"power_mode": "confirm", "email": "confirm"}
+ASSISTANT_TOOLS = {"power_mode": "confirm", "email": "confirm", "weather_forecast": "confirm"}
 
 
 class AssistantAgent:
@@ -78,6 +78,7 @@ class AssistantAgent:
 
     def _publish(self, run):
         with self.lock:
+            run["revision"] = run.get("revision", 0) + 1
             snapshot = json.loads(json.dumps(run))
         self.emit({"type": "assistantRun", "run": snapshot})
 
@@ -88,8 +89,26 @@ class AssistantAgent:
         return tools
 
     # ------------------------------------------------------------------ planning
-    def plan(self, text: str) -> tuple[list[dict], str, str]:
+    def plan(self, text: str, *, history=()) -> tuple[list[dict], str, str]:
         """Returns (steps, reply, route)."""
+        cleaned = pc.clean_utterance(text)
+        if re.fullmatch(r"(?:open|launch|start)\s+.+?\s+and\s+play", cleaned, re.I):
+            return [], "What would you like to play?", "clarification"
+        if re.fullmatch(r"(?:hey|hello|hi)(?:[,]? (?:assistant|jarvis|offline studio))?", cleaned, re.I):
+            return [], "Hi. What can I help you with?", "conversation"
+        if re.fullmatch(r"(?:what (?:can|could) you (?:do|help me with)|(?:tell|show) me what (?:tasks|things) you can (?:do|perform))", cleaned, re.I):
+            return [], ("I can open apps and files, find windows, adjust audio, set reminders, "
+                        "and answer questions. Tell me what you’d like to do."), "conversation"
+        weather = re.fullmatch(r"(?:(?:what(?:'s| is) (?:the )?|tell me (?:the )?)?(?:(?:current|local) )?"
+                               r"weather(?: (?:like|currently|now|today))?(?: (?:in|for|at) ([\w .,'’-]{1,80}))?)",
+                               cleaned, re.I)
+        if weather:
+            if self.cfg_getter().get("intelligence_mode", "offline") == "offline":
+                return [], "Current weather needs an online forecast. Offline mode is on.", "conversation"
+            place = re.sub(r"\s+(?:right now|currently|today|now)$", "", weather[1] or "", flags=re.I)
+            if not place:
+                return [], "Which city would you like the weather for?", "clarification"
+            return [{"tool": "weather_forecast", "args": {"place": place}}], "", "rules"
         # Direct quick command (e.g. "open youtube and play X", "pause that song"):
         direct = pc.quick_command(text)
         if direct:
@@ -106,14 +125,14 @@ class AssistantAgent:
                 combined += sub
             if combined:
                 return combined[:6], "", "rules"
-            return self._planned(text)
+            return self._planned(text, history)
         steps = self._rule_steps(text)
         if steps:
             return steps, "", "rules"
-        return self._planned(text)
+        return self._planned(text, history)
 
-    def _planned(self, text):
-        planned = (self.planner or self._model_plan)(text)
+    def _planned(self, text, history=()):
+        planned = self.planner(text) if self.planner else self._model_plan(text, history)
         steps = [s for s in (planned.get("steps") or []) if isinstance(s, dict) and (s.get("tool") in self.control.tools or s.get("tool") in ASSISTANT_TOOLS)][:6]
         return steps, str(planned.get("reply") or "").strip()[:400], "model"
 
@@ -138,7 +157,7 @@ class AssistantAgent:
             return [{"tool": "email", "args": {"request": text}}]
         return None
 
-    def _model_plan(self, text: str) -> dict:
+    def _model_plan(self, text: str, history=()) -> dict:
         engine = self.engine_getter() if self.engine_getter else None
         if engine is None:
             return {"steps": [], "reply": "The local model isn't available right now."}
@@ -154,7 +173,10 @@ class AssistantAgent:
                 "tool": {"type": "string", "enum": names}, "args": {"type": "object", "additionalProperties": {"type": "string"}}},
                 "required": ["tool", "args"]}},
             "reply": {"type": "string"}}, "required": ["steps", "reply"]}
-        result = engine.chat_completion([{"role": "system", "content": system}, {"role": "user", "content": text}],
+        system += (" Prior turns are context only. Carry forward references when clear, but never repeat a prior action "
+                   "unless the newest request explicitly asks for it. If a critical app, target or song is unclear, "
+                   "ask one brief question in reply and leave steps empty.")
+        result = engine.chat_completion([{"role": "system", "content": system}, *history, {"role": "user", "content": text}],
                                         max_tokens=300, temperature=0, allowed_tools=[], response_schema=schema)
         try:
             from model_runtime import engine_visible_text
@@ -168,10 +190,12 @@ class AssistantAgent:
             return {"steps": [], "reply": ""}
 
     # ------------------------------------------------------------------ running
-    def start(self, text: str, source: str = "assistant", planned=None) -> dict:
+    def start(self, text: str, source: str = "assistant", planned=None, *, voice_session="") -> dict:
         """planned: optional (steps, reply, route) already computed by the caller."""
         run = {"id": uuid.uuid4().hex, "request": text.strip(), "source": source, "status": "planning", "steps": [], "reply": "",
                "route": "", "startedAt": time.time(), "error": ""}
+        if voice_session:
+            run["voiceSession"] = voice_session
         with self.lock:
             self.runs[run["id"]] = run
         self._publish(run)
@@ -191,32 +215,60 @@ class AssistantAgent:
     def _run(self, run, planned=None):
         try:
             t0 = time.perf_counter()
-            steps, reply, route = planned if planned is not None else self.plan(run["request"])
+            if planned is None:
+                if run.get("voiceSession") or run["source"] == "assistant":
+                    steps, reply, route = self.plan(run["request"], history=self.conversation_context(run))
+                else:
+                    steps, reply, route = self.plan(run["request"])
+            else:
+                steps, reply, route = planned
+            with self.lock:
+                if run["status"] == "cancelled":
+                    return
+                run["status"] = "running"
             run.update(route=route, planMs=round((time.perf_counter() - t0) * 1000), reply=reply,
                        steps=[{"tool": s["tool"], "args": dict(s.get("args") or {}), "risk": self.risk(s["tool"]), "status": "pending", "message": "", "request": s.get("request") or run["request"]} for s in steps])
             if not run["steps"]:
-                run["status"] = "done"
-                run["reply"] = run["reply"] or "I didn't find a PC action in that. Try “open Spotify”, “volume 30” or “find my resume”."
-                self._publish(run); return
-            run["status"] = "running"; self._publish(run)
+                with self.lock:
+                    if run["status"] == "cancelled":
+                        return
+                    run["reply"] = run["reply"] or "I didn't find a PC action in that. Try “open Spotify”, “volume 30” or “find my resume”."
+                    run["status"] = "done"
+                self._publish(run)
+                return
+            self._publish(run)
             context = self._context(run["steps"], run.get("source", "assistant"))
             for index, step in enumerate(run["steps"]):
                 if run["status"] == "cancelled":
                     break
                 if step["risk"] != "low" or not self.auto_low():
-                    step["status"] = "awaiting"; run["status"] = "awaiting"; self._publish(run)
                     event = threading.Event()
+                    key = (run["id"], index)
                     with self.lock:
-                        self.decisions[(run["id"], index)] = event
-                    event.wait(timeout=300)
-                    with self.lock:
-                        self.decisions.pop((run["id"], index), None)
+                        if run["status"] == "cancelled":
+                            break
+                        self.decisions[key] = event
+                        step.update(status="awaiting", expiresAt=time.time() + 300)
+                        run["status"] = "awaiting"
+                    try:
+                        self._publish(run)
+                        event.wait(timeout=max(0, step["expiresAt"] - time.time()))
+                    finally:
+                        with self.lock:
+                            self.decisions.pop(key, None)
+                            if run["status"] != "cancelled":
+                                run["status"] = "running"
                     if step.get("decision") != "allow":
-                        step["status"] = "skipped"; step["message"] = "Skipped."; run["status"] = "running"; self._publish(run)
-                        self._audit(step["tool"], step["args"], step["risk"], "skipped", "not allowed", source=run.get("source", ""))
+                        expired = not event.is_set()
+                        step.update(status="skipped", message="Confirmation expired." if expired else "Skipped.")
+                        self._audit(step["tool"], step["args"], step["risk"], "skipped", step["message"], source=run.get("source", ""))
+                        self._publish(run)
                         continue
-                    run["status"] = "running"
-                step["status"] = "running"; self._publish(run)
+                with self.lock:
+                    if run["status"] == "cancelled":
+                        break
+                    step["status"] = "running"
+                self._publish(run)
                 started = time.perf_counter()
                 try:
                     result = self._dispatch(step, context, approved=step.get("decision") == "allow")
@@ -227,19 +279,19 @@ class AssistantAgent:
                     step.update(status="error", message=str(exc)[:300])
                 self._audit(step["tool"], step["args"], step["risk"], step["status"], step["message"], step.get("ms"), run.get("source", ""))
                 self._publish(run)
-            if run["status"] != "cancelled":
-                failed = [s["message"] for s in run["steps"] if s["status"] == "error"]
-                if failed:
-                    run["status"] = "error"
-                    run["error"] = failed[0]
-                    run["reply"] = f"That didn't work: {failed[0]}"
-                else:
-                    run["status"] = "done"
-                    if not run["reply"]:
+            with self.lock:
+                if run["status"] != "cancelled":
+                    failed = [s["message"] for s in run["steps"] if s["status"] == "error"]
+                    if failed:
+                        run.update(status="error", error=failed[0], reply=f"That didn't work: {failed[0]}")
+                    else:
                         done = [s["message"] for s in run["steps"] if s["status"] == "done" and s["message"]]
-                        run["reply"] = " ".join(done[-2:]) if done else "Done."
+                        skipped = [s["message"] for s in run["steps"] if s["status"] == "skipped"]
+                        run.update(status="done", reply=" ".join(done[-2:] + skipped[-1:]) or run["reply"] or "No action ran.")
         except Exception as exc:
-            run.update(status="error", error=str(exc)[:300], reply="Sorry, that didn't work.")
+            with self.lock:
+                if run["status"] != "cancelled":
+                    run.update(status="error", error=str(exc)[:300], reply="Sorry, that didn't work.")
         run["totalMs"] = round((time.time() - run["startedAt"]) * 1000)
         self._publish(run)
 
@@ -272,6 +324,23 @@ class AssistantAgent:
 
     def _execute(self, step) -> dict:
         tool, args = step["tool"], step["args"]
+        if tool == "weather_forecast":
+            place = str(args.get("place", "")).strip()
+            if not re.fullmatch(r"[\w .,'’-]{1,80}", place):
+                raise ValueError("Give me a city name for the forecast.")
+            if self.cfg_getter().get("intelligence_mode", "offline") == "offline":
+                raise RuntimeError("Offline mode is on. No forecast was requested.")
+            from research_network import NetworkGrant, SafeWebClient, SearchProviders
+            client = SafeWebClient(NetworkGrant.issue(uuid.uuid4().hex, place),
+                                   timeout=4, max_requests=6, deadline=time.monotonic() + 8)
+            forecast = SearchProviders(client, {}).current_weather(place)
+            headline, current, *_ = forecast["text"].splitlines()
+            if not re.search(r"-?\d+(?:\.\d+)? °C", current):
+                raise RuntimeError("The weather service did not report a temperature.")
+            city = headline.removeprefix("Weather for ").split(" - forecast updated ", 1)[0]
+            if aa._norm(city.split(",", 1)[0]) != aa._norm(place.split(",", 1)[0]):
+                raise RuntimeError(f"I found {city}. Could you check the spelling of the city?")
+            return {"message": f"{city}: {current.removeprefix('Now: ')}. Source: MET Norway."}
         if tool == "power_mode":
             preview = self.host.power.preview(str(args.get("mode", "gaming")))
             result = self.host.power.apply(preview)
@@ -291,13 +360,57 @@ class AssistantAgent:
             return {"message": "Draft opened for review — check it and press Send.", "card": card["id"]}
         return self.control.run(tool, args)
 
-    def voice_waiting(self):
-        """(run_id, step_index) of the newest voice run waiting for a spoken yes/no, else None."""
+    def conversation_context(self, current):
+        """Use only bounded prior dialogue from the same surface and voice call."""
+        with self.lock:
+            recent = [r for r in reversed(self.runs.values()) if r is not current
+                      and r["startedAt"] <= current["startedAt"] and r["source"] == current["source"]
+                      and r.get("voiceSession") == current.get("voiceSession") and r["status"] == "done"
+                      and not r["steps"] and r["reply"]][:4]
+            return [message for r in reversed(recent) for message in
+                    ({"role": "user", "content": r["request"][:240]}, {"role": "assistant", "content": r["reply"][:280]})]
+
+    def contextual_media(self, text, source, session=""):
+        match = re.fullmatch(r"pause (?:the )?(.+?) (?:song|track|video)[.!]?", text.strip(), re.I)
+        if not match:
+            return None
+        with self.lock:
+            latest = next((step for run in reversed(self.runs.values()) if run["source"] == source
+                           and run.get("voiceSession", "") == session and run["status"] == "done"
+                           for step in reversed(run["steps"])
+                           if step["tool"] == "play_music" and step["status"] == "done"), None)
+        if latest is not None:
+            title = aa._norm(latest["args"].get("query", ""))
+            wanted = aa._norm(match[1])
+            if title in {wanted, wanted + " song", wanted + " track", wanted + " video"}:
+                return [{"tool": "pause_named_media", "args": {"title": match[1]}}]
+        return None
+
+    def contextual_radio(self, text, source, session=""):
+        match = re.fullmatch(r"(?:no[, ]+)?(?:please )?(?:you )?(?:turn|switch) it (on|off)(?: for me)?[.!]?",
+                             text.strip(), re.I)
+        if not match:
+            return None
+        with self.lock:
+            latest = next((run for run in reversed(self.runs.values())
+                           if run["source"] == source and run.get("voiceSession", "") == session), None)
+            if not latest or time.time() - latest["startedAt"] > 60 or latest["status"] not in {"done", "error"}:
+                return None
+            steps = latest["steps"]
+            if len(steps) == 1 and steps[0]["tool"] == "set_radio" and steps[0]["status"] in {"done", "error"}:
+                return [{"tool": "set_radio", "args": {"radio": steps[0]["args"]["radio"], "state": match[1].lower()}}]
+        return None
+
+    def voice_waiting(self, session=None):
+        """(run_id, step_index) for a confirmation in this voice session."""
         with self.lock:
             for run in reversed(list(self.runs.values())):
-                if run.get("source") == "voice" and run.get("status") == "awaiting":
+                if run.get("source") in {"voice", "assistant-voice"} and run.get("status") == "awaiting":
                     for i, step in enumerate(run["steps"]):
-                        if step["status"] == "awaiting":
+                        if (step["status"] == "awaiting" and (run["id"], i) in self.decisions
+                                and not self.decisions[(run["id"], i)].is_set()
+                                and time.time() < step["expiresAt"]
+                                and (session is None or run.get("voiceSession") == session)):
                             return run["id"], i
         return None
 
@@ -305,23 +418,31 @@ class AssistantAgent:
         with self.lock:
             run = self.runs.get(run_id)
             event = self.decisions.get((run_id, int(index)))
-            if not run or event is None:
+            if (not run or event is None or event.is_set() or run["status"] != "awaiting"
+                    or time.time() >= run["steps"][int(index)]["expiresAt"]):
                 return {"ok": False, "error": "That step is no longer waiting."}
             run["steps"][int(index)]["decision"] = "allow" if allow else "skip"
-        event.set()
+            event.set()
         return {"ok": True}
 
     def cancel(self, run_id: str) -> dict:
         with self.lock:
             run = self.runs.get(run_id)
-            if not run:
-                return {"ok": False}
-            run["status"] = "cancelled"
+            if not run or run["status"] not in {"planning", "running", "awaiting"}:
+                return {"ok": False, "error": "That task is no longer active."}
+            run.update(status="cancelled", reply="Stopped. Actions already started may finish.")
             for (rid, idx), event in list(self.decisions.items()):
                 if rid == run_id:
                     run["steps"][idx]["decision"] = "skip"; event.set()
         self._publish(run)
         return {"ok": True}
+
+    def cancel_voice_session(self, session):
+        with self.lock:
+            runs = [run["id"] for run in self.runs.values()
+                    if run.get("voiceSession") == session and run["status"] in {"planning", "awaiting"}]
+        for run_id in runs:
+            self.cancel(run_id)
 
     def quick(self, tool: str, args: dict | None = None) -> dict:
         """One-tap buttons on the Assistant page (low-risk tools only)."""

@@ -35,7 +35,11 @@ function useColumnCount(ref, min, gap) {
   useEffect(() => {
     const el = ref.current;
     if (!el || typeof ResizeObserver === "undefined") return;
-    const ro = new ResizeObserver(([entry]) => setN(Math.max(1, Math.floor((entry.contentRect.width + gap) / (min + gap)))));
+    const ro = new ResizeObserver(([entry]) => {
+      const width = entry.contentRect.width;
+      const compactMin = width < 560 ? Math.min(min, 140) : min;
+      setN(Math.max(1, Math.floor((width + gap) / (compactMin + gap))));
+    });
     ro.observe(el);
     return () => ro.disconnect();
   }, [min, gap]);
@@ -386,24 +390,26 @@ const KIND_FILTERS = [["all", "All"], ["generated", "Generated"], ["edited", "Ed
 function MyImages({ images, onPreview, onLibrary, onEdit, onCreate }) {
   const [query, setQuery] = useState("");
   const [kind, setKind] = useState("all");
+  const available = useMemo(() => images.filter(i => i.fileExists !== false), [images]);
   const shown = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return [...images].filter(i => i.fileExists !== false)
+    return [...available]
       .filter(i => kind === "all" || imageKind(i) === kind)
       .filter(i => !q || [i.userPrompt, i.prompt, i.displayName, i.model].join(" ").toLowerCase().includes(q))
       .sort((a, b) => (b.created || 0) - (a.created || 0));
-  }, [images, query, kind]);
+  }, [available, query, kind]);
   const groups = useMemo(() => groupImagesByDate(shown), [shown]);
   return <div className="my-images">
     <div className="my-images-bar">
-      <label className="my-images-search"><Search size={14} aria-hidden="true" /><input value={query} onChange={e => setQuery(e.target.value)} placeholder="Search by prompt" aria-label="Search my images" /></label>
+      <label className="my-images-search"><Search size={14} aria-hidden="true" /><input value={query} onChange={e => setQuery(e.target.value)} placeholder="Search prompts, names, or models" aria-label="Search my images" /></label>
       <div className="my-images-filters" role="group" aria-label="Filter images">
         {KIND_FILTERS.map(([id, name]) => <button key={id} type="button" aria-pressed={kind === id} className={"filter-chip" + (kind === id ? " is-active" : "")} onClick={() => setKind(id)}>{name}</button>)}
       </div>
+      <span className="my-images-count" role="status" aria-live="polite">{shown.length.toLocaleString()} {shown.length === 1 ? "image" : "images"} shown</span>
       <button type="button" className="secondary-button" onClick={onLibrary}><Images size={15} /> Open in Library</button>
     </div>
-    {!images.length && <div className="images-empty"><ImageIcon size={28} strokeWidth={1.4} /><p>Images you create or edit appear here.</p>{onCreate && <button type="button" className="empty-cta" onClick={onCreate}>Create an image</button>}</div>}
-    {!!images.length && !shown.length && <div className="images-empty"><p>No image matches.</p></div>}
+    {!available.length && <div className="images-empty"><ImageIcon size={28} strokeWidth={1.4} /><p>{images.length ? "No images are available on this device." : "Images you create or edit appear here."}</p>{onCreate && <button type="button" className="empty-cta" onClick={onCreate}>Create an image</button>}</div>}
+    {!!available.length && !shown.length && <div className="images-empty"><p>No images match these filters.</p><button type="button" className="empty-cta" onClick={() => { setQuery(""); setKind("all"); }}>Clear filters</button></div>}
     {groups.map(group => <section key={group.label} className="my-images-group" aria-label={group.label}>
       <h3>{group.label}</h3>
       <Masonry className="my-images-grid" label={group.label} min={180} gap={10} ratios={group.items.map(i => ratioOf(i.finalDimensions || (i.width && i.height ? i.width + "x" + i.height : ""), 1))} items={

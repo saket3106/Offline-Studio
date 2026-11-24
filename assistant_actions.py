@@ -41,6 +41,7 @@ BUILTIN_APPS = [
     {"name": "Calculator", "source": "windows", "target": "calc.exe"},
     {"name": "File Explorer", "source": "windows", "target": "explorer.exe"},
     {"name": "Settings", "source": "windows", "target": "ms-settings:"},
+    {"name": "Microsoft Store", "source": "windows", "target": "ms-windows-store:"},
     {"name": "Task Manager", "source": "windows", "target": "taskmgr.exe"},
 ]
 
@@ -126,11 +127,29 @@ def start_menu_apps(folders: list[Path] | None = None) -> list[dict]:
     return apps
 
 
+def packaged_start_apps() -> list[dict]:
+    """Read Windows' registered packaged apps without opening them."""
+    if os.name != "nt":
+        return []
+    script = ("[Console]::OutputEncoding=[Text.Encoding]::UTF8; Get-StartApps | "
+              "Where-Object { $_.AppID -like '*!*' } | Select-Object Name,AppID | ConvertTo-Json -Compress")
+    result = subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script],
+                            capture_output=True, encoding="utf-8", errors="replace", timeout=4,
+                            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    if result.returncode or not result.stdout.strip():
+        return []
+    entries = json.loads(result.stdout)
+    if isinstance(entries, dict):
+        entries = [entries]
+    return [{"name": e["Name"], "source": "windows apps", "target": "shell:AppsFolder\\" + e["AppID"]}
+            for e in entries if e.get("Name") and re.fullmatch(r"[A-Za-z0-9_.-]+![A-Za-z0-9_.-]+", e.get("AppID") or "")]
+
+
 class AppIndex:
     """Cached index of launchable apps. Refreshes at most every `ttl` seconds."""
 
     def __init__(self, providers=None, ttl=300):
-        self.providers = providers or [start_menu_apps, steam_games, epic_games, lambda: list(BUILTIN_APPS)]
+        self.providers = providers or [lambda: list(BUILTIN_APPS), start_menu_apps, steam_games, epic_games, packaged_start_apps]
         self.ttl, self._apps, self._at, self._lock = ttl, [], 0.0, threading.Lock()
 
     def apps(self) -> list[dict]:
@@ -172,6 +191,17 @@ class AppIndex:
                 scored.append((score, app))
         scored.sort(key=lambda pair: -pair[0])
         return [dict(app, score=round(score, 3)) for score, app in scored[:limit]]
+
+
+    def launch_choice(self, query: str) -> dict:
+        matches = self.resolve(query, limit=3)
+        if matches and matches[0]["score"] >= .85:
+            top = matches[0]
+            if len(matches) == 1 or top["score"] - matches[1]["score"] >= .12:
+                return top
+            names = " or ".join(item["name"] for item in matches[:2])
+            raise ValueError(f"Which app did you mean: {names}? Say its full name.")
+        raise ValueError(f"I couldn't find an installed app named {query}.")
 
 
 def launch_app(app: dict, starter=None) -> dict:
@@ -906,7 +936,14 @@ def resolve_youtube_video(query: str, timeout: float = 3.0, html_fetcher=None) -
                 headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"}
             )
             with urllib.request.urlopen(req, timeout=timeout) as resp:
-                html = resp.read().decode("utf-8", errors="replace")
+                deadline = time.monotonic() + timeout
+                data = bytearray()
+                while len(data) < 2_000_000 and time.monotonic() < deadline:
+                    part = resp.read1(min(65536, 2_000_000 - len(data)))
+                    if not part:
+                        break
+                    data.extend(part)
+                html = data.decode("utf-8", errors="replace")
         return extract_youtube_video_id(html)
     except Exception:
         return None
@@ -1012,7 +1049,7 @@ def play_music_action(query: str, source: str = "youtube", starter=None, intelli
     if vid:
         direct_url = f"https://www.youtube.com/watch?v={vid}"
         starter(direct_url)
-        return {"ok": True, "message": f"Paused the previous song and playing {q} on YouTube.", "url": direct_url, "video_id": vid}
+        return {"ok": True, "message": f"Opened the YouTube video for {q}.", "url": direct_url, "video_id": vid}
     else:
         search_url = f"https://www.youtube.com/results?search_query={quote_plus(q)}"
         starter(search_url)

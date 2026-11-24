@@ -1,19 +1,27 @@
-import React, { Children, isValidElement, useId, useLayoutEffect, useRef, useState } from "react";
+import React, { Children, isValidElement, useId, useState } from "react";
 import { Select } from "@base-ui/react/select";
 import { Menu } from "@base-ui/react/menu";
 import { readUI } from "./uiState.js";
 
-/** E5: one tabs component with a sliding indicator (Knowledge and other pages). */
 export function SlidingTabs({ label, value, options, onChange, className = "" }) {
-  const ref = useRef(null);
-  const [bar, setBar] = useState(null);
-  useLayoutEffect(() => {
-    const el = ref.current?.querySelector('[aria-selected="true"]');
-    setBar(el ? { left: el.offsetLeft, width: el.offsetWidth } : null);
-  }, [value, options.length]);
-  return <div ref={ref} className={"sliding-tabs " + className} role="tablist" aria-label={label}>
-    {bar && <span className="sliding-tabs-indicator" aria-hidden="true" style={{ transform: `translateX(${bar.left}px)`, width: bar.width }} />}
-    {options.map(([id, text]) => <button key={id} type="button" role="tab" aria-selected={value === id} className={value === id ? "is-active" : ""} onClick={() => onChange(id)}>{text}</button>)}
+  function navigate(event, index) {
+    const last = options.length - 1;
+    const targets = {
+      ArrowLeft: index === 0 ? last : index - 1,
+      ArrowRight: index === last ? 0 : index + 1,
+      Home: 0,
+      End: last,
+    };
+    if (!Object.hasOwn(targets, event.key)) return;
+    event.preventDefault();
+    const next = targets[event.key];
+    event.currentTarget.parentElement.querySelectorAll('[role="tab"]')[next].focus();
+    onChange(options[next][0]);
+  }
+  return <div className={"sliding-tabs " + className} role="tablist" aria-label={label}>
+    {options.map(([id, text], index) => <button key={id} type="button" role="tab"
+      aria-selected={value === id} tabIndex={value === id ? 0 : -1}
+      onKeyDown={event => navigate(event, index)} onClick={() => onChange(id)}>{text}</button>)}
   </div>;
 }
 

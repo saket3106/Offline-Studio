@@ -77,3 +77,14 @@
   .images-composer-box { flex-wrap: wrap; }
   .images-composer-tools { order: 3; }
 }
+
+@media (max-width: 760px) {
+  .images-page .images-head { gap: 12px; padding: 14px 14px 10px; flex-wrap: wrap; }
+  .images-page .images-tabs { flex: none; min-width: 0; }
+  .images-page .images-tabs > button { white-space: nowrap; padding-inline: 11px; }
+  .images-page .images-advanced { flex: none; margin-left: auto; white-space: nowrap; }
+}
+@media (max-width: 470px) {
+  .images-page .images-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; }
+  .images-page .images-tabs { grid-column: 1 / -1; grid-row: 2; }
+}

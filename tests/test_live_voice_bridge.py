@@ -89,6 +89,22 @@ class BridgeTests(unittest.TestCase):
     bridge.loadChat(other);self.assertFalse(live.active)
     self.assertFalse(json.loads(bridge.startLiveVoiceInput(sid,generation))['ok'])
     self.assertEqual(backend.current,other)
+    # Assistant voice has its own scope and does not append to the hidden chat.
+    started=json.loads(bridge.setAssistantVoiceMode(True))
+    self.assertTrue(started['ok'])
+    self.assertEqual(live.surface,'assistant')
+    self.wait(lambda:live.capture_requested)
+    ack=json.loads(bridge.startLiveVoiceInput(live.session_id,live.generation));self.assertTrue(ack['ok'])
+    FakeWhisper.next_text='Hello Assistant'
+    with patch.object(app.App,'_speak_voice_assistant') as spoken:
+     bridge.pushLiveVoiceAudio(live.session_id,ack['turnId'],__import__('base64').b64encode(b'\x10\x00'*6000).decode(),16000)
+     bridge.stopLiveVoiceInput(live.session_id,ack['turnId'])
+     self.wait(lambda:spoken.called,5)
+     assistant_run=list(bridge.assistant_agent.runs.values())[-1]
+     self.assertEqual(assistant_run['source'],'assistant-voice')
+     self.assertEqual(assistant_run['request'],'Hello Assistant')
+     self.assertEqual(assistant_run['reply'],'Hi. What can I help you with?')
+     self.assertEqual(len(submitted),10)
    finally:
     bridge.setLiveVoiceMode(False)
     self.wait(lambda:backend.voice_worker is None)

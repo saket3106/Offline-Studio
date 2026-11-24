@@ -93,6 +93,17 @@ class VoiceAssistantBridgeTests(unittest.TestCase):
             time.sleep(0.01)
         self.assertEqual(delivered, ['play me something on the radio about timers'])  # no steps → normal chat
 
+    def test_consumed_confirmation_is_not_spoken_again(self):
+        live = SimpleNamespace(matches=lambda *args, **kwargs: True)
+        self.app.live_voice_session = live
+        self.app.current = 'chat'
+        agent = SimpleNamespace(runs={'run': {'status':'awaiting', 'steps':[
+            {'status':'awaiting', 'decision':'allow', 'tool':'close_app', 'args':{'name':'Settings'}}]}})
+        with patch.object(app, 'QTimer') as timer:
+            app.App._voice_assistant_follow(self.app, 'turn', 'chat', 'sid', agent, 'run')
+            timer.singleShot.assert_called_once()
+        self.assertEqual(self.spoken, [])
+
     def test_ordinary_speech_goes_to_chat(self):
         self.assertFalse(self.say('what is machine learning'))
         self.assertEqual(self.spoken, [])

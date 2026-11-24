@@ -77,7 +77,7 @@ class TestEngineIdentityContext(unittest.TestCase):
     def _manager(self, status):
         manager = EngineManager.__new__(EngineManager)
         manager.cfg = {"chat_backend": "bundled", "chat_model": "Qwen3.5-9B"}
-        manager.chat_status = lambda: status
+        manager.chat_status = lambda **_options: status
         return manager
 
     def test_loaded_runtime_wins_over_selection(self):
@@ -108,7 +108,7 @@ class TestEngineIdentityContext(unittest.TestCase):
     def test_status_failure_does_not_invent_a_model(self):
         manager = EngineManager.__new__(EngineManager)
         manager.cfg = {"chat_backend": "bundled"}
-        manager.chat_status = lambda: (_ for _ in ()).throw(RuntimeError("boom"))
+        manager.chat_status = lambda **_options: (_ for _ in ()).throw(RuntimeError("boom"))
         identity = manager.chat_identity_context()
         self.assertEqual(identity["displayName"], "")
         self.assertFalse(identity["loaded"])

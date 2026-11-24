@@ -1,11 +1,8 @@
-"""Updates keep only the newest backup sets, outside Application."""
+"""Exercise the artifact transaction and its rollback outside Application."""
 import importlib.util
-import os
 import tempfile
-import time
 import unittest
 from pathlib import Path
-from unittest.mock import patch
 
 TOOL = Path(__file__).resolve().parents[1] / 'tools' / 'release_inplace.py'
 spec = importlib.util.spec_from_file_location('release_inplace', TOOL)
@@ -13,18 +10,24 @@ release = importlib.util.module_from_spec(spec); spec.loader.exec_module(release
 
 
 class UpdateBackupTests(unittest.TestCase):
-    def test_only_the_newest_two_sets_survive(self):
+    def test_wrong_hash_restores_the_previous_application(self):
         with tempfile.TemporaryDirectory() as folder:
-            backups = Path(folder)
-            now = time.time()
-            for age, tag in enumerate(['Route-3', 'Route-2', 'Route-1']):
-                for name in (f'Offline Studio.exe.bak-pre-{tag}', f'ui-pre-{tag}.zip', f'offline_gpt-pre-{tag}.sqlite3'):
-                    (backups / name).write_text('x'); os.utime(backups / name, (now - age * 60, now - age * 60))
-            with patch.object(release, 'UPDATE_BACKUPS', backups):
-                release.prune_update_backups()
-            left = sorted(p.name for p in backups.iterdir())
-            self.assertEqual(len(left), 6)
-            self.assertFalse(any('Route-1' in n for n in left))
+            root = Path(folder)
+            live, staged, retained = root / 'application', root / 'staged', root / 'retained'
+            for path in (live / 'ui', staged / 'ui', retained):
+                path.mkdir(parents=True)
+            exe = 'Offline Studio.exe'
+            (live / exe).write_bytes(b'working exe')
+            (staged / exe).write_bytes(b'new exe')
+            (live / 'ui/index.html').write_bytes(b'working ui')
+            (staged / 'ui/index.html').write_bytes(b'new ui')
+            user_data = root / 'user-data'
+            user_data.write_bytes(b'newer conversation')
+            with self.assertRaisesRegex(ValueError, 'do not match'):
+                release.swap_artifacts(live, staged, retained, '0' * 64, release.artifact_hashes(staged / 'ui'))
+            self.assertEqual((live / exe).read_bytes(), b'working exe')
+            self.assertEqual((live / 'ui/index.html').read_bytes(), b'working ui')
+            self.assertEqual(user_data.read_bytes(), b'newer conversation')
 
     def test_backups_live_outside_the_application_folder(self):
         self.assertNotEqual(release.UPDATE_BACKUPS.parent.parent, release.APP)

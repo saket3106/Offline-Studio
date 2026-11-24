@@ -57,7 +57,7 @@ class VoiceTransportTests(unittest.TestCase):
 class RequestIdentityTests(unittest.TestCase):
     def manager(self):
         manager=EngineManager.__new__(EngineManager);manager.cfg={'chat_backend':'bundled'}
-        manager.chat_status=lambda:{'backend':'bundled','modelName':'Qwen 4B','modelPath':r'C:\models\four.gguf','loaded':False,'runtimeLoaded':True,'runtimeModelName':'Old 9B','runtimeModelPath':r'C:\models\nine.gguf','loadState':'not-loaded'}
+        manager.chat_status=lambda **_options:{'backend':'bundled','modelName':'Qwen 4B','modelPath':r'C:\models\four.gguf','loaded':False,'runtimeLoaded':True,'runtimeModelName':'Old 9B','runtimeModelPath':r'C:\models\nine.gguf','loadState':'not-loaded'}
         manager.resolve_model_path=lambda target:Path(target)
         return manager
     def test_next_request_does_not_claim_previous_loaded_model(self):

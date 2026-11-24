@@ -86,7 +86,7 @@ export function MCPServersManagerPanel({ bridge, onClose }) {
       </div>
 
       {error && <p className="agent-error" role="alert">{error} <button type="button" onClick={loadServers}>Retry</button></p>}
-      <p className="workspace-note">Permissions apply to this application session. Changes are blocked while a task is running.</p>
+      <p className="workspace-note">Permissions apply to this session. Finish or stop the current model or Agent run if a change is temporarily unavailable.</p>
       {loading ? (
         <div className="mcp-loading-state">Loading registered MCP servers…</div>
       ) : (

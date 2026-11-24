@@ -88,7 +88,7 @@ class AssistantHost:
 
     def settings(self) -> dict:
         cfg = self.cfg()
-        return {"enabled": self.enabled(), "autoLowRisk": bool(cfg.get("assistant_auto_low_risk", True)), "email": cfg.get("assistant_email", ""), "name": cfg.get("assistant_sender_name", ""),
+        return {"enabled": self.enabled(), "speakReplies": bool(cfg.get("assistant_speak_replies", True)), "autoLowRisk": bool(cfg.get("assistant_auto_low_risk", True)), "email": cfg.get("assistant_email", ""), "name": cfg.get("assistant_sender_name", ""),
                 "smtpHost": cfg.get("assistant_smtp_host", ""), "smtpPort": int(cfg.get("assistant_smtp_port", 587) or 587),
                 "smtpUser": cfg.get("assistant_smtp_user", ""), "passwordStored": bool(self.secret and self.secret.path.exists()),
                 "outbox": [i for i in self.outbox.list() if i["status"] in {"scheduled", "sending", "failed"}][-20:],

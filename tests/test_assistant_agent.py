@@ -34,7 +34,7 @@ class QuickCommands(unittest.TestCase):
 class Control(unittest.TestCase):
     def test_volume_level_uses_key_steps_and_close_refuses_system(self):
         keys = []
-        c = pc.PCControl(keypress=keys.append, runner=lambda cmd: SimpleNamespace(returncode=0, stdout=""))
+        c = pc.PCControl(keypress=keys.append, windows=lambda: [], runner=lambda cmd: SimpleNamespace(returncode=0, stdout=""))
         c.volume(level=30)
         self.assertEqual(keys.count(pc.VK["volume_down"]), 50); self.assertEqual(keys.count(pc.VK["volume_up"]), 15)
         with self.assertRaises(RuntimeError): c.close_app("explorer")
@@ -73,6 +73,29 @@ class AgentRuns(unittest.TestCase):
             time.sleep(0.01)
         self.fail(agent.runs[run_id])
 
+    def test_incomplete_media_request_asks_for_title_before_opening_anything(self):
+        agent = self.make()
+        run = self.wait(agent, agent.start("Open Chrome and play.")["id"], ("done",))
+        self.assertEqual(run["reply"], "What would you like to play?")
+        self.assertFalse(run["steps"])
+        self.assertFalse(self.launched)
+
+    def test_weather_is_consent_gated_and_never_guesses_offline(self):
+        from unittest.mock import patch
+        agent = self.make()
+        steps, reply, _ = agent.plan("What is the weather currently in Amravati?")
+        self.assertFalse(steps)
+        self.assertIn("Offline mode is on", reply)
+        agent.cfg_getter = lambda: {"intelligence_mode": "hybrid"}
+        with patch("research_network.SearchProviders.current_weather", return_value={"text":
+                "Weather for Amravati, India - forecast updated today.\nNow: 29 °C, clear\nData: MET Norway."}) as forecast:
+            run = self.wait(agent, agent.start("What is the weather currently in Amravati?")["id"], ("awaiting",))
+            forecast.assert_not_called()
+            self.assertTrue(agent.decide(run["id"], 0, True)["ok"])
+            self.wait(agent, run["id"], ("done",))
+            forecast.assert_called_once_with("Amravati")
+            self.assertIn("29 °C", run["reply"])
+
     def test_low_risk_runs_immediately(self):
         agent = self.make()
         run = self.wait(agent, agent.start("volume up")["id"], ("done",))
@@ -87,6 +110,40 @@ class AgentRuns(unittest.TestCase):
         run = self.wait(agent, run["id"], ("done",))
         self.assertEqual(self.power.applied, ["gaming"]); self.assertEqual(self.launched, ["spotify.lnk"])
 
+    def test_confirmation_is_registered_before_publish_and_consumed_once(self):
+        import threading
+        agent = self.make(auto_low=False)
+        completed = threading.Event()
+        decisions = []
+
+        def receive(event):
+            run = event["run"]
+            if run["status"] == "awaiting":
+                self.assertIsNone(agent.voice_waiting("different-call"))
+                self.assertEqual(agent.voice_waiting("same-call"), (run["id"], 0))
+                decisions.append(agent.decide(run["id"], 0, True))
+                decisions.append(agent.decide(run["id"], 0, False))
+            if run["status"] == "done":
+                completed.set()
+
+        agent.emit = receive
+        agent.start("open notepad", "voice", voice_session="same-call")
+        self.assertTrue(completed.wait(2))
+        self.assertEqual([r["ok"] for r in decisions], [True, False])
+        self.assertEqual(self.launched, ["notepad.exe"])
+        self.assertFalse(agent.decisions)
+
+    def test_ending_voice_cancels_its_waiting_approval(self):
+        agent = self.make(auto_low=False)
+        run = agent.start("open notepad", "voice", voice_session="call")
+        self.wait(agent, run["id"], ("awaiting",))
+        agent.cancel_voice_session("old-call")
+        self.assertEqual(run["status"], "awaiting")
+        agent.cancel_voice_session("call")
+        self.wait(agent, run["id"], ("cancelled",))
+        self.assertFalse(agent.decide(run["id"], 0, True)["ok"])
+        self.assertEqual(self.launched, [])
+
     def test_skip_and_auto_run_off(self):
         agent = self.make(auto_low=False)
         run = self.wait(agent, agent.start("open notepad")["id"], ("awaiting",))
@@ -100,7 +157,7 @@ class AgentRuns(unittest.TestCase):
         agent = self.make(planner=planner)
         run = self.wait(agent, agent.start("get some tunes going quietly")["id"], ("done",))
         self.assertEqual(run["route"], "model"); self.assertEqual([s["tool"] for s in run["steps"]], ["open_app", "volume"])  # unknown tool dropped
-        self.assertEqual(self.launched, ["spotify.lnk"]); self.assertEqual(run["reply"], "Opening Spotify at 30% volume.")
+        self.assertEqual(self.launched, ["spotify.lnk"]); self.assertEqual(run["reply"], "Opened Spotify. Volume set to about 30%.")
 
     def test_compound_commands_split_or_go_to_the_model(self):
         calls = []

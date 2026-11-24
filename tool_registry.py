@@ -823,6 +823,7 @@ def _assistant_specs(control=None):
     entries = [(t.name, t.risk, t.summary, t.params) for t in control.tools.values()]
     entries += [("power_mode", ASSISTANT_TOOLS["power_mode"], "Switch the Windows power plan", {"mode": "gaming | normal | saver"}),
                 ("email", ASSISTANT_TOOLS["email"], "Write an email (opens a draft to review)", {"request": "what to write and to whom"})]
+    entries.append(("weather_forecast", ASSISTANT_TOOLS["weather_forecast"], "Look up current weather for a named city", {"place": "city name"}))
     specs = []
     for name, risk, summary, params in entries:
         confirm = risk != "low"

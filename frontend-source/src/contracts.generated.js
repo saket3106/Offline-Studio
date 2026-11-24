@@ -1228,6 +1228,17 @@ export const METHODS = {
   "required": 1,
   "returns": "json"
  },
+ "setAssistantVoiceMode": {
+  "params": [
+   [
+    "enabled",
+    "bool",
+    false
+   ]
+  ],
+  "required": 1,
+  "returns": "json"
+ },
  "setChatEffort": {
   "params": [
    [

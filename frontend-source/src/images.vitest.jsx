@@ -111,7 +111,8 @@ describe("Images page", () => {
     fireEvent.click(screen.getByRole("tab", { name: "My images" }));
     expect(screen.getByRole("heading", { name: "Today" })).toBeTruthy();
     fireEvent.change(screen.getByLabelText("Search my images"), { target: { value: "zebra" } });
-    expect(screen.getByText("No image matches.")).toBeTruthy();
+    expect(screen.getByText("No images match these filters.")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Clear filters" })).toBeTruthy();
     fireEvent.change(screen.getByLabelText("Search my images"), { target: { value: "kite" } });
     fireEvent.click(screen.getByTitle("a red kite"));
     expect(onPreview).toHaveBeenCalledWith("C:\\x\\a.png", undefined, "a red kite");

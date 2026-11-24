@@ -244,7 +244,7 @@ from PySide6.QtCore import Qt, QObject, Signal, Slot, QThread, QSize, QTimer, QP
 
 
 
-from PySide6.QtGui import QFont, QPixmap, QTextCursor, QDesktopServices, QImage, QImageWriter, QDragEnterEvent, QDropEvent, QPainter, QColor, QIcon
+from PySide6.QtGui import QFont, QPixmap, QTextCursor, QDesktopServices, QImage, QImageReader, QImageWriter, QDragEnterEvent, QDropEvent, QPainter, QColor, QIcon
 
 
 
@@ -1865,19 +1865,25 @@ class Store:
 
 
 
-    def messages(self,cid):
-
-
-
+    def message_rows(self, cid, *, include_ids=False):
         with self.lock:
+            replacement = self.replacement_response
+            excluded = replacement[1] if replacement and replacement[0] == cid else -1
+            columns = 'role,content,attachment,metrics,id' if include_ids else 'role,content,attachment,metrics'
+            return self.con.execute(
+                f'SELECT {columns} FROM messages WHERE chat_id=? AND id<>? ORDER BY id',
+                (cid, excluded),
+            ).fetchall()
+    def messages(self,cid):
+        return self.message_rows(cid)
 
-
-
-            excluded=self.replacement_response[1] if self.replacement_response and self.replacement_response[0]==cid else -1
-
-
-
-            return self.con.execute('SELECT role,content,attachment,metrics FROM messages WHERE chat_id=? AND id<>? ORDER BY id',(cid,excluded)).fetchall()
+    def active_chat_title(self, cid):
+        with self.lock:
+            row = self.con.execute(
+                'SELECT title FROM chats WHERE id=? AND NOT EXISTS '
+                '(SELECT 1 FROM chat_trash WHERE chat_id=chats.id)', (cid,),
+            ).fetchone()
+        return row[0] or 'Chat' if row else None
 
 
 
@@ -2105,11 +2111,17 @@ class Store:
 
 
 
-            base_query = 'SELECT id, path, thumbnail_path, chat_id, message_id, prompt, user_prompt, model, native_dimensions, final_dimensions, created, file_size, seed, steps, upscaled FROM library_images WHERE '+('deleted=0' if visibility=='active' else 'deleted=1')
+            base_query = (
+                'SELECT i.id, i.path, i.thumbnail_path, i.chat_id, i.message_id, i.prompt, i.user_prompt, '
+                'i.model, i.native_dimensions, i.final_dimensions, i.created, i.file_size, i.seed, i.steps, '
+                'i.upscaled, v.parent_id, v.operation, v.metadata, m.metrics, m.attachment '
+                'FROM library_images i LEFT JOIN image_versions v ON v.image_id=i.id '
+                'LEFT JOIN messages m ON m.id=i.message_id WHERE i.deleted=?'
+            )
 
 
 
-            params = []
+            params = [0 if visibility == 'active' else 1]
 
 
 
@@ -2117,7 +2129,7 @@ class Store:
 
 
 
-                base_query += ' AND (prompt LIKE ? OR user_prompt LIKE ? OR path LIKE ?)'
+                base_query += ' AND (i.prompt LIKE ? OR i.user_prompt LIKE ? OR i.path LIKE ?)'
 
 
 
@@ -2133,7 +2145,7 @@ class Store:
 
 
 
-                base_query += ' ORDER BY created ASC'
+                base_query += ' ORDER BY i.created ASC'
 
 
 
@@ -2141,7 +2153,7 @@ class Store:
 
 
 
-                base_query += ' ORDER BY path ASC'
+                base_query += ' ORDER BY i.path ASC'
 
 
 
@@ -2149,7 +2161,7 @@ class Store:
 
 
 
-                base_query += ' ORDER BY final_dimensions DESC, created DESC'
+                base_query += ' ORDER BY i.final_dimensions DESC, i.created DESC'
 
 
 
@@ -2157,7 +2169,7 @@ class Store:
 
 
 
-                base_query += ' ORDER BY created DESC'
+                base_query += ' ORDER BY i.created DESC'
 
 
 
@@ -2221,30 +2233,14 @@ class Store:
 
 
 
-                version=self.con.execute('SELECT parent_id,operation,metadata FROM image_versions WHERE image_id=?',(r[0],)).fetchone()
-
-
-
                 from conversation_memory import metrics_dict
-
-
-
-                settings=metrics_dict(version[2]) if version else {}
-
-
-
-                message=self.con.execute('SELECT metrics,attachment FROM messages WHERE id=?',(r[4],)).fetchone() if r[4] is not None else None
-
-
-
-                duration=settings.get('durationSeconds')
-
-
-
-                if duration is None and message and any(Path(path).resolve()==img_path.resolve() for path in attachment_paths(message[1])):duration=metrics_dict(message[0]).get('duration_seconds')
-
-
-
+                parent_id, operation, version_metrics, message_metrics, message_attachment = r[15:]
+                settings = metrics_dict(version_metrics)
+                duration = settings.get('durationSeconds')
+                if duration is None and message_metrics and message_attachment:
+                    resolved_image = img_path.resolve()
+                    if any(Path(path).resolve() == resolved_image for path in attachment_paths(message_attachment)):
+                        duration = metrics_dict(message_metrics).get('duration_seconds')
                 results.append({
 
 
@@ -2257,7 +2253,7 @@ class Store:
 
 
 
-                    'parentId':version[0] if version else None,'operation':version[1] if version else None,'generationSettings':settings or None,
+                    'parentId':parent_id,'operation':operation,'generationSettings':settings or None,
 
 
 
@@ -4800,7 +4796,8 @@ class WhisperTranscriptionWorker(QThread):
 
 
 
-            language=str(self.cfg.get('voice_language','auto')).strip() or 'auto'
+            language=str(self.cfg.get('voice_language','auto')).strip().lower()
+            language='auto' if language=='detect' else language if language not in {'','auto'} else 'en'
 
 
 
@@ -18463,6 +18460,9 @@ class App(QMainWindow):
             if command:
                 self.frontend_bridge.liveVoiceControl(sid,command);return
             if not text.strip():live.retry();return
+            if getattr(live,'surface','chat')=='assistant':
+                App._voice_assistant(self,turn,chat,sid,text,assistant_surface=True)
+                return
             if App._voice_assistant(self,turn,chat,sid,text):return
             from live_voice import voice_intent_candidate
             if voice_intent_candidate(text):
@@ -18500,12 +18500,18 @@ class App(QMainWindow):
         receipt=json.loads(self.frontend_bridge.speakResponse(mid,'Would you like to end Live Voice? Say yes to end it, or no to keep listening.'))
         if not receipt.get('ok'):live.pending_intent='';live.fail('Voice clarification could not play: '+str(receipt.get('error','Playback unavailable.')))
 
-    def _voice_assistant(self,turn,chat,sid,text):
-        """Live Voice PC actions: plan a card and ask; a spoken yes/no answers a pending card."""
+    def _voice_assistant(self,turn,chat,sid,text,assistant_surface=False):
+        """Handle explicit approvals and keep Assistant speech on its own conversation surface."""
         try:host=self.frontend_bridge._assistant_host()
-        except Exception:return False
+        except Exception:
+            if assistant_surface:
+                App._speak_voice_assistant(self,turn,chat,sid,'The local Assistant could not start.')
+            return False
         from assistant_host import spoken_answer
-        pending=host.pending_voice_card()
+        if assistant_surface:
+            live=getattr(self,'live_voice_session',None)
+            if not live or not live.claim_submission(sid,turn):return True
+        pending=None if assistant_surface else host.pending_voice_card()
         answer=spoken_answer(text) if pending else None
         if pending and answer=='confirm':
             if pending['status']=='drafting':
@@ -18520,26 +18526,49 @@ class App(QMainWindow):
         try:agent=self.frontend_bridge._assistant_agent()
         except Exception:agent=None
         if agent is not None:
-            waiting=agent.voice_waiting()
-            answer=spoken_answer(text) if waiting else None
+            waiting=agent.voice_waiting(sid)
+            phrase=re.sub(r'[.!?]+$','',text.casefold().strip())
+            answer=None
+            if waiting:
+                if re.fullmatch(r"(?:yes|yeah|yep|sure|ok|okay|confirm|ha|haan|do it|please do)(?: please)?",phrase):
+                    answer='confirm'
+                elif re.fullmatch(r"(?:no|nope|cancel|stop|don['’]?t)(?: thanks| please)?",phrase):
+                    answer='cancel'
             if waiting and answer:
-                agent.decide(waiting[0],waiting[1],answer=='confirm')
-                App._voice_assistant_follow(self,turn,chat,sid,agent,waiting[0]);return True
+                decision=agent.decide(waiting[0],waiting[1],answer=='confirm')
+                if decision.get('ok'):
+                    App._voice_assistant_follow(self,turn,chat,sid,agent,waiting[0])
+                else:
+                    App._speak_voice_assistant(self,turn,chat,sid,'That confirmation is no longer pending.')
+                return True
             import pc_control
-            if pc_control.quick_command(text):
-                run=agent.start(text,'voice')
+            source='assistant-voice' if assistant_surface else 'voice'
+            steps=(pc_control.quick_command(text) or agent.contextual_media(text,source,sid)
+                   or agent.contextual_radio(text,source,sid))
+            if steps:
+                run=agent.start(text,source,planned=(steps,'','rules'),voice_session=sid)
                 App._voice_assistant_follow(self,turn,chat,sid,agent,run['id']);return True
+            if assistant_surface:
+                run=agent.start(text,'assistant-voice',voice_session=sid)
+                App._voice_assistant_follow(self,turn,chat,sid,agent,run['id'])
+                return True
             if pc_control.action_candidate(text):
                 # The rules missed it (e.g. Whisper misheard a word): let the local model plan it.
                 # A plan with steps runs; no steps means it was conversation, so it goes to chat.
                 def planned(steps,reply,route,spoken=text):
                     def back():
+                        live=getattr(self,'live_voice_session',None)
+                        if live is not None and (not live.matches(sid,turn=turn) or self.current!=chat):
+                            return
                         if steps:
-                            run=agent.start(spoken,'voice',planned=(steps,reply,route))
+                            run=agent.start(spoken,'voice',planned=(steps,reply,route),voice_session=sid)
                             App._voice_assistant_follow(self,turn,chat,sid,agent,run['id'])
                         else:App._deliver_voice_transcript(self,turn,chat,sid,spoken)
                     self.frontend_bridge.assistantMainCall.emit(back)
                 agent.plan_in_background(text,planned);return True
+        if assistant_surface:
+            App._speak_voice_assistant(self,turn,chat,sid,'The local Assistant could not start.')
+            return True
         card=host.plan(text,'voice')
         if not card:return False
         self.emit_frontend({'type':'assistantAction','card':card,'chatId':chat})
@@ -18549,16 +18578,29 @@ class App(QMainWindow):
 
     def _voice_assistant_follow(self,turn,chat,sid,agent,run_id,waited=0):
         """Speak the outcome of an instant voice command, or ask before a confirm-tier step."""
+        live=getattr(self,'live_voice_session',None)
+        if not live or not live.matches(sid,turn=turn) or self.current!=chat:return
         run=agent.runs.get(run_id) or {}
         status=run.get('status')
         if status in {'planning','running'} and waited<4000:
             QTimer.singleShot(40,lambda:App._voice_assistant_follow(self,turn,chat,sid,agent,run_id,waited+40));return
         if status=='awaiting':
             step=next((s for s in run.get('steps',[]) if s.get('status')=='awaiting'),{})
-            label={'lock_pc':'lock the PC','sleep_pc':'put the PC to sleep','close_app':'close '+str(step.get('args',{}).get('name','that app')),
+            if step.get('decision'):
+                if waited<4000:
+                    QTimer.singleShot(40,lambda:App._voice_assistant_follow(self,turn,chat,sid,agent,run_id,waited+40))
+                else:
+                    App._speak_voice_assistant(self,turn,chat,sid,'I recorded your choice. Check the conversation for the result.')
+                return
+            args=step.get('args',{})
+            radio_name='Bluetooth' if args.get('radio')=='bluetooth' else 'Wi-Fi'
+            label={'lock_pc':'lock the PC','sleep_pc':'put the PC to sleep','close_app':'close '+str(args.get('name','that app')),
+                   'set_radio':f"turn {radio_name} {args.get('state','off')}",
+                   'weather_forecast':f"look up weather online for {args.get('place','that city')}",
                    'power_mode':'switch the power mode','open_file':'open that file'}.get(step.get('tool'),'do that')
             App._speak_voice_assistant(self,turn,chat,sid,f'Should I {label}? Say yes or no.');return
-        reply=run.get('reply') or 'Done.'
+        reply=('Still working. Check the conversation for the result.' if status in {'planning','running'}
+               else run.get('reply') or 'This task has no confirmed result.')
         App._speak_voice_assistant(self,turn,chat,sid,reply)
 
     def _speak_voice_assistant(self,turn,chat,sid,text,attempt=0):
@@ -18568,7 +18610,9 @@ class App(QMainWindow):
         if recognition is not None and recognition.isRunning():
             if attempt>=50:live.fail('Transcription is still releasing its resources. Retry or end Live Voice.');return
             QTimer.singleShot(40,lambda:App._speak_voice_assistant(self,turn,chat,sid,text,attempt+1));return
-        if not live.claim_submission(sid,turn):return
+        claimed=(getattr(live,'surface','chat')=='assistant' and live.state=='thinking'
+                 and live.awaiting_model and not live.response_id and turn in live.submitted)
+        if not claimed and not live.claim_submission(sid,turn):return
         record['liveSubmitted']=True;self._save_voice_profile(turn)
         mid='voice-assistant-'+turn;live.bind_response(mid);live.dispatched(False)
         receipt=json.loads(self.frontend_bridge.speakResponse(mid,text))
@@ -22153,7 +22197,16 @@ class DesktopBridge(QObject):
                 self.event.emit(json.dumps({'type':'assistantNotice','message':message}))
                 QTimer.singleShot(0,lambda:self._assistant_announce(message))
             control=pc_control.PCControl(screenshot=grab,notify=timer_done,app_index=self.assistant.index)
-            self.assistant_agent=AssistantAgent(self.assistant,control,lambda payload:self.event.emit(json.dumps(payload)),load_config,
+            def publish_assistant(payload):
+                self.event.emit(json.dumps(payload))
+                run=payload.get('run',{})
+                if (run.get('source')=='assistant' and run.get('status') in {'done','error'}
+                        and run.get('reply') and load_config().get('assistant_speak_replies',True)):
+                    def speak_result():
+                        if not getattr(self.backend,'voice_mode_active',False) and not self.backend.busy:
+                            self.speakResponse('assistant-typed-'+run['id'],run['reply'])
+                    self.assistantMainCall.emit(speak_result)
+            self.assistant_agent=AssistantAgent(self.assistant,control,publish_assistant,load_config,
                 engine_getter=lambda:self.backend.engines)
         return self.assistant
 
@@ -22176,7 +22229,10 @@ class DesktopBridge(QObject):
     def assistantCommand(self,text):
         text=str(text or '').strip()
         if not text:return json.dumps({'ok':False,'error':'Tell me what to do.'})
-        try:return json.dumps({'ok':True,'run':self._assistant_agent().start(text,'assistant')})
+        try:
+            agent=self._assistant_agent()
+            steps=agent.contextual_media(text,'assistant') or agent.contextual_radio(text,'assistant')
+            return json.dumps({'ok':True,'run':agent.start(text,'assistant',planned=(steps,'','rules') if steps else None)})
         except Exception as exc:return json.dumps({'ok':False,'error':str(exc)[:300]})
 
     @Slot(str,int,bool,result=str)
@@ -22274,7 +22330,7 @@ class DesktopBridge(QObject):
             data=json.loads(raw or '{}');host=self._assistant_host();cfg=load_config()
             from assistant_actions import smtp_preset,valid_email
             if data.get('email') and not valid_email(data['email']):return json.dumps({'ok':False,'error':'That email address is not valid.'})
-            mapping={'enabled':'assistant_actions_enabled','email':'assistant_email','name':'assistant_sender_name','smtpHost':'assistant_smtp_host','smtpPort':'assistant_smtp_port','smtpUser':'assistant_smtp_user','autoLowRisk':'assistant_auto_low_risk'}
+            mapping={'enabled':'assistant_actions_enabled','email':'assistant_email','name':'assistant_sender_name','smtpHost':'assistant_smtp_host','smtpPort':'assistant_smtp_port','smtpUser':'assistant_smtp_user','autoLowRisk':'assistant_auto_low_risk','speakReplies':'assistant_speak_replies'}
             for key,name in mapping.items():
                 if key in data:cfg[name]=data[key]
             if data.get('disconnect'):
@@ -22452,20 +22508,16 @@ class DesktopBridge(QObject):
 
 
 
-        rows=self.backend.store.messages(cid)
-
-
-
-        with self.backend.store.lock:
-
-
-
-            source_ids=[r[0] for r in self.backend.store.con.execute('SELECT id FROM messages WHERE chat_id=? ORDER BY id',(cid,))]
-
-
-
-            bookmarks={r[0] for r in self.backend.store.con.execute("SELECT key FROM intelligence_meta WHERE key LIKE 'bookmark:%'")}
-        forks=self.backend.store.forks(cid)
+        store = self.backend.store
+        with store.lock:
+            rows = store.message_rows(cid, include_ids=True)
+            bookmarks = {r[0] for r in store.con.execute("SELECT key FROM intelligence_meta WHERE key LIKE 'bookmark:%'")}
+            forks = store.forks(cid)
+            replacement = store.replacement_response
+        fork_position_offset = None
+        if forks and replacement and replacement[0] == cid:
+            # Fork slots refer to the persisted path, including the answer being replaced.
+            fork_position_offset = replacement[1]
 
 
 
@@ -22517,14 +22569,13 @@ class DesktopBridge(QObject):
 
 
 
-            item={'id':f'{cid}:{index}','sourceMessageId':source_ids[index] if index<len(source_ids) else None,'role':role,'content':safe_content,'raw_content':content or ''}
-
-
-
-            item['bookmarked']='bookmark:'+str(item['sourceMessageId']) in bookmarks
-            if role=='user' and forks and item['sourceMessageId'] in source_ids:
-                position=source_ids.index(item['sourceMessageId'])
-                if position in forks:item['branch']={'forkIndex':position,'slot':forks[position][0],'count':forks[position][1]}
+            source_id = row[4]
+            item={'id':f'{cid}:{source_id}','sourceMessageId':source_id,'role':role,'content':safe_content,'raw_content':content or ''}
+            item['bookmarked']='bookmark:'+str(source_id) in bookmarks
+            if role == 'user' and forks:
+                position = index + int(fork_position_offset is not None and source_id > fork_position_offset)
+                if position in forks:
+                    item['branch'] = {'forkIndex': position, 'slot': forks[position][0], 'count': forks[position][1]}
 
 
 
@@ -22632,7 +22683,10 @@ class DesktopBridge(QObject):
 
 
 
-                    image=QImage(paths[0]);item['type']='image';item['dimensions']=f'{image.width()} × {image.height()}' if not image.isNull() else 'Image result'
+                    reader = QImageReader(paths[0])
+                    size = reader.size()
+                    item['type'] = 'image'
+                    item['dimensions'] = f'{size.width()} × {size.height()}' if size.isValid() else 'Image result'
 
 
 
@@ -23046,40 +23100,21 @@ class DesktopBridge(QObject):
 
     @checked
     def loadChat(self,cid):
+        if self.backend.busy:
+            return json.dumps({'error': 'Stop the current task before opening another conversation.'})
+        title = self.backend.store.active_chat_title(cid)
+        if title is None:
+            return json.dumps({'error': 'This conversation is no longer available.'})
+        payload = json.dumps(self.messages_for(cid), ensure_ascii=False)
         self.backend.pending_chat_effort=''
         if getattr(self.backend,'voice_mode_active',False):self.setLiveVoiceMode(False)
-
-
-
         self._cancel_pending_speech()
-
-
-
         if self.speech:self.speech.stop()
-
-
-
         self.backend.cancel_voice_input()
-
-
-
-        if self.backend.busy:
-
-
-
-            return json.dumps(self.messages_for(self.backend.current),ensure_ascii=False)
-
-
-
-        if not any(row[0]==cid for row in self.backend.store.chats()):return '[]'
-
-
-
-        self.backend.current=cid;self.backend.attachment='';self.backend.title.setText(next((t for key,t in self.backend.store.chats() if key==cid),'Chat'))
-
-
-
-        return json.dumps(self.messages_for(cid),ensure_ascii=False)
+        self.backend.current = cid
+        self.backend.attachment = ''
+        self.backend.title.setText(title)
+        return payload
 
 
 
@@ -23591,17 +23626,20 @@ class DesktopBridge(QObject):
             record=self.backend.voice_profiles.get(live.turn_id,{})
             if record.get('status') not in {'success'}:
                 live.fail('Microphone or transcription ended unexpectedly. Retry or end Live Voice.');return
+        previous_capture=bool(self.backend.voice_recording and self.backend.voice_turn_id!=live.turn_id)
         live.tick(chat=self.backend.current,busy=self.backend.busy,
-            stt_running=bool(worker and worker.isRunning()),
+            stt_running=previous_capture or bool(worker and worker.isRunning()),
             warming=bool(warm and warm.isRunning()) or snapshot.get('state')=='warming' or bool(getattr(self.speech,'warmup_id','')),speech=snapshot)
 
     @Slot(str,int,result=str)
     @checked
     def startLiveVoiceInput(self,sid,generation):
         live=self._live_voice_session();worker=getattr(self.backend,'voice_worker',None)
-        if (live.matches(sid,generation) and live.state=='listening' and self.backend.voice_recording
+        if (live.matches(sid,generation) and live.state in {'listening','speech_detected'} and self.backend.voice_recording
             and self.backend.voice_turn_id==live.turn_id):
             return json.dumps({'ok':True,'turnId':live.turn_id,'chatId':live.chat_id,'sessionId':sid,'generation':generation,'alreadyStarted':True})
+        if live.matches(sid,generation) and live.capture_requested and (self.backend.voice_recording or (worker and worker.isRunning())):
+            return json.dumps({'ok':False,'retryable':True,'error':'Waiting for the previous microphone turn.'})
         try:
             turn=live.begin_capture(sid,generation,self.backend.current,self.backend.busy,bool(worker and worker.isRunning()))
             result=self.backend.start_voice_input({'sessionId':sid,'turnId':turn})
@@ -23665,6 +23703,14 @@ class DesktopBridge(QObject):
     @Slot(bool,result=str)
     @checked
     def setLiveVoiceMode(self,enabled):
+        return DesktopBridge._set_live_voice_mode(self,enabled,'chat')
+
+    @Slot(bool,result=str)
+    @checked
+    def setAssistantVoiceMode(self,enabled):
+        return DesktopBridge._set_live_voice_mode(self,enabled,'assistant')
+
+    def _set_live_voice_mode(self,enabled,surface):
         live=DesktopBridge._live_voice_session(self)
         if enabled and not live.active:
             worker=getattr(self.backend,'voice_worker',None)
@@ -23677,6 +23723,9 @@ class DesktopBridge(QObject):
             if intent is not None and intent.isRunning():intent.cancel()
             live.pending_intent=''
             owned=live.active and live.awaiting_model
+            agent=getattr(self,'assistant_agent',None)
+            if live.active and agent is not None:
+                agent.cancel_voice_session(live.session_id)
             live.close();self.backend.voice_mode_active=False;errors=[]
             engines=getattr(self.backend,'engines',None)
             if engines is not None:engines.voice_vram_reserve_mb=0
@@ -23694,6 +23743,7 @@ class DesktopBridge(QObject):
             return json.dumps({'ok':not errors,'active':False,'session':live.snapshot(),**({'error':'; '.join(errors)} if errors else {})})
         if live.active:return json.dumps({'ok':True,'active':True,'session':live.snapshot()})
         try:
+            live.surface=surface
             live.start(getattr(self.backend,'current',''),bool(getattr(self.backend,'busy',False)))
             self.backend.voice_mode_active=True
             self._ensure_speech()

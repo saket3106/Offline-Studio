@@ -233,6 +233,15 @@ const SETTINGS_SECTIONS = [
 
 ];
 
+const SETTINGS_GROUPS = [
+  ["Models & performance", ["Chat", "Model Manager", "Compute & RAM"]],
+  ["Voice & memory", ["Voice Input", "Read Aloud", "Memory"]],
+  ["Creation", ["Image Generation", "Enhancement"]],
+  ["Accounts & privacy", ["Email", "Internet"]],
+  ["Application & data", ["Appearance", "Backup & Diagnostics"]],
+].map(([group, keys]) => [group, keys.map(key => SETTINGS_SECTIONS.find(([id]) => id === key))]);
+const SETTINGS_OPTIONS = SETTINGS_GROUPS.flatMap(([, rows]) => rows.map(([id, label]) => [id, label]));
+
 const copyLocalText = async (bridge, value) => {
 
   if (!value) return false;
@@ -307,7 +316,7 @@ function useDesktopBridge() {
     let attempts = 0;
     const init = () => {
       if (!mounted) return;
-      if (import.meta.env.DEV && new URLSearchParams(location.search).has("mock")) { import("./mockAdapter.js").then(({createMockAdapter})=>{if(mounted){const b=createDesktopAdapter(createMockAdapter());window.offlineBridge=b;setBridge(b);}});return;}
+      if (import.meta.env.DEV && new URLSearchParams(location.search).has("mock")) { import("./mockAdapter.js").then(({createMockAdapter})=>{if(mounted){const fixture=createMockAdapter();window.__offlineStudioFixture=fixture;const b=createDesktopAdapter(fixture);window.offlineBridge=b;setBridge(b);}});return;}
       if (window.qt?.webChannelTransport && window.QWebChannel) {
         new window.QWebChannel(window.qt.webChannelTransport, (channel) => {
           if (!mounted) return;
@@ -3294,7 +3303,7 @@ const markdownPlugins = [remarkGfm];
 
 const highlightPlugins = [rehypeHighlight];
 
-const AssistantMarkdown = React.memo(function AssistantMarkdown({ content, bridge }) {
+const AssistantMarkdown = React.memo(function AssistantMarkdown({ content, bridge, streaming = false }) {
 
   const components = useMemo(() => ({
 
@@ -3308,7 +3317,7 @@ const AssistantMarkdown = React.memo(function AssistantMarkdown({ content, bridg
 
   }), [bridge]);
 
-  return <ReactMarkdown urlTransform={url=>url.startsWith("offlinegpt://")?url:/^(https?:|mailto:|#)/.test(url)?url:""} remarkPlugins={markdownPlugins} rehypePlugins={highlightPlugins} components={components}>{protectDunders(content)}</ReactMarkdown>;
+  return <ReactMarkdown urlTransform={url=>url.startsWith("offlinegpt://")?url:/^(https?:|mailto:|#)/.test(url)?url:""} remarkPlugins={markdownPlugins} rehypePlugins={streaming ? undefined : highlightPlugins} components={components}>{protectDunders(content)}</ReactMarkdown>;
 
 });
 
@@ -3387,8 +3396,8 @@ const Message = React.memo(function Message({ message: sourceMessage, bridge, vo
   const [editing, setEditing] = useState(false);
   const [editText, setEditText] = useState("");
   useEffect(() => { if (!onEdit) setEditing(false); }, [onEdit]);
-  useEffect(() => { if (editRequest && onEdit) { setEditText(String(message.content || "")); setEditing(true); } }, [editRequest]); // eslint-disable-line react-hooks/exhaustive-deps
-  const submitEdit = () => { const value = editText.trim(); if (!value || value === String(message.content || "").trim()) { setEditing(false); return; } setEditing(false); onEdit?.(value); };
+  useEffect(() => { if (editRequest && onEdit) { setEditText(String(message.content || "")); setEditing(true); } }, [editRequest]);
+  const submitEdit = () => { const value = editText.trim(); if (!value || value === String(message.content || "").trim()) { setEditing(false); return; } setEditing(false); onEdit?.(value, sourceMessage); };
 
   const [userCopied, setUserCopied] = useState(false);
   const [userExpanded, setUserExpanded] = useState(false);
@@ -3650,7 +3659,7 @@ const Message = React.memo(function Message({ message: sourceMessage, bridge, vo
 
         ? <pre className="raw-response-text">{stripUiControlArtifacts(message.raw_content || responseText)}</pre>
 
-        : <div className={`markdown assistant-markdown ${message.streaming ? "streaming-active" : ""}`}><AssistantMarkdown content={linkCitations(markMath(message.streaming?stabilizeStreamingMarkdown(responseText):responseText),(message.intelligence||message.metrics?.intelligence)?.sources,usedMemorySources(message))} bridge={bridge} /></div>)}
+        : <div className={`markdown assistant-markdown ${message.streaming ? "streaming-active" : ""}`}><AssistantMarkdown streaming={message.streaming} content={linkCitations(markMath(message.streaming?stabilizeStreamingMarkdown(responseText):responseText),(message.intelligence||message.metrics?.intelligence)?.sources,usedMemorySources(message))} bridge={bridge} /></div>)}
 
       {assistant && !message.streaming && !message.status && message.metrics?.response_truncated_by_length && <p className="response-footnote" role="status">Stopped at the length limit. <button type="button" className="text-action" onClick={() => onPrefillPrompt?.("Continue from where you stopped.")}>Continue</button></p>}
       {assistant && !message.streaming && !message.status && message.metrics?.stopped_by_user && <div className="stopped-badge" role="status"><span className="stopped-dot" aria-hidden="true"/>Response stopped<button type="button" className="text-action" onClick={() => onPrefillPrompt?.("Continue from where you stopped.")}>Continue generation</button><button type="button" className="text-action" onClick={() => window.dispatchEvent(new CustomEvent("studio:branch-from", { detail: { messageId: message.id } }))}>Branch from here</button></div>}
@@ -4778,9 +4787,9 @@ const MEMORY_PROFILE_OPTIONS = [
 
 const LANGUAGE_OPTIONS = [
 
-  ["auto", "Automatic · English default"],
+  ["auto", "English (default)"],
 
-  ["en", "English"],
+  ["detect", "Detect automatically"],
 
   ["hi", "Hindi"],
 
@@ -5345,6 +5354,12 @@ const SettingsDialog = memo(function SettingsDialog({ bridge, open, setOpen, the
 
   const sectionInfo = SETTINGS_SECTIONS.find(([id]) => id === activeSection) || SETTINGS_SECTIONS[0];
 
+  const matchingGroups = SETTINGS_GROUPS.map(([group, rows]) => [
+    group,
+    rows.filter(row => settingsMatches(row, settingsSearch) || SETTINGS_SECTIONS.some(alias =>
+      SETTINGS_MERGED[alias[0]] === row[0] && settingsMatches(alias, settingsSearch))),
+  ]).filter(([, rows]) => rows.length);
+
   const requestSettingsClose = next => {
     if (savingSettings) return;
     if (!next && settingsDirty) { save(true).then(ok => ok ? setOpen(false) : setDiscardPrompt(true)); return; }
@@ -5357,20 +5372,42 @@ const SettingsDialog = memo(function SettingsDialog({ bridge, open, setOpen, the
 
       <Dialog.Popup className="settings-dialog">
 
-        <div className="dialog-top"><div><div className="settings-eyebrow">Your workspace</div><Dialog.Title className="dialog-title">Settings</Dialog.Title><Dialog.Description className="dialog-description">Local preferences. Thoughtfully in your control.</Dialog.Description></div><button type="button" disabled={savingSettings} className="icon-button" aria-label="Close settings" title="Close settings" onClick={() => requestSettingsClose(false)}><X size={18} /></button></div>
+        <div className="dialog-top"><div><Dialog.Title className="dialog-title">Settings</Dialog.Title><Dialog.Description className="visually-hidden">Manage models, voice, appearance and local data.</Dialog.Description></div><button type="button" disabled={savingSettings} className="icon-button" aria-label="Close settings" title="Close settings" onClick={() => requestSettingsClose(false)}><X size={18} /></button></div>
 
         <div className="settings-layout">
 
-          <nav className="settings-nav" aria-label="Settings sections"><label className="settings-search"><Search size={14}/><input aria-label="Search settings" value={settingsSearch} onChange={e=>setSettingsSearch(e.target.value)} placeholder="Find a setting…"/></label>
-
-            {[["Models & performance", ["Chat","Model Manager","Compute & RAM"]], ["Voice & memory",["Voice Input","Read Aloud","Memory"]], ["Creation",["Image Generation","Enhancement"]], ["Accounts & privacy",["Email","Internet"]], ["Application & data",["Appearance","Backup & Diagnostics"]]].filter(([,keys])=>keys.some(key=>settingsMatches(SETTINGS_SECTIONS.find(row=>row[0]===key),settingsSearch))).map(([group,keys])=><div className="settings-nav-group" role="group" aria-label={group} key={group}><span className="settings-nav-group-label">{group}</span>{keys.filter(key=>{const row=SETTINGS_SECTIONS.find(r=>r[0]===key);return settingsMatches(row,settingsSearch)}).map(key=>{const [section,label,Icon]=SETTINGS_SECTIONS.find(row=>row[0]===key);return <button key={section} className={activeSection === section ? "active" : ""} aria-current={activeSection === section ? "page" : undefined} aria-controls="settings-page" onClick={() => setActiveSection(section)}><Icon size={16}/><span>{label}</span></button>;})}</div>)}
-
-            {!SETTINGS_SECTIONS.some(row=>settingsMatches(row,settingsSearch))&&<p className="settings-no-results" role="status">No matching section. Try “voice”, “models” or “appearance”.</p>}
+          <nav className="settings-nav" aria-label="Settings sections">
+            <div className="settings-compact-picker">
+              <span>Section</span>
+              <ThemedSelect label="Settings section" value={activeSection} options={SETTINGS_OPTIONS} onChange={setActiveSection} />
+            </div>
+            <label className="settings-search">
+              <Search size={15} aria-hidden="true" />
+              <input aria-label="Search settings" value={settingsSearch} placeholder="Find a section…"
+                onChange={event => setSettingsSearch(event.target.value)}
+                onKeyDown={event => {
+                  if (event.key === "Enter" && matchingGroups.length) {
+                    event.preventDefault();
+                    setActiveSection(matchingGroups[0][1][0][0]);
+                    settingsPage.current?.focus();
+                  }
+                }} />
+            </label>
+            {matchingGroups.map(([group, rows]) => <div className="settings-nav-group" role="group" aria-label={group} key={group}>
+              <span className="settings-nav-group-label">{group}</span>
+              {rows.map(([section, label, Icon]) => <button key={section}
+                className={activeSection === section ? "active" : ""}
+                aria-current={activeSection === section ? "page" : undefined}
+                aria-controls="settings-page" onClick={() => setActiveSection(section)}>
+                <Icon size={16} aria-hidden="true" /><span>{label}</span>
+              </button>)}
+            </div>)}
+            {!matchingGroups.length && <p className="settings-no-results" role="status">No matching section. Try “voice”, “models” or “appearance”.</p>}
           </nav>
 
-          <div id="settings-page" ref={settingsPage} className="settings-content" aria-busy={loadingSettings || savingSettings}>
+          <div id="settings-page" role="region" aria-labelledby="settings-page-title" tabIndex={-1} ref={settingsPage} className="settings-content" aria-busy={loadingSettings || savingSettings}>
 
-            <div className="settings-page-heading"><h2>{sectionInfo[1]}</h2><p>{sectionInfo[3]}</p></div>
+            <div className="settings-page-heading"><h2 id="settings-page-title">{sectionInfo[1]}</h2><p>{sectionInfo[3]}</p></div>
 
             {loadingSettings && slowLoad && <p className="settings-feedback" role="status"><LoaderCircle size={15} /> Reading local settings…</p>}
 
@@ -5416,7 +5453,7 @@ const SettingsDialog = memo(function SettingsDialog({ bridge, open, setOpen, the
 
               {field("Whisper model file", "voice_model_path", { browseKind: "file", hint: "Leave empty to use the built-in speech model. It stays loaded after the first use." })}
 
-              {field("Language", "voice_language", { options: LANGUAGE_OPTIONS, hint: "Choose a language explicitly for multilingual recordings; Automatic uses English." })}
+              {field("Language", "voice_language", { options: LANGUAGE_OPTIONS, hint: "Choose a speech language or enable automatic detection for multilingual recordings." })}
 
               {field("Microphone", "voice_device", { options: [["", "Default system microphone"], ...voiceDevices.map((device) => [device.id, device.name])], hint: voiceDevices.length ? "Microphones are captured by the local app and never uploaded." : "The default input is used if Windows does not expose named devices yet." })}
 
@@ -5616,6 +5653,8 @@ function App() {
 
   const [chatId, setChatId] = useState("");
   const navigationEpoch=useRef(0);
+  const chatNavigationPending=useRef(false);
+  const nativeBusy=useRef(false);
 
   const [editingChatId, setEditingChatId] = useState(null);
 
@@ -5688,7 +5727,7 @@ function App() {
 
   const activeViewRef=useRef("chat");activeViewRef.current=activeView;
   useEffect(()=>{if(activeView==="studio"||activeView==="images")loadLibrary(false);},[activeView,bridge]);
-  useEffect(()=>{if(activeView!=="assistant")return;call(bridge,"assistantSettings").then(raw=>{const s=parse(raw,{});if(s&&typeof s==="object")setAssistantSettings({autoLowRisk:s.autoLowRisk!==false});});},[activeView]);
+  useEffect(()=>{if(activeView!=="assistant")return;call(bridge,"assistantSettings").then(raw=>{const s=parse(raw,{});if(s&&typeof s==="object")setAssistantSettings({autoLowRisk:s.autoLowRisk!==false,speakReplies:s.speakReplies!==false});});},[activeView]);
 
   const [composerPrefill, setComposerPrefill] = useState("");
   // The Images page sends its request straight away; other prefills only fill the message box.
@@ -5784,7 +5823,9 @@ function App() {
 
     if (viewport) {
 
-      viewport.scrollTo({ top: viewport.scrollHeight, behavior: "smooth" });
+      const reduceMotion = document.documentElement.dataset.motion === "reduced" ||
+        window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      viewport.scrollTo({ top: viewport.scrollHeight, behavior: reduceMotion ? "instant" : "smooth" });
 
     }
 
@@ -6069,8 +6110,17 @@ function App() {
       if (!bridge?.startVoiceInput || !bridge?.pushVoiceAudio) throw new Error("The local microphone bridge is unavailable. Restart Offline Studio and try again.");
 
       if (live) {
-        const ack=parse(await call(bridge,"startLiveVoiceInput",live.sessionId,live.generation),{});
+        let ack=parse(await call(bridge,"startLiveVoiceInput",live.sessionId,live.generation),{});
+        for(let attempt=0;ack.retryable && attempt<10 && token===voiceStartToken.current;attempt++){
+          await new Promise(resolve=>window.setTimeout(resolve,60));
+          if(token===voiceStartToken.current)ack=parse(await call(bridge,"startLiveVoiceInput",live.sessionId,live.generation),{});
+        }
         if (token !== voiceStartToken.current) { releaseVoiceCapture(voiceCaptureRef,session); return; }
+        const current = liveSessionRef.current;
+        if (!current.active || current.sessionId !== live.sessionId || current.generation !== live.generation) {
+          releaseVoiceCapture(voiceCaptureRef,session);
+          return;
+        }
         if (!ack.ok) throw new Error(ack.error || "Live Voice could not acquire the microphone.");
         session.turnId=ack.turnId;
         session.submitted=true;session.starting=false;
@@ -6206,6 +6256,12 @@ function App() {
     });
   };
 
+  useEffect(() => {
+    if (activeView !== "assistant" && liveSessionRef.current.surface === "assistant" && liveSessionRef.current.active) {
+      liveControl("exit");
+    }
+  }, [activeView]);
+
   const toggleLiveVoiceMode = async () => {
     if (voiceModeTransition.current) return;
     voiceModeTransition.current = true;
@@ -6221,7 +6277,8 @@ function App() {
     }
     try {
       if(next)await materializeChat();
-      const result = parse(await settingsRequest(bridge, "setLiveVoiceMode", next), {});
+      const method = next && activeViewRef.current === "assistant" ? "setAssistantVoiceMode" : "setLiveVoiceMode";
+      const result = parse(await settingsRequest(bridge, method, next), {});
       if (!result?.ok || result.active !== next) throw new Error(result?.error || "Live Voice could not confirm its state.");
       voiceOptions.current.enabled = next;
       setVoiceMode(next);
@@ -6288,32 +6345,43 @@ function App() {
   useEffect(()=>{const timer=setInterval(()=>{if(document.visibilityState!=="hidden")refreshModelHealth();},15000);return()=>clearInterval(timer);},[bridge]);
 
   const loadChat = async (id) => {
-    const navigation=++navigationEpoch.current;
-
-    voiceStartToken.current++; releaseVoiceCapture(voiceCaptureRef); bridge?.cancelVoiceInput?.(); voiceOptions.current.pending=false; setVoiceEvent(null); setVoiceState("idle");
-
-    if (busy) return;
-
-    if (tempChatRef.current && tempChatRef.current !== id) { discardTemporary(); temporaryRef.current = false; setTemporary(false); }
-
-    completedDuration.current = null;
-
-    { const saved = chatScrollPositions.get(id); keepAtBottom.current = saved == null; pendingScrollRestore.current = saved ?? null; }
-
-    setAttachment([]);
-
-    currentChatRef.current=id;
-
-    setBranchHint(null);
-
-    const raw = await call(bridge, "loadChat", id);
-    if(navigation!==navigationEpoch.current)return;
-
-    setChatId(id);
-    setMessages(parse(raw, []));
-
-    setActiveView("chat");
-
+    if (!id || nativeBusy.current) return false;
+    const navigation = ++navigationEpoch.current;
+    chatNavigationPending.current = true;
+    try {
+      const result = parse(await call(bridge, "loadChat", id), null);
+      if (navigation !== navigationEpoch.current) return false;
+      if (!Array.isArray(result)) {
+        showToast(result?.error || "Could not open this conversation.");
+        return false;
+      }
+      voiceStartToken.current++;
+      releaseVoiceCapture(voiceCaptureRef);
+      voiceOptions.current.pending = false;
+      setVoiceEvent(null);
+      setVoiceState("idle");
+      if (tempChatRef.current && tempChatRef.current !== id) {
+        discardTemporary();
+        temporaryRef.current = false;
+        setTemporary(false);
+      }
+      completedDuration.current = null;
+      const saved = chatScrollPositions.get(id);
+      keepAtBottom.current = saved == null;
+      pendingScrollRestore.current = saved ?? null;
+      currentChatRef.current = id;
+      setBranchHint(null);
+      setAttachment([]);
+      setChatId(id);
+      setMessages(result);
+      setActiveView("chat");
+      return true;
+    } catch {
+      if (navigation === navigationEpoch.current) showToast("Could not open this conversation.");
+      return false;
+    } finally {
+      if (navigation === navigationEpoch.current) chatNavigationPending.current = false;
+    }
   };
 
   const scrollToSourceMessage = useCallback((messageId, attempt = 0) => {
@@ -6322,7 +6390,10 @@ function App() {
       if (attempt < 30) requestAnimationFrame(() => scrollToSourceMessage(messageId, attempt + 1));
       return;
     }
-    target.scrollIntoView({ block: "center", behavior: "smooth" });
+    // Instant positioning lets the browser resolve offscreen message heights
+    // before the next frame. Repeated smooth requests can cancel each other.
+    keepAtBottom.current = false;
+    target.scrollIntoView({ block: "center", behavior: "instant" });
     if (attempt < 4) requestAnimationFrame(() => scrollToSourceMessage(messageId, attempt + 1));
   }, []);
 
@@ -6366,7 +6437,7 @@ function App() {
 
         for (const event of events) {
 
-          const index = next.findIndex((m) => m.id === event.id);
+          const index = next.findLastIndex((m) => m.id === event.id);
 
           if (index < 0) { if (event.type === "chat") next.push({...event.message, enterAnimate: true}); continue; }
 
@@ -6425,7 +6496,14 @@ function App() {
 
       flushStream();
 
-      if(event.type==='navigateChat'){loadChat(event.targetChatId).then(()=>{setTimeout(()=>scrollToSourceMessage(event.messageId),150);});return;}
+      if (event.type === "navigateChat") {
+        loadChat(event.targetChatId).then(opened => {
+          if (opened) requestAnimationFrame(() => {
+            if (currentChatRef.current === event.targetChatId) scrollToSourceMessage(event.messageId);
+          });
+        });
+        return;
+      }
 
       if(event.type==='localReminder'){setLocalReminders(v=>v.some(r=>r.id===event.reminder.id)?v:[...v,event.reminder]);return;}
 
@@ -6439,6 +6517,7 @@ function App() {
         if (event.chatId && !currentChatRef.current) { currentChatRef.current=event.chatId; setChatId(event.chatId); }
 
         const isBusy = !!event.value;
+        nativeBusy.current = isBusy;
 
         if (!isBusy && bridge?.getAgentStatus) agentRequest("getAgentStatus").then(setAgentInfo);
 
@@ -6467,7 +6546,7 @@ function App() {
       }
 
       if (event.type === "messages") {
-
+        if (event.chatId && event.chatId !== currentChatRef.current) return;
         const duration = completedDuration.current;
 
         setMessages(applyCompletedDuration(event.messages || [], duration));
@@ -6476,7 +6555,7 @@ function App() {
 
       }
 
-      if (event.type === "chatChanged") { bridge?.controlSpeech?.("stop"); currentChatRef.current=event.id; completedDuration.current = null; { const saved = chatScrollPositions.get(event.id); keepAtBottom.current = saved == null; pendingScrollRestore.current = saved ?? null; } setChatId(event.id); setMessages(event.messages || []); setAttachment([]); }
+      if (event.type === "chatChanged") { navigationEpoch.current++; chatNavigationPending.current=false; bridge?.controlSpeech?.("stop"); currentChatRef.current=event.id; completedDuration.current = null; { const saved = chatScrollPositions.get(event.id); keepAtBottom.current = saved == null; pendingScrollRestore.current = saved ?? null; } setChatId(event.id); setMessages(event.messages || []); setAttachment([]); }
 
       if (event.type === "image") {
 
@@ -6772,7 +6851,7 @@ function App() {
           </div>
         ) : editingChatId === chat.id ? <ChatRenameInput initial={chat.title || ""} onSave={(name) => submitRename(chat.id, name)} onCancel={cancelRename} /> : <>
 
-        <button type="button" disabled={busy} className="history-item" onClick={() => { setActiveView("chat"); loadChat(chat.id); }} onDoubleClick={(e) => startRename(e, chat)}>
+        <button type="button" disabled={busy} className="history-item" onClick={() => loadChat(chat.id)} onDoubleClick={(e) => startRename(e, chat)}>
 
 
           <span>{chat.title || "New chat"}</span>
@@ -6950,7 +7029,9 @@ function App() {
   };
 
   const newChat = async () => {
+    if (busy || nativeBusy.current) return;
     navigationEpoch.current++;
+    chatNavigationPending.current = false;
     // A new chat ends an automatic Agent job (the Agent desk's manual mode is the user's choice and stays).
     if (!busy && autoAgentRef.current) { autoAgentRef.current = false; setAgentMode(false); }
 
@@ -6998,6 +7079,10 @@ function App() {
     return live?.status || status;
   }, [busy, status, messages]);
   const send = async (text, file, studio = null) => {
+    if (chatNavigationPending.current) {
+      showToast("Wait for the conversation to open.");
+      return false;
+    }
     if (studio?.brief) studioOptionsRef.current = { ...(studioOptionsRef.current || {}), ...studio };
     const imageBrief = !!studioOptionsRef.current?.brief && !(file || []).length;
     let useAgent = agentMode && !imageBrief;
@@ -7164,7 +7249,7 @@ function App() {
       if (document.querySelector('[role="dialog"], [role="menu"]')) return;
 
       // Esc stops the answer being written (a menu, dialog or message edit takes Esc first).
-      if (event.key === "Escape" && !event.shiftKey && !event.ctrlKey && !event.metaKey && !event.altKey && busy && !event.defaultPrevented && event.target?.getAttribute?.("aria-label") !== "Edit message") { event.preventDefault(); bridge?.stop?.(); setStatus("Stopping…"); return; }
+      if (event.key === "Escape" && !event.shiftKey && !event.ctrlKey && !event.metaKey && !event.altKey && busy && !voiceMode && !event.defaultPrevented && event.target?.getAttribute?.("aria-label") !== "Edit message") { event.preventDefault(); bridge?.stop?.(); setStatus("Stopping…"); return; }
 
       // Shift Esc: back to the message box from anywhere.
       if (event.key === "Escape" && event.shiftKey && !event.ctrlKey && !event.metaKey && !event.altKey) { event.preventDefault(); setActiveView("chat"); requestAnimationFrame(() => document.querySelector('textarea[aria-label="Message input"]')?.focus()); return; }
@@ -7216,7 +7301,7 @@ function App() {
 
     return () => window.removeEventListener("keydown", onShortcut);
 
-  }, [busy, bridge, chatId, messages]);
+  }, [busy, bridge, chatId, messages, voiceMode]);
 
 
 
@@ -7270,6 +7355,9 @@ function App() {
     setBranchHint({ at: list.length, branch: { forkIndex: result.forkIndex, slot: (result.count || 2) - 1, count: result.count || 2 } });
     send(text, []);
   }, [bridge, send]);
+  const editMessageHandler = useRef(editMessageAt);
+  useLayoutEffect(() => { editMessageHandler.current = editMessageAt; }, [editMessageAt]);
+  const onEditMessage = useCallback((text, message) => editMessageHandler.current(message, text), []);
   const switchBranch = useCallback(async (forkIndex, slot) => {
     if (busy) return;
     const result = parse(await call(bridge, "switchBranch", forkIndex, slot), {});
@@ -7285,13 +7373,14 @@ function App() {
   }, [messages, branchHint]);
   const uploadPhotoToChat = async (stylePrompt) => { const files = parse(await call(bridge, "pickAttachment", "image"), []); if (!Array.isArray(files) || !files.length) return; await newChat(); setAttachment(files.slice(0, 1)); setComposerPrefill(stylePrompt ? "Restyle this photo as " + stylePrompt : "Edit this photo: "); };
   useEffect(() => {
+    if (activeView !== "images") return;
     if (typeof window !== "undefined" && typeof window.requestIdleCallback === "function") {
       const handle = window.requestIdleCallback(() => warmTemplateThumbs(36), { timeout: 3000 });
       return () => window.cancelIdleCallback(handle);
     }
     const t = setTimeout(() => warmTemplateThumbs(36), 1500);
     return () => clearTimeout(t);
-  }, []);
+  }, [activeView]);
   const sideItems = useMemo(() => sidePanelItems(shownMessages), [shownMessages]);
   const composerProps = { autoRead, onAutoReadChange: setAutoRead, bridge, chatId, busy, onSend: send, attachment, setAttachment, voiceState, voicePartial, voiceEvent, voiceError, voiceMode, liveVoiceState, liveSession, onLiveControl:liveControl, onLiveVoiceToggle:toggleLiveVoiceMode, clearVoiceError: () => setVoiceError(""), onVoiceInserted: () => setVoiceEvent(null), onVoiceToggle: toggleVoiceCapture, dragActive, reasoningModel: supportsThinking(modelHealth?.modelName || modelHealth?.modelPath || ""), onEditLast: () => { if (busy || voiceMode) return false; const index = lastEditableUserIndex(shownMessages); if (index < 0) return false; setEditRequest(r => ({ id: shownMessages[index].id, nonce: r.nonce + 1 })); return true; }, initialText: composerPrefill, autoSendPrefill: composerAutoSend, onPrefillConsumed: () => { setComposerPrefill(""); setComposerAutoSend(false); }, showImageStrip: !messages.length, imageLevel: imageDetail?.level || "standard", agentMode, agentInfo, onAgentModeChange: null, toolbarExtras: null };
 
@@ -7373,7 +7462,7 @@ function App() {
 
       {localReminders.length>0 && <aside className="local-reminder" role="status">{localReminders.map(r=><span key={r.id}>{r.title} <button onClick={async()=>{await workspaceCall(bridge,'reminderDismiss',{id:r.id});setLocalReminders(v=>v.filter(x=>x.id!==r.id))}}>Dismiss</button></span>)}</aside>}
 
-      <ViewBoundary key={activeView} onHome={()=>setActiveView("chat")}>{activeView === "assistant" ? <AssistantWorkspace runs={assistantRuns}
+      <ViewBoundary key={activeView} onHome={()=>setActiveView("chat")}>{activeView === "assistant" ? <AssistantWorkspace runs={assistantRuns.filter(run => run.source === "assistant" || run.source === "assistant-voice")}
           onCommand={async text => { const r = parse(await call(bridge, "assistantCommand", text), {}); if (r?.run) setAssistantRuns(runs => mergeRun(runs, r.run)); else if (r?.error) setStatus(r.error); }}
           onQuick={async (tool, args) => parse(await call(bridge, "assistantQuick", tool, JSON.stringify(args || {})), {})}
           onDecide={(runId, index, allow) => call(bridge, "assistantDecide", runId, index, !!allow)}
@@ -7381,7 +7470,7 @@ function App() {
           onOpenFile={async path => { const r = parse(await call(bridge, "assistantOpenFile", path), {}); setStatus(r?.ok ? r.message : (r?.error || "Could not open that file.")); }}
           settings={assistantSettings}
           onSettings={async patch => { setAssistantSettings(s => ({...s, ...patch})); await call(bridge, "saveAssistantSettings", JSON.stringify(patch)); }}
-          voiceActive={voiceMode} onToggleVoice={toggleLiveVoiceMode}
+          voiceActive={voiceMode} liveSession={liveSession} voiceError={voiceError} onLiveControl={liveControl} onToggleVoice={toggleLiveVoiceMode}
           cards={assistantCards}
           cardHandlers={{
             onExecute: (id, overrides) => { setAssistantCards(cards => mergeAssistantCard(cards, {id, status: "running", error: ""})); call(bridge, "assistantExecute", id, JSON.stringify(overrides || {})); },
@@ -7421,9 +7510,9 @@ function App() {
       ) : activeView === "models" ? <section className="workspace-view models-workspace"><div className="workspace-heading"><h1>Models</h1><p>Choose the intelligence that runs on your computer.</p></div><ModelManager bridge={bridge} busy={busy||voiceMode} onHealth={setModelHealth} onSelection={refreshModelHealth}/></section> : activeView === "projects" ? <ProjectWorkspace bridge={bridge} chatId={chatId} onSelectChat={loadChat} requestedProject={requestedProject}/> : activeView === "documents" ? <DocumentWorkspace view={documentsView} bridge={bridge} onPrompt={openImagePrompt} onAttach={async()=>{const files=parse(await call(bridge,"pickAttachment","document"),[]);setAttachment(Array.isArray(files)?files:[]);setActiveView("chat")}}/> : activeView === "images" ? <ImagesPage images={libraryImages} busy={busy} detail={imageDetail} onPreview={handleOpenLightbox} onOpenStudio={()=>setActiveView("studio")} onLibrary={()=>{setActiveView("library");loadLibrary(false);}} onGenerate={async(prompt,options)=>{if(busy)return;await newChat();studioOptionsRef.current=options&&(options.seed!=null||options.negative||options.brief)?options:null;setComposerAutoSend(true);setComposerPrefill(prompt);}} onEdit={async(image,request)=>{if(busy)return;await newChat();try{await materializeChat();}catch(e){showToast(e.message);return;}const r=parse(request.kind==="region"?await call(bridge,"editImageRegion",image.id,request.prompt,request.mask,request.feather||0):await call(bridge,"imageVariation",image.id,request.prompt,"edit"),{});if(!r?.ok)showToast(r?.error||"The edit could not start.");else keepAtBottom.current=true;}} onUploadPhoto={uploadPhotoToChat}/> : activeView === "studio" ? <div className="studio-with-references"><ImageStudio detail={imageDetail} images={libraryImages} busy={busy} status={studioStatus} onPreview={handleOpenLightbox} onPrompt={openImagePrompt} onSettings={()=>openSettings("Image Generation")} onLibrary={()=>{setActiveView("library");loadLibrary();}}/><details className="studio-references"><summary>Web references <span>Find reference photos for a real subject and use one as an edit image</span></summary><KnowledgeWorkspace referencesOnly bridge={bridge} busy={busy||voiceMode} onPrompt={openImagePrompt} onAttach={(path,prompt)=>{setAttachment([path]);openImagePrompt(prompt);setActiveView("chat")}}/></details></div> : <section className={"chat-workspace "+(messages.length?"is-active":"is-empty")}>
         {messages.length>0&&<section className="conversation">
 
-        <div className="conversation-scroll"><div ref={scrollViewport} onScroll={(event) => { const el = event.currentTarget; const dist = el.scrollHeight - el.scrollTop - el.clientHeight; keepAtBottom.current = dist < 120; if (dist < 120) setShowScrollBottom(false); /* E2: shown only when new content arrives while scrolled up */ if (currentChatRef.current && pendingScrollRestore.current == null) { if (dist < 120) chatScrollPositions.delete(currentChatRef.current); else chatScrollPositions.set(currentChatRef.current, el.scrollTop); } }} className="conversation-viewport"><div className="conversation-inner">
+        <div className="conversation-scroll"><div ref={scrollViewport} onScroll={(event) => { const el = event.currentTarget; const dist = el.scrollHeight - el.scrollTop - el.clientHeight; keepAtBottom.current = dist < 120; setShowScrollBottom(dist > 200); if (currentChatRef.current && pendingScrollRestore.current == null) { if (dist < 120) chatScrollPositions.delete(currentChatRef.current); else chatScrollPositions.set(currentChatRef.current, el.scrollTop); } }} className="conversation-viewport"><div className="conversation-inner">
 
-          {shownMessages.map((message, index) => <Message key={message.id} message={message} bridge={bridge} editRequest={editRequest.id === message.id ? editRequest.nonce : 0} onSwitchBranch={busy ? null : switchBranch} onEdit={!busy && !voiceMode && message.role === "user" && Number.isFinite(Number(message.sourceMessageId ?? message.id)) && index < messages.length-1 ? (text) => editMessageAt(message, text) : null} onOpenLightbox={handleOpenLightbox} canRegenerate={!busy && message === messages[messages.length-1]} onRegenerate={!busy && !agentMode && message.role === "assistant" && bridge?.retryLastMessageStyled ? regenerateLatest : null} onRedo={!busy && !agentMode && message.role === "assistant" && message === messages[messages.length-1] ? redoLatest : null} renderClock={message === messages[messages.length-1] ? renderClock.current : null} elapsedSeconds={message.status ? elapsedSeconds : 0} onPrefillPrompt={openImagePrompt} />)}
+          {shownMessages.map((message, index) => <Message key={message.id} message={message} bridge={bridge} editRequest={editRequest.id === message.id ? editRequest.nonce : 0} onSwitchBranch={busy ? null : switchBranch} onEdit={!busy && !voiceMode && message.role === "user" && Number.isFinite(Number(message.sourceMessageId ?? message.id)) && index < messages.length-1 ? onEditMessage : null} onOpenLightbox={handleOpenLightbox} canRegenerate={!busy && message === messages[messages.length-1]} onRegenerate={!busy && !agentMode && message === messages.at(-1) && message.role === "assistant" && bridge?.retryLastMessageStyled ? regenerateLatest : null} onRedo={!busy && !agentMode && message.role === "assistant" && message === messages[messages.length-1] ? redoLatest : null} renderClock={message === messages[messages.length-1] ? renderClock.current : null} elapsedSeconds={message.status ? elapsedSeconds : 0} onPrefillPrompt={openImagePrompt} />)}
 
           {bridge?.approveAgent && <AgentLiveSteps bridge={bridge} chatId={chatId} request={agentRequest} />}
 

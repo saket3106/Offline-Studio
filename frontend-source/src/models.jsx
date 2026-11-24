@@ -60,7 +60,7 @@ export function ModelManager({bridge,busy,onSelection,onHealth}){
             <strong>{formatModelName(m.name).name}</strong>
             <div className="model-badges-group">
               <span className="model-size">{gib(m.fileBytes)}</span>
-              {modelCapabilities(m).map(([id,label,Icon])=><span key={id} className="model-cap" title={label} aria-label={label}><Icon size={13} aria-hidden="true"/></span>)}
+              {modelCapabilities(m).map(([id,label,Icon])=><span key={id} role="img" className="model-cap" title={label} aria-label={label}><Icon size={13} aria-hidden="true"/></span>)}
             </div>
             <small className="model-blurb">{modelBlurb(m)}</small>
           </div>

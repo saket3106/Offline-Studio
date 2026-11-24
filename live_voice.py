@@ -18,6 +18,8 @@ def session_command(text):
     End it." were sent to the model, which then claimed it had ended voice mode."""
     single=_one_command(text)
     raw=str(text or '').strip()
+    if re.fullmatch(r"stop(?:[\s,.!]+stop)+[.!]?",raw,re.I):
+        return 'interrupt'
     if single or not raw or len(raw)>240 or '?' in raw or re.search(r'["“”`]',raw):return single
     parts=[part.strip() for part in re.split(r'[.!;]+',raw) if part.strip()]
     if len(parts)<2:return None
@@ -93,6 +95,8 @@ def _one_command_core(text):
         'end this voice chat':'exit','stop voice chat':'exit',
         'stop the voice chat':'exit','exit voice mode':'exit',
         'close live voice':'exit','end the live voice chat':'exit',
+        'end this assistant call':'exit','end the assistant call':'exit',
+        'end assistant call':'exit','hang up':'exit','stop stop':'interrupt',
         'stop talking':'interrupt','pause listening':'mute','resume listening':'unmute',
     }
     if value in commands:return commands[value]
@@ -271,7 +275,7 @@ class LiveVoiceSession:
     @_session_locked
     def snapshot(self):
         return {'sessionId':self.session_id,'chatId':self.chat_id,'generation':self.generation,'revision':self.revision,
-                'turnId':self.turn_id,'state':self.state,'active':self.active,
+                'turnId':self.turn_id,'state':self.state,'active':self.active,'surface':getattr(self,'surface','chat'),
                 'muted':self.paused,'captureRequested':self.capture_requested,
                 'prepared':self.prepared,'captureReady':self.capture_ready,
                 'error':self.error,'duplex':'half','timeline':[dict(e) for e in list(self.timeline)[-24:]],
@@ -374,7 +378,7 @@ class LiveVoiceSession:
     def interrupt(self):
         if not self.active:return
         self.generation+=1;self.turn_id='';self.awaiting_model=False;self.capture_requested=False
-        self.quiet_until=self.clock()+.15;self.publish('interrupting')
+        self.quiet_until=self.clock()+.25;self.publish('interrupting')
 
     @_session_locked
     def close(self):
@@ -412,10 +416,11 @@ class LiveVoiceSession:
         if self.awaiting_model:
             if not self.busy_seen:return
             if playing:self.publish('speaking' if speech_state=='speaking' else 'thinking');return
-            self.awaiting_model=False;self.quiet_until=self.clock()+.15
+            self.awaiting_model=False;self.quiet_until=self.clock()+.25
         if playing:self.capture_requested=False;self.publish('speaking');return
         if self.state == 'speaking':
             self.capture_requested = False
+            self.quiet_until = max(self.quiet_until, self.clock() + .25)
             self.publish('starting')
         if self.state in {'listening','speech_detected','transcribing'}:return
         if self.clock()<self.quiet_until:return

@@ -33,7 +33,7 @@ Detailed notes per area live in `docs/` (MAIN_APPLICATION.md, MODEL_RUNTIME.md, 
   disagree, or when a method or event is missing here.
 
 <!-- BEGIN GENERATED BRIDGE CONTRACT -->
-### Methods (138)
+### Methods (139)
 
 | Method | Arguments | Returns | Notes |
 |---|---|---|---|
@@ -149,6 +149,7 @@ Detailed notes per area live in `docs/` (MAIN_APPLICATION.md, MODEL_RUNTIME.md, 
 | `sendMessage` | text: str, paths_json: str (JSON), client_t0: float? | none |  |
 | `sendStudioPrompt` | text: str, options_json: str (JSON) | json | Image Studio Generate: the prompt goes through chat as before, with an optional locked seed and negative promp |
 | `setAgentAutonomy` | mode: str | json | Agent permission level, saved at once: 'risky_only' (default) or 'full_access'. |
+| `setAssistantVoiceMode` | enabled: bool | json |  |
 | `setChatEffort` | cid: str, level: str | json | Effort chip / Ctrl+Shift+M. Without a chat yet, the level is kept for the chat the next message creates. |
 | `setChatModel` | cid: str, model: str | json |  |
 | `setImageDetail` | level: str | json | Detail picker: saved at once; the next new image uses it. |

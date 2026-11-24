@@ -143,6 +143,7 @@ METHODS = (
     M('stopLiveVoiceInput', (P('sid', 'str'), P('turn', 'str')), returns='none'),
     M('liveVoiceControl', (P('sid', 'str'), P('action', 'str')), returns='json'),
     M('setLiveVoiceMode', (P('enabled', 'bool'),), returns='json'),
+    M('setAssistantVoiceMode', (P('enabled', 'bool'),), returns='json'),
     M('interruptVoice', (), returns='json'),
     M('pickAttachment', (P('kind', 'str'),), returns='json'),
     M('attachPastedImage', (P('data_url', 'str'),), returns='json', doc="Ctrl V of a picture in the message box: saved under the app's data folder and attached like a picked file."),

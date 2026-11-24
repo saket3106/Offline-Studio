@@ -1,5 +1,5 @@
 export default [
-  { ignores: ["node_modules/**", "../ui/**"] },
+  { ignores: ["node_modules/**", "../ui/**", "src/vendor/katex/**"] },
   {
     files: ["src/**/*.{js,jsx}", "scripts/*.mjs"],
     languageOptions: {
