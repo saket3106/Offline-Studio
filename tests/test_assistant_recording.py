@@ -123,3 +123,9 @@ class AssistantRecordingTests(unittest.TestCase):
         control = PCControl(app_index=AppIndex([lambda: games]), starter=opened.append)
         self.assertEqual(control.play_music("minecraft")["message"], "Launching Minecraft.")
         self.assertEqual(opened, ["minecraft-target"])
+
+    def test_ambiguous_app_becomes_clarifying_choices(self):
+        from assistant_agent import AssistantAgent
+        steps = [{"tool": "open_app", "status": "error", "message": "Which app did you mean: Steam or Steam VR? Say its full name."}]
+        self.assertEqual(AssistantAgent._clarifying_choices(steps), ["Open Steam", "Open Steam VR"])
+        self.assertEqual(AssistantAgent._clarifying_choices([{"tool": "open_app", "status": "error", "message": "I couldn't find an installed app named X."}]), [])

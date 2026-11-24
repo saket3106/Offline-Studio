@@ -282,7 +282,12 @@ class AssistantAgent:
             with self.lock:
                 if run["status"] != "cancelled":
                     failed = [s["message"] for s in run["steps"] if s["status"] == "error"]
-                    if failed:
+                    choices = self._clarifying_choices(run["steps"])
+                    if choices:
+                        # Ambiguous name: ask instead of failing; the chips resend a precise command.
+                        question = next(s["message"] for s in run["steps"] if s["status"] == "error")
+                        run.update(status="done", reply=question.split(":")[0].strip() + "?", choices=choices)
+                    elif failed:
                         run.update(status="error", error=failed[0], reply=f"That didn't work: {failed[0]}")
                     else:
                         done = [s["message"] for s in run["steps"] if s["status"] == "done" and s["message"]]
@@ -294,6 +299,20 @@ class AssistantAgent:
                     run.update(status="error", error=str(exc)[:300], reply="Sorry, that didn't work.")
         run["totalMs"] = round((time.time() - run["startedAt"]) * 1000)
         self._publish(run)
+
+    _CHOICE_VERBS = {"open_app": "Open", "close_app": "Close", "switch_window": "Switch to"}
+
+    @classmethod
+    def _clarifying_choices(cls, steps) -> list[str]:
+        """'Which app did you mean: A or B? …' from a resolver becomes tappable follow-up commands."""
+        for step in steps:
+            verb = cls._CHOICE_VERBS.get(step.get("tool"))
+            match = re.match(r"Which (?:app|window|one) did you mean: (.+?)\?", step.get("message") or "") if step.get("status") == "error" else None
+            if verb and match:
+                names = [n.strip() for n in re.split(r",\s*(?:or\s+)?|\s+or\s+", match.group(1)) if n.strip()]
+                if len(names) >= 2:
+                    return [f"{verb} {name}" for name in names[:4]]
+        return []
 
     def _context(self, steps, source):
         """Per-run execution context: the catalog is the planned steps; the user's own command authorizes them."""
