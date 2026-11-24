@@ -53,7 +53,7 @@ class SourceContractTests(unittest.TestCase):
         self.assertIn('[[0, "Never"], [90, "90 seconds"], [600, "10 minutes"], [1800, "30 minutes"], [3600, "1 hour"]]', self.main)
 
     def test_header_chip_never_repeats_the_step(self):
-        self.assertIn('const label = note || (busy ? "Working" : "Ready");', self.shell)
+        self.assertIn('const label = note || (busy ? "Working" : attention || "Ready");', self.shell)
         self.assertNotIn('status-chip-time', self.shell)
 
     def test_answer_row_names_only_real_blocking_steps(self):

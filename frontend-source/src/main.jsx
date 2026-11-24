@@ -112,7 +112,7 @@ const writeTheme = (value) => { try { localStorage.setItem("offline-gpt-theme", 
 const ASSISTANT_HISTORY_KEY = "offline-studio-assistant-history";
 const ASSISTANT_FINISHED = new Set(["done", "error", "failed", "skipped", "cancelled", "stopped"]);
 const isStoredAssistantRun = run => run && ["assistant", "assistant-voice"].includes(run.source) && ASSISTANT_FINISHED.has(run.status);
-export const readAssistantHistory = () => { try { const rows = JSON.parse(localStorage.getItem(ASSISTANT_HISTORY_KEY) || "[]"); return Array.isArray(rows) ? rows.filter(isStoredAssistantRun).slice(0, 40) : []; } catch { return []; } };
+const readAssistantHistory = () => { try { const rows = JSON.parse(localStorage.getItem(ASSISTANT_HISTORY_KEY) || "[]"); return Array.isArray(rows) ? rows.filter(isStoredAssistantRun).slice(0, 40) : []; } catch { return []; } };
 const writeAssistantHistory = (runs) => { try { localStorage.setItem(ASSISTANT_HISTORY_KEY, JSON.stringify((runs || []).filter(isStoredAssistantRun).slice(0, 40))); } catch { /* history is a convenience */ } };
 
 // Keep the helper executable in the deterministic Node contract tests too;
