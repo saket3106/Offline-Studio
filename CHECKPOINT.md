@@ -1,28 +1,30 @@
-# Offline Studio frontend refresh
+# Offline Studio — Assistant reliability and polish (2026-11-24, Claude session)
 
 ## Mission / current phase
-Complete. Premium frontend improvements were installed in place and verified. The existing executable and user data were preserved.
+Release phase. Source work is committed. Next: gated in-place release `InPlace-AssistantPolish-20261124` from prior `InPlace-Conversation-20261124` (its COMPILED_SOURCE_ACCEPTANCE matches the installed exe `e70f4a6df117…`). Earlier Codex frontend refresh report: `Documentation/StudioFrontend20261124/REPORT.md`.
 
 ## Next step (exact)
-No engineering work remains for this frontend update. Handoff: `Documentation/StudioFrontend20261124/REPORT.md`.
+1. `tools/release_inplace.py prepare --prior InPlace-Conversation-20261124 --name InPlace-AssistantPolish-20261124`, then `build`. Require BUILD_RESULT and PACKAGING_COMPATIBILITY = PASS.
+2. Check busy/draft over CDP (or confirm the app is idle), close the app, wait 19 s, then `install`.
+3. Launch `Application\Offline Studio.exe` with `QTWEBENGINE_REMOTE_DEBUGGING=127.0.0.1:9333` and verify the Assistant view over CDP: full-width column, status chip, choices, persisted history.
 
-## Done
-- Responsive Home/sidebar, Settings, Project Workspace, Knowledge, Library/Images, Assistant confirmation, and keyboard-navigation refinements · VERIFIED-MOCK and UNIT-TESTED; evidence in `Documentation/StudioFrontend20261124`.
-- React build, lint, Node logic (71/71), focused Vitest (54/54), browser regressions (16/16) · PASS. Build has a non-blocking >500 kB bundle advisory.
-- Staged and installed-path Qt/WebEngine integration checks (15/15 each) · PASS; actual installed app opened and responded · VERIFIED-REAL.
-- Installed only `Application/ui/assets/index.css` and `Application/ui/assets/index.js`. EXE remains SHA-256 `e70f4a6df11734a33ba876a541c15fcc2f506703508cbfd44b4e9228d4cc8a6b`.
-- Full rollback copy is `Backups/Updates/pre-InPlace-StudioFrontend-20261124`; user-data fingerprint is unchanged, SQLite `quick_check` passed, and all prior rows remain across all tables.
+## Done (git, Source)
+- 1b4f933 Codex baseline [UNIT-TESTED].
+- 2e60c1e Test fixes: utf-8 read, `weather_forecast` capability, `activeViewRef` harness dependency.
+- 24a2c26 `pc_control.quick_command`: plain play / Hinglish / named sites / battery / latest download / Google search / "start X"; `open_app` falls back to known websites; `play_music` launches installed Steam/Epic games [UNIT-TESTED]. Intent sweep 113/114 (only "play despacito on spotify" is left to the model on purpose).
+- 66768ef `assistant_agent._clarifying_choices`: ambiguous app matches become a question with one-tap choices [UNIT-TESTED].
+- 730daab Assistant UI: workspace fills its max width (a column-flex parent had shrunk it to 430 px); topbar chip reads "Needs your OK" while a run awaits approval; Clear removes finished runs; header shows "Speaking"; mock adapter gains assistant handlers [VERIFIED-MOCK].
+- 1f10c26 Finished Assistant runs persist in localStorage (`offline-studio-assistant-history`, last 40); Clear empties it [VERIFIED-MOCK].
+- Checks: vitest 184/184, lint/design-lint/contrast/contract-calls PASS, assistant tests OK.
 
 ## In progress
-None. The installed Offline Studio app is open after normal startup.
-
-## Uncommitted source
-Frontend source and browser regressions remain in the canonical Source directory. This directory is not a Git checkout; no repository was initialized and no parallel release was created.
+Release (see Next step). The app was idle and running without CDP; no llama-server was running.
 
 ## Findings ledger
-- `Source/app.py:25197` — Qt WebEngine loads the external `Application/ui/index.html`; the deployed change uses that existing UI path and leaves backend/IPC unchanged.
-- `Documentation/StudioFrontend20261124/verify_frontend_update.py` — release helper records exact UI asset hashes, tests the existing EXE, creates rollback coverage, and restores only modified UI assets on failure.
-- `Recovery/Current/InPlace-StudioFrontend-20261124/FRONTEND_ASSET_VALIDATION.json` — SDK pin baseline `b172fa…` is the prior build input; installed candidate `e70f4a…` matches the existing compiled acceptance and startup receipts. No native rebuild occurred.
+- `frontend-source/src/assistantWorkspace.css:2` — `.assistant-workspace` needs `width:100%` because `main.main-panel` is `flex-direction: column` and `margin:0 auto` shrinks the item.
+- `frontend-source/src/shell.jsx:84` — StatusChip `attention` prop; set from `assistantRuns` in `main.jsx` (topbar).
+- `assistant_actions.py:203` — the "Which app did you mean: A or B?" text is parsed by `_clarifying_choices`; keep the formats in sync.
 
-## Pre-existing test failures
-- First broad Vitest run had two stale assertions (182/184). Expectations were corrected and focused retest passed 54/54.
+## Pre-existing notes
+- Vite >500 kB chunk advisory (non-blocking).
+- Mock-only: the Projects count in mock data doesn't match the list.
