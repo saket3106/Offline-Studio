@@ -7566,7 +7566,7 @@ function App() {
       {label:"Models",keywords:"models GGUF import local",run:()=>setActiveView("models")},
       {label:"Appearance",keywords:"density font text size width accent theme",run:()=>openSettings("Appearance")},
       {label:"Settings",hint:"Ctrl ,",run:()=>openSettings("Chat")},
-      {label:"Agent desk",run:()=>{if(agentInfo?.available===true){autoAgentRef.current=false;setAgentMode(true);setActiveView("chat");setInspectorOpen(true)}}},
+      {label:"Agent desk",run:()=>{if(agentInfo?.available===true){autoAgentRef.current=false;setAgentMode(true);setActiveView("chat");setInspectorOpen(true)}else showToast("The Agent desk is not available on this computer.")}},
       {label:"Workspace context",run:()=>setInspectorOpen(true)},
       {label:"Local tools & permissions",run:()=>setMcpManagerOpen(true)},
       {label:"Bookmarked responses",keywords:"saved bookmarks",run:openBookmarks},
