@@ -21,7 +21,7 @@ import threading
 import time
 import uuid
 from email.message import EmailMessage
-from email.utils import formatdate, make_msgid, parseaddr
+from email.utils import formatdate, getaddresses, make_msgid, parseaddr
 from pathlib import Path
 
 # ---------------------------------------------------------------- app discovery
@@ -149,24 +149,44 @@ class AppIndex:
     """Cached index of launchable apps. Refreshes at most every `ttl` seconds."""
 
     def __init__(self, providers=None, ttl=300):
-        self.providers = providers or [lambda: list(BUILTIN_APPS), start_menu_apps, steam_games, epic_games, packaged_start_apps]
+        # Steam/Epic come before Start menu shortcuts so a game's own entry wins over a same-named shortcut.
+        self.providers = providers or [lambda: list(BUILTIN_APPS), steam_games, epic_games, start_menu_apps, packaged_start_apps]
         self.ttl, self._apps, self._at, self._lock = ttl, [], 0.0, threading.Lock()
+        self._build_lock = threading.Lock()  # one rebuild at a time; never held by readers of the cached list
+
+    def _build(self) -> list[dict]:
+        seen, apps = set(), []
+        for provider in self.providers:
+            try:
+                found = provider()
+            except Exception:
+                found = []
+            for app in found:
+                key = _norm(app["name"])
+                if key and key not in seen:
+                    seen.add(key); apps.append(app)
+        return apps
 
     def apps(self) -> list[dict]:
+        """Cached list. The slow provider scan (Get-StartApps, disk globs) runs outside `_lock`, so a stale cache is
+        served immediately to other callers (e.g. the GUI thread) while one thread rebuilds."""
         with self._lock:
-            if not self._apps or time.monotonic() - self._at > self.ttl:
-                seen, apps = set(), []
-                for provider in self.providers:
-                    try:
-                        found = provider()
-                    except Exception:
-                        found = []
-                    for app in found:
-                        key = _norm(app["name"])
-                        if key and key not in seen:  # Steam/Epic before duplicate shortcuts is fine either way
-                            seen.add(key); apps.append(app)
+            fresh = bool(self._apps) and time.monotonic() - self._at <= self.ttl
+            cached = list(self._apps)
+        if fresh:
+            return cached
+        if not self._build_lock.acquire(blocking=not cached):
+            return cached  # another thread is rebuilding; serve the stale list instead of blocking
+        try:
+            with self._lock:  # someone may have finished a rebuild while we waited
+                if self._apps and time.monotonic() - self._at <= self.ttl:
+                    return list(self._apps)
+            apps = self._build()
+            with self._lock:
                 self._apps, self._at = apps, time.monotonic()
-            return list(self._apps)
+                return list(apps)
+        finally:
+            self._build_lock.release()
 
     def resolve(self, query: str, limit: int = 5) -> list[dict]:
         q = _norm(query)
@@ -288,8 +308,12 @@ EMAIL_RE = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
 
 
 def valid_email(address: str) -> bool:
-    name, addr = parseaddr(address or "")
-    return bool(addr and EMAIL_RE.fullmatch(addr))
+    """One or more addresses separated by ',' or ';', each plain ("a@b.com") or with a display name ("Ann <a@b.com>")."""
+    text = str(address or "")
+    if re.search(r"[\r\n]", text):
+        return False
+    found = getaddresses([text.replace(";", ",")])
+    return bool(found) and all(addr and EMAIL_RE.fullmatch(addr) for _name, addr in found)
 
 
 def email_recipients(text: str) -> str:
@@ -352,6 +376,31 @@ def open_whatsapp(phone: str, text: str) -> str:
         return "WhatsApp Web in " + open_in_browser("https://web.whatsapp.com/send?" + urlencode(query, quote_via=quote))
 
 
+def read_json_file(path: Path, kind: type):
+    """Parsed JSON of type `kind`, or None when the file does not exist yet.
+
+    A file that exists but cannot be parsed (or has the wrong shape) is moved aside to <name>.corrupt-<timestamp> so the
+    user's data is kept and the next save cannot overwrite it. A read error (file locked, permissions) raises OSError:
+    callers must not treat it as "empty" and save over the real data."""
+    try:
+        text = Path(path).read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return None
+    try:
+        data = json.loads(text)
+        if isinstance(data, kind):
+            return data
+    except ValueError:
+        pass
+    stamp = time.strftime("%Y%m%d-%H%M%S")
+    backup = Path(path).with_name(f"{Path(path).name}.corrupt-{stamp}")
+    n = 1
+    while backup.exists():
+        backup = Path(path).with_name(f"{Path(path).name}.corrupt-{stamp}-{n}"); n += 1
+    os.replace(path, backup)  # OSError here propagates: better to fail than to overwrite unreadable data
+    return None
+
+
 class Contacts:
     """Names the user has messaged before -> phone number, kept on this PC only."""
 
@@ -359,21 +408,25 @@ class Contacts:
         self.path = Path(path); self.lock = threading.Lock()
 
     def _load(self) -> dict:
-        try:
-            data = json.loads(self.path.read_text(encoding="utf-8"))
-            return data if isinstance(data, dict) else {}
-        except (OSError, ValueError):
-            return {}
+        return read_json_file(self.path, dict) or {}
 
     def lookup(self, name: str) -> str:
-        return str(self._load().get(str(name or "").strip().casefold(), ""))
+        with self.lock:
+            try:
+                return str(self._load().get(str(name or "").strip().casefold(), ""))
+            except OSError:
+                return ""
 
     def remember(self, name: str, phone: str):
         name = str(name or "").strip()
         if not name or not phone_digits(phone) or phone_digits(name):
             return
         with self.lock:
-            data = self._load(); data[name.casefold()] = phone_digits(phone)
+            try:
+                data = self._load()
+            except OSError:
+                return  # unreadable right now: do not overwrite the saved contacts with a one-entry file
+            data[name.casefold()] = phone_digits(phone)
             self.path.parent.mkdir(parents=True, exist_ok=True)
             tmp = self.path.with_suffix(".tmp"); tmp.write_text(json.dumps(data, indent=1), encoding="utf-8"); os.replace(tmp, self.path)
 
@@ -385,7 +438,8 @@ def build_message(sender: str, to: str, subject: str, body: str) -> EmailMessage
     if not recipients or not all(valid_email(a) for a in recipients):
         raise ValueError("The recipient email address is not valid.")
     msg = EmailMessage()
-    msg["From"], msg["To"], msg["Subject"] = sender, ", ".join(recipients), (subject or "").strip() or "(no subject)"
+    one_line = lambda value: re.sub(r"[\r\n]+\s*", " ", str(value or "")).strip()  # header injection / EmailMessage ValueError
+    msg["From"], msg["To"], msg["Subject"] = one_line(sender), ", ".join(one_line(a) for a in recipients), one_line(subject) or "(no subject)"
     msg["Date"], msg["Message-ID"] = formatdate(localtime=True), make_msgid()
     msg.set_content(body or "")
     return msg
@@ -478,9 +532,15 @@ def send_email(cfg: dict, password: str, message: EmailMessage, smtp_factory=Non
     user = str(cfg.get("assistant_smtp_user", "") or cfg.get("assistant_email", "")).strip()
     if not host or not user or not password:
         raise RuntimeError("Email is not set up. Add your mail server and app password in Settings → Assistant.")
-    smtp, _ = _connect(host, port, 30, smtp_factory)
+    try:
+        smtp, _ = _connect(host, port, 30, smtp_factory)
+    except Exception as exc:
+        raise RuntimeError(login_problem(exc, host if host == "smtp.gmail.com" else user)) from exc
     with smtp:
-        smtp.login(user, password)
+        try:
+            smtp.login(user, password)
+        except Exception as exc:
+            raise RuntimeError(login_problem(exc, host if host == "smtp.gmail.com" else user)) from exc
         smtp.send_message(message)
     return {"ok": True, "to": message["To"], "subject": message["Subject"]}
 
@@ -506,7 +566,7 @@ MX_PROVIDERS = ((("google.com", "googlemail.com"), ("smtp.gmail.com", 587)),
 def mx_hosts(domain: str) -> list[str]:
     """Mail exchangers for a domain via Windows nslookup (no extra packages)."""
     import subprocess
-    if not re.fullmatch(r"[a-z0-9.-]+\.[a-z]{2,}", domain or ""):
+    if not re.fullmatch(r"[a-z0-9][a-z0-9.-]*\.[a-z]{2,}", domain or ""):  # a leading "-" would be read as an nslookup option
         return []
     try:
         out = subprocess.run(["nslookup", "-type=mx", domain], capture_output=True, text=True, timeout=8,
@@ -552,14 +612,30 @@ def find_smtp(address: str, lookup=None):
 class Outbox:
     """Scheduled emails persisted as JSON; `due()` returns messages whose time has come."""
 
+    STALE_MESSAGE = ("Interrupted while sending (the app closed). It may or may not have been sent, so it was not retried "
+                     "automatically; check your Sent folder or chat, then schedule it again if needed.")
+
     def __init__(self, path: Path):
         self.path, self.lock = Path(path), threading.Lock()
+        self.recover_stale()
 
     def _load(self) -> list[dict]:
-        try:
-            return json.loads(self.path.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            return []
+        return read_json_file(self.path, list) or []
+
+    def recover_stale(self) -> int:
+        """Startup recovery: an item still "sending" was in flight when the app died. We cannot know whether it went out,
+        so it is marked "failed" with an explanation (never silently re-sent, which could deliver it twice)."""
+        with self.lock:
+            try:
+                items = self._load()
+                stale = [i for i in items if isinstance(i, dict) and i.get("status") == "sending"]
+                for item in stale:
+                    item["status"], item["error"] = "failed", self.STALE_MESSAGE
+                if stale:
+                    self._save(items)
+                return len(stale)
+            except OSError:
+                return 0
 
     def _save(self, items):
         self.path.parent.mkdir(parents=True, exist_ok=True)
@@ -573,7 +649,10 @@ class Outbox:
 
     def list(self) -> list[dict]:
         with self.lock:
-            return self._load()
+            try:
+                return self._load()
+            except OSError:
+                return []
 
     def cancel(self, item_id) -> bool:
         with self.lock:
@@ -586,7 +665,11 @@ class Outbox:
     def due(self, now=None) -> list[dict]:
         now = time.time() if now is None else now
         with self.lock:
-            items = self._load(); out = []
+            try:
+                items = self._load()
+            except OSError:
+                return []  # unreadable right now; try again on the next tick
+            out = []
             for item in items:
                 if item["status"] == "scheduled" and item["sendAt"] <= now:
                     item["status"] = "sending"; out.append(dict(item))
@@ -614,13 +697,12 @@ class ReminderEngine:
         self.lock = threading.RLock()
         self.active_timer: threading.Timer | None = None
 
+    RETRY_SECONDS = 5.0
+
     def _load(self) -> list[dict]:
-        try:
-            if not self.path.is_file():
-                return []
-            return json.loads(self.path.read_text(encoding="utf-8"))
-        except Exception:
-            return []
+        """Saved reminders. Corrupt JSON is backed up to <name>.corrupt-<timestamp> (see read_json_file); a read error
+        raises OSError so callers never save an empty list over reminders they merely failed to read."""
+        return read_json_file(self.path, list) or []
 
     def _save(self, items: list[dict]):
         self.path.parent.mkdir(parents=True, exist_ok=True)
@@ -631,18 +713,22 @@ class ReminderEngine:
     def start(self) -> list[dict]:
         """Call on application startup: sweeps missed reminders and arms next timer."""
         with self.lock:
-            items = self._load()
             now = self.time_fn()
             missed = []
-            for it in items:
-                if it.get("status") == "pending" and it.get("due_at", 0) <= now:
-                    it["status"] = "missed"
-                    missed.append(it)
-            if missed:
-                self._save(items)
-                self.on_missed(missed)
+            try:
+                items = self._load()
+                for it in items:
+                    if it.get("status") == "pending" and it.get("due_at", 0) <= now:
+                        it["status"] = "missed"
+                        missed.append(it)
+                if missed:
+                    self._save(items)
+            except OSError:
+                missed = []
             self._rearm_locked(now)
-            return missed
+        if missed:
+            self.on_missed(missed)  # outside the lock: the callback may call back into the engine
+        return missed
 
     def add(self, text: str, due_at: float) -> dict:
         now = self.time_fn()
@@ -675,7 +761,10 @@ class ReminderEngine:
 
     def list(self, status: str | None = None) -> list[dict]:
         with self.lock:
-            items = self._load()
+            try:
+                items = self._load()
+            except OSError:
+                return []
             if status:
                 return [it for it in items if it.get("status") == status]
             return items
@@ -688,13 +777,21 @@ class ReminderEngine:
                 pass
             self.active_timer = None
 
-        items = self._load()
-        pending = [it for it in items if it.get("status") == "pending" and it.get("due_at", 0) > now]
+        try:
+            items = self._load()
+        except OSError:
+            # Cannot read the file right now: try again shortly instead of losing track of every reminder.
+            self.active_timer = threading.Timer(self.RETRY_SECONDS, self._on_timer_fire)
+            self.active_timer.daemon = True
+            self.active_timer.start()
+            return
+        # Past-due pending reminders are armed too (delay clamps to ~0) so they fire instead of being stranded.
+        pending = [it for it in items if it.get("status") == "pending"]
         if not pending:
             return
 
-        earliest = min(pending, key=lambda it: it["due_at"])
-        delay = max(0.01, earliest["due_at"] - now)
+        earliest = min(pending, key=lambda it: it.get("due_at", 0))
+        delay = max(0.01, earliest.get("due_at", 0) - now)
 
         def _fire():
             self._on_timer_fire()
@@ -706,17 +803,23 @@ class ReminderEngine:
     def _on_timer_fire(self):
         with self.lock:
             now = self.time_fn()
-            items = self._load()
             due = []
-            for it in items:
-                if it.get("status") == "pending" and it.get("due_at", 0) <= now + 0.1:
-                    it["status"] = "fired"
-                    due.append(it)
-            if due:
-                self._save(items)
-                for it in due:
-                    self.notify(f"Reminder: {it['text']}")
+            try:
+                items = self._load()
+                for it in items:
+                    if it.get("status") == "pending" and it.get("due_at", 0) <= now + 0.1:
+                        it["status"] = "fired"
+                        due.append(it)
+                if due:
+                    self._save(items)
+            except OSError:
+                due = []
             self._rearm_locked(now)
+        for it in due:  # outside the lock: a slow or re-entrant notify must not block add/cancel/list or deadlock
+            try:
+                self.notify(f"Reminder: {it['text']}")
+            except Exception:
+                pass
 
     def stop(self):
         with self.lock:
@@ -733,16 +836,47 @@ class ReminderEngine:
 _WEEKDAYS = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
 
 
+def _clock_time(t: str):
+    """('at 5 pm' | '5:30pm' | 'at 0:30' | 'tonight' ...) -> (hour, minute), None when no time is mentioned,
+    or False when a time is written but invalid (hour/minute out of range)."""
+    m = (re.search(r"\bat\s+(\d{1,2})(?!\d)(?::(\d{2}))?\s*(am|pm|a\.m\.|p\.m\.)?", t)
+         or re.search(r"\b(\d{1,2})(?!\d)(?::(\d{2}))?\s*(am|pm|a\.m\.|p\.m\.)", t))
+    if m:
+        hour, minute = int(m.group(1)), int(m.group(2) or 0)
+        ampm = (m.group(3) or "").replace(".", "")
+        if minute > 59 or (ampm and not 1 <= hour <= 12) or hour > 23:
+            return False
+        if ampm == "pm" and hour < 12: hour += 12
+        if ampm == "am" and hour == 12: hour = 0
+        if not ampm and 1 <= hour < 8: hour += 12  # "at 5" means 5 pm in conversation; "at 0:30" stays half past midnight
+        return hour, minute
+    if "tonight" in t:
+        return 20, 0
+    if "this evening" in t:
+        return 18, 0
+    return None
+
+
 def parse_when(text: str, now: _dt.datetime | None = None) -> _dt.datetime | None:
-    """'in 10 minutes', 'at 5 pm', 'tomorrow at 9', 'tonight', 'on friday at 10:30am'. None = send now."""
+    """'in 10 minutes', 'at 5 pm', 'tomorrow at 9', 'tonight', 'on friday at 10:30am', 'in 2 days at 5 pm'.
+
+    None = no (usable) time given. It is also returned for an invalid clock time ("at 25:00", "5:99 pm") and for a
+    time that explicitly says today/tonight but has already passed: never guess a different day or clamp the value."""
     now = now or _dt.datetime.now()
     t = (text or "").lower()
     m = re.search(r"\bin\s+(\d+|an?|one|half an)\s*(minute|min|hour|hr|day)s?\b", t)
     if m:
         n = {"a": 1, "an": 1, "one": 1, "half an": 0.5}.get(m.group(1)) or float(m.group(1))
         unit = {"minute": 60, "min": 60, "hour": 3600, "hr": 3600, "day": 86400}[m.group(2)]
-        return now + _dt.timedelta(seconds=n * unit)
-    day = now.date(); explicit_day = False
+        later = now + _dt.timedelta(seconds=n * unit)
+        if m.group(2) == "day" and float(n).is_integer():
+            clock = _clock_time(t[m.end():])  # "in 2 days at 5 pm" keeps the time of day
+            if clock is False:
+                return None
+            if clock:
+                return _dt.datetime.combine(later.date(), _dt.time(*clock))
+        return later
+    day = now.date(); explicit_day = False; today = bool(re.search(r"\b(today|tonight)\b", t))
     if "tomorrow" in t:
         day += _dt.timedelta(days=1); explicit_day = True
     else:
@@ -750,24 +884,17 @@ def parse_when(text: str, now: _dt.datetime | None = None) -> _dt.datetime | Non
             if re.search(rf"\b(on\s+|next\s+)?{name}\b", t):
                 delta = (i - now.weekday()) % 7 or 7
                 day += _dt.timedelta(days=delta); explicit_day = True; break
-    m = re.search(r"\bat\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm|a\.m\.|p\.m\.)?", t) or re.search(r"\b(\d{1,2})(?::(\d{2}))?\s*(am|pm|a\.m\.|p\.m\.)", t)
-    hour = minute = None
-    if m:
-        hour, minute = int(m.group(1)), int(m.group(2) or 0)
-        ampm = (m.group(3) or "").replace(".", "")
-        if ampm == "pm" and hour < 12: hour += 12
-        if ampm == "am" and hour == 12: hour = 0
-        if not ampm and hour < 8: hour += 12  # "at 5" means 5 pm in conversation
-    elif "tonight" in t:
-        hour, minute = 20, 0
-    elif "this evening" in t:
-        hour, minute = 18, 0
-    elif "morning" in t and explicit_day:
-        hour, minute = 9, 0
-    if hour is None:
+    clock = _clock_time(t)
+    if clock is False:
+        return None
+    if clock is None and "morning" in t and explicit_day:
+        clock = (9, 0)
+    if clock is None:
         return _dt.datetime.combine(day, _dt.time(9, 0)) if explicit_day else None
-    when = _dt.datetime.combine(day, _dt.time(min(hour, 23), min(minute, 59)))
+    when = _dt.datetime.combine(day, _dt.time(*clock))
     if when <= now and not explicit_day:
+        if today:
+            return None  # "today at 5 pm" / "tonight" already past: do not silently move it to tomorrow
         when += _dt.timedelta(days=1)
     return when
 

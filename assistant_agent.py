@@ -45,7 +45,7 @@ class AssistantAgent:
         """The local model's reading of a misheard name in a voice request; '' when unsure or unavailable.
         Owner voice test 2026-11-26: "AP Dhillon's Brown Munde" was transcribed "Ebit is learns Brown Moonday"."""
         engine = self.engine_getter() if self.engine_getter else None
-        if engine is None:
+        if engine is None or not self._engine_ready(engine):
             return ""
         if kind == "music":
             system = ("A music request was transcribed from speech, so an artist or song name may be misspelled or misheard "
@@ -73,6 +73,23 @@ class AssistantAgent:
             return str(json.loads(match.group(0)).get(key) or "").strip() if match else ""
         except Exception:
             return ""
+
+    @staticmethod
+    def _engine_ready(engine) -> bool:
+        """True only when a chat model is already loaded; repairing a name must never trigger a model load.
+
+        `engine` is normally the engine manager (has .runtime); a bare object without one is treated as ready."""
+        try:
+            if not hasattr(engine, "runtime"):
+                ready = getattr(engine, "ready", True)
+                return bool(ready() if callable(ready) else ready)
+            runtime = engine.runtime
+            if runtime is not None and getattr(runtime, "ready", False) is True:
+                return True
+            lm = getattr(engine, "lm_runtime", None)  # LM Studio backend: ask it, never load it
+            return bool(lm is not None and callable(getattr(lm, "model_is_loaded", None)) and lm.model_is_loaded())
+        except Exception:
+            return False
 
     # ------------------------------------------------------------------ helpers
     def risk(self, tool: str) -> str:
@@ -160,6 +177,11 @@ class AssistantAgent:
                 combined += sub
             if combined:
                 return combined[:6], "", "rules"
+            # The split may have broken ONE request ("email a@x.com and b@y.com, then ..."): retry the whole string, but
+            # only trust an email match. A launch match would swallow the rest ("open notepad and write my list").
+            whole = self._rule_steps(text)
+            if whole and all(s["tool"] == "email" for s in whole):
+                return whole, "", "rules"
             return self._planned(text, history)
         steps = self._rule_steps(text)
         if steps:
@@ -233,9 +255,18 @@ class AssistantAgent:
             run["voiceSession"] = voice_session
         with self.lock:
             self.runs[run["id"]] = run
+            self._prune_runs_locked()
         self._publish(run)
         threading.Thread(target=self._run, args=(run, planned), name="assistant-run", daemon=True).start()
         return run
+
+    MAX_FINISHED_RUNS = 200
+
+    def _prune_runs_locked(self):
+        """Keep the newest MAX_FINISHED_RUNS finished runs; active runs are never dropped. Caller holds self.lock."""
+        finished = [rid for rid, r in self.runs.items() if r.get("status") in {"done", "error", "cancelled"}]
+        for rid in finished[:max(0, len(finished) - self.MAX_FINISHED_RUNS)]:
+            del self.runs[rid]
 
     def plan_in_background(self, text: str, on_done):
         """Plan without creating a run; on_done(steps, reply, route) is called from a worker thread."""
@@ -261,9 +292,12 @@ class AssistantAgent:
                 if run["status"] == "cancelled":
                     return
                 run["status"] = "running"
-            run.update(route=route, planMs=round((time.perf_counter() - t0) * 1000), reply=reply,
-                       steps=[{"tool": s["tool"], "args": dict(s.get("args") or {}), "risk": self.risk(s["tool"]), "status": "pending", "message": "", "request": s.get("request") or run["request"]} for s in steps])
-            if not run["steps"]:
+            new_steps = [{"tool": s["tool"], "args": dict(s.get("args") or {}), "risk": self.risk(s["tool"]), "status": "pending", "message": "", "request": s.get("request") or run["request"]} for s in steps]
+            with self.lock:
+                if run["status"] == "cancelled":
+                    return
+                run.update(route=route, planMs=round((time.perf_counter() - t0) * 1000), reply=reply, steps=new_steps)
+            if not new_steps:
                 with self.lock:
                     if run["status"] == "cancelled":
                         return
@@ -273,8 +307,10 @@ class AssistantAgent:
                 return
             self._publish(run)
             context = self._context(run["steps"], run.get("source", "assistant"))
-            for index, step in enumerate(run["steps"]):
-                if run["status"] == "cancelled":
+            for index, step in enumerate(new_steps):
+                with self.lock:
+                    cancelled = run["status"] == "cancelled"
+                if cancelled:
                     break
                 if step["risk"] != "low" or not self.auto_low():
                     event = threading.Event()
@@ -287,15 +323,20 @@ class AssistantAgent:
                         run["status"] = "awaiting"
                     try:
                         self._publish(run)
-                        event.wait(timeout=max(0, step["expiresAt"] - time.time()))
+                        with self.lock:
+                            wait_for = max(0, step["expiresAt"] - time.time())
+                        event.wait(timeout=wait_for)
                     finally:
                         with self.lock:
                             self.decisions.pop(key, None)
                             if run["status"] != "cancelled":
                                 run["status"] = "running"
-                    if step.get("decision") != "allow":
-                        expired = not event.is_set()
-                        step.update(status="skipped", message="Confirmation expired." if expired else "Skipped.")
+                    with self.lock:
+                        allowed = step.get("decision") == "allow"
+                        if not allowed:
+                            expired = not event.is_set()
+                            step.update(status="skipped", message="Confirmation expired." if expired else "Skipped.")
+                    if not allowed:
                         self._audit(step["tool"], step["args"], step["risk"], "skipped", step["message"], source=run.get("source", ""))
                         self._publish(run)
                         continue
@@ -307,11 +348,13 @@ class AssistantAgent:
                 started = time.perf_counter()
                 try:
                     result = self._dispatch(step, context, approved=step.get("decision") == "allow")
-                    step.update(status="done", message=result.get("message", "Done."), ms=round((time.perf_counter() - started) * 1000))
-                    if result.get("files"): step["files"] = result["files"]
-                    if result.get("card"): step["card"] = result["card"]
+                    with self.lock:
+                        step.update(status="done", message=result.get("message", "Done."), ms=round((time.perf_counter() - started) * 1000))
+                        if result.get("files"): step["files"] = result["files"]
+                        if result.get("card"): step["card"] = result["card"]
                 except Exception as exc:
-                    step.update(status="error", message=str(exc)[:300])
+                    with self.lock:
+                        step.update(status="error", message=str(exc)[:300])
                 self._audit(step["tool"], step["args"], step["risk"], step["status"], step["message"], step.get("ms"), run.get("source", ""))
                 self._publish(run)
             with self.lock:
@@ -332,7 +375,9 @@ class AssistantAgent:
             with self.lock:
                 if run["status"] != "cancelled":
                     run.update(status="error", error=str(exc)[:300], reply="Sorry, that didn't work.")
-        run["totalMs"] = round((time.time() - run["startedAt"]) * 1000)
+        with self.lock:
+            run["totalMs"] = round((time.time() - run["startedAt"]) * 1000)
+            self._prune_runs_locked()
         self._publish(run)
 
     _CHOICE_VERBS = {"open_app": "Open", "close_app": "Close", "switch_window": "Switch to"}
@@ -388,7 +433,10 @@ class AssistantAgent:
             client = SafeWebClient(NetworkGrant.issue(uuid.uuid4().hex, place),
                                    timeout=4, max_requests=6, deadline=time.monotonic() + 8)
             forecast = SearchProviders(client, {}).current_weather(place)
-            headline, current, *_ = forecast["text"].splitlines()
+            lines = str(forecast.get("text") or "").splitlines()
+            if len(lines) < 2:
+                raise RuntimeError("The weather service returned an incomplete forecast.")
+            headline, current = lines[0], lines[1]
             if not re.search(r"-?\d+(?:\.\d+)? °C", current):
                 raise RuntimeError("The weather service did not report a temperature.")
             city = headline.removeprefix("Weather for ").split(" - forecast updated ", 1)[0]
@@ -494,7 +542,7 @@ class AssistantAgent:
     def cancel_voice_session(self, session):
         with self.lock:
             runs = [run["id"] for run in self.runs.values()
-                    if run.get("voiceSession") == session and run["status"] in {"planning", "awaiting"}]
+                    if run.get("voiceSession") == session and run["status"] in {"planning", "running", "awaiting"}]
         for run_id in runs:
             self.cancel(run_id)
 
