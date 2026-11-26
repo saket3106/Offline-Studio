@@ -5,7 +5,7 @@ Phase 1 of the owner's roadmap (2026-11-26, "Yes, start Phase 1"): wake word "He
 Roadmap after Phase 1: (2) any PC: hardware detection and own models, (3) local OpenAI-style API, (4) automations, (5) editor completion and model comparison.
 
 ## Next step (exact)
-Owner decides: (a) approve downloading a small English Whisper model for the wake check (e.g. `ggml-tiny.en-q8_0.bin`, ~44 MB, or `ggml-base.en.bin`, ~142 MB, from huggingface.co/ggerganov/whisper.cpp) into `Models/Whisper`; (b) turn on Settings > Voice input > Wake word and try "Hey Studio" (QA reads `window.__offlineWake` over CDP 9333: bursts, lastCheckMs, engine, wakes). The wake word is off by default and was not turned on by Claude.
+Owner to turn on Settings > Voice input > Wake word and try "Hey Studio" (QA reads `window.__offlineWake` over CDP 9333: bursts, lastCheckMs, engine, wakes). Off by default; Claude did not turn it on. Then Phase 2 (any PC: hardware detection, own models).
 
 ## Wake word (Phase 1)
 - Phrase "Hey Studio"; "stop" / "that's all" / "thank you" / "never mind" / "bye" end the session; 8 s with no speech after an answer ends it (end chime). A command in the same breath ("Hey Studio, what time is it") becomes the first turn.
@@ -13,6 +13,7 @@ Owner decides: (a) approve downloading a small English Whisper model for the wak
 - Backend: `live_voice.wake_match/strip_wake_phrase/wake_exit_command`, `LiveVoiceSession.wake` (reset on start and close); `app.wake_model_path/ensure_wake_whisper/stop_wake_whisper` (small CPU model next to the main one if present), else the main Whisper is pinned warm (`_WARM_WHISPER['pinned']`); tray icon while on (menu: open, stop listening); `clock_answer` fast lane for time/date on the Assistant surface.
 - Setting: Voice input > Wake word (`wake_word` on/off via `setWakeWord`, allowed during Live Voice).
 - Eval (scratchpad `wake_eval.py`, 126 Kokoro bursts, large-v3-turbo): no prompt recall 39/42, 0/84 false; prompt "Hey Studio." 41/42, 2/84 false ("Hey, Sudo." -> "Hey, Studio."). The prompt was dropped; the matcher now also accepts "High Studio", "HeyStudio ...", "iStudio" (the three misses). Latency was ~9 s/burst because the eval server ran on the CPU: with only the main model on the CPU the wake word is too slow, hence (a) above.
+- Small wake model installed 2026-11-26 with owner approval: `Models/Whisper/ggml-tiny.en-q8_0.bin` (43,550,795 bytes, SHA-256 `5bc2b3860aa151a4c6e7bb095e1fcce7cf12c7b020ca08dcec0c6d018bb7dd94`, matches Hugging Face ggerganov/whisper.cpp). Eval with the app's settings (CPU, 2 threads, no prompt): recall 42/42, false 0/84, median 399 ms, p90 423 ms. `App.wake_check` end to end: engine "small", ~0.4 s (0.74 s first call incl. start), server stopped after.
 - Evidence: UNIT-TESTED (Python 2498/0 incl. `tests/test_wake_word_20261126.py`; node 90 incl. `wakeWord.test.js`; vitest 187; lint, design-lint, contrast 72/72, contract-calls 119); VERIFIED-MOCK (setting renders); VERIFIED-REAL launch only (installed bundle contains the wake code, chip Ready, 0 console errors). Not exercised with a microphone, by policy.
 - Checks: packaging PASS; exe SHA-256 `eb6fc06811ebf0b73a704e0a4e35f95ca6a4e29675280f008cb10e0e3c1b80e1`; 966 chats in backup, check ok.
 
