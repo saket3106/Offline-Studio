@@ -178,3 +178,6 @@
 .settings-dialog .assistant-setup { background: transparent; padding: 0; gap: 12px; }
 .settings-dialog .assistant-grid { gap: 12px; }
 @media (min-width: 821px) { .settings-dialog .assistant-grid { grid-template-columns: 1fr 1fr; } }
+.effort-menu [role="menuitem"] { display: flex; align-items: center; }
+.effort-menu [role="menuitem"] .effort-menu-label { flex: 1 1 auto; min-width: 0; }
+.effort-menu [role="menuitem"] > svg { flex: 0 0 auto; margin-left: 12px; }

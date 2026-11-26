@@ -21,6 +21,13 @@ describe('home greeting',()=>{
 });
 
 describe('home layout',()=>{
+  it('never traps the fixed-position composer menus (no transform on the slot, no held animation)',()=>{
+    const slot=css.slice(css.indexOf('.chat-workspace.is-empty .chat-composer-slot {'));
+    expect(slot.slice(0,slot.indexOf('}'))).toContain('transform: none !important');
+    const entrance=css.split(String.fromCharCode(10)).find(line=>line.startsWith('.chat-workspace.is-empty .composer-wrap {'));
+    expect(entrance).toContain('backwards');
+    expect(entrance).not.toMatch(/(both|forwards)/);
+  });
   it('has no shortcut cards or chips; Analyze a file stays in the + menu',()=>{
     expect(main).not.toContain('QuickActions');
     expect(css).not.toContain('home-quick');
@@ -36,6 +43,6 @@ describe('home layout',()=>{
     expect(css).toMatch(/min-height: 56px !important; border-radius: 28px !important; padding: 10px 10px 10px 18px !important;/);
     expect(css).toMatch(/width: min\(720px, calc\(100% - 32px\)\) !important; max-width: 720px/);
     expect(css).toMatch(/font-size: 28px !important; font-weight: 600 !important;/);
-    expect(css).toMatch(/home-rise 140ms[^;]*40ms both/);
+    expect(css).toMatch(/home-rise 140ms[^;]*40ms backwards/);
   });
 });
