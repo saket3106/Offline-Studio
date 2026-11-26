@@ -54,6 +54,8 @@ class AssistantBridgeUnifiedPipelineTests(unittest.TestCase):
             app_index=self.index,
             now_fn=lambda: datetime(2024, 11, 19, 14, 30),
         )
+        self.locked = []  # never lock the real PC: "lock my pc" is approved below
+        self.control.lock = lambda: (self.locked.append(True), {"ok": True, "message": "PC locked."})[1]
         self.agent = AssistantAgent(
             self.host,
             self.control,
@@ -121,6 +123,7 @@ class AssistantBridgeUnifiedPipelineTests(unittest.TestCase):
         final_run = self._wait_run(run_id, ("done",))
         self.assertEqual(final_run["status"], "done")
         self.assertEqual(final_run["steps"][0]["status"], "done")
+        self.assertEqual(self.locked, [True])
 
     def test_chip_assistant_quick_low_risk_executes_directly(self):
         """Quick chip 'volume up' executes synchronously through the dispatcher."""
