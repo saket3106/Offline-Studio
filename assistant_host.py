@@ -20,12 +20,30 @@ CONFIRM_WORDS = {"yes", "yeah", "yep", "sure", "ok", "okay", "do it", "go ahead"
 CANCEL_WORDS = {"no", "nope", "cancel", "stop", "don't", "do not", "never mind", "nevermind", "no thanks", "forget it"}
 
 
+_AFFIRM = r"(?:yes|yeah|yep|yup|sure|ok|okay|alright|all right|confirm|perfect|sounds good|ha|haan)"
+_CONFIRM_RE = re.compile(rf"(?:{_AFFIRM} )*(?:{_AFFIRM}|do it|go ahead|go|send it|launch it|please do|open it)(?: (?:do it|go ahead|send it|launch it|please|now|thanks|thank you))*")
+_CANCEL_RE = re.compile(r"\b(?:no|nope|nah|cancel|stop|don't|dont|do not|not|never|never mind|nevermind|forget it|abort)\b")
+_HOLD_RE = re.compile(r"\b(?:wait|hold|hang on|change|edit|instead|but|actually|later|first)\b")
+VOICE_CARD_TTL = 300.0
+
+
 def spoken_answer(text: str):
-    t = re.sub(r"[.!?,]+", "", (text or "").strip().lower())
-    if t in CONFIRM_WORDS or re.match(r"^(yes|yeah|yep|sure|ok|okay)\b", t):
-        return "confirm"
-    if t in CANCEL_WORDS or re.match(r"^(no|nope|cancel|don'?t)\b", t):
+    """'confirm' only for a plain yes; 'cancel' when any refusal word is heard; else None.
+
+    A reply that mixes a yes with a refusal or a change ("Okay, cancel it", "Yes, wait,
+    change the recipient") must never confirm an action.
+    """
+    t = (text or "").strip().lower().replace("\u2019", "'")
+    t = re.sub(r"[^\w' ]+", " ", t)
+    t = re.sub(r"\s+", " ", t).strip()
+    if not t:
+        return None
+    if _CANCEL_RE.search(t):
         return "cancel"
+    if _HOLD_RE.search(t):
+        return None
+    if t in CONFIRM_WORDS or _CONFIRM_RE.fullmatch(t):
+        return "confirm"
     return None
 
 
@@ -95,7 +113,7 @@ class AssistantHost:
                 "reminders": [r for r in self.reminders.list(status="pending")][-20:] if self.reminders else []}
 
     # ------------------------------------------------------------- planning
-    def plan(self, text: str, source: str = "chat") -> dict | None:
+    def plan(self, text: str, source: str = "chat", session: str = "") -> dict | None:
         if not self.enabled():
             return None
         intent = aa.detect(text)
@@ -106,7 +124,8 @@ class AssistantHost:
                 intent = None
         if not intent:
             return None
-        card = {"id": uuid.uuid4().hex, "kind": intent["kind"], "request": text, "source": source, "status": "awaiting", "error": ""}
+        card = {"id": uuid.uuid4().hex, "kind": intent["kind"], "request": text, "source": source, "status": "awaiting", "error": "",
+                "voiceSession": str(session or ""), "createdAt": time.time()}
         try:
             if intent["kind"] == "launch":
                 if intent.get("music"):
@@ -243,10 +262,23 @@ class AssistantHost:
             card = self.cards.get(card_id)
             return dict(card) if card else None
 
-    def pending_voice_card(self):
+    def pending_voice_card(self, session: str = ""):
+        """The newest open voice card of this Live Voice session, if it is still fresh."""
+        now = time.time()
         with self.lock:
-            live = [c for c in self.cards.values() if c.get("source") == "voice" and c.get("status") in {"awaiting", "drafting"}]
+            live = [c for c in self.cards.values() if c.get("source") == "voice" and c.get("status") in {"awaiting", "drafting"}
+                    and str(c.get("voiceSession") or "") == str(session or "")
+                    and now - float(c.get("createdAt") or 0) <= VOICE_CARD_TTL]
             return dict(live[-1]) if live else None
+
+    def cancel_voice_cards(self, session: str = "") -> int:
+        """Close the open voice cards of a Live Voice session that ended, so a later "yes" cannot fire them."""
+        with self.lock:
+            ids = [c["id"] for c in self.cards.values() if c.get("source") == "voice" and c.get("status") in {"awaiting", "drafting"}
+                   and (not session or str(c.get("voiceSession") or "") == str(session))]
+        for card_id in ids:
+            self.cancel(card_id)
+        return len(ids)
 
     def cancel(self, card_id) -> dict:
         with self.lock:

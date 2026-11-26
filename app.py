@@ -18680,7 +18680,7 @@ class App(QMainWindow):
         if assistant_surface:
             live=getattr(self,'live_voice_session',None)
             if not live or not live.claim_submission(sid,turn):return True
-        pending=None if assistant_surface else host.pending_voice_card()
+        pending=None if assistant_surface else host.pending_voice_card(sid)
         answer=spoken_answer(text) if pending else None
         if pending and answer=='confirm':
             if pending['status']=='drafting':
@@ -18744,7 +18744,7 @@ class App(QMainWindow):
         if assistant_surface:
             App._speak_voice_assistant(self,turn,chat,sid,'The local Assistant could not start.')
             return True
-        card=host.plan(text,'voice')
+        card=host.plan(text,'voice',sid)
         if not card:return False
         self.emit_frontend({'type':'assistantAction','card':card,'chatId':chat})
         spoken=card.get('spoken') or card.get('summary') or 'Okay.'
@@ -23955,6 +23955,10 @@ class DesktopBridge(QObject):
             agent=getattr(self,'assistant_agent',None)
             if live.active and agent is not None:
                 agent.cancel_voice_session(live.session_id)
+            host=getattr(self,'assistant',None)
+            if live.active and host is not None:
+                try:host.cancel_voice_cards(live.session_id)
+                except Exception:pass
             live.close();self.backend.voice_mode_active=False;errors=[]
             engines=getattr(self.backend,'engines',None)
             if engines is not None:engines.voice_vram_reserve_mb=0
