@@ -1,10 +1,18 @@
 # Offline Studio — Front-end redesign (2026-11-26, Claude session)
 
 ## Mission / current phase
-Owner rejected the Makeover release as too similar. "Workbench" layout redesign committed; releasing `InPlace-Workbench-20261126` (prior `InPlace-Makeover-20261126`).
+Owner standing request (2026-11-26): keep the front end clean and minimal, add no shortcuts, keep auditing and fixing autonomously. Installed: `InPlace-Polish-20261126` (prior `InPlace-Minimal-20261126`; rollback `tools/release_inplace.py rollback --name InPlace-Polish-20261126`, backup tag `pre-InPlace-Polish-20261126`).
 
 ## Next step (exact)
-prepare, build, PACKAGING_COMPATIBILITY, CDP busy/draft check, close, install, launch with CDP 9333, read-only verify with masked screenshots, commit CHECKPOINT.md + SOURCE_MANIFEST.sha256.
+Continue auditing; no release in progress. Open candidates: dead `.home-quick-*` CSS in parity.css/redesign.css; `test_helper_with_live_parent_or_other_folder_is_kept` failed once (passes on rerun).
+
+## Polish release
+- Home is greeting + one-line composer only (replaces the Workbench cards and recents) [VERIFIED-REAL].
+- Tests can no longer lock the PC: `tests/__init__.py` blocks lock, suspend, sign-out, shutdown and real key presses [UNIT-TESTED].
+- Fixed: home add/effort menus opened off-screen (`home.css`: no transform or held animation around the composer) [VERIFIED-REAL for the add menu]; unreadable model-menu badge; Ctrl K ignored while a menu was closing; Assistant Controls panel under the composer; narrow Library and Projects layouts; Settings copy and focus ring [VERIFIED-MOCK].
+- Checks: Python 2477/0 failed, vitest 186, node 71, lint, design-lint, contrast 72/72, contract-calls PASS; packaging PASS; exe SHA-256 `2eaf60d6db35eedbf8858790532f29b74e484c6dd00e2d63add90c58c66b2538`; live: 964 chats backed up (check ok), zero console errors.
+- `Source/logs/app.log` "savePromptDraft.raw: not valid JSON" lines come from `tests/test_library_qol.py` on purpose; the live log has none.
+- Windows (not the app): Winlogon 1002 shell restarts coincide with failed Store updates of TranslucentTB (0x80073D02), last seen 12:17:06 on 11/26. Owner action; unchanged.
 
 ## Workbench redesign [VERIFIED-MOCK]
 Raised work panel in a black window (`--bg-panel`, neutral greys in theme.css); two-row composer; home with action cards and three latest chats (home.css replaces the E1 layout on the owner's new request); full-page Settings; shared page header and column (workbench.css, loaded last). vitest 189, node 71, Python 2475, lint, design-lint, contrast 72/72, contract-calls 117 pass.
