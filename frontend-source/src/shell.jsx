@@ -23,7 +23,7 @@ export const RAIL_DESTINATIONS = [
   { view: "assistant", label: "Assistant", hint: "Control this PC", Icon: Bot },
 ];
 
-export function Rail({ activeView, onNavigate, onHome, sidebarOpen, onExpandSidebar, profile }) {
+export function Rail({ activeView, onNavigate, onHome, sidebarOpen, onExpandSidebar, profile, expanded = false, lead = null }) {
   const current = activeView === "documents" ? "library" : activeView === "studio" ? "images" : activeView;
   // One edge indicator slides between destinations (A2); focus-visible keeps its own ring.
   const top = useRef(null);
@@ -32,6 +32,16 @@ export function Rail({ activeView, onNavigate, onHome, sidebarOpen, onExpandSide
     const item = top.current?.querySelector(".rail-button.nav-item.selected");
     setMark(item ? { y: item.offsetTop + item.offsetHeight / 2 - 9 } : null);
   }, [current, sidebarOpen]);
+  // Open sidebar: the same destinations as labelled rows ("New chat" has its own button above them).
+  if (expanded) return <nav className="side-nav side-primary" aria-label="Primary destinations">
+    {lead}
+    {RAIL_DESTINATIONS.filter(item => item.view !== "chat").map(({ view, label, hint, Icon }) => (
+      <button key={view} type="button" className={"rail-button nav-item" + (current === view ? " selected" : "")} aria-current={current === view ? "page" : undefined}
+        aria-label={label} data-hint={hint} onClick={() => onNavigate(view)}>
+        <Icon size={17} strokeWidth={1.75} aria-hidden="true" /><span className="nav-label">{label}</span>
+      </button>
+    ))}
+  </nav>;
   return <nav className="app-rail side-primary" aria-label="Primary destinations">
     <div className="rail-top" ref={top}>
       <span className={"rail-indicator" + (mark ? " is-visible" : "")} aria-hidden="true" style={mark ? { transform: `translateY(${mark.y}px)` } : undefined} />
@@ -50,11 +60,13 @@ export function Rail({ activeView, onNavigate, onHome, sidebarOpen, onExpandSide
 
 /* ---------- Profile menu ------------------------------------------------------------------------------------- */
 
-export function ProfileMenu({ theme, onTheme, onSettings, onModels, onShortcuts, onAbout, onMcp, onRuntime, onAgentDesk, agentAvailable }) {
+export function ProfileMenu({ theme, onTheme, onSettings, onModels, onShortcuts, onAbout, onMcp, onRuntime, onAgentDesk, agentAvailable, expanded = false }) {
   const dark = theme !== "light";
   return <ActionMenu.Root>
-    <ActionMenu.Trigger className="rail-button rail-profile sidebar-settings-btn" title="Profile and settings" aria-label="Profile and settings"><CircleUserRound size={20} strokeWidth={1.7} /></ActionMenu.Trigger>
-    <ActionMenu.Portal><ActionMenu.Positioner side="right" align="end" sideOffset={10} collisionPadding={10} className="action-menu-positioner"><ActionMenu.Popup className="action-menu-popup profile-menu" aria-label="Profile and settings">
+    <ActionMenu.Trigger className={"rail-button rail-profile sidebar-settings-btn" + (expanded ? " is-expanded" : "")} title={expanded ? undefined : "Profile and settings"} aria-label="Profile and settings">{expanded
+      ? <><span className="profile-avatar" aria-hidden="true"><CircleUserRound size={17} strokeWidth={1.7} /></span><span className="profile-text"><strong>This computer</strong><small>Offline and private</small></span><Settings2 size={15} strokeWidth={1.75} className="profile-cog" aria-hidden="true" /></>
+      : <CircleUserRound size={20} strokeWidth={1.7} />}</ActionMenu.Trigger>
+    <ActionMenu.Portal><ActionMenu.Positioner side={expanded ? "top" : "right"} align={expanded ? "start" : "end"} sideOffset={expanded ? 6 : 10} collisionPadding={10} className="action-menu-positioner"><ActionMenu.Popup className="action-menu-popup profile-menu" aria-label="Profile and settings">
       <div className="profile-menu-head" aria-hidden="true"><span className="profile-menu-avatar"><CircleUserRound size={18} /></span><span><strong>This computer</strong><small>Offline · private</small></span></div>
       <ActionMenu.Separator className="action-menu-separator" />
       <ActionMenu.Item onClick={onSettings}><Settings2 size={15} />Settings<span className="menu-hint">Ctrl ,</span></ActionMenu.Item>

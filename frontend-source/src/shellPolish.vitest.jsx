@@ -27,6 +27,23 @@ describe('rail',()=>{
   });
 });
 
+describe('open sidebar navigation',()=>{
+  it('lists labelled destinations without the rail, indicator or a second New chat entry',()=>{
+    const seen=[];
+    render(<Rail expanded activeView="library" onNavigate={view=>seen.push(view)} sidebarOpen={true}/>);
+    expect(document.querySelector('.app-rail')).toBeNull();
+    expect(document.querySelector('.rail-indicator')).toBeNull();
+    expect(screen.queryByRole('button',{name:'Home'})).toBeNull();
+    expect(screen.getByRole('button',{name:'Library'}).getAttribute('aria-current')).toBe('page');
+    fireEvent.click(screen.getByRole('button',{name:'Assistant'}));
+    expect(seen).toEqual(['assistant']);
+  });
+  it('keeps the brand to its name, with no logo mark',()=>{
+    expect(main).toContain('<span className="brand-name">Offline Studio</span>');
+    expect(main).not.toContain('brand-glyph');
+  });
+});
+
 describe('composer chips',()=>{
   it('Help me write is a removable chip that sends a writing request',()=>{
     expect(COMPOSER_TOOLS.write.label).toBe('Write or edit');

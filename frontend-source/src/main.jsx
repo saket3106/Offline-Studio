@@ -34,8 +34,7 @@ import {
 
   WandSparkles, X, ZoomIn, ZoomOut, Cpu, Volume2, VolumeX, Play, Pause, Pin, Bookmark, BookmarkCheck, Bell, Globe, WifiOff, Mail, WrapText,
 
-  Keyboard, Upload
-} from "lucide-react";
+  Keyboard, Upload, SquarePen } from "lucide-react";
 
 import "./styles.css";
 import "./product.css";
@@ -7392,15 +7391,19 @@ function App() {
   const sideItems = useMemo(() => sidePanelItems(shownMessages), [shownMessages]);
   const composerProps = { autoRead, onAutoReadChange: setAutoRead, bridge, chatId, busy, onSend: send, attachment, setAttachment, voiceState, voicePartial, voiceEvent, voiceError, voiceMode, liveVoiceState, liveSession, onLiveControl:liveControl, onLiveVoiceToggle:toggleLiveVoiceMode, clearVoiceError: () => setVoiceError(""), onVoiceInserted: () => setVoiceEvent(null), onVoiceToggle: toggleVoiceCapture, dragActive, reasoningModel: supportsThinking(modelHealth?.modelName || modelHealth?.modelPath || ""), onEditLast: () => { if (busy || voiceMode) return false; const index = lastEditableUserIndex(shownMessages); if (index < 0) return false; setEditRequest(r => ({ id: shownMessages[index].id, nonce: r.nonce + 1 })); return true; }, initialText: composerPrefill, autoSendPrefill: composerAutoSend, onPrefillConsumed: () => { setComposerPrefill(""); setComposerAutoSend(false); }, showImageStrip: !messages.length, imageLevel: imageDetail?.level || "standard", agentMode, agentInfo, onAgentModeChange: null, toolbarExtras: null };
 
-  return <PresentationContext.Provider value={presentation}><MotionConfig reducedMotion={presentation.ui_motion==="reduced"?"always":"user"}><div className={"app-shell"+(statusBarHidden?" status-bar-hidden":"")}><AppMenuBar commands={appCommands} theme={theme}/>{dragActive && <div className="window-drop-overlay" role="status" aria-live="polite"><div><span className="window-drop-icon"><Plus size={22} aria-hidden="true" /></span><strong>Add anything</strong><span>Drop files here to add them to the conversation</span></div></div>}<a className="skip-link" href="#main-content" onClick={e=>{e.preventDefault();document.getElementById("main-content")?.focus();}}>Skip to content</a>
+  const renderProfile = expanded => <ProfileMenu theme={theme} onTheme={setThemeTo} onSettings={()=>openSettings("Chat")} onModels={()=>openSettings("Model Manager")} onShortcuts={()=>setShortcutsOpen(true)} onAbout={()=>setAboutOpen(true)} onMcp={()=>setMcpManagerOpen(true)} onRuntime={()=>openSettings("Model Status")} onAgentDesk={openAgentDesk} agentAvailable={agentInfo?.available===true} expanded={expanded}/>;
+
+  return <PresentationContext.Provider value={presentation}><MotionConfig reducedMotion={presentation.ui_motion==="reduced"?"always":"user"}><div className={"app-shell"+(sidebarOpen?" sidebar-open":"")+(statusBarHidden?" status-bar-hidden":"")}><AppMenuBar commands={appCommands} theme={theme}/>{dragActive && <div className="window-drop-overlay" role="status" aria-live="polite"><div><span className="window-drop-icon"><Plus size={22} aria-hidden="true" /></span><strong>Add anything</strong><span>Drop files here to add them to the conversation</span></div></div>}<a className="skip-link" href="#main-content" onClick={e=>{e.preventDefault();document.getElementById("main-content")?.focus();}}>Skip to content</a>
       <HoverTooltips/>
-      <Rail activeView={activeView} onNavigate={navigateTo} onHome={newChat} sidebarOpen={sidebarOpen} onExpandSidebar={()=>setSidebarOpen(true)} profile={<ProfileMenu theme={theme} onTheme={setThemeTo} onSettings={()=>openSettings("Chat")} onModels={()=>openSettings("Model Manager")} onShortcuts={()=>setShortcutsOpen(true)} onAbout={()=>setAboutOpen(true)} onMcp={()=>setMcpManagerOpen(true)} onRuntime={()=>openSettings("Model Status")} onAgentDesk={openAgentDesk} agentAvailable={agentInfo?.available===true}/>}/>
+      {!sidebarOpen && <Rail activeView={activeView} onNavigate={navigateTo} onHome={newChat} sidebarOpen={false} onExpandSidebar={()=>setSidebarOpen(true)} profile={renderProfile(false)}/>}
 
       <aside id="workspace-sidebar" aria-label="Workspace navigation" className={"sidebar " + (!sidebarOpen ? "sidebar-collapsed" : "")}><PanelResizeHandle variable="--sidebar-width" storageKey="sidebarWidth" min={220} initial={260} max={360} side="right"/>
 
-        <div className="brand-row"><span className="brand-spacer brand-wordmark"><svg className="brand-glyph" viewBox="0 0 20 20" width="20" height="20" aria-hidden="true"><rect x="1.5" y="1.5" width="17" height="17" rx="5.5" fill="none" stroke="currentColor" strokeWidth="1.6"/><circle cx="10" cy="10" r="3.4" fill="currentColor"/></svg><span className="brand-name">Offline Studio</span></span><IconButton className="sidebar-search-toggle" title="Search chats · Ctrl K" aria-expanded={filterOpen||!!query} aria-controls="history-filter" onClick={()=>{if(filterOpen&&!query){setFilterOpen(false);return;}setFilterOpen(true);setTimeout(()=>document.getElementById("history-filter")?.focus(),0);}}><Search size={18} /></IconButton><IconButton className="sidebar-close" title="Collapse sidebar" aria-expanded={sidebarOpen} aria-controls="workspace-sidebar" onClick={() => setSidebarOpen(false)}><PanelLeftClose size={18} /></IconButton></div>
+        <div className="brand-row"><span className="brand-name">Offline Studio</span><IconButton className="sidebar-close" title="Collapse sidebar" aria-expanded={sidebarOpen} aria-controls="workspace-sidebar" onClick={() => setSidebarOpen(false)}><PanelLeftClose size={18} /></IconButton></div>
 
-        <button className="new-chat-button" onClick={newChat} title="New chat" aria-keyshortcuts="Control+N Meta+N"><Plus size={16} /><span>New chat</span><span className="shortcut">Ctrl N</span></button>
+        <button className="new-chat-button" onClick={newChat} title="New chat" aria-keyshortcuts="Control+N Meta+N"><SquarePen size={17} strokeWidth={1.75} /><span>New chat</span><span className="shortcut">Ctrl N</span></button>
+
+        {(()=>{const searchRow=<button type="button" className="nav-item sidebar-search-toggle" aria-label="Search chats" aria-expanded={filterOpen||!!query} aria-controls="history-filter" onClick={()=>{if(!sidebarOpen)setSidebarOpen(true);else if(filterOpen&&!query){setFilterOpen(false);return;}setFilterOpen(true);setTimeout(()=>document.getElementById("history-filter")?.focus(),0);}}><Search size={17} strokeWidth={1.75} aria-hidden="true"/><span className="nav-label">Search chats</span></button>;return sidebarOpen?<Rail expanded activeView={activeView} onNavigate={navigateTo} sidebarOpen={true} lead={searchRow}/>:searchRow;})()}
 
         <ProjectsSection projects={sidebarProjects} chats={chats} activeChat={activeView === "chat" ? chatId : ""} activeProject={activeView === "projects" ? requestedProject : ""} onOpenProject={(id)=>{setRequestedProject(id);setActiveView("projects");}} onOpenChat={(id)=>{setActiveView("chat");loadChat(id);}} onAllProjects={()=>{setRequestedProject("");setActiveView("projects");}}/>
         <div className="history-head"><span>{trashMode?"Recently deleted":"Recents"}</span><WorkspaceMenu label="Conversation management" items={[
@@ -7415,6 +7418,8 @@ function App() {
         {selectingChats && <ChatBulkBar count={selectedChatIds.length} total={visibleChats.length} busy={busy} trashMode={trashMode} onSelectAll={() => setSelectedChatIds(visibleChats.map(c => c.id))} onClear={() => setSelectedChatIds([])} onDelete={manageSelected} onExport={exportSelected} onCancel={cancelSelection} />}
 
         <VirtualChatList groups={groupedChats} chats={visibleChats} filter={query.trim()} renderRow={renderChatRow} empty={!chatsLoaded?<div className="list-skeleton" aria-busy="true" aria-label="Loading chats">{Array.from({length:8},(_,i)=><span key={i} className="skeleton-row"/>)}</div>:trashMode?"No deleted conversations.":"Your conversations will appear here."}/>
+
+        {sidebarOpen && <div className="sidebar-footer">{renderProfile(true)}</div>}
 
       </aside>
 

@@ -351,7 +351,7 @@ export function CommandPalette({ open, onOpenChange, actions }) {
         }}>
           <Dialog.Title className="sr-only">Go to a workspace</Dialog.Title>
           <div className="command-search"><Search size={18}/><input ref={input} aria-label="Search commands" placeholder="Where would you like to go?" value={query} onChange={e => setQuery(e.target.value)} /><Dialog.Close aria-label="Close commands" className="icon-button"><X size={16}/></Dialog.Close></div>
-          <div className="command-results" ref={list}>{results.map((a, i) => (<button key={commandActionKey(a)} data-highlighted={i === index} className={i === index ? 'command-selected' : ''} onFocus={() => setIndex(i)} onClick={() => choose(a)}><span>{a.label}</span><small>{a.hint || 'Open'} <ArrowUpRight size={13}/></small></button>))}{!results.length && <p>No matching actions.</p>}</div>
+          <div className="command-results" ref={list}>{results.map((a, i) => (<button key={commandActionKey(a)} data-highlighted={i === index} className={i === index ? 'command-selected' : ''} onFocus={() => setIndex(i)} onClick={() => choose(a)}><span>{a.label}</span>{a.hint ? <small>{a.hint}</small> : null}</button>))}{!results.length && <p>No matching actions.</p>}</div>
           <footer><span>↑ ↓ Navigate · Enter Open</span><kbd>Esc</kbd></footer>
         </Dialog.Popup>
       </Dialog.Portal>
