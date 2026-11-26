@@ -2,10 +2,10 @@
 
 ## Mission / current phase
 Phase 2 of the owner's roadmap ("do everything", 2026-11-26): any PC. Installed: `InPlace-AnyPC-20261127` (prior `InPlace-VoiceRepair-20261126`; rollback `tools/release_inplace.py rollback --name InPlace-AnyPC-20261127`, backup tag `pre-InPlace-AnyPC-20261127`).
-Roadmap: (1) wake word + Assistant, done; (2) any PC, done; (3) local OpenAI-style API, (4) automations, (5) editor completion and model comparison.
+Roadmap: (1) wake word + Assistant, done; (2) any PC, done; (3) local OpenAI-style API, SKIPPED by the owner 2026-11-27; (4) automations, (5) editor completion and model comparison (editor completion inside the app only, since there is no local API for outside editors).
 
 ## Next step (exact)
-Phase 3 (local OpenAI-style API) once the owner says to start: survey the existing llama-server/engine ownership in integrated_runtime.py (EngineManager, _LocalLlamaServer) and propose a loopback-only API with its own key before writing code.
+Phase 4 (automations) once the owner says to start: survey what exists (reminders, timers, assistant_actions, pc_control, scheduled work) and propose the plan before writing code. Phase 3 was skipped by the owner.
 
 ## Phase 2: any PC (2026-11-26/27)
 - model_library.py: `detect_hardware` (DXGI GPUs of any vendor + VRAM, CPU name/cores, RAM, disk, CUDA/Vulkan drivers), `hardware_tier` (minimal / cpu-low / cpu / gpu-small / gpu-mid / gpu-high -> chat model, voice model, image support), `CATALOG` pinned by publisher size + SHA-256, `download_entry` (HTTPS, allow-listed redirects, .part resume, verify then move; never overwrites), `_install_engine` (llama-server.exe + top-level DLLs only), `chosen_chat_engine` / `server_flags` / `adapt_server_command` / `vulkan_device`.
