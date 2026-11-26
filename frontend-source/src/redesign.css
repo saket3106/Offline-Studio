@@ -1,0 +1,233 @@
+/* Offline Studio — "Studio" redesign layer (2026-11-26). Loaded last; every visual decision for the shell,
+   pages and components lives here, on top of the owner's palette in theme.css (pure black canvas, Paper light theme,
+   no accent hue). The aim is one consistent instrument-like system:
+   - Type: Inter, scale 11/12/13/14/15/18/22/28, tight headings, tabular numbers for metadata.
+   - Surfaces: canvas → sidebar → surface-1 (cards) → surface-2 (hover, inputs) → surface-3 (pressed), all joined by
+     hairlines instead of shadows; one soft shadow is reserved for floating layers (menus, dialogs, composer).
+   - Radii: 8 controls · 12 cards · 14 panels · 20 dialogs · 999 pills. Control heights 28/32/36/44.
+   - Motion: 140 ms ease-out for state, nothing on reduced motion. */
+
+:root {
+  --rd-hair: color-mix(in srgb, var(--text-primary) 7%, transparent);
+  --rd-line: color-mix(in srgb, var(--text-primary) 11%, transparent);
+  --rd-line-strong: color-mix(in srgb, var(--text-primary) 18%, transparent);
+  --rd-hover: color-mix(in srgb, var(--text-primary) 6%, transparent);
+  --rd-press: color-mix(in srgb, var(--text-primary) 10%, transparent);
+  --rd-selected: color-mix(in srgb, var(--text-primary) 9%, transparent);
+  --rd-highlight: inset 0 1px 0 color-mix(in srgb, var(--text-primary) 4%, transparent);
+  --rd-float: 0 0 0 1px var(--rd-line), 0 16px 40px -12px rgba(0, 0, 0, .7), 0 4px 12px -4px rgba(0, 0, 0, .5);
+  --rd-ease: cubic-bezier(.22, .8, .24, 1);
+  --rd-fast: 140ms;
+}
+:root[data-theme="light"] {
+  --rd-float: 0 0 0 1px var(--rd-line), 0 16px 40px -14px rgba(30, 28, 24, .22), 0 4px 12px -6px rgba(30, 28, 24, .12);
+}
+
+body { font-feature-settings: "cv11", "ss01"; -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility; }
+:where(.history-row, .model-chip, .status-chip, time, .details-meta-item, .telemetry-pill, .library-meta, .tabular) { font-variant-numeric: tabular-nums; }
+
+/* ---------- Rail ------------------------------------------------------------------------------------------------ */
+.app-rail { background: var(--bg-sidebar) !important; border-right: 1px solid var(--rd-hair) !important; padding-top: 10px !important; }
+.app-rail .rail-button { width: 36px !important; color: var(--text-muted) !important; border-radius: 8px !important; transition: color var(--rd-fast) var(--rd-ease), background-color var(--rd-fast) var(--rd-ease) !important; }
+.app-rail .rail-button:hover { color: var(--text-primary) !important; background: var(--rd-hover) !important; }
+/* The single sliding indicator becomes the selected pill (36 px, centred on the item: shell.jsx sets top = centre − 9). */
+.app-rail .rail-button.nav-item.selected { color: var(--text-primary) !important; background: transparent !important; }
+.app-rail .rail-button { position: relative; z-index: 1; }
+.app-rail .rail-indicator { left: 0 !important; width: 36px !important; height: 36px !important; margin-top: -9px; border-radius: 8px !important; background: var(--rd-selected) !important; box-shadow: inset 0 0 0 1px var(--rd-hair); z-index: 0; }
+.app-rail .rail-tip { font-size: 12px !important; font-weight: 500 !important; border-radius: 6px !important; box-shadow: var(--rd-float) !important; background: var(--bg-surface-2) !important; color: var(--text-primary) !important; }
+
+/* ---------- Sidebar --------------------------------------------------------------------------------------------- */
+.sidebar { border-right: 1px solid var(--rd-hair) !important; }
+.sidebar .brand-row { height: 52px; padding: 0 8px 0 14px !important; align-items: center; }
+.brand-wordmark { display: inline-flex; align-items: center; gap: 9px; min-width: 0; color: var(--text-primary); }
+.brand-glyph { flex: none; }
+.brand-name { font-size: 14px; font-weight: 600; letter-spacing: -.012em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sidebar .brand-row .icon-button { color: var(--text-muted); }
+.sidebar .brand-row .icon-button:hover { color: var(--text-primary); }
+
+.sidebar .new-chat-button {
+  margin: 4px 10px 10px !important; width: calc(100% - 20px) !important; height: 36px !important; padding: 0 10px !important;
+  border: 1px solid var(--rd-line) !important; background: var(--bg-surface-1) !important; box-shadow: var(--rd-highlight);
+  border-radius: 8px !important; font-size: 13.5px !important; font-weight: 500 !important; gap: 8px !important;
+}
+.sidebar .new-chat-button:hover { background: var(--bg-surface-2) !important; border-color: var(--rd-line-strong) !important; }
+.sidebar .new-chat-button .shortcut { opacity: 1 !important; margin-left: auto; font-size: 11px; font-weight: 500; color: var(--text-muted); padding: 2px 6px; border-radius: 4px; border: 1px solid var(--rd-hair); letter-spacing: .02em; }
+
+/* Section labels: quiet micro type with real rhythm. */
+.sidebar :is(.sidebar-section-head, .history-head), .sidebar :is(.sidebar-section-head, .history-head) > span { height: 28px !important; font-size: 11px !important; font-weight: 500 !important; letter-spacing: .06em !important; text-transform: uppercase !important; color: var(--text-muted) !important; }
+.sidebar :is(.sidebar-section-head, .history-head) { padding: 0 10px 0 16px !important; margin-top: 8px; }
+.sidebar :is(.sidebar-section-head, .history-head) > span { height: auto !important; }
+.sidebar .history-category-title { font-size: 11px !important; font-weight: 500 !important; letter-spacing: .04em; color: var(--text-muted) !important; padding-left: 16px !important; margin-top: 10px !important; height: 24px !important; }
+.sidebar .history-category-title svg { opacity: .7; }
+
+.sidebar :is(.history-row, .sidebar-project-row) {
+  height: 32px !important; min-height: 32px !important; margin: 0 8px !important; border-radius: 8px !important;
+  font-size: 13.5px !important; color: var(--text-secondary) !important; position: relative;
+  transition: background-color var(--rd-fast) var(--rd-ease), color var(--rd-fast) var(--rd-ease) !important;
+}
+.sidebar :is(.history-row, .sidebar-project-row):hover { background: var(--rd-hover) !important; color: var(--text-primary) !important; }
+.sidebar .history-row.active, .sidebar .sidebar-project-row[aria-current="page"], .sidebar .sidebar-project-row.is-active { background: var(--rd-selected) !important; color: var(--text-primary) !important; font-weight: 500; }
+.sidebar .history-row.active::before { content: ""; position: absolute; left: -8px; top: 8px; bottom: 8px; width: 2px; border-radius: 0 2px 2px 0; background: var(--text-primary); }
+.sidebar .history-search-wrap { margin: 0 10px 6px !important; border-radius: 8px !important; border: 1px solid var(--rd-line) !important; background: var(--bg-surface-1) !important; }
+
+/* ---------- Top bar --------------------------------------------------------------------------------------------- */
+.topbar { height: 52px !important; padding: 0 12px 0 16px !important; }
+.topbar .model-chip { height: 32px !important; padding: 0 10px !important; border-radius: 8px !important; font-size: 14px !important; font-weight: 600 !important; letter-spacing: -.01em; }
+.topbar .model-chip:hover { background: var(--rd-hover) !important; }
+.topbar .workspace-title, .topbar h1 { font-size: 14px !important; font-weight: 600 !important; letter-spacing: -.01em; }
+.status-chip { height: 28px !important; padding: 0 10px !important; border-radius: 999px !important; border: 1px solid var(--rd-hair) !important; color: var(--text-secondary) !important; font-size: 12px !important; gap: 7px !important; }
+.status-chip:hover { background: var(--rd-hover) !important; color: var(--text-primary) !important; }
+.status-chip.is-attention { border-color: var(--rd-line-strong) !important; color: var(--text-primary) !important; background: var(--rd-selected) !important; }
+.topbar .icon-button { color: var(--text-muted); border-radius: 8px !important; }
+.topbar .icon-button:hover { color: var(--text-primary); background: var(--rd-hover) !important; }
+
+/* ---------- Buttons ---------------------------------------------------------------------------------------------- */
+.main-panel :is(.secondary-button, .details-btn), .settings-dialog :is(.secondary-button, .details-btn), .dialog-content :is(.secondary-button, .details-btn) {
+  height: 32px; padding: 0 12px !important; border-radius: 8px !important; border: 1px solid var(--rd-line) !important;
+  background: var(--bg-surface-1) !important; color: var(--text-primary) !important; font-size: 13px !important; font-weight: 500 !important;
+  box-shadow: var(--rd-highlight) !important; transition: background-color var(--rd-fast) var(--rd-ease), border-color var(--rd-fast) var(--rd-ease) !important;
+}
+.main-panel :is(.secondary-button, .details-btn):hover:not(:disabled), .settings-dialog :is(.secondary-button, .details-btn):hover:not(:disabled) { background: var(--bg-surface-2) !important; border-color: var(--rd-line-strong) !important; }
+:is(.main-panel, .settings-dialog, .dialog-content) .primary-button {
+  height: 32px; padding: 0 14px !important; border-radius: 8px !important; border: 0 !important; font-size: 13px !important; font-weight: 600 !important;
+  background: var(--btn-primary-bg) !important; color: var(--btn-primary-fg) !important; box-shadow: none !important;
+  transition: background-color var(--rd-fast) var(--rd-ease), opacity var(--rd-fast) var(--rd-ease) !important;
+}
+:is(.main-panel, .settings-dialog, .dialog-content) .primary-button:hover:not(:disabled) { background: var(--accent-primary-hover) !important; }
+:is(.main-panel, .settings-dialog, .dialog-content) :is(.primary-button, .secondary-button, .details-btn):disabled { opacity: .45 !important; cursor: not-allowed; }
+:is(.secondary-button, .primary-button, .details-btn, .icon-button):active:not(:disabled) { transform: translateY(.5px); }
+
+/* ---------- Menus, popovers, tooltips --------------------------------------------------------------------------- */
+:is(.action-menu-popup, .status-popover, .themed-select-popup, .command-dialog) {
+  background: var(--bg-surface-1) !important; border: 0 !important; border-radius: 12px !important; box-shadow: var(--rd-float) !important;
+}
+.action-menu-popup { padding: 6px !important; min-width: 200px; }
+.action-menu-popup [role="menuitem"], .action-menu-popup [role="menuitemradio"], .action-menu-popup [role="menuitemcheckbox"] {
+  min-height: 32px !important; border-radius: 6px !important; padding: 0 10px !important; gap: 10px !important; font-size: 13.5px !important; color: var(--text-primary) !important;
+}
+.action-menu-popup [role^="menuitem"] svg { color: var(--text-muted); }
+.action-menu-popup [role^="menuitem"][data-highlighted], .action-menu-popup [role^="menuitem"]:hover { background: var(--rd-hover) !important; }
+.action-menu-popup [role^="menuitem"][data-highlighted] svg { color: var(--text-primary); }
+.action-menu-separator { background: var(--rd-hair) !important; margin: 5px 4px !important; }
+.menu-hint { font-size: 11.5px !important; color: var(--text-muted) !important; margin-left: auto; letter-spacing: .02em; }
+.profile-menu-head { padding: 8px 10px 10px !important; }
+.profile-menu-head strong { font-size: 13.5px; font-weight: 600; }
+.profile-menu-head small { font-size: 12px; color: var(--text-muted); }
+
+/* ---------- Dialogs ---------------------------------------------------------------------------------------------- */
+.dialog-overlay { background: color-mix(in srgb, #000 62%, transparent) !important; backdrop-filter: blur(3px); }
+:root[data-theme="light"] .dialog-overlay { background: rgba(30, 28, 24, .28) !important; }
+.settings-dialog { border-radius: 20px !important; border: 0 !important; box-shadow: var(--rd-float) !important; background: var(--bg-canvas) !important; }
+
+/* ---------- Focus ----------------------------------------------------------------------------------------------- */
+:where(button, [role="button"], a, input, textarea, select, summary, [tabindex]):focus-visible { outline: 2px solid var(--border-focus) !important; outline-offset: 2px; }
+
+/* ================================================================================================================
+   Part B — content surfaces
+   ================================================================================================================ */
+
+/* ---------- Composer: one quiet surface; focus brightens the hairline instead of glowing. ------------------------ */
+:root:not([data-theme="light"]) .composer-wrap > .composer-shell { background: var(--bg-surface-1) !important; border-color: var(--rd-line) !important; box-shadow: var(--rd-highlight), 0 10px 30px -18px rgba(0, 0, 0, .9) !important; }
+.composer-wrap > .composer-shell { transition: border-color var(--rd-fast) var(--rd-ease), background-color var(--rd-fast) var(--rd-ease) !important; }
+.composer-wrap > .composer-shell:focus-within { border-color: var(--rd-line-strong) !important; }
+:root:not([data-theme="light"]) .composer-wrap > .composer-shell:focus-within { background: var(--bg-surface-2) !important; }
+.composer-wrap > .composer-shell .icon-button { color: var(--text-muted) !important; }
+.composer-wrap > .composer-shell .icon-button:hover { color: var(--text-primary) !important; background: var(--rd-hover) !important; }
+.home-quick-action { border-color: var(--rd-line) !important; color: var(--text-secondary) !important; }
+.home-quick-action svg { color: var(--text-muted); transition: color var(--rd-fast) var(--rd-ease); }
+.home-quick-action:hover { border-color: var(--rd-line-strong) !important; color: var(--text-primary) !important; }
+.home-quick-action:hover svg { color: var(--text-primary); }
+
+/* ---------- Conversation: one reading rhythm for every block. ------------------------------------------------------ */
+.message-row :is(p, li) { line-height: 1.75 !important; }
+.message-row li + li { margin-top: 4px; }
+.message-row :is(h1, h2, h3, h4) { color: var(--text-primary); letter-spacing: -.015em; font-weight: 600 !important; line-height: 1.35 !important; margin: 1.4em 0 .5em !important; }
+.message-row h1 { font-size: 22px !important; }
+.message-row h2 { font-size: 19px !important; }
+.message-row h3 { font-size: 16.5px !important; }
+.message-row h4 { font-size: 15px !important; }
+.message-row :is(h1, h2, h3, h4):first-child { margin-top: 0 !important; }
+.message-row blockquote { margin: 1em 0 !important; padding: 2px 0 2px 16px !important; border-left: 2px solid var(--rd-line-strong) !important; color: var(--text-secondary) !important; background: none !important; }
+.message-row hr { border: 0 !important; height: 1px; background: var(--rd-line) !important; margin: 1.6em 0 !important; }
+.message-row :not(pre) > code { font-size: .88em !important; padding: .12em .38em !important; border-radius: 4px !important; background: var(--rd-hover) !important; border: 1px solid var(--rd-hair) !important; }
+
+/* Tables: hairline frame, quiet header, row rules. */
+.message-row .table-scroll { border: 1px solid var(--rd-line) !important; border-radius: 12px !important; overflow: auto; margin: 1em 0 !important; background: none !important; }
+.message-row .table-scroll table { width: 100%; border-collapse: collapse !important; font-size: 14px !important; line-height: 1.5 !important; margin: 0 !important; background: none !important; border: 0 !important; }
+.message-row .table-scroll :is(th, td) { padding: 9px 14px !important; text-align: left; border: 0 !important; border-bottom: 1px solid var(--rd-hair) !important; background: none !important; vertical-align: top; line-height: 1.5 !important; }
+.message-row .table-scroll th { font-size: 12.5px !important; font-weight: 600 !important; color: var(--text-secondary) !important; background: var(--rd-hover) !important; letter-spacing: .01em; }
+.message-row .table-scroll tr:last-child td { border-bottom: 0 !important; }
+
+/* Code blocks: framed, header in the same surface. */
+.message-row pre { font-size: 13.5px !important; line-height: 1.6 !important; }
+
+/* ---------- Page headers: one spec for every workspace. ------------------------------------------------------------ */
+.main-panel :is(.workspace-view, .knowledge-workspace, .images-page, .project-workspace, .model-manager) h1:not(.sr-only):not(.chat-greeting) { font-size: 22px !important; font-weight: 600 !important; letter-spacing: -.018em !important; line-height: 1.25 !important; }
+.main-panel .section-kicker { font-size: 11px !important; font-weight: 500 !important; letter-spacing: .06em !important; text-transform: uppercase; color: var(--text-muted) !important; }
+
+/* Segmented tabs: one track, a raised selected segment. */
+.main-panel :is(.library-view-tabs, .knowledge-workspace) [role="tablist"] {
+  display: inline-flex; gap: 2px; padding: 3px !important; border-radius: 12px !important; background: var(--bg-surface-1) !important; border: 1px solid var(--rd-hair) !important;
+}
+.main-panel :is(.library-view-tabs, .knowledge-workspace) [role="tab"] {
+  height: 28px !important; padding: 0 12px !important; border-radius: 8px !important; font-size: 13px !important; font-weight: 500 !important; color: var(--text-muted) !important; background: transparent !important; border: 0 !important; box-shadow: none !important;
+  transition: color var(--rd-fast) var(--rd-ease), background-color var(--rd-fast) var(--rd-ease) !important;
+}
+.main-panel :is(.library-view-tabs, .knowledge-workspace) [role="tab"]:hover { color: var(--text-primary) !important; }
+.main-panel :is(.library-view-tabs, .knowledge-workspace) [role="tab"][aria-selected="true"] { color: var(--text-primary) !important; background: var(--bg-surface-3) !important; box-shadow: var(--rd-highlight) !important; }
+
+/* Inputs inside pages: hairline, surface-1; focus brightens the hairline. */
+.main-panel :is(.workspace-view, .library-view-tabs, .knowledge-workspace, .project-workspace) :is(input:not([type="checkbox"], [type="radio"], [type="range"]), .themed-select-trigger) {
+  border-radius: 8px !important; border: 1px solid var(--rd-line) !important; background: var(--bg-surface-1) !important; box-shadow: none !important;
+}
+.main-panel :is(.workspace-view, .library-view-tabs, .knowledge-workspace, .project-workspace) :is(input:not([type="checkbox"], [type="radio"], [type="range"]), .themed-select-trigger):focus { border-color: var(--rd-line-strong) !important; }
+
+/* ---------- Cards ---------------------------------------------------------------------------------------------- */
+.main-panel :is(.project-card, .knowledge-card, .model-health-card, .project-instructions-card) {
+  border: 1px solid var(--rd-line) !important; border-radius: 12px !important; background: var(--bg-surface-1) !important; box-shadow: var(--rd-highlight) !important;
+  transition: border-color var(--rd-fast) var(--rd-ease), background-color var(--rd-fast) var(--rd-ease) !important;
+}
+.main-panel :is(.project-card, .knowledge-card):hover { border-color: var(--rd-line-strong) !important; }
+.main-panel :is(.image-card-thumb, .image-card-art) { border-radius: 12px !important; }
+.main-panel .image-card-title { font-size: 13.5px !important; font-weight: 500 !important; }
+.main-panel .image-card-note { font-size: 12px !important; color: var(--text-muted) !important; }
+.library-overlay-action { background: color-mix(in srgb, var(--bg-surface-1) 88%, transparent) !important; border: 1px solid var(--rd-line) !important; backdrop-filter: blur(6px); }
+
+/* ---------- Assistant ------------------------------------------------------------------------------------------- */
+.assistant-workspace .assistant-hero { border-bottom: 1px solid var(--rd-hair) !important; padding-bottom: 14px !important; }
+.assistant-workspace .assistant-hero-left h1 { font-size: 18px !important; font-weight: 600 !important; letter-spacing: -.012em !important; }
+.assistant-workspace .assistant-header-mark { border-radius: 8px !important; border: 1px solid var(--rd-line) !important; background: var(--bg-surface-1) !important; }
+.assistant-workspace .assistant-welcome h2 { font-size: 28px !important; font-weight: 600 !important; letter-spacing: -.02em !important; line-height: 1.2 !important; }
+.assistant-workspace .assistant-welcome-mark { border-radius: 12px !important; border: 1px solid var(--rd-line) !important; background: var(--bg-surface-1) !important; box-shadow: var(--rd-highlight); }
+.assistant-workspace .assistant-tile {
+  min-height: 44px; padding: 10px 14px !important; border-radius: 12px !important; border: 1px solid var(--rd-line) !important;
+  background: var(--bg-surface-1) !important; color: var(--text-secondary) !important; font-size: 13.5px !important; line-height: 1.35 !important; text-align: left;
+  transition: border-color var(--rd-fast) var(--rd-ease), color var(--rd-fast) var(--rd-ease), background-color var(--rd-fast) var(--rd-ease) !important;
+}
+.assistant-workspace .assistant-tile:hover { color: var(--text-primary) !important; border-color: var(--rd-line-strong) !important; background: var(--bg-surface-2) !important; }
+.assistant-workspace .assistant-tile svg { flex: none; color: var(--text-muted); }
+.assistant-workspace .assistant-chip { border-color: var(--rd-line) !important; }
+/* Welcome suggestions: two even columns wide enough for one-line prompts. */
+.assistant-workspace .assistant-welcome .assistant-suggestions { width: min(640px, 100%) !important; max-width: 640px !important; grid-template-columns: repeat(2, minmax(0, 1fr)) !important; gap: 8px !important; }
+.assistant-workspace .assistant-welcome .assistant-chip {
+  min-height: 44px; padding: 0 14px !important; border-radius: 12px !important; background: var(--bg-surface-1) !important; color: var(--text-secondary) !important;
+  font-size: 13.5px !important; line-height: 1.35 !important; text-align: left; box-shadow: var(--rd-highlight);
+}
+.assistant-workspace .assistant-welcome .assistant-chip:hover { color: var(--text-primary) !important; border-color: var(--rd-line-strong) !important; background: var(--bg-surface-2) !important; }
+@media (max-width: 560px) { .assistant-workspace .assistant-welcome .assistant-suggestions { grid-template-columns: 1fr !important; } }
+.assistant-workspace .assistant-command { border: 1px solid var(--rd-line) !important; background: var(--bg-surface-1) !important; box-shadow: var(--rd-highlight), 0 10px 30px -18px rgba(0, 0, 0, .9) !important; }
+.assistant-workspace .assistant-command:focus-within { border-color: var(--rd-line-strong) !important; }
+.assistant-workspace .assistant-bubble.user-bubble { background: var(--bg-surface-2) !important; border: 1px solid var(--rd-hair) !important; }
+
+/* ---------- Settings ------------------------------------------------------------------------------------------- */
+.settings-dialog .settings-nav-group-label { font-size: 11px !important; font-weight: 500 !important; letter-spacing: .06em !important; text-transform: uppercase; color: var(--text-muted) !important; }
+.settings-dialog .settings-section { border-color: var(--rd-hair) !important; }
+
+/* ---------- Scrollbars: thin and quiet ---------------------------------------------------------------------------- */
+* { scrollbar-width: thin; scrollbar-color: var(--rd-line-strong) transparent; }
+
+@media (prefers-reduced-motion: reduce) {
+  .app-rail .rail-button, .sidebar :is(.history-row, .sidebar-project-row), .main-panel :is(.secondary-button, .details-btn, .primary-button),
+  .composer-wrap > .composer-shell, .home-quick-action, .home-quick-action svg, .main-panel [role="tab"], .main-panel :is(.project-card, .knowledge-card), .assistant-workspace .assistant-tile { transition: none !important; }
+  :is(.secondary-button, .primary-button, .details-btn, .icon-button):active { transform: none !important; }
+}

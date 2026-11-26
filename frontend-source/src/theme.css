@@ -13,6 +13,7 @@
   --ease-out: cubic-bezier(.22, .8, .24, 1);
 }
 
+/* Muted text was raised to 4.5:1 on every surface (2026-11-26 redesign audit; scripts/contrast.mjs checks this file). */
 /* ---------- Dark: pure black canvas, dark warm-neutral surfaces (owner brief 2026-11-14) */
 :root:not([data-theme="light"]):not([data-theme="high-contrast"]) {
   --bg-canvas: #000000 !important; --bg-sidebar: #0B0B0A !important;
@@ -21,8 +22,8 @@
   --panel: 20 20 19 !important; --panel-raised: 28 28 26 !important; --composer: 20 20 19 !important;
   --text-primary: #E6E4DF !important; --foreground: 230 228 223 !important;
   --text-body: #DCDAD4;
-  --text-secondary: #B0ADA6 !important; --text-muted: #7F7C76 !important; --muted: 127 124 118 !important;
-  --text-tertiary: #7F7C76 !important;
+  --text-secondary: #B0ADA6 !important; --text-muted: #8E8B85 !important; --muted: 142 139 133 !important;
+  --text-tertiary: #8E8B85 !important;
   --border-hairline: #1E1E1C !important; --border-subtle: #2D2C29 !important; --border-control: #42403C !important;
   --line: 30 30 28 !important; --line-strong: 45 44 41 !important;
   --accent: 214 211 204 !important; --accent-hover: 232 229 223 !important; --accent-ink: 18 18 17 !important;
@@ -45,8 +46,8 @@
   --panel: 249 248 245 !important; --panel-raised: 231 230 225 !important; --composer: 249 248 245 !important;
   --text-primary: #1E1D1B !important; --foreground: 30 29 27 !important;
   --text-body: #2A2926;
-  --text-secondary: #4A4844 !important; --text-muted: #77746E !important; --muted: 119 116 110 !important;
-  --text-tertiary: #77746E !important;
+  --text-secondary: #4A4844 !important; --text-muted: #5F5C57 !important; --muted: 95 92 87 !important;
+  --text-tertiary: #5F5C57 !important;
   --border-hairline: #E0DFD9 !important; --border-subtle: #D2D0CA !important; --border-control: #B3B1AA !important;
   --line: 224 223 217 !important; --line-strong: 210 208 202 !important;
   --accent: 38 37 35 !important; --accent-hover: 20 20 19 !important; --accent-ink: 249 248 245 !important;

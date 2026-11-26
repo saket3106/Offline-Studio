@@ -71,6 +71,7 @@ import "./chat-surface.css";
 import "./images-page.css";
 import "./shell.css";
 import "./pages.css";
+import "./redesign.css";
 
 // E1: the first home of a session shows the time-of-day greeting; each later new chat rotates to the next variant.
 const greetingTurns = { chat: undefined, n: -1 };
@@ -7397,7 +7398,7 @@ function App() {
 
       <aside id="workspace-sidebar" aria-label="Workspace navigation" className={"sidebar " + (!sidebarOpen ? "sidebar-collapsed" : "")}><PanelResizeHandle variable="--sidebar-width" storageKey="sidebarWidth" min={220} initial={260} max={360} side="right"/>
 
-        <div className="brand-row"><span className="brand-spacer" aria-hidden="true"/><IconButton className="sidebar-search-toggle" title="Search chats · Ctrl K" aria-expanded={filterOpen||!!query} aria-controls="history-filter" onClick={()=>{if(filterOpen&&!query){setFilterOpen(false);return;}setFilterOpen(true);setTimeout(()=>document.getElementById("history-filter")?.focus(),0);}}><Search size={18} /></IconButton><IconButton className="sidebar-close" title="Collapse sidebar" aria-expanded={sidebarOpen} aria-controls="workspace-sidebar" onClick={() => setSidebarOpen(false)}><PanelLeftClose size={18} /></IconButton></div>
+        <div className="brand-row"><span className="brand-spacer brand-wordmark"><svg className="brand-glyph" viewBox="0 0 20 20" width="20" height="20" aria-hidden="true"><rect x="1.5" y="1.5" width="17" height="17" rx="5.5" fill="none" stroke="currentColor" strokeWidth="1.6"/><circle cx="10" cy="10" r="3.4" fill="currentColor"/></svg><span className="brand-name">Offline Studio</span></span><IconButton className="sidebar-search-toggle" title="Search chats · Ctrl K" aria-expanded={filterOpen||!!query} aria-controls="history-filter" onClick={()=>{if(filterOpen&&!query){setFilterOpen(false);return;}setFilterOpen(true);setTimeout(()=>document.getElementById("history-filter")?.focus(),0);}}><Search size={18} /></IconButton><IconButton className="sidebar-close" title="Collapse sidebar" aria-expanded={sidebarOpen} aria-controls="workspace-sidebar" onClick={() => setSidebarOpen(false)}><PanelLeftClose size={18} /></IconButton></div>
 
         <button className="new-chat-button" onClick={newChat} title="New chat" aria-keyshortcuts="Control+N Meta+N"><Plus size={16} /><span>New chat</span><span className="shortcut">Ctrl N</span></button>
 

@@ -52,6 +52,23 @@ for (const [name, palette] of Object.entries({ dark, light, contrast })) {
       minimum: 3,
     });
 }
+// The palette actually applied lives in theme.css (loaded after tokens.css, values marked !important).
+// Check its text tokens on every surface, including surface-3 (selected segments and pressed rows).
+const themeCss = readFileSync("src/theme.css", "utf8");
+const themeBlock = (selector) => {
+  const start = themeCss.indexOf(selector);
+  if (start < 0) throw Error("Missing applied palette " + selector);
+  return Object.fromEntries(
+    [...themeCss.slice(start, themeCss.indexOf("}", start)).matchAll(/(--[\w-]+):\s*(#[0-9A-Fa-f]{3,6})/g)].map((m) => [m[1], m[2]]),
+  );
+};
+for (const [name, palette] of Object.entries({
+  "applied-dark": themeBlock(':root:not([data-theme="light"]):not([data-theme="high-contrast"]) {'),
+  "applied-light": themeBlock(':root[data-theme="light"] {'),
+}))
+  for (const text of ["--text-primary", "--text-secondary", "--text-muted"])
+    for (const background of ["--bg-canvas", "--bg-sidebar", "--bg-surface-1", "--bg-surface-2", "--bg-surface-3"])
+      results.push({ theme: name, text, background, ratio: ratio(palette[text], palette[background]), minimum: 4.5 });
 const failed = results.filter((r) => r.ratio < r.minimum);
 writeFileSync(
   "../docs/ui-contrast.json",
