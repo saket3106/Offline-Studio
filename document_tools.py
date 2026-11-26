@@ -85,12 +85,45 @@ def _html_text(source: str) -> str:
     return re.sub(r"[ \t]+\n", "\n", "".join(parser.parts)).strip()
 
 
+OOXML_MAX_ENTRY_BYTES = 64 * 1024 * 1024
+OOXML_MAX_TOTAL_BYTES = 256 * 1024 * 1024
+
+
+class ZipReadBudget:
+    """Bounded ZIP member reads: caps each entry and the running total of uncompressed bytes.
+
+    Declared sizes are checked first and the real stream is read with a hard limit, so a crafted
+    archive that lies about its size still cannot exhaust memory. With truncate=True an oversized
+    entry yields only its first entry_limit bytes instead of raising."""
+
+    def __init__(self, entry_limit: int | None = None, total_limit: int | None = None):
+        self.entry_limit = int(OOXML_MAX_ENTRY_BYTES if entry_limit is None else entry_limit)
+        self.total_limit = int(OOXML_MAX_TOTAL_BYTES if total_limit is None else total_limit)
+        self.used = 0
+
+    def read(self, package: zipfile.ZipFile, member, *, truncate: bool = False) -> bytes:
+        info = member if isinstance(member, zipfile.ZipInfo) else package.getinfo(member)
+        if not truncate and info.file_size > self.entry_limit:
+            raise ValueError(f"The document part {info.filename[:80]} is too large to read safely.")
+        with package.open(info) as handle:
+            data = handle.read(self.entry_limit + 1)
+        if len(data) > self.entry_limit:
+            if not truncate:
+                raise ValueError(f"The document part {info.filename[:80]} is too large to read safely.")
+            data = data[:self.entry_limit]
+        self.used += len(data)
+        if self.used > self.total_limit:
+            raise ValueError("This document expands to too much data to read safely.")
+        return data
+
+
 def _ooxml_text(path: Path) -> tuple[str, dict]:
     """Read visible text from PPTX/XLSX using the OOXML package format (stdlib only)."""
     from xml.etree import ElementTree as ET
 
     rows = []
     with zipfile.ZipFile(path, "r") as package:
+        budget = ZipReadBudget()
         names = set(package.namelist())
         if path.suffix.lower() == ".pptx":
             slide_names = sorted(
@@ -98,7 +131,7 @@ def _ooxml_text(path: Path) -> tuple[str, dict]:
                 key=lambda value: int(re.search(r"slide(\d+)", value).group(1)),
             )
             for number, name in enumerate(slide_names, start=1):
-                root = ET.fromstring(package.read(name))
+                root = ET.fromstring(budget.read(package, name))
                 paragraphs = []
                 for paragraph in root.iter():
                     if paragraph.tag.rsplit("}", 1)[-1] != "p":
@@ -114,8 +147,8 @@ def _ooxml_text(path: Path) -> tuple[str, dict]:
         rels_name = "xl/_rels/workbook.xml.rels"
         if workbook_name not in names or rels_name not in names:
             raise ValueError("This XLSX file is missing its workbook index and cannot be read safely.")
-        workbook = ET.fromstring(package.read(workbook_name))
-        rels = ET.fromstring(package.read(rels_name))
+        workbook = ET.fromstring(budget.read(package, workbook_name))
+        rels = ET.fromstring(budget.read(package, rels_name))
         rel_targets = {
             rel.attrib.get("Id", ""): rel.attrib.get("Target", "")
             for rel in rels.iter()
@@ -123,7 +156,7 @@ def _ooxml_text(path: Path) -> tuple[str, dict]:
         }
         shared = []
         if "xl/sharedStrings.xml" in names:
-            strings_root = ET.fromstring(package.read("xl/sharedStrings.xml"))
+            strings_root = ET.fromstring(budget.read(package, "xl/sharedStrings.xml"))
             for item in strings_root.iter():
                 if item.tag.rsplit("}", 1)[-1] == "si":
                     shared.append("".join(node.text or "" for node in item.iter() if node.tag.rsplit("}", 1)[-1] == "t"))
@@ -142,7 +175,7 @@ def _ooxml_text(path: Path) -> tuple[str, dict]:
             sheet_path = posixpath.normpath(sheet_path)
             if sheet_path not in names:
                 continue
-            root = ET.fromstring(package.read(sheet_path))
+            root = ET.fromstring(budget.read(package, sheet_path))
             sheet_rows = []
             for row in root.iter():
                 if row.tag.rsplit("}", 1)[-1] != "row":
@@ -173,9 +206,10 @@ def _replace_ooxml_text(path: Path, find: str, replace: str) -> int:
     """Replace exact text inside existing OOXML text nodes, preserving package parts and styling."""
     total = 0
     output = io.BytesIO()
+    budget = ZipReadBudget()
     with zipfile.ZipFile(path, "r") as source_zip, zipfile.ZipFile(output, "w") as target_zip:
         for info in source_zip.infolist():
-            data = source_zip.read(info.filename)
+            data = budget.read(source_zip, info)
             relevant = (
                 path.suffix.lower() == ".pptx" and re.fullmatch(r"ppt/slides/slide\d+\.xml", info.filename)
             ) or (
@@ -465,8 +499,8 @@ def verify_document_output(source: str | Path, output: str | Path, operations: l
         raise ValueError("Safety check failed: an edit must be saved to a separate file; the input was not changed.")
     if not output_path.is_file() or output_path.stat().st_size == 0:
         raise ValueError("The edited copy was not created or is empty; the original file is unchanged.")
-    original_text, original_meta = extract_document(source_path)
-    result_text, result_meta = extract_document(output_path)
+    original_text, original_meta = extract_document(source_path, limit=None)
+    result_text, result_meta = extract_document(output_path, limit=None)
     for operation in operations:
         kind = operation.get("type", "replace")
         if kind == "replace":
@@ -1994,6 +2028,15 @@ def _create_docx(target: Path, blocks: list[tuple[str, str]]) -> None:
 def _create_pdf(target: Path, blocks: list[tuple[str, str]]) -> None:
     import pymupdf
     doc = pymupdf.open()
+    try:
+        _create_pdf_into(doc, target, blocks)
+    finally:
+        if not doc.is_closed:
+            doc.close()
+
+
+def _create_pdf_into(doc, target: Path, blocks: list[tuple[str, str]]) -> None:
+    import pymupdf
     page = None
     y = 0.0
     page_width, page_height, margin = 595.0, 842.0, 52.0
@@ -2047,7 +2090,6 @@ def _create_pdf(target: Path, blocks: list[tuple[str, str]]) -> None:
         if kind in {"title", "heading"}:
             y += 6
     doc.save(target, garbage=3, deflate=True)
-    doc.close()
 
 
 def _create_pptx(target: Path, blocks: list[tuple[str, str]]) -> None:
@@ -2196,7 +2238,9 @@ def parse_page_list(text: str, page_count: int) -> list[int]:
             bounds = re.match(r"(\d+)\s*(?:-|–|to|through)\s*(\d+)", part)
             if bounds:
                 start, end = sorted((int(bounds.group(1)), int(bounds.group(2))))
-                for number in range(start, end + 1):
+                # Never expand beyond one page past the end: an out-of-range request is rejected below.
+                span = range(start, min(end, page_count + 1) + 1) if start <= page_count + 1 else (start,)
+                for number in span:
                     add(number)
             elif part.strip().isdigit():
                 add(int(part))
@@ -2327,12 +2371,14 @@ def run_document_command(command: dict, path: str | Path, output_dir: str | Path
         target = _command_output(source, output_dir, "merged")
         merged = pymupdf.open()
         expected = 0
-        for item in command["paths"]:
-            with pymupdf.open(item) as part:
-                expected += len(part)
-                merged.insert_pdf(part)
-        merged.save(target, garbage=3, deflate=True)
-        merged.close()
+        try:
+            for item in command["paths"]:
+                with pymupdf.open(item) as part:
+                    expected += len(part)
+                    merged.insert_pdf(part)
+            merged.save(target, garbage=3, deflate=True)
+        finally:
+            merged.close()
         with pymupdf.open(target) as check:
             if len(check) != expected:
                 target.unlink(missing_ok=True)
@@ -2346,7 +2392,8 @@ def run_document_command(command: dict, path: str | Path, output_dir: str | Path
             found += re.findall(_EMAIL_PATTERN, text)
         if "phone" in command.get("kinds", []):
             found += [value.strip() for value in re.findall(_PHONE_PATTERN, text) if sum(ch.isdigit() for ch in value) >= 8]
-        found = list(dict.fromkeys(found))
+        # Longest first: redacting "alice@x.com" before "sub.alice@x.com" would leave the longer one unfindable.
+        found = sorted(dict.fromkeys(found), key=lambda value: (-len(value), value))
         if not found:
             raise ValueError("I found no email addresses or phone numbers to redact in this document. No copy was made.")
         output, _ = apply_document_operations(source, [{"type": "redact", "find": value} for value in found], output_dir=output_dir)
@@ -2415,10 +2462,12 @@ def run_document_command(command: dict, path: str | Path, output_dir: str | Path
             outputs = []
             for index, group in enumerate(command["groups"], start=1):
                 part = pymupdf.open()
-                part.insert_pdf(doc, from_page=group[0] - 1, to_page=group[-1] - 1)
-                name = folder / (f"{source.stem}_page_{group[0]}.pdf" if len(group) == 1 else f"{source.stem}_pages_{group[0]}-{group[-1]}.pdf")
-                part.save(name, garbage=3, deflate=True)
-                part.close()
+                try:
+                    part.insert_pdf(doc, from_page=group[0] - 1, to_page=group[-1] - 1)
+                    name = folder / (f"{source.stem}_page_{group[0]}.pdf" if len(group) == 1 else f"{source.stem}_pages_{group[0]}-{group[-1]}.pdf")
+                    part.save(name, garbage=3, deflate=True)
+                finally:
+                    part.close()
                 outputs.append(name)
             doc.close()
             return str(outputs[0]), f"Split the PDF into {_plural(len(outputs), 'file')} in the folder {folder.name}: " + ", ".join(item.name for item in outputs[:6]) + ("…" if len(outputs) > 6 else ".")
@@ -2683,18 +2732,20 @@ def html_to_pdf(body_html: str, target: Path) -> int:
     extra_css, archive = _story_font_css(re.sub(r"<[^>]+>", " ", body_html))
     story = pymupdf.Story(html=f"<body>{body_html}</body>", user_css=_PDF_CSS + extra_css, archive=archive)
     writer = pymupdf.DocumentWriter(str(target))
-    mediabox = pymupdf.paper_rect("a4")
-    where = mediabox + (56, 56, -56, -56)
-    pages, more = 0, 1
-    while more:
-        device = writer.begin_page(mediabox)
-        more, _ = story.place(where)
-        story.draw(device)
-        writer.end_page()
-        pages += 1
-        if pages > 2000:
-            break
-    writer.close()
+    try:
+        mediabox = pymupdf.paper_rect("a4")
+        where = mediabox + (56, 56, -56, -56)
+        pages, more = 0, 1
+        while more:
+            device = writer.begin_page(mediabox)
+            more, _ = story.place(where)
+            story.draw(device)
+            writer.end_page()
+            pages += 1
+            if pages > 2000:
+                break
+    finally:
+        writer.close()
     return pages
 
 
@@ -3080,6 +3131,8 @@ def _docx_rewrite_section(source: Path, heading_text: str, text: str) -> int:
     old = [p for p in _docx_section_paragraphs(doc, heading, level if level < 99 else 1) if p.text.strip()]
     if not old:
         raise ValueError(f"The section “{heading_text[:60]}” has no text to rewrite.")
+    if not _edit_lines(text):
+        raise ValueError(f"The new text for the section “{heading_text[:60]}” is empty; the section was not changed.")
     style = _docx_body_style(doc, old[0])
     run = next((r for r in old[0].runs if r.text.strip()), None)
     reference = old[0]._p.getprevious()
@@ -3240,6 +3293,15 @@ def _pdf_free_below(page, x0: float, top: float, height: float, right: float) ->
 def _pdf_insert_after(source: Path, anchor: str, text: str) -> int:
     import pymupdf
     doc = pymupdf.open(source)
+    try:
+        return _pdf_insert_after_open(doc, source, anchor, text)
+    finally:
+        if not doc.is_closed:
+            doc.close()
+
+
+def _pdf_insert_after_open(doc, source: Path, anchor: str, text: str) -> int:
+    import pymupdf
     hits = [(page, rect) for page in doc for rect in page.search_for(anchor)]
     if not hits:
         doc.close()
@@ -3278,6 +3340,15 @@ def _pdf_insert_after(source: Path, anchor: str, text: str) -> int:
 def _pdf_append(source: Path, text: str) -> int:
     import pymupdf
     doc = pymupdf.open(source)
+    try:
+        return _pdf_append_open(doc, source, text)
+    finally:
+        if not doc.is_closed:
+            doc.close()
+
+
+def _pdf_append_open(doc, source: Path, text: str) -> int:
+    import pymupdf
     page = doc[-1]
     rects = _pdf_text_rects(page)
     left = min((r.x0 for r in rects), default=72.0)
@@ -3297,6 +3368,15 @@ def _pdf_append(source: Path, text: str) -> int:
 def _pdf_mark(source: Path, find: str, mode: str) -> int:
     import pymupdf
     doc = pymupdf.open(source)
+    try:
+        return _pdf_mark_open(doc, source, find, mode)
+    finally:
+        if not doc.is_closed:
+            doc.close()
+
+
+def _pdf_mark_open(doc, source: Path, find: str, mode: str) -> int:
+    import pymupdf
     count = 0
     for page in doc:
         rects = page.search_for(find)
@@ -3320,6 +3400,15 @@ def _pdf_rewrite_span(source: Path, find: str, replace: str) -> int:
     """Rewrite text that runs across several lines: clear its area, then set the new text in the same box."""
     import pymupdf
     doc = pymupdf.open(source)
+    try:
+        return _pdf_rewrite_span_open(doc, source, find, replace)
+    finally:
+        if not doc.is_closed:
+            doc.close()
+
+
+def _pdf_rewrite_span_open(doc, source: Path, find: str, replace: str) -> int:
+    import pymupdf
     for page in doc:
         rects = page.search_for(find)
         if not rects:
@@ -3409,12 +3498,17 @@ def _docx_replace_paragraphs(source: Path, find: str, replace: str) -> int:
         reference = first._p.getprevious()
         for i in window:
             paragraphs[i]._p.getparent().remove(paragraphs[i]._p)
-        anchor = reference if reference is not None else None
+        anchor = reference
+        placeholder = None
         for line in _edit_lines(replace) or [""]:
             if anchor is None:
-                anchor = doc.add_paragraph()._p
+                # The passage began the body: use a temporary anchor at index 0 and drop it afterwards.
+                from docx.oxml import OxmlElement
+                placeholder = anchor = OxmlElement("w:p")
                 doc.element.body.insert(0, anchor)
             anchor = _docx_new_paragraph_after(anchor, line, doc, style, run)
+        if placeholder is not None:
+            placeholder.getparent().remove(placeholder)
         doc.save(source)
         return 1
     return 0
