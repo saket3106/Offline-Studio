@@ -181,3 +181,5 @@
 .effort-menu [role="menuitem"] { display: flex; align-items: center; }
 .effort-menu [role="menuitem"] .effort-menu-label { flex: 1 1 auto; min-width: 0; }
 .effort-menu [role="menuitem"] > svg { flex: 0 0 auto; margin-left: 12px; }
+/* The dot colour class must not paint the whole idle badge (grey text on grey). */
+.health-badge.state-idle { background: transparent; border-color: var(--border-subtle); color: var(--text-secondary); }

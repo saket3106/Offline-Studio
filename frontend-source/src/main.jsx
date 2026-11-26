@@ -569,15 +569,13 @@ function ModelSelector({ modelHealth, currentChat, bridge, busy = false, onRefre
 
         </div>
 
-        <span className={`health-badge state-${health.tone}`}>{health.label}</span>
-
       </div>
 
       <div className="popover-details">
 
         <div><span>In memory now</span><strong>{loadedModelName}</strong></div>
 
-        <div><span>Status</span><strong>{stateText.charAt(0).toUpperCase() + stateText.slice(1)}</strong></div>
+        {stateText.toLowerCase() !== loadedModelName.toLowerCase() && <div><span>Status</span><strong>{stateText.charAt(0).toUpperCase() + stateText.slice(1)}</strong></div>}
 
         {context > 0 && <div><span>Conversation length limit</span><strong>{context.toLocaleString()} tokens</strong></div>}
 
@@ -588,7 +586,7 @@ function ModelSelector({ modelHealth, currentChat, bridge, busy = false, onRefre
       {selectionError && <p className="settings-feedback is-error" role="alert">{selectionError}</p>}
       {availableModels.length > 0 && <div className="model-selector-list" style={{margin: '8px 0', borderTop: '1px solid var(--border-subtle, rgba(255,255,255,0.08))', paddingTop: '8px'}}>
 
-        <div style={{fontSize: "12px", color: 'var(--text-muted, #888)', marginBottom: '4px', textTransform: 'uppercase', letterSpacing: '0.05em'}}>Switch model for this chat</div>
+        <div style={{fontSize: "12px", color: 'var(--text-muted, #888)', marginBottom: '4px'}}>Switch model for this chat</div>
 
         <button
 
@@ -7255,7 +7253,8 @@ function App() {
 
       // A modal or open menu owns keyboard interaction until it is dismissed.
 
-      if (document.querySelector('[role="dialog"], [role="menu"]')) return;
+      // A menu that is only animating out no longer counts.
+      if (document.querySelector('[role="dialog"]:not(.is-closing), [role="menu"]:not(.is-closing)')) return;
 
       // Esc stops the answer being written (a menu, dialog or message edit takes Esc first).
       if (event.key === "Escape" && !event.shiftKey && !event.ctrlKey && !event.metaKey && !event.altKey && busy && !voiceMode && !event.defaultPrevented && event.target?.getAttribute?.("aria-label") !== "Edit message") { event.preventDefault(); bridge?.stop?.(); setStatus("Stopping…"); return; }
