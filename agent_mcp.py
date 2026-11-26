@@ -446,7 +446,8 @@ def strip_root_cd(command, root):
         target = match.group(1).strip().replace(chr(92), '/').rstrip('/').casefold()
         if target.startswith('./'):
             target = target[2:]
-        if target in names or target == '':
+        if (target in names or target == '') and not (target == base.name.casefold() and (base / match.group(1).strip()).is_dir()):
+            # A real subfolder with the same name as the workspace is a genuine cd (review BUG-047).
             return match.group(2)
     return text
 
@@ -885,7 +886,8 @@ class WorkspaceTools:
     def __init__(self, access, grants):
         self.access, self.grants = access, grants
 
-    def document_text_matches(self, query, files, limit=12, max_bytes=20*1024*1024):
+    def document_text_matches(self, query, files, limit=12, max_bytes=2*1024*1024):
+        # max_bytes matches WorkspaceAccess.read's limit: larger files always failed to read (review BUG-047).
         """Bounded search inside PDF/DOCX text (first pages) when no file name matched."""
         terms=name_terms(query);found=[]
         if not terms:return found
@@ -899,7 +901,9 @@ class WorkspaceTools:
                         text=' '.join(pdf[i].get_text() for i in range(min(5,pdf.page_count)))
                 else:
                     with zipfile.ZipFile(io.BytesIO(data)) as z:
-                        text=re.sub(r'<[^>]+>',' ',z.read('word/document.xml').decode('utf-8','replace'))[:400000]
+                        from document_tools import ZipReadBudget
+                        body=ZipReadBudget(entry_limit=2_000_000).read(z,'word/document.xml',truncate=True)
+                        text=re.sub(r'<[^>]+>',' ',body.decode('utf-8','replace'))[:400000]
             except Exception:
                 continue
             haystack=' '.join(name_terms(text))
@@ -910,7 +914,7 @@ class WorkspaceTools:
     def text(self, path):
         if Path(path).suffix.lower() not in TEXT_TYPES:
             raise ValueError('Use the document or database tool for this file type.')
-        return self.access.read(path).decode('utf-8')
+        return self.access.read(path).decode('utf-8-sig')  # a byte-order mark is not text (review BUG-047)
 
     def patch(self, args):
         import difflib

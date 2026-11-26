@@ -42,13 +42,17 @@ def agent_followup_prompt(prompt,rows):
         if len(rows)-index>8 or len(pairs)==2:break
         if rows[index][0]=='assistant' and rows[index-1][0]=='user' and ('agent_traces' in parsed(rows[index][3]) or 'agent_resources' in parsed(rows[index-1][3])):
             if str(rows[index-1][1] or '').strip():pairs.append((rows[index-1],rows[index]))
-    if not pairs:return text
-    lines=[]
-    for asked,answered in reversed(pairs):
-        lines+=['My previous request: '+' '.join(str(asked[1]).split())[:1000],'Your previous reply: '+' '.join(str(answered[1] or '').split())[:1500]]
-    return (text+chr(10)+chr(10)+'[Earlier in this chat - context for this request]'+chr(10)+chr(10).join(lines)+chr(10)
-            +'This is background only. Do exactly what the new request at the top asks, with tools. If it says to go ahead or continue, '
-            +'carry on the latest job instead of describing it again. Never redo or re-answer an earlier request the new one does not ask for.')
+    # The Agent accepts at most 8000 bytes; non-English history can exceed that in characters-bounded form
+    # (review BUG-044), so the oldest exchange is dropped first and the request alone is the last resort.
+    for keep in range(len(pairs),0,-1):
+        lines=[]
+        for asked,answered in reversed(pairs[:keep]):
+            lines+=['My previous request: '+' '.join(str(asked[1]).split())[:1000],'Your previous reply: '+' '.join(str(answered[1] or '').split())[:1500]]
+        joined=(text+chr(10)+chr(10)+'[Earlier in this chat - context for this request]'+chr(10)+chr(10).join(lines)+chr(10)
+                +'This is background only. Do exactly what the new request at the top asks, with tools. If it says to go ahead or continue, '
+                +'carry on the latest job instead of describing it again. Never redo or re-answer an earlier request the new one does not ask for.')
+        if len(joined.encode('utf-8'))<=8000:return joined
+    return text
 
 
 def earlier_tests_verified(rows):
@@ -262,7 +266,10 @@ class DesktopAgentController(QObject):
             if not current_paths and re.search(r'\b(?:image|photo|picture|attachment|uploaded|document|file|it|earlier)\b',prompt,re.I):
                 from agent_workspace import READ_TYPES
                 existing=[p for p in dict.fromkeys(reversed(prior)) if Path(p).suffix.casefold() in READ_TYPES-{'.sqlite','.sqlite3','.db'}][:4]
-                resources.register(existing,self.backend.current,'prior attachment in this conversation')
+                # An earlier attachment that was since moved or deleted is skipped, not a reason to refuse the task (review BUG-044).
+                for earlier_path in existing:
+                    try:resources.register([earlier_path],self.backend.current,'prior attachment in this conversation')
+                    except (OSError,ValueError,PermissionError):continue
             from intelligence_host import host
             intelligence_host=host(self.backend);network_grant=intelligence_host.grant(prompt)
             if not self.root and not resources.entries and not network_grant and not intelligence_host.engine().knowledge.documents()['documents']:raise ValueError('Authorize a workspace, attach a supported file, index Knowledge, or enable Web research before starting Agent Mode.')
