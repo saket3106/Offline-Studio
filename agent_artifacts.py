@@ -43,6 +43,8 @@ class ArtifactJournal:
         if tool not in {'write_local_file','patch_local_file','create_workspace_directory','create_workspace_document'}:
             raise PermissionError('This journal supports approved NEW artifacts only; no mutation was dispatched.')
         target=args.get('destination',args.get('path',''))
+        # The tool dispatch cleans the path the same way ("myproj/out.txt" -> "out.txt"); the record must match (review BUG-020).
+        if hasattr(previews.access,'clean_relative'):target=previews.access.clean_relative(target)
         parts_for(target)
         record={'workspace':str(previews.access.root),'rootIdentity':previews.access.root_identity(),
                 'target':target,'kind':'directory' if tool=='create_workspace_directory' else 'file',

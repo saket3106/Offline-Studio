@@ -975,6 +975,9 @@ def bind_reviewed_identity(tool,args,preview):
 
 
 class AgentRuntime:
+    def _broker_scope(self):
+        # "Always allow" covers only the folder it was given in (review BUG-021); test brokers keep the old call.
+        return {'workspace':self.root} if isinstance(self.broker,ApprovalBroker) else {}
     def __init__(self,model,root,store,chat,notify,broker=None,protected=(),client_factory=MCPClientManager,
                  steps=AGENT_DEFAULT_STEPS,seconds=AGENT_DEFAULT_SECONDS,interpreter=None,autonomy=None):
         self.id=uuid.uuid4().hex;self.chat=chat;self.model=model;self.store=store;self.notify=notify
@@ -1111,7 +1114,7 @@ class AgentRuntime:
                                     if again.diagnostic().get('code')!='SOURCE_IDENTITY_REQUIRED':raise
                                     exc=again
                         if 'final' in plan:
-                            self.final=strip_json_tail(plan['final']);asked=request_text(prompt)
+                            self.final=strip_json_tail(plan['final']);asked=request_text(prompt);errors=False
                             # Real app 1109f: "organize my files into subfolders" listed the folder, replied
                             # "I will create the necessary directories..." and ended with nothing done.
                             changed=any(o['tool'] in WRITE_TOOLS and 'error' not in o['result'] for o in observations)
@@ -1194,7 +1197,7 @@ class AgentRuntime:
                                 else:
                                     unresolved.pop(key,None)
                             unrecovered_tools={item['tool'] for item in unresolved.values()}
-                            errors=bool(unrecovered_tools)
+                            errors=errors or bool(unrecovered_tools)  # keep earlier verification failures (review BUG-019)
                             self.final,calculation_findings=preserve_calculator_results(self.final,observations)
                             if calculation_findings:
                                 errors=True
@@ -1334,7 +1337,7 @@ class AgentRuntime:
                             preview={'target':'authorized folder','effects':'Run a command in the authorized folder with your account permissions','command':args.get('command',''),'risk':risk['tier'],'reasons':risk['reasons'],'timeoutSeconds':args.get('timeout_seconds','120')}
                             def approval_event(request):self.emit('AWAITING_APPROVAL','Waiting for your approval to run a command',tool,approval=request)
                             try:
-                                args=await asyncio.to_thread(self.broker.request,self.id,tool,args,preview,approval_event,self.cancel_event,min(90,max(.01,deadline-time.monotonic())))
+                                args=await asyncio.to_thread(self.broker.request,self.id,tool,args,preview,approval_event,self.cancel_event,min(90,max(.01,deadline-time.monotonic())),**self._broker_scope())
                                 approved=True
                             except PermissionError:
                                 # A 'No' is an answer, not a crash: the step is skipped and the model is told why.
@@ -1355,13 +1358,19 @@ class AgentRuntime:
                                 if self.cancel_event.is_set():raise
                                 preview_refusal=str(exc)[:600]+current_source_identity(previews.access,args)
                         elif tool in APPROVAL_TOOLS:
-                            if tool=='save_research':preview=self.intelligence.preview(args)
-                            elif tool!='run_python_tests':preview=await asyncio.to_thread(self.specialists.preview_document,args) if tool=='create_workspace_document' else await asyncio.to_thread(previews.preview,tool,args)
-                            if tool!='run_python_tests':args=bind_reviewed_identity(tool,args,preview)
+                            try:
+                                if tool=='save_research':preview=self.intelligence.preview(args)
+                                elif tool!='run_python_tests':preview=await asyncio.to_thread(self.specialists.preview_document,args) if tool=='create_workspace_document' else await asyncio.to_thread(previews.preview,tool,args)
+                                if tool!='run_python_tests':args=bind_reviewed_identity(tool,args,preview)
+                            except (PermissionError,ValueError,OSError) as exc:
+                                # A refused preview (missing file, destination exists) is an observation, not a crash (review BUG-019).
+                                if self.cancel_event.is_set():raise
+                                preview_refusal=str(exc)[:600]+current_source_identity(previews.access,args)
                             def approval_event(request):self.emit('AWAITING_APPROVAL','Waiting for your trusted-code execution approval' if tool in EXECUTION_TOOLS else 'Waiting for your file-operation approval',tool,approval=request)
                             try:
-                                args=await asyncio.to_thread(self.broker.request,self.id,tool,args,preview,approval_event,self.cancel_event,min(90,max(.01,deadline-time.monotonic())))
-                                approved=True
+                                if not preview_refusal:
+                                    args=await asyncio.to_thread(self.broker.request,self.id,tool,args,preview,approval_event,self.cancel_event,min(90,max(.01,deadline-time.monotonic())),**self._broker_scope())
+                                    approved=True
                             except PermissionError:
                                 # A 'No' is an answer, not a crash: the step is skipped and the model is told why.
                                 if self.cancel_event.is_set():raise

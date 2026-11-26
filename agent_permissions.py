@@ -16,16 +16,18 @@ def argument_digest(tool, arguments):
     return hashlib.sha256(canonical({'tool': tool, 'arguments': arguments}).encode()).hexdigest()
 
 
-def standing_key(tool, preview):
-    """What an "Always allow" answer covers: the tool for file operations, the exact text for a command.
+def standing_key(tool, preview, workspace=None):
+    """What an "Always allow" answer covers: the tool for file operations, the exact text for a command,
+    in the one authorized folder it was given for (review BUG-021: it must not carry over to another folder).
     Reviewed-code execution (a plan digest the user must trust each time) never becomes standing."""
     preview = preview if isinstance(preview, dict) else {}
     if tool == 'run_python_tests' or preview.get('planSha256'):
         return None
+    where = () if workspace is None else (canonical(str(workspace)),)
     if tool == 'run_command':
         command = preview.get('command')
-        return ('command', command.strip()) if isinstance(command, str) and command.strip() else None
-    return ('tool', str(tool))
+        return ('command', *where, command.strip()) if isinstance(command, str) and command.strip() else None
+    return ('tool', *where, str(tool))
 
 
 class StandingApprovals:
@@ -64,11 +66,11 @@ class ApprovalBroker:
         self.pending = {}
         self.standing = standing if standing is not None else StandingApprovals()
 
-    def request(self, task, tool, arguments, preview, notify, cancel, timeout=90):
+    def request(self, task, tool, arguments, preview, notify, cancel, timeout=90, workspace=None):
         # Freeze before presenting the request; no mutable caller-owned object survives.
         frozen = json.loads(canonical(arguments))
         digest = argument_digest(tool, frozen)
-        key = standing_key(tool, preview)
+        key = standing_key(tool, preview, workspace)
         if self.standing.covers(key) and not cancel.is_set():
             return frozen
         rid = secrets.token_hex(16)
