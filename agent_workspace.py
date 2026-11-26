@@ -110,6 +110,48 @@ class WindowsHandles:
 
 
 
+EDIT_MAX_BYTES = 65536
+
+
+def guard_mutation_target(access, rel):
+    """Refuse a mutation path that is protected, crosses a link/junction or resolves outside the workspace.
+
+    Checked at preview time and again right before the change, so a folder swapped for a
+    junction in between is caught (review BUG-003)."""
+    logical = access.root / rel if rel else access.root
+    for folder in access.protected:
+        if logical == folder or logical.is_relative_to(folder):
+            raise PermissionError('Protected application path.')
+    current = access.root
+    for name in Path(rel).parts:
+        current = current / name
+        try:
+            info = current.lstat()
+        except FileNotFoundError:
+            break
+        if stat.S_ISLNK(info.st_mode) or getattr(info, 'st_file_attributes', 0) & 0x400:
+            raise PermissionError('Linked folders and files are unavailable to file changes.')
+    resolved = logical.resolve()
+    base = access.root.resolve()
+    if not (resolved == base or resolved.is_relative_to(base)):
+        raise PermissionError('The change would leave the authorized folder.')
+    for folder in access.protected:
+        if resolved == folder or resolved.is_relative_to(folder):
+            raise PermissionError('Protected application path.')
+    return logical
+
+
+def _editable_text(rel, current_bytes, new_content):
+    if Path(rel).suffix.casefold() not in TEXT_TYPES:
+        raise ValueError('Only text and source files (' + ', '.join(sorted(TEXT_TYPES)) + ') can be edited in place.')
+    try:
+        current_bytes.decode('utf-8')
+    except UnicodeDecodeError:
+        raise ValueError('This file is not UTF-8 text, so it cannot be edited in place.') from None
+    if not isinstance(new_content, str) or len(new_content.encode('utf-8')) > EDIT_MAX_BYTES:
+        raise ValueError('Edited text is limited to 64 KiB.')
+
+
 class RecoverableMutationJournal:
     """Manages path-scoped, explicitly approved, recoverable file mutations with atomic rollback."""
 
@@ -127,7 +169,7 @@ class RecoverableMutationJournal:
         if action not in ('edit', 'rename', 'delete'):
             raise ValueError(f"Unsupported mutation action: {action}")
         rel_path = access.clean_relative(path)
-        full_path = access.root / rel_path
+        full_path = guard_mutation_target(access, rel_path)
         if not full_path.is_file():
             raise FileNotFoundError(f"Target file not found: {rel_path}")
 
@@ -148,6 +190,7 @@ class RecoverableMutationJournal:
         if action == 'edit':
             if new_content is None:
                 raise ValueError("new_content required for edit")
+            _editable_text(rel_path, current_bytes, new_content)
             orig_text = current_bytes.decode('utf-8', errors='replace')
             diff = ''.join(difflib.unified_diff(
                 orig_text.splitlines(True), new_content.splitlines(True),
@@ -161,7 +204,9 @@ class RecoverableMutationJournal:
             if not new_path:
                 raise ValueError("new_path required for rename")
             rel_new = access.clean_relative(new_path)
-            target_full = access.root / rel_new
+            if not rel_new:
+                raise ValueError("new_path must name a file inside the authorized folder")
+            target_full = guard_mutation_target(access, rel_new)
             if target_full.exists():
                 raise FileExistsError(f"Destination path already exists: {rel_new}")
             preview['new_path'] = rel_new
@@ -181,7 +226,7 @@ class RecoverableMutationJournal:
             if ticket.get('path') != rel_path:
                 raise PermissionError("Approval ticket path does not match target path.")
 
-            full_path = access.root / rel_path
+            full_path = guard_mutation_target(access, rel_path)
             if not full_path.is_file():
                 raise FileNotFoundError(f"File not found: {rel_path}")
 
@@ -192,6 +237,15 @@ class RecoverableMutationJournal:
                     f"Conflict detected: File {rel_path} was modified concurrently. "
                     f"Expected SHA-256 {ticket['expected_sha256'][:12]}..., got {current_sha[:12]}..."
                 )
+
+            if action == 'edit':
+                _editable_text(rel_path, current_bytes, new_content)
+            rel_new = None
+            if action == 'rename':
+                rel_new = access.clean_relative(new_path)
+                if not rel_new or ticket.get('new_path') != rel_new:
+                    raise PermissionError("Approval ticket destination does not match the rename target.")
+                guard_mutation_target(access, rel_new)
 
             tid = ticket.get('ticket_id') or secrets.token_hex(16)
             backup_name = f"{tid}_{full_path.name}.bak"
@@ -217,6 +271,7 @@ class RecoverableMutationJournal:
                 parent = full_path.parent
                 tmp = parent / f".tmp_{tid}_{full_path.name}"
                 try:
+                    guard_mutation_target(access, rel_path)
                     tmp.write_bytes(data)
                     os.replace(tmp, full_path)
                 finally:
@@ -227,16 +282,18 @@ class RecoverableMutationJournal:
                 receipt['bytes'] = len(data)
 
             elif action == 'rename':
-                rel_new = access.clean_relative(new_path)
-                target_full = access.root / rel_new
+                target_full = guard_mutation_target(access, rel_new)
                 if target_full.exists():
                     raise FileExistsError(f"Destination already exists: {rel_new}")
                 target_full.parent.mkdir(parents=True, exist_ok=True)
+                guard_mutation_target(access, rel_new)
+                guard_mutation_target(access, rel_path)
                 os.replace(full_path, target_full)
                 receipt['new_path'] = rel_new
                 receipt['after_sha256'] = current_sha
 
             elif action == 'delete':
+                guard_mutation_target(access, rel_path)
                 full_path.unlink()
                 receipt['after_sha256'] = None
 
@@ -269,7 +326,9 @@ class RecoverableMutationJournal:
                 raise FileNotFoundError(f"Backup file missing: {backup_rel}")
 
             orig_rel_path = target_record['path']
-            orig_full = self.root / orig_rel_path
+            orig_full = guard_mutation_target(access, orig_rel_path)
+            if target_record.get('new_path'):
+                guard_mutation_target(access, target_record['new_path'])
 
             action = target_record['action']
             if action == 'edit':

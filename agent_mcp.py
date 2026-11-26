@@ -76,6 +76,9 @@ TOOL_OPTIONAL={
     'read_local_file': {'start_line': 'Optional 1-based start line for scoped retrieval', 'line_count': 'Optional line count to read (max 500)'},
     'run_python_tests': {'timeout_seconds':'Optional integer seconds (1..8); no shell or custom command arguments'},
     'run_command': {'timeout_seconds':'Optional whole seconds, 1..600 (default 120); the whole process tree is ended at the limit'},
+    'edit_local_file': {'expected_sha256': 'Optional SHA-256 of the file as reviewed; the change is refused if the file changed since'},
+    'rename_local_file': {'expected_sha256': 'Optional SHA-256 of the file as reviewed; the change is refused if the file changed since'},
+    'delete_local_file': {'expected_sha256': 'Optional SHA-256 of the file as reviewed; the change is refused if the file changed since'},
 }
 
 
@@ -1060,14 +1063,15 @@ class WorkspaceTools:
             original, _, diff=self.patch(args)
             return {'diff':diff,'sourceSha256':hashlib.sha256(original.encode()).hexdigest(),'applied':False}
         if tool == 'write_local_file':return self.access.write_new(args['path'],args['content'])
-        if tool == 'edit_local_file':
-            ticket = self.access.prepare_mutation('edit', args['path'], new_content=args['content'])
-            return self.access.edit_file(args['path'], args['content'], approval_ticket=ticket)
-        if tool == 'rename_local_file':
-            ticket = self.access.prepare_mutation('rename', args['path'], new_path=args['new_path'])
-            return self.access.rename_file(args['path'], args['new_path'], approval_ticket=ticket)
-        if tool == 'delete_local_file':
-            ticket = self.access.prepare_mutation('delete', args['path'])
+        if tool in {'edit_local_file', 'rename_local_file', 'delete_local_file'}:
+            action = {'edit_local_file': 'edit', 'rename_local_file': 'rename', 'delete_local_file': 'delete'}[tool]
+            ticket = self.access.prepare_mutation(action, args['path'], new_content=args.get('content'), new_path=args.get('new_path'))
+            reviewed = str(args.get('expected_sha256') or '').strip().lower()
+            if reviewed and ticket['expected_sha256'] != reviewed:
+                # The file changed between the approval preview and now: never apply the approved change to other bytes.
+                raise ValueError('The file changed after it was reviewed; inspect it again. Nothing was changed.')
+            if action == 'edit':return self.access.edit_file(args['path'], args['content'], approval_ticket=ticket)
+            if action == 'rename':return self.access.rename_file(args['path'], args['new_path'], approval_ticket=ticket)
             return self.access.delete_file(args['path'], approval_ticket=ticket)
         if tool == 'patch_local_file':
             original,result,_=self.patch(args)

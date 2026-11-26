@@ -965,6 +965,15 @@ def execution_evidence_findings(prompt, answer, observations, earlier_verified=F
     return findings
 
 
+def bind_reviewed_identity(tool,args,preview):
+    """Carry the SHA-256 shown in the approval preview into the dispatched arguments, so an
+    edit/rename/delete is refused if the file changes between review and execution (review BUG-020)."""
+    if tool in {'edit_local_file','rename_local_file','delete_local_file'} and isinstance(preview,dict):
+        sha=(preview.get('ticket') or {}).get('expected_sha256')
+        if sha and not args.get('expected_sha256'):return dict(args,expected_sha256=str(sha))
+    return args
+
+
 class AgentRuntime:
     def __init__(self,model,root,store,chat,notify,broker=None,protected=(),client_factory=MCPClientManager,
                  steps=AGENT_DEFAULT_STEPS,seconds=AGENT_DEFAULT_SECONDS,interpreter=None,autonomy=None):
@@ -1337,6 +1346,7 @@ class AgentRuntime:
                                 if tool=='save_research':preview=self.intelligence.preview(args)
                                 elif tool=='create_workspace_document':preview=await asyncio.to_thread(self.specialists.preview_document,args)
                                 else:preview=await asyncio.to_thread(previews.preview,tool,args)
+                                args=bind_reviewed_identity(tool,args,preview)
                                 self.emit('AUTO_APPROVED','Applying a recoverable change inside the authorized folder',tool,preview={k:v for k,v in preview.items() if k!='ticket'})
                                 approved=True
                             except (PermissionError,ValueError,OSError) as exc:
@@ -1347,6 +1357,7 @@ class AgentRuntime:
                         elif tool in APPROVAL_TOOLS:
                             if tool=='save_research':preview=self.intelligence.preview(args)
                             elif tool!='run_python_tests':preview=await asyncio.to_thread(self.specialists.preview_document,args) if tool=='create_workspace_document' else await asyncio.to_thread(previews.preview,tool,args)
+                            if tool!='run_python_tests':args=bind_reviewed_identity(tool,args,preview)
                             def approval_event(request):self.emit('AWAITING_APPROVAL','Waiting for your trusted-code execution approval' if tool in EXECUTION_TOOLS else 'Waiting for your file-operation approval',tool,approval=request)
                             try:
                                 args=await asyncio.to_thread(self.broker.request,self.id,tool,args,preview,approval_event,self.cancel_event,min(90,max(.01,deadline-time.monotonic())))
