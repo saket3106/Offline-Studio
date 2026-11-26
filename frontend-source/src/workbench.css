@@ -183,3 +183,18 @@
 .effort-menu [role="menuitem"] > svg { flex: 0 0 auto; margin-left: 12px; }
 /* The dot colour class must not paint the whole idle badge (grey text on grey). */
 .health-badge.state-idle { background: transparent; border-color: var(--border-subtle); color: var(--text-secondary); }
+/* Projects: the tab row never gets squeezed (and clipped) in a short window. */
+.project-content > .project-tabs { flex-shrink: 0; overflow-y: hidden; }
+/* Library in a narrow window: search on its own row, filters in one row, New at the end. */
+@media (max-width: 900px) {
+  .library-view .library-header .library-controls { display: flex !important; flex-wrap: wrap !important; align-items: center; }
+  .library-view .library-controls .library-search-wrap { order: -1; flex: 1 0 100% !important; max-width: none !important; width: auto !important; }
+  .library-view .library-controls .themed-select-trigger, .library-view .library-controls .library-sort-select { width: auto !important; min-width: 128px; flex: 0 1 auto !important; }
+  .library-view .library-controls .library-new { margin-left: auto; }
+  .library-view .library-controls .library-search-wrap input { width: 100% !important; max-width: none !important; flex: 1 1 auto; }
+}
+/* Assistant: the Controls panel (in the header) opens above the message box, not under it. */
+.assistant-workspace .assistant-hero { position: relative; z-index: 20; }
+/* ...and its quick actions wrap inside the panel instead of scrolling sideways. */
+.assistant-workspace .assistant-controls-panel .assistant-quick { display: flex !important; flex-wrap: wrap !important; justify-content: flex-start; }
+.assistant-workspace .assistant-controls-panel .assistant-controls-section-heading p { display: none; }
