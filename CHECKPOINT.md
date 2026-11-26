@@ -1,11 +1,17 @@
 # Offline Studio — Front-end redesign (2026-11-26, Claude session)
 
 ## Mission / current phase
-Phase 1 of the owner's roadmap (2026-11-26, "Yes, start Phase 1"): wake word "Hey Studio" and an always-on Assistant. Installed: `InPlace-VoiceVocab-20261126` (prior `InPlace-WakeVoice-20261126`; rollback `tools/release_inplace.py rollback --name InPlace-VoiceVocab-20261126`, backup tag `pre-InPlace-VoiceVocab-20261126`). `InPlace-Wake-20261126` was built but superseded (matcher/prompt change), never installed.
+Phase 1 of the owner's roadmap (2026-11-26, "Yes, start Phase 1"): wake word "Hey Studio" and an always-on Assistant. Installed: `InPlace-VoiceNames-20261126` (prior `InPlace-VoiceVocab-20261126`; rollback `tools/release_inplace.py rollback --name InPlace-VoiceNames-20261126`, backup tag `pre-InPlace-VoiceNames-20261126`). `InPlace-Wake-20261126` was built but superseded (matcher/prompt change), never installed.
 Roadmap after Phase 1: (2) any PC: hardware detection and own models, (3) local OpenAI-style API, (4) automations, (5) editor completion and model comparison.
 
 ## Next step (exact)
-Owner adds names in Settings > Voice Input > "Names and words" (e.g. Karan Aujla, Antigravity) and tries dictation/Live Voice. Candidate next accuracy work (not started): measure `--beam-size 5` vs 1 (app.py whisper-server command, greedy today) for accuracy and latency; automatic context terms (open window/app names) in the prompt.
+Live owner voice test of 16 hard sentences (scratchpad live_arm.js -> live_dump.mjs -> live_score.py; transcription only, no commands run; delete live/rec.wav after).
+
+## Automatic names, beam eval (2026-11-26)
+- Owner: names must work without typing. Prompt now = optional own words + open apps (`app_names_from_windows`: an app's own name only, never document titles) + apps opened this session (`pc_control.RECENT_APP_NAMES`) + common apps/artists (`live_voice.common_names`), capped 640 chars.
+- Eval: 75 synthetic accented clips (Kokoro hf/hm/am voices, 15-25 dB noise), large-v3-turbo CUDA. Greedy 5.9% WER, 59/75 exact, 125 ms; beam 5 5.9%, 153 ms -> greedy kept. With the app's prompt: 3.8%, 64/75, 134 ms. Remaining errors are artist spellings, corrected in `normalize_music_query` (sound-alike leading words; misheard surname after a short alias) and app names (sound-alike window match).
+- Note: an eval run without the Application folder on PATH fell back to CPU (~9 s per clip); the app adds APP_DIR so it loads CUDA.
+- Checks: Python 2516/0; vitest 187, node 90, linters ok; packaging PASS; exe SHA-256 `645c1299e4f91e3c8f7020097be54220f004a86ab0169ef9c6983a6102b318b5`; 966 chats, ok; relaunch Ready, 0 console errors.
 
 ## Mic test and names-and-words (2026-11-26)
 - Owner read 4 sentences into the laptop mic (kept only in page memory and scratchpad, deleted after analysis). App path (EC+NS, no AGC): speech -23.5 dBFS, noise -53.2 dBFS, SNR 29.6 dB, no clipping. Raw: -19.1 / -38.3 dBFS, SNR 19.2 dB. The mic is clean; 3/4 sentences exact with large-v3-turbo.

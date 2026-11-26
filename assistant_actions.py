@@ -992,6 +992,23 @@ ARTIST_ALIASES = {
     "bts": "BTS",
     "arijit": "Arijit Singh",
     "arijit singh": "Arijit Singh",
+    "karan aujla": "Karan Aujla",
+    "ap dhillon": "AP Dhillon",
+    "badshah": "Badshah",
+    "honey singh": "Yo Yo Honey Singh",
+    "yo yo honey singh": "Yo Yo Honey Singh",
+    "guru randhawa": "Guru Randhawa",
+    "neha kakkar": "Neha Kakkar",
+    "atif aslam": "Atif Aslam",
+    "jubin nautiyal": "Jubin Nautiyal",
+    "sid sriram": "Sid Sriram",
+    "anirudh": "Anirudh Ravichander",
+    "ar rahman": "A. R. Rahman",
+    "a r rahman": "A. R. Rahman",
+    "shubh": "Shubh",
+    "sonu nigam": "Sonu Nigam",
+    "lata mangeshkar": "Lata Mangeshkar",
+    "kishore kumar": "Kishore Kumar",
     "diljit": "Diljit Dosanjh",
     "diljit dosanjh": "Diljit Dosanjh",
     "sidhu": "Sidhu Moose Wala",
@@ -1015,7 +1032,29 @@ def normalize_music_query(query: str) -> str:
         m = re.match(pattern, q, re.I)
         if m:
             rest = m.group(1).strip()
+            # "Diljit Dasanjh songs": a short alias matched; drop the misheard surname that follows it.
+            canon_words, alias_words, rest_words = canon.split(), alias.split(), rest.split()
+            if rest_words and len(canon_words) > len(alias_words):
+                import difflib
+                surname = re.sub(r"[^a-z]", "", canon_words[-1].lower())
+                heard = re.sub(r"[^a-z]", "", re.sub(r"['’]s$", "", rest_words[0]).lower())
+                if heard and difflib.SequenceMatcher(None, heard, surname).ratio() >= 0.6:
+                    rest = " ".join(rest_words[1:])
             return f"{canon} {rest}".strip() if rest else canon
+
+    # A misheard artist ("Karanajla's most popular song"): the leading words, squashed, close to a known artist.
+    import difflib
+    words = re.sub(r"['’]s\b", "", q).split()
+    for size in (3, 2, 1):
+        if len(words) < size:
+            continue
+        head = re.sub(r"[^a-z]", "", "".join(words[:size]).lower())
+        if len(head) < 6:
+            continue
+        for alias, canon in ARTIST_ALIASES.items():
+            if len(alias.replace(" ", "")) >= 6 and difflib.SequenceMatcher(None, head, alias.replace(" ", "")).ratio() >= 0.84:
+                rest = " ".join(words[size:]).strip()
+                return f"{canon} {rest}".strip() if rest else canon
 
     q_clean = re.sub(r"['’]s\b", "", q)
     return q_clean

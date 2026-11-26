@@ -4888,7 +4888,13 @@ class WhisperTranscriptionWorker(QThread):
 
             from live_voice import whisper_prompt
             fields={'response_format':'json','temperature':'0.0','temperature_inc':'0.0','language':language}
-            vocabulary=whisper_prompt(self.cfg)
+            try:
+                import pc_control
+                from live_voice import app_names_from_windows
+                automatic=app_names_from_windows(pc_control.win_list_windows())+list(pc_control.RECENT_APP_NAMES)
+            except Exception:
+                automatic=[]
+            vocabulary=whisper_prompt(self.cfg,automatic)
             if vocabulary:fields['prompt']=vocabulary  # the person's names and words; see live_voice.py
             body=self._multipart(fields,wav_data,boundary)
 

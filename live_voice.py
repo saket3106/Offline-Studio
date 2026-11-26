@@ -36,7 +36,7 @@ def phantom_transcript(text,live_speech=True):
 # but an unfamiliar name came out as "the Noisla's" / "Karanajla's". With the name in Whisper's
 # prompt it was written "Karan Aujla's". Whisper reads at most ~224 prompt tokens; keep it short.
 VOCABULARY_MAX_TERMS=40
-VOCABULARY_MAX_CHARS=400
+VOCABULARY_MAX_CHARS=640
 def vocabulary_terms(value):
     """Comma- or line-separated words from the setting, trimmed, de-duplicated, capped."""
     terms,seen,size=[],set(),0
@@ -47,9 +47,45 @@ def vocabulary_terms(value):
         if len(terms)>=VOCABULARY_MAX_TERMS or size+len(term)+2>VOCABULARY_MAX_CHARS:break
         seen.add(key);terms.append(term);size+=len(term)+2
     return terms
-def whisper_prompt(cfg):
-    """The prompt sent with dictation and Live Voice audio: the person's own names and words, or ''."""
-    terms=vocabulary_terms((cfg or {}).get('voice_vocabulary',''))
+_NOT_APP_PROCESS={'explorer','applicationframehost','textinputhost','shellexperiencehost','searchhost','startmenuexperiencehost','systemsettings','lockapp'}
+def app_names_from_windows(windows,limit=12):
+    """Names of the apps open right now, spelled the way the app spells itself ("Antigravity",
+    "Visual Studio Code", "Google Chrome"). Only an app's own name is used, never a document or page title:
+    the last " - " part of a title counts only when it names the window's own process."""
+    names,seen=[],set()
+    for w in windows or ():
+        proc=str(w.get('process') or '').strip()
+        if not proc or proc.casefold() in _NOT_APP_PROCESS:continue
+        squashed=re.sub(r"[^a-z0-9]","",proc.casefold())
+        tail=str(w.get('title') or '').rsplit(' - ',1)[-1].strip()
+        tail_squashed=re.sub(r"[^a-z0-9]","",tail.casefold())
+        if tail and len(tail)<=30 and len(tail.split())<=4 and squashed and tail_squashed and (squashed in tail_squashed or tail_squashed in squashed):
+            name=tail
+        elif re.fullmatch(r"[A-Za-z][A-Za-z ]{2,24}",proc):
+            name=proc[:1].upper()+proc[1:]
+        else:
+            continue
+        if name.casefold() in seen:continue
+        seen.add(name.casefold());names.append(name)
+        if len(names)>=limit:break
+    return names
+# Names people often say to an assistant that Whisper misspells. Eval 2026-11-26 (75 accented clips,
+# Hindi and US Kokoro voices, 15-25 dB noise, large-v3-turbo on CUDA): word errors 5.9% -> 3.6%,
+# exact 59 -> 65 of 75, same speed (median 0.13 s); ordinary sentences were unchanged.
+COMMON_APP_NAMES=('YouTube','Google Chrome','WhatsApp','Spotify','Microsoft Edge','Visual Studio Code','Notepad','Steam','File Explorer')
+def common_names():
+    try:
+        from assistant_actions import ARTIST_ALIASES
+        artists=list(dict.fromkeys(ARTIST_ALIASES.values()))
+    except Exception:
+        artists=[]
+    return list(COMMON_APP_NAMES)+artists
+def whisper_prompt(cfg,extra=(),common=None):
+    """The prompt sent with dictation and Live Voice audio. Nothing needs typing: the person's own words
+    (optional) come first, then open and recently used apps, then common names; capped for Whisper."""
+    own=str((cfg or {}).get('voice_vocabulary','') or '')
+    names=common_names() if common is None else list(common)
+    terms=vocabulary_terms(own+'\n'+'\n'.join(str(t) for t in [*(extra or ()),*names]))
     return (', '.join(terms)+'.') if terms else ''
 def echoes_prompt(text,prompt):
     """True when Whisper only repeated its prompt (it can, on near-silence): two or more of the

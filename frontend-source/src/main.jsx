@@ -5467,7 +5467,7 @@ const SettingsDialog = memo(function SettingsDialog({ bridge, open, setOpen, the
 
               {field("Wake word", "wake_word", { options: WAKE_WORD_OPTIONS, value: settings.wake_word === "on" ? "on" : "off", onChange: (name, next) => { update(name, next); bridge?.setWakeWord?.(next === "on", () => {}); }, hint: "Say “Hey Studio” to talk to the Assistant, and “stop” to end. Listening stays on this computer." })}
 
-              {field("Names and words", "voice_vocabulary", { placeholder: "e.g. Karan Aujla, Antigravity", hint: "Names the speech model may not know, separated by commas. Helps it write them correctly." })}
+              {field("Names and words", "voice_vocabulary", { placeholder: "e.g. Karan Aujla, Antigravity", hint: "Optional. Open apps and common names are recognized automatically; add any other names here, separated by commas." })}
 
               {field("Speech detection sensitivity", "voice_vad_sensitivity", { options: VAD_OPTIONS, hint: "In voice conversations, a turn ends after 1.5 seconds of silence, or when you let go of the key." })}
 

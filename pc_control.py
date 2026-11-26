@@ -14,6 +14,7 @@ import re
 import subprocess
 import threading
 import time
+from collections import deque
 from pathlib import Path
 
 CREATE_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
@@ -215,6 +216,10 @@ def match_window(windows: list[dict], name: str) -> dict | None:
 class Tool:
     def __init__(self, name, risk, summary, params, fn):
         self.name, self.risk, self.summary, self.params, self.fn = name, risk, summary, params, fn
+
+
+# Apps opened by voice this session, spelled as installed: speech recognition is told about them.
+RECENT_APP_NAMES: "deque[str]" = deque(maxlen=12)
 
 
 class PCControl:
@@ -429,6 +434,8 @@ Write-Output 'Unverified'
             self._start(site)
             return {"ok": True, "message": f"Opened {site.split('//', 1)[-1].removeprefix('www.')}.", "url": site}
         launch_app(match, starter=self.starter)
+        if match.get("name") and match["name"] not in RECENT_APP_NAMES:
+            RECENT_APP_NAMES.append(match["name"])
         return {"ok": True, "message": f"Opened {match['name']}."}
 
     @staticmethod
@@ -491,6 +498,17 @@ Write-Output 'Unverified'
             t = w.get("title", "").lower()
             if (p and squashed and (squashed == p or squashed in p)) or (t and (q in t or t in q or (len(squashed) >= 4 and squashed in re.sub(r"[\s\-_.]", "", t)))):
                 matched.append(w)
+        if not matched and len(squashed) >= 5:
+            # Misheard names ("anti gravity", "antigravitty"): the closest open app by spelling, if it is close.
+            import difflib
+            best, best_ratio = None, 0.0
+            for w in windows:
+                p = re.sub(r"[\s\-_.]", "", w.get("process", "").lower().removesuffix(".exe"))
+                ratio = difflib.SequenceMatcher(None, squashed, p).ratio() if len(p) >= 4 else 0.0
+                if ratio > best_ratio:
+                    best, best_ratio = p, ratio
+            if best and best_ratio >= 0.8:
+                matched = [w for w in windows if re.sub(r"[\s\-_.]", "", w.get("process", "").lower().removesuffix(".exe")) == best]
         return matched
 
     def close_app(self, name: str):
