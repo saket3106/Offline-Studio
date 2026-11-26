@@ -47,7 +47,7 @@ class _Reader:
     FORMATS={0:'B',1:'b',2:'H',3:'h',4:'I',5:'i',6:'f',7:'B',10:'Q',11:'q',12:'d'}
     def __init__(self,stream,size,cancel_event):
         self.stream=stream;self.size=size;self.cancel=cancel_event
-        self.started=time.monotonic();self.consumed=0;self.digest=hashlib.sha256();self.values=0
+        self.started=time.monotonic();self.consumed=0;self.digest=hashlib.sha256();self.values=0;self.items=0
 
     def read(self,count):
         if self.cancel is not None and self.cancel.is_set():raise InspectionError('Model inspection cancelled')
@@ -67,13 +67,20 @@ class _Reader:
         except UnicodeError as error:raise InspectionError('Invalid GGUF UTF-8 string') from error
 
     def value(self,kind,depth=0):
-        self.values+=1
-        if self.values>1000000:raise InspectionError('Too many GGUF metadata values')
+        # Array elements (vocabulary tokens/merges/scores) are counted apart from metadata
+        # values: a valid >250k-token vocabulary exceeds 1M elements in total. The byte
+        # (32 MiB) and time (5 s) budgets still bound the work.
+        if depth:
+            self.items+=1
+            if self.items>8000000:raise InspectionError('Too many GGUF array elements')
+        else:
+            self.values+=1
+            if self.values>1000000:raise InspectionError('Too many GGUF metadata values')
         if kind==8:return self.string()
         if kind==9:
             if depth>=4:raise InspectionError('Nested metadata exceeds inspection depth')
             item_type=self.number('I');count=self.number('Q')
-            if item_type not in {*self.FORMATS,8,9} or count>1000000:
+            if item_type not in {*self.FORMATS,8,9} or count>4000000:
                 raise InspectionError('Unsupported or oversized GGUF array')
             # Discard values as they are read; never allocate an entire vocabulary.
             for _ in range(count):self.value(item_type,depth+1)
@@ -111,7 +118,8 @@ def inspect_gguf(path,*,cancel_event=None):
                 # Observe only the embedded template's explicit control branch;
                 # never execute it here or grant native compatibility from it.
                 thinking_control=bool(re.search(r'{%-?\s*if\s+enable_thinking\s+is\s+defined\s+and\s+enable_thinking\s+is\s+(?:false|true)\s*-?%}',value))
-                selected[key]={'sha256':hashlib.sha256(value.encode()).hexdigest(),'characters':len(value),'trusted':False,
+                # An empty/blank template is absent, not a template with a (truthy) hash.
+                selected[key]={'sha256':hashlib.sha256(value.encode()).hexdigest() if value.strip() else None,'characters':len(value.strip()),'trusted':False,
                                'enableThinkingBranchObserved':thinking_control}
         alignment=selected.get('general.alignment',32)
         if type(alignment) is not int or alignment<1 or alignment>4096 or alignment&(alignment-1):

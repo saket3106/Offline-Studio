@@ -106,7 +106,8 @@ class ModelInfo:
     def from_inspection(cls,result):
         m=dict(result['metadata']);arch=m.get('general.architecture','')
         arch=arch if isinstance(arch,str) else ''
-        name=m.get('general.name',arch or 'Unidentified local model')
+        name=m.get('general.name')
+        if not isinstance(name,str) or not name.strip():name=arch or 'Unidentified local model'
         name=model_display_name(name,m.get('general.file_type'))
         template=m.get('tokenizer.chat_template',{})
         return cls(arch,name,int(result['fileSizeBytes']),positive(m.get(arch+'.context_length')),
@@ -171,7 +172,9 @@ def reasoning_cap(effort,max_tokens):
     if not base:return None
     try:limit=int(max_tokens)
     except (TypeError,ValueError):limit=base+64
-    return max(128,min(base,limit-64))
+    cap=max(128,min(base,limit-64))
+    # Never allow more thinking than the whole request can produce.
+    return cap if cap<limit else max(1,limit//2)
 
 
 def answer_reserve(max_tokens):
@@ -228,7 +231,8 @@ class TemplateContentStream:
 def estimate_memory(info,context,*,available_ram,available_vram=0,total_ram=None,profile='balanced',custom_options=None):
     """Conservative advisory envelope, not allocator demand or load permission."""
     if profile not in {'eco','balanced','performance','custom'}:raise ValueError('Unknown hardware profile')
-    if not positive(context) or any(type(v) is not int or v<0 for v in (available_ram,available_vram)):
+    # An unknown (None) RAM observation is allowed: the fit verdicts become None instead of an error.
+    if not positive(context) or any(type(v) is not int or v<0 for v in (available_ram,available_vram) if v is not None) or available_vram is None:
         raise ValueError('Finite nonnegative byte observations and positive context required')
     arch=info.architecture;m=info.metadata
     target=min(context,info.context_limit or context,32768)
@@ -239,7 +243,9 @@ def estimate_memory(info,context,*,available_ram,available_vram=0,total_ram=None
     elif profile=='performance':
         target=min(target,8192)
     elif profile=='custom' and isinstance(custom_options,dict) and 'context' in custom_options:
-        target=min(int(custom_options['context']),info.context_limit or 32768,32768)
+        # 'auto', junk and values <= 0 keep the automatic target instead of crashing or going non-positive.
+        wanted=custom_options['context']
+        if type(wanted) is int and wanted>0:target=min(wanted,info.context_limit or 32768,32768)
 
     layers=positive(m.get(arch+'.block_count'));embedding=positive(m.get(arch+'.embedding_length'))
     heads=positive(m.get(arch+'.attention.head_count'));kv_heads=positive(m.get(arch+'.attention.head_count_kv'))
@@ -272,7 +278,10 @@ def estimate_memory(info,context,*,available_ram,available_vram=0,total_ram=None
             gpu_layers_possible = min(layers, int(usable_vram / bytes_per_layer)) if bytes_per_layer > 0 else 0
         elif profile == 'custom' and isinstance(custom_options, dict) and 'gpu_layers' in custom_options:
             custom_layers = custom_options['gpu_layers']
-            gpu_layers_possible = layers if custom_layers in ('all', -1) else min(layers, max(0, int(custom_layers)))
+            if custom_layers in ('all', -1):gpu_layers_possible = layers
+            else:
+                try:gpu_layers_possible = min(layers, max(0, int(custom_layers)))
+                except (TypeError, ValueError):gpu_layers_possible = 0
         else:
             gpu_layers_possible = min(layers, int(usable_vram / bytes_per_layer)) if bytes_per_layer > 0 else 0
 
@@ -280,7 +289,7 @@ def estimate_memory(info,context,*,available_ram,available_vram=0,total_ram=None
         host_ram_reduction = gpu_vram_consumed
 
     hybrid_cpu = max(overhead + reserve, cpu - host_ram_reduction)
-    hybrid_likely_fits = (hybrid_cpu <= available_ram) if kv is not None else None
+    hybrid_likely_fits = (hybrid_cpu <= available_ram) if kv is not None and available_ram is not None else None
 
     cpu_cores = os.cpu_count() or 4
     if profile == 'eco':
@@ -293,15 +302,18 @@ def estimate_memory(info,context,*,available_ram,available_vram=0,total_ram=None
         threads = max(1, min(8, cpu_cores - 1))
         batch = 128
     elif profile == 'custom' and isinstance(custom_options, dict):
-        threads = int(custom_options.get('threads', max(1, min(4, cpu_cores - 1))))
-        batch = int(custom_options.get('batch', 64))
+        def whole(key, default):
+            try:return max(1, int(custom_options.get(key, default)))
+            except (TypeError, ValueError):return default
+        threads = whole('threads', max(1, min(4, cpu_cores - 1)))
+        batch = whole('batch', 64)
     else:
         threads = max(1, min(4, cpu_cores - 1))
         batch = 64
 
     return {'status':'ADVISORY_ONLY' if kv is not None else 'INCOMPLETE_ALLOCATION_MODEL','context':target,
             'weightFileBytes':info.file_bytes,'kvEstimateBytes':kv,'runtimeOverheadAllowanceBytes':overhead,'systemReserveBytes':reserve,
-            'cpuEnvelopeBytes':cpu if kv is not None else None,'cpuLikelyFits':cpu<=available_ram if kv is not None else None,
+            'cpuEnvelopeBytes':cpu if kv is not None else None,'cpuLikelyFits':cpu<=available_ram if kv is not None and available_ram is not None else None,
             'vramHeadroomAfterReserveBytes':usable_vram,
             'gpu_layers_possible':gpu_layers_possible,
             'gpu_vram_consumed_bytes':gpu_vram_consumed,

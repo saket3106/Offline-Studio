@@ -93,8 +93,8 @@ class ModelLibrary:
             if not self._exists():raise ValueError('No imported models.')
             row=self.ws.con.execute('SELECT path,details FROM local_model_references WHERE id=?',(mid,)).fetchone()
             if not row:raise ValueError('Model reference no longer exists.')
-            if active_path and Path(active_path)==Path(row[0]):raise ValueError('Select another model before removing the active/default reference.')
-            if loaded_path and Path(loaded_path)==Path(row[0]):raise ValueError('Unload the running model before removing its reference.')
+            if active_path and _same_path(active_path,row[0]):raise ValueError('Select another model before removing the active/default reference.')
+            if loaded_path and _same_path(loaded_path,row[0]):raise ValueError('Unload the running model before removing its reference.')
             columns={r[1] for r in self.ws.con.execute('PRAGMA table_info(chats)')}
             if 'model_override' in columns:
                 details=json.loads(row[1]);references={mid,row[0],Path(row[0]).name,details.get('name','')}-{''}
@@ -129,8 +129,10 @@ class ModelLibrary:
         if op=='estimate':
             path,model=self.selected(args.get('id',''),cancel)
             from integrated_runtime import physical_memory_status,available_cuda_memory
-            memory=physical_memory_status()
-            return estimate_memory(model,int(args.get('context',2048)),available_ram=memory['available'],total_ram=memory['total'],available_vram=available_cuda_memory() or 0,profile=args.get('profile','balanced'))
+            memory=physical_memory_status() or {}
+            try:context=int(args.get('context') or 2048)
+            except (TypeError,ValueError):context=2048
+            return estimate_memory(model,context if context>0 else 2048,available_ram=memory.get('available'),total_ram=memory.get('total'),available_vram=available_cuda_memory() or 0,profile=args.get('profile','balanced'))
         if op=='hardware':return recommendations(detect_hardware(refresh=bool(args.get('refresh'))))
         if op=='download':
             entry=catalog_entry(args.get('id',''))
@@ -152,33 +154,49 @@ class ModelLibrary:
         raise ValueError('Unsupported model library operation.')
 
 
+def _same_path(a,b):
+    # Same file after resolving relative parts and links, ignoring case where the OS does.
+    def norm(p):
+        try:return os.path.normcase(str(Path(p).resolve()))
+        except (OSError,RuntimeError,ValueError):return os.path.normcase(os.path.abspath(str(p)))
+    return norm(a)==norm(b)
+
+
 def discover_models(directory,cancel=None):
     """Bounded filename discovery in an explicit root; no import/load approval."""
     root=Path(directory)
     if not root.is_absolute() or '..' in root.parts or str(root).startswith(('\\\\','//')):raise ValueError('Choose an absolute local model directory.')
+    try:is_directory=root.is_dir()
+    except OSError:is_directory=False
+    if not is_directory:raise ValueError('Model directory is missing.')
     for part in (root,*root.parents):
-        st=part.lstat()
+        try:st=part.lstat()
+        except OSError:raise ValueError('Model directory is unreadable.') from None
         if stat.S_ISLNK(st.st_mode) or getattr(st,'st_file_attributes',0)&0x400:raise ValueError('Linked/reparse model directories require review.')
-    if not root.is_dir():raise ValueError('Model directory is missing.')
     pending=[(root,0)];paths=[];examined=0;started=time.monotonic();truncated=False
     from agent_workspace import WorkspaceAccess
     access=WorkspaceAccess(root)
     try:
         while pending and not truncated:
             parent,depth=pending.pop()
-            guard=access.descriptor(parent.relative_to(root).as_posix(),directory=True) if parent!=root else contextlib.nullcontext()
             # On Windows the existing handle adapter denies rename/deletion
             # of the opened root and ancestors while enumerating this path.
             if os.name!='nt':raise ValueError('Pinned directory discovery currently requires the Windows handle adapter; import files individually.')
-            with guard,os.scandir(parent) as entries:
-                for entry in entries:
-                    if cancel and cancel.is_set():raise RuntimeError('Model discovery cancelled.')
-                    examined+=1
-                    if examined>2048 or len(paths)>=64 or time.monotonic()-started>3:truncated=True;break
-                    st=entry.stat(follow_symlinks=False)
-                    if stat.S_ISLNK(st.st_mode) or getattr(st,'st_file_attributes',0)&0x400:continue
-                    if stat.S_ISDIR(st.st_mode) and depth<3:pending.append((Path(entry.path),depth+1))
-                    elif stat.S_ISREG(st.st_mode) and entry.name.lower().endswith('.gguf'):paths.append(entry.path)
+            try:
+                guard=access.descriptor(parent.relative_to(root).as_posix(),directory=True) if parent!=root else contextlib.nullcontext()
+                with guard,os.scandir(parent) as entries:
+                    for entry in entries:
+                        if cancel and cancel.is_set():raise RuntimeError('Model discovery cancelled.')
+                        examined+=1
+                        if examined>2048 or len(paths)>=64 or time.monotonic()-started>3:truncated=True;break
+                        try:st=entry.stat(follow_symlinks=False)
+                        except OSError:continue
+                        if stat.S_ISLNK(st.st_mode) or getattr(st,'st_file_attributes',0)&0x400:continue
+                        if stat.S_ISDIR(st.st_mode) and depth<3:pending.append((Path(entry.path),depth+1))
+                        elif stat.S_ISREG(st.st_mode) and entry.name.lower().endswith('.gguf'):paths.append(entry.path)
+            except OSError:
+                # An unreadable or private (PermissionError) subfolder is skipped; the root itself must be readable.
+                if parent==root:raise ValueError('Model directory is unreadable.') from None
     finally:access.close()
     return {'paths':paths,'examined':examined,'truncated':truncated,'nativeCompatible':False,'scope':'Filename discovery only. Import individually for metadata inspection.'}
 
@@ -380,25 +398,46 @@ def _allowed_host(host):
     return any(host==h or (h.startswith('.') and host.endswith(h)) for h in DOWNLOAD_HOSTS)
 
 
-def _open_download(url,start,connect=None):
+class RangeNotSatisfiable(RuntimeError):
+    pass
+
+
+def _open_download(url,start,connect=None,expected_total=None):
     """HTTPS GET following up to 6 redirects, each to an allowed host only. Returns (response, connection)."""
     import http.client,ssl
     from urllib.parse import urljoin
     for _ in range(7):
         parts=urlsplit(url)
-        if parts.scheme!='https' or not _allowed_host(parts.hostname) or parts.username or parts.password:
+        try:port=parts.port
+        except ValueError:port=-1
+        if parts.scheme!='https' or not _allowed_host(parts.hostname) or parts.username or parts.password or port not in (None,443):
             raise ValueError('The download was redirected to an unexpected address, so it was stopped.')
         conn=(connect or (lambda host:http.client.HTTPSConnection(host,timeout=60,context=ssl.create_default_context())))(parts.hostname)
-        headers={'User-Agent':'OfflineStudio-ModelDownload','Accept-Encoding':'identity'}
-        if start:headers['Range']=f'bytes={start}-'
-        conn.request('GET',(parts.path or '/')+('?'+parts.query if parts.query else ''),headers=headers)
-        response=conn.getresponse()
-        if response.status in (301,302,303,307,308):
-            location=response.getheader('Location','');response.read();conn.close()
-            url=urljoin(url,location);continue
-        if response.status not in (200,206):
-            conn.close();raise RuntimeError(f'The download server answered {response.status}. Nothing was changed; try again later.')
-        return response,conn
+        try:
+            headers={'User-Agent':'OfflineStudio-ModelDownload','Accept-Encoding':'identity'}
+            if start:headers['Range']=f'bytes={start}-'
+            conn.request('GET',(parts.path or '/')+('?'+parts.query if parts.query else ''),headers=headers)
+            response=conn.getresponse()
+            if response.status in (301,302,303,307,308):
+                location=response.getheader('Location','');response.read();conn.close()
+                url=urljoin(url,location);continue
+            if response.status==416 and start:
+                raise RangeNotSatisfiable('The server cannot continue the partial download.')
+            if response.status not in (200,206):
+                raise RuntimeError(f'The download server answered {response.status}. Nothing was changed; try again later.')
+            if response.status==206:
+                # A 206 only answers a Range request. A present Content-Range must start where we resumed; a missing one is
+                # tolerated because the SHA-256 pin still rejects a wrong file.
+                header=response.getheader('Content-Range','') or ''
+                match=re.fullmatch(r'\s*bytes\s+(\d+)-(\d+)/(\d+|\*)\s*',header)
+                if not start or (header and (not match or int(match.group(1))!=start or int(match.group(2))<start or (
+                        expected_total and match.group(3)!='*' and int(match.group(3))!=expected_total))):
+                    raise RuntimeError('The server answered with an unexpected part of the file, so the download was stopped.')
+            return response,conn
+        except BaseException:
+            try:conn.close()
+            except Exception:pass
+            raise
     raise RuntimeError('Too many redirects; the download was stopped.')
 
 
@@ -420,7 +459,11 @@ def download_entry(entry,cancel=None,progress=None,*,root=None,connect=None,disk
     if free<entry['bytes']-done+512*1024**2:
         raise RuntimeError(f"Not enough disk space: {entry['name']} needs {(entry['bytes']-done)/GIB:.1f} GB plus 0.5 GB spare; {free/GIB:.1f} GB is free.")
     if done<entry['bytes']:
-        response,conn=_open_download(entry['url'],done,connect)
+        try:response,conn=_open_download(entry['url'],done,connect,entry['bytes'])
+        except RangeNotSatisfiable:
+            # The partial file does not fit the server's file: start over; the SHA-256 check still decides.
+            part.unlink(missing_ok=True);digest=hashlib.sha256();done=0
+            response,conn=_open_download(entry['url'],0,connect,entry['bytes'])
         try:
             if done and response.status!=206:digest=hashlib.sha256();done=0;mode='wb'
             else:mode='ab' if done else 'wb'
@@ -457,22 +500,27 @@ def _install_engine(entry,archive,folder):
     """Unpack only llama-server.exe and the top-level .dll files of the verified engine zip into its own folder."""
     import shutil,zipfile
     target=folder/entry['folder'];staging=folder/(entry['folder']+'.staging')
-    if staging.exists():
-        for old in staging.iterdir():old.unlink()
-        staging.rmdir()
+    def clear(path):
+        if path.is_symlink() or path.is_file():path.unlink()
+        elif path.exists():shutil.rmtree(path)
+    clear(staging)  # a leftover from an interrupted install, possibly with subfolders
     staging.mkdir()
-    with zipfile.ZipFile(archive) as bundle:
-        for item in bundle.infolist():
-            name=item.filename.replace('\\','/')
-            if item.is_dir() or '/' in name.strip('/') or not ENGINE_FILES.match(name) or item.file_size>512*1024**2:continue
-            with bundle.open(item) as source,open(staging/name,'wb') as out:shutil.copyfileobj(source,out,1024**2)
+    try:
+        with zipfile.ZipFile(archive) as bundle:
+            for item in bundle.infolist():
+                name=item.filename.replace('\\','/')
+                if item.is_dir() or '/' in name.strip('/') or not ENGINE_FILES.match(name) or item.file_size>512*1024**2:continue
+                with bundle.open(item) as source,open(staging/name,'wb') as out:shutil.copyfileobj(source,out,1024**2)
+    except BaseException:
+        shutil.rmtree(staging,ignore_errors=True);raise
     if not (staging/'llama-server.exe').is_file():
-        for old in staging.iterdir():old.unlink()
-        staging.rmdir();archive.unlink(missing_ok=True)
+        shutil.rmtree(staging,ignore_errors=True);archive.unlink(missing_ok=True)
         raise RuntimeError('The graphics support package had no llama-server.exe; nothing was installed.')
     if target.exists() and not (target/'llama-server.exe').is_file():
         # An incomplete earlier folder is moved aside (never deleted) so the verified engine can be installed.
-        target.rename(target.with_name(f"{target.name}.incomplete-{int(time.time())}"))
+        stamp=int(time.time());aside=target.with_name(f"{target.name}.incomplete-{stamp}");n=1
+        while aside.exists():aside=target.with_name(f"{target.name}.incomplete-{stamp}-{n}");n+=1
+        target.rename(aside)
     if target.exists():raise ValueError(f'{target} already exists; it was left untouched.')
     os.replace(staging,target);archive.unlink(missing_ok=True)
     return str(target/'llama-server.exe')
@@ -504,8 +552,11 @@ def server_flags(server):
         try:
             out=subprocess.run([key,'--help'],capture_output=True,text=True,errors='replace',timeout=30,
                                creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0),cwd=str(Path(key).parent))
-            _FLAG_CACHE[stamp]=set(re.findall(r'(?<![\w-])(--?[A-Za-z][\w-]*)',(out.stdout or '')+(out.stderr or '')))
-        except (OSError,subprocess.SubprocessError):_FLAG_CACHE[stamp]=set()
+            flags=set(re.findall(r'(?<![\w-])(--?[A-Za-z][\w-]*)',(out.stdout or '')+(out.stderr or '')))
+        except (OSError,subprocess.SubprocessError):return set()
+        # Only a successful, non-empty answer is remembered; a cold timeout or failed run is retried next time.
+        if (isinstance(out.returncode,int) and out.returncode!=0) or not flags:return flags
+        _FLAG_CACHE[stamp]=flags
     return _FLAG_CACHE[stamp]
 
 
@@ -551,8 +602,12 @@ def vulkan_device(server,hw=None):
         try:
             out=subprocess.run([key,'--list-devices'],capture_output=True,text=True,errors='replace',timeout=60,
                                creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0),cwd=str(Path(key).parent))
-            _DEVICE_CACHE[key]=re.findall(r'^\s*(Vulkan\d+):\s*(.+?)\s*\(',(out.stdout or '')+(out.stderr or ''),re.M)
-        except (OSError,subprocess.SubprocessError):_DEVICE_CACHE[key]=[]
+        except (OSError,subprocess.SubprocessError):return None
+        # The name keeps "(R)"/"(TM)" and ends where the memory figures start: "Name (8188 MiB, 7000 MiB free)".
+        found=re.findall(r'^\s*(Vulkan\d+):\s*(.+?)\s*(?:\(\s*\d[\d.,]*\s*[KMGT]?i?B\b.*)?$',(out.stdout or '')+(out.stderr or ''),re.M)
+        # Only a successful, non-empty answer is remembered.
+        if (isinstance(out.returncode,int) and out.returncode!=0) or not found:return None
+        _DEVICE_CACHE[key]=found
     devices=_DEVICE_CACHE[key]
     if not devices:return None
     hw=hw or detect_hardware(cuda_free_fn=lambda:None)
