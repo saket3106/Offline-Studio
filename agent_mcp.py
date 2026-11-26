@@ -411,7 +411,7 @@ COMMAND_MAX_SECONDS = 600
 # the authorized folder run on their own; anything that deletes, installs, publishes, reaches the
 # network or leaves the folder waits for approval; a few are never run at all.
 _COMMAND_BLOCKED = re.compile(
-    r'(?:^|[\s&|;(])(?:format(?:\.com)?\s+[a-z]:|(?:diskpart|bcdedit|shutdown|vssadmin|cipher\s+/w|sdelete|takeown|icacls|'
+    r'(?:^|[\s&|;(\\/"])(?:format(?:\.com)?\s+[a-z]:|(?:diskpart|bcdedit|shutdown|vssadmin|cipher\s+/w|sdelete|takeown|icacls|'
     r'reg(?:\.exe)?\s+(?:delete|add|import|restore)|wmic|mshta|regsvr32|rundll32|certutil|bitsadmin|attrib\s+.*\+[sh])\b)'
     r'|-e(?:nc(?:odedcommand)?)?\s+[A-Za-z0-9+/=]{16,}|\b(?:invoke-expression|iex)\b|frombase64string', re.I)
 _SEGMENT_SPLIT = re.compile(r'\s*(?:&&|\|\||[&|;])\s*')
@@ -448,47 +448,247 @@ def strip_root_cd(command, root):
     return text
 
 
+def _cmd_parse(text):
+    """Split one cmd.exe command line the way cmd.exe reads it.
+
+    Only double quotes quote; a caret escapes the next character outside quotes; & and |
+    separate commands; < and > (optionally after a file-handle digit) redirect. Returns
+    (segments of words with quotes removed, redirects as (operator, target), flags).
+    """
+    segments, words, redirects, flags = [], [], [], set()
+    cur, have, pending, in_quote = '', False, None, False
+    i, n = 0, len(text)
+
+    def end_word():
+        nonlocal cur, have, pending
+        if have:
+            if pending is not None:
+                redirects.append((pending, cur))
+                pending = None
+            else:
+                words.append(cur)
+        cur, have = '', False
+
+    while i < n:
+        ch = text[i]
+        if in_quote:
+            if ch == '"':
+                in_quote = False
+            else:
+                cur += ch
+            have = True
+            i += 1
+            continue
+        if ch == '"':
+            in_quote, have = True, True
+            i += 1
+            continue
+        if ch == '^':
+            flags.add('caret')
+            if i + 1 < n:
+                cur += text[i + 1]
+                have = True
+            i += 2
+            continue
+        if ch in '&|':
+            end_word()
+            if pending is not None:
+                redirects.append((pending, ''))
+                pending = None
+            if text[i + 1:i + 2] == ch:
+                i += 1
+            segments.append(words)
+            words = []
+            i += 1
+            continue
+        if ch in '<>':
+            fd = ''
+            if have and re.fullmatch(r'[0-9]', cur):
+                fd, cur, have = cur, '', False
+            else:
+                end_word()
+            op = ch
+            if ch == '>' and text[i + 1:i + 2] == '>':
+                op = '>>'
+                i += 1
+            i += 1
+            if text[i:i + 1] == '&' and re.fullmatch(r'[0-9]', text[i + 1:i + 2] or 'x'):
+                redirects.append((fd + op, '&' + text[i + 1]))
+                i += 2
+                continue
+            pending = fd + op
+            continue
+        if ch in '()':
+            flags.add('group')
+            end_word()
+            i += 1
+            continue
+        if ch in ' \t':
+            end_word()
+            i += 1
+            continue
+        cur += ch
+        have = True
+        i += 1
+    end_word()
+    if pending is not None:
+        redirects.append((pending, ''))
+    segments.append(words)
+    if in_quote:
+        flags.add('open-quote')
+    return [s for s in segments if s], redirects, flags
+
+
+_BLOCKED_PROGRAMS = {'format', 'diskpart', 'bcdedit', 'shutdown', 'vssadmin', 'sdelete', 'takeown', 'icacls', 'wmic', 'mshta',
+                     'regsvr32', 'rundll32', 'certutil', 'bitsadmin', 'cacls', 'bootrec', 'reagentc', 'cipher'}
+_PY_MODULES_SAFE = {'pytest', 'unittest', 'mypy', 'ruff', 'flake8', 'pylint', 'black', 'isort', 'pyright', 'compileall',
+                    'py_compile', 'doctest', 'coverage', 'json.tool', 'timeit', 'tabnanny', 'pyflakes', 'pycodestyle'}
+_SWITCH = re.compile(r'^(?:/[A-Za-z?][A-Za-z0-9:+-]*|-{1,2}[A-Za-z0-9][\w.:+-]*)$')
+_URL = re.compile(r'^[A-Za-z][A-Za-z0-9+.-]*://')
+
+
+def _program_name(word):
+    name = re.split(r'[\\/]', word.lstrip('@'))[-1].casefold()
+    for suffix in ('.exe', '.cmd', '.bat', '.com'):
+        if name.endswith(suffix):
+            name = name[:-len(suffix)]
+    return name
+
+
+def _within(path, base):
+    path, base = os.path.normcase(path).rstrip('\\/'), os.path.normcase(base).rstrip('\\/')
+    return bool(base) and (path == base or path.startswith(base + os.sep) or path.startswith(base + '/'))
+
+
+def _path_places(piece, root):
+    """Where a path-like word points: a list of normalized and resolved absolute paths."""
+    places = [os.path.normpath(os.path.join(root, piece))]
+    try:
+        places.append(str(Path(root, piece).resolve()))
+    except (OSError, ValueError, RuntimeError):
+        pass
+    return places
+
+
+def _python_mode(words):
+    """('inline'|'module'|'script'|'repl', value) for a python command's options."""
+    i = 1
+    while i < len(words):
+        word = words[i]
+        if word == '-':
+            return 'inline', '-'
+        if word.startswith('--'):
+            i += 1
+            continue
+        if word.startswith('-') and len(word) > 1:
+            cluster = word[1:]
+            for k, letter in enumerate(cluster):
+                if letter == 'c':
+                    return 'inline', cluster[k + 1:]
+                if letter == 'm':
+                    return 'module', (cluster[k + 1:] or (words[i + 1] if i + 1 < len(words) else '')).casefold()
+                if letter in 'WXQ':
+                    if k == len(cluster) - 1:
+                        i += 1
+                    break
+            i += 1
+            continue
+        return 'script', word
+    return 'repl', ''
+
+
 def command_risk(command, root, protected=()):
-    """Classify one shell command as 'safe', 'risky' or 'blocked' for the authorized folder."""
+    """Classify one shell command as 'safe', 'risky' or 'blocked' for the authorized folder.
+
+    The command runs through cmd.exe, so it is read with cmd.exe's own rules: only double
+    quotes quote, ^ escapes, and every word that looks like a path is resolved and checked
+    against the authorized folder and the application's protected folders.
+    """
     text = str(command or '').strip()
     reasons = []
     if not text:
         return {'tier': 'blocked', 'reasons': ['Empty command.']}
     if len(text) > 4000 or '\n' in text or '\r' in text or '\x00' in text:
         return {'tier': 'blocked', 'reasons': ['Use a single command line under 4000 characters.']}
-    lowered = text.casefold()
-    root_text = str(Path(root).resolve()).casefold() if root else ''
+    import ntpath
+    root_path = str(Path(root).resolve()) if root else ''
+    plain = text.replace('^', '').replace('"', '')
+    expanded = ntpath.expandvars(plain)
+    protected_paths = []
     for folder in protected or ():
-        value = str(folder).casefold().rstrip('\\/')
-        if value and value in lowered.replace('/', '\\'):
-            return {'tier': 'blocked', 'reasons': ['The command names the application’s own protected program or data folder.']}
-    if _COMMAND_BLOCKED.search(text):
-        return {'tier': 'blocked', 'reasons': ['System-level or obfuscated command; never run by the agent.']}
-    stripped = re.sub(r'"[^"]*"|\'[^\']*\'', lambda m: m.group(0).replace('&', ' ').replace('|', ' ').replace(';', ' ').replace('>', ' '), text)
-    if re.search(r'(?<![0-9])>{1,2}(?!\s*nul\b)|(?<![0-9&])[12]>(?!&|\s*nul\b)', stripped, re.I):
-        reasons.append('Writes command output into a file.')
-    if re.search(r'`|\$\(|![^!\s]+!', stripped):
-        reasons.append('Uses shell expansion.')
-    stripped = re.sub(r'\d>&\d|>\s*nul\b', ' ', stripped, flags=re.I)
-    for match in _ABSOLUTE.finditer(text):
-        tail = text[match.start():].lstrip(' "\'=(')
-        path = re.split(r'["\'\s]', tail, 1)[0]
-        try:
-            inside = bool(root_text) and str(Path(path).resolve()).casefold().startswith(root_text)
-        except (OSError, ValueError):
-            inside = False
-        if not inside:
-            reasons.append('Refers to a location outside the authorized folder: ' + path[:120])
-    if re.search(r'(?:^|[\s\\/"\'])\.\.(?:[\\/]|$|\s)', text):
-        reasons.append('Climbs out of the authorized folder with "..".')
-    for segment in _SEGMENT_SPLIT.split(stripped):
-        words = segment.strip().split()
-        if not words:
+        value = str(folder).rstrip('\\/')
+        if not value:
             continue
-        program = Path(words[0].strip('"\'')).name.casefold()
-        for suffix in ('.exe', '.cmd', '.bat', '.com'):
-            if program.endswith(suffix):
-                program = program[:-len(suffix)]
+        protected_paths.append(value)
+        try:
+            protected_paths.append(str(Path(value).resolve()))
+        except (OSError, ValueError, RuntimeError):
+            pass
+    probe = [s.casefold().replace('/', '\\') for s in (text, plain, expanded)]
+    for value in protected_paths:
+        needle = value.casefold().replace('/', '\\')
+        if any(needle in s for s in probe):
+            return {'tier': 'blocked', 'reasons': ['The command names the application’s own protected program or data folder.']}
+    blocked_probe = re.sub(r'[\\/]', ' ', plain)
+    if _COMMAND_BLOCKED.search(text) or _COMMAND_BLOCKED.search(plain) or _COMMAND_BLOCKED.search(blocked_probe):
+        return {'tier': 'blocked', 'reasons': ['System-level or obfuscated command; never run by the agent.']}
+    segments, redirects, flags = _cmd_parse(text)
+    for words in segments:
+        if _program_name(words[0]) in _BLOCKED_PROGRAMS:
+            return {'tier': 'blocked', 'reasons': ['System-level command; never run by the agent.']}
+    if 'caret' in flags:
+        reasons.append('Uses ^ escapes.')
+    if 'group' in flags:
+        reasons.append('Groups commands with parentheses.')
+    if 'open-quote' in flags:
+        reasons.append('Has an unbalanced quote.')
+    if re.search(r'`|\$\(|![^!\s]+!|\$env:', text, re.I):
+        reasons.append('Uses shell expansion.')
+    if re.search(r'%[^%\s]+%', text):
+        reasons.append('Uses environment variables.')
+    path_words = []
+    for op, target in redirects:
+        if target.startswith('&') or target.casefold() == 'nul':
+            continue
+        if '>' in op:
+            reasons.append('Writes command output into a file.')
+        if not target:
+            reasons.append('Has a redirection without a target.')
+        else:
+            path_words.append(target)
+    for words in segments:
+        for word in words:
+            path_words.extend([word] + word.split('=')[1:])
+    seen = set()
+    for piece in path_words:
+        piece = ntpath.expandvars(piece).strip()
+        if not piece or piece in seen or _URL.match(piece):
+            continue
+        seen.add(piece)
+        drive_relative = bool(re.match(r'^[A-Za-z]:(?![\\/])', piece))
+        unc = piece.startswith(('\\\\', '//'))
+        absolute = bool(re.match(r'^[A-Za-z]:[\\/]', piece)) or unc or piece.startswith('~') or bool(re.match(r'^/[a-z]/', piece, re.I))
+        climbs = piece == '..' or bool(re.search(r'(?:^|[\\/])\.\.(?:[\\/]|$)', piece))
+        pathlike = absolute or drive_relative or climbs or (('\\' in piece or '/' in piece) and not _SWITCH.match(piece))
+        if not pathlike:
+            continue
+        if drive_relative:
+            reasons.append('Uses a drive-relative path: ' + piece[:120])
+            continue
+        if unc:
+            reasons.append('Refers to a network or device path: ' + piece[:120])
+            continue
+        if piece.startswith('~') or re.match(r'^/[a-z]/', piece, re.I):
+            reasons.append('Refers to a location outside the authorized folder: ' + piece[:120])
+            continue
+        places = _path_places(piece, root_path or os.getcwd())
+        if any(_within(place, value) for place in places for value in protected_paths):
+            return {'tier': 'blocked', 'reasons': ['The command names the application’s own protected program or data folder.']}
+        if not root_path or not all(_within(place, root_path) for place in places):
+            reasons.append('Climbs out of the authorized folder with "..".' if climbs else
+                           'Refers to a location outside the authorized folder: ' + piece[:120])
+    for words in segments:
+        program = _program_name(words[0])
         rest = ' ' + ' '.join(words[1:]).casefold()
         if program == 'git':
             sub = words[1].casefold() if len(words) > 1 else ''
@@ -500,8 +700,29 @@ def command_risk(command, root, protected=()):
             if program in {'npx', 'pipx', 'winget', 'choco', 'scoop'} or sub not in _PACKAGE_SAFE:
                 reasons.append(program + ' ' + sub + ' may download or install packages.')
             continue
-        if program in {'python', 'python3', 'py', 'node', 'deno', 'bun'} and re.search(r'\s-m\s+(?:pip|ensurepip|venv|http\.server)\b|\s(?:-c|-e|--eval|-p|eval|x|install|add)\s', rest + ' '):
-            reasons.append('Runs inline Python or the package installer.')
+        if program in {'python', 'python3', 'py', 'pythonw'}:
+            mode, value = _python_mode(words)
+            if mode == 'inline':
+                reasons.append('Runs inline Python.')
+            elif mode == 'module':
+                if value not in _PY_MODULES_SAFE:
+                    reasons.append('Runs the Python module "' + value[:60] + '", which is not on the test/build list.')
+                elif value in {'black', 'isort'} and not re.search(r'--check|--diff', rest):
+                    reasons.append(value + ' rewrites files in place.')
+                elif value == 'ruff' and not re.search(r'\bcheck\b(?!.*--fix)', rest):
+                    reasons.append('ruff rewrites files in place.')
+            elif program == 'pythonw':
+                reasons.append('"pythonw" is not on the read/test/build list.')
+            continue
+        if program in {'node', 'deno', 'bun'}:
+            inline = any(re.match(r'^-(?!-)[a-z]*[ep]', w) or w == '-' or
+                         re.match(r'^--(?:eval|print|import|require|loader|experimental-loader|inspect)', w) or w in {'-r'}
+                         for w in words[1:])
+            sub = words[1].casefold() if len(words) > 1 else ''
+            if inline or (program in {'deno', 'bun'} and sub in {'eval', 'x', 'install', 'add', 'i', 'upgrade', 'create', 'repl'}):
+                reasons.append('Runs inline code or the package installer.')
+            elif any(_URL.match(w) for w in words[1:]):
+                reasons.append(program + ' would run code from the network.')
             continue
         if program in {'cargo', 'go', 'dotnet'} and _NETWORK_OR_INSTALL.search(rest):
             reasons.append(program + ' command may install or download.')
@@ -511,7 +732,7 @@ def command_risk(command, root, protected=()):
             continue
         if program not in _SAFE_PROGRAMS:
             reasons.append('"' + program + '" is not on the read/test/build list.')
-    return {'tier': 'risky' if reasons else 'safe', 'reasons': reasons}
+    return {'tier': 'risky' if reasons else 'safe', 'reasons': list(dict.fromkeys(reasons))}
 
 
 def _bounded_output(data, total):
