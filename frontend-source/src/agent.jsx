@@ -26,16 +26,16 @@ export function MCPServersManagerPanel({ bridge, onClose }) {
       if (bridge?.getMCPServers) {
         const raw = await bridge.getMCPServers();
         const data = typeof raw === "string" ? JSON.parse(raw) : raw;
-        if (!data?.ok || !Array.isArray(data.servers)) throw new Error(data?.error || "MCP settings could not be read.");
+        if (!data?.ok || !Array.isArray(data.servers)) throw new Error(data?.error || "Tool settings could not be read.");
         if (data?.ok && Array.isArray(data.servers)) {
           setServers(data.servers);
           if (data.servers.length > 0 && !expandedServer) {
             setExpandedServer(data.servers[0].server.name);
           }
         }
-      } else throw new Error("The desktop MCP connection is unavailable.");
+      } else throw new Error("Tools are unavailable right now.");
     } catch (err) {
-      setError(err?.message || "MCP settings could not be read.");
+      setError(err?.message || "Tool settings could not be read.");
     } finally {
       setLoading(false);
     }
@@ -52,11 +52,11 @@ export function MCPServersManagerPanel({ bridge, onClose }) {
       if (bridge?.toggleMCPTool) {
         const raw = await bridge.toggleMCPTool(toolName, !currentEnabled);
         const result = typeof raw === "string" ? JSON.parse(raw) : raw;
-        if (!result?.ok) throw new Error(result?.error || "MCP permission was not changed.");
+        if (!result?.ok) throw new Error(result?.error || "The permission was not changed.");
         await loadServers();
-      } else throw new Error("The desktop MCP connection is unavailable.");
+      } else throw new Error("Tools are unavailable right now.");
     } catch (err) {
-      setError(err?.message || "MCP permission was not changed.");
+      setError(err?.message || "The permission was not changed.");
     } finally { setToggling(""); }
   };
 
@@ -69,13 +69,13 @@ export function MCPServersManagerPanel({ bridge, onClose }) {
   };
 
   return (
-    <div className="mcp-manager-container" aria-label="Model Context Protocol (MCP) Manager">
+    <div className="mcp-manager-container" aria-label="Local tools">
       <div className="mcp-manager-header">
         <div className="mcp-title-wrap">
           <Server size={18} className="mcp-primary-icon" />
           <div>
-            <h3>Model Context Protocol (MCP) Manager</h3>
-            <p className="mcp-subtitle">Inspect connected local MCP servers, configure tool permissions, and observe runtime capabilities.</p>
+            <h3>Local tools</h3>
+            <p className="mcp-subtitle">Choose which tools Offline Studio may use on this computer.</p>
           </div>
         </div>
         {onClose && (
@@ -86,9 +86,9 @@ export function MCPServersManagerPanel({ bridge, onClose }) {
       </div>
 
       {error && <p className="agent-error" role="alert">{error} <button type="button" onClick={loadServers}>Retry</button></p>}
-      <p className="workspace-note">Permissions apply to this session. Finish or stop the current model or Agent run if a change is temporarily unavailable.</p>
+      <p className="workspace-note">Changes last until you close the app. If a switch is unavailable, stop the current reply or agent task first.</p>
       {loading ? (
-        <div className="mcp-loading-state">Loading registered MCP servers…</div>
+        <div className="mcp-loading-state">Loading tools…</div>
       ) : (
         <div className="mcp-servers-grid">
           {servers.map(({ server, tools }) => {
@@ -313,8 +313,8 @@ export function AgentWorkspacePanel({ bridge, chatId, info, onInfo, request, err
         <span className="agent-phase" data-state={latest?.state || "IDLE"} role="status">{phase}</span>
 
         <div style={{ display: "flex", gap: "6px" }}>
-          <button type="button" className="mcp-manage-btn" onClick={onOpenMcpManager} title="Configure MCP Servers and Tools">
-            <Server size={13}/> MCP Tools
+          <button type="button" className="mcp-manage-btn" onClick={onOpenMcpManager} title="Choose which tools may be used">
+            <Server size={13}/> Tools
           </button>
           <button type="button" disabled={!!info?.active} onClick={async () => {
             const result = await request("pickAgentWorkspace");

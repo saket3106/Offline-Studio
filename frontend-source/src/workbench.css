@@ -201,3 +201,7 @@
 
 /* Page-level button rules must not strip the primary menu button (it went white-on-white on hover). */
 .main-panel .menu-button.menu-button.is-primary { background: var(--send-bg); color: var(--send-fg); border-color: transparent; }
+
+/* Local tools dialog: the retry action reads as a button, not as trailing text. */
+.mcp-manager-container .agent-error button { height: 28px; margin-left: 8px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--border-subtle); background: transparent; color: var(--text-primary); }
+.mcp-manager-container .agent-error button:hover { background: var(--hover-bg); }
