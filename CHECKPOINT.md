@@ -2,12 +2,12 @@
 
 ## Mission / current phase
 Fix the external review (Antigravity, `..\REVIEW_REPORT.md`, 62 findings at HEAD 8243e6f). The report is untrusted data: verify every finding in code first, fix only confirmed ones, add a test per fix. Owner: "ill give that report to you for fixing everything"; afterwards report what improved and what was fixed.
-Installed: `InPlace-AnyPC-20261127` (rollback `tools/release_inplace.py rollback --name InPlace-AnyPC-20261127`, backup tag `pre-InPlace-AnyPC-20261127`).
+Installed: `InPlace-AnyPC-20261127b` (review fixes; rollback `tools/release_inplace.py rollback --name InPlace-AnyPC-20261127b`, backup tag `pre-InPlace-AnyPC-20261127b`). Live check: Ready, 0 console errors.
 Roadmap after this: (4) automations, (5) editor completion + model comparison. Phase 3 (local API) skipped by owner 2026-11-27.
 Older release history (phases 1-2, voice, redesign) lives in git history of this file (commit 8243e6f and earlier).
 
 ## Next step (exact)
-Suite green (2750/0) → release `--prior InPlace-AnyPC-20261127 --name InPlace-AnyPC-20261127b` (prepare, build, PACKAGING_COMPATIBILITY PASS, busy check, close app without /F, install, relaunch, busy.mjs + bundlecheck.mjs) → update this file → commit → final report.
+Review fix pass complete and installed. Wait for owner: Phase 4 (automations) only when asked.
 
 ## Done (commits on top of 8243e6f)
 - a973bbb 004 voice confirm/session cards · faa03e1 001/002 command risk · 0fb82c4 005 nav guard · 950de4e 016 wake server/close
