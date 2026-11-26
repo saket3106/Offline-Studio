@@ -4831,7 +4831,7 @@ const VAD_OPTIONS = [
 
 const TRANSCRIPTION_MODE_OPTIONS = [
 
-  ["streaming", "Final transcript · current local server"],
+  ["streaming", "Full transcript"],
 
   ["final", "Final sentence only"]
 
@@ -5112,6 +5112,7 @@ const SettingsDialog = memo(function SettingsDialog({ bridge, open, setOpen, the
   const themeAtOpen = useRef(theme);
 
   const settingsPage = useRef(null);
+  const settingsPopup = useRef(null);
 
   useEffect(() => { if (open) {themeAtOpen.current = theme;setSettingsSearch("");} }, [open]);
 
@@ -5376,7 +5377,7 @@ const SettingsDialog = memo(function SettingsDialog({ bridge, open, setOpen, the
 
     <Dialog.Portal><Dialog.Backdrop className="dialog-overlay" />
 
-      <Dialog.Popup className="settings-dialog">
+      <Dialog.Popup className="settings-dialog" ref={settingsPopup} initialFocus={settingsPopup}>
 
         <div className="dialog-top"><button type="button" disabled={savingSettings} className="settings-back" aria-label="Close settings" title="Close settings (Esc)" onClick={() => requestSettingsClose(false)}><ArrowLeft size={16} aria-hidden="true" /><span>Back to app</span></button><div><Dialog.Title className="dialog-title">Settings</Dialog.Title><Dialog.Description className="visually-hidden">Manage models, voice, appearance and local data.</Dialog.Description></div></div>
 
@@ -5428,10 +5429,10 @@ const SettingsDialog = memo(function SettingsDialog({ bridge, open, setOpen, the
               {field("Performance profile", "model_lifecycle_mode", { options: LIFECYCLE_OPTIONS, hint: "Balanced frees memory when you stop chatting. Fast keeps the model ready. Low memory frees it after every answer." })}
 
 
-              {settings.model_lifecycle_mode !== "low_ram" && field("Load model at startup", "model_warm_start", { options: [["on", "On · ready when Offline Studio opens"], ["off", "Off · load with the first message"]], hint: "Loads the chat model in the background after start so the first answer begins without the load wait. The idle timeout starts after your first answer." })}
+              {settings.model_lifecycle_mode !== "low_ram" && field("Load model at startup", "model_warm_start", { options: [["on", "On"], ["off", "Off"]], hint: "Loads the chat model in the background so the first answer starts without a wait. When off, it loads with your first message." })}
               {(settings.model_lifecycle_mode || "balanced") === "balanced" && field("Unload after idle", "model_keepalive_seconds", { options: idleUnloadOptions(settings.model_keepalive_seconds), hint: "How long the chat model stays loaded after your last answer. Never keeps it ready but holds its memory." })}
 
-              {field("Default thinking effort", "reasoning_mode", {options:[["auto","Auto · chosen per question"],["off","Off · answer straight away"],["low","Low"],["medium","Medium"],["high","High · thinks longer"]],hint:"New chats start here; the effort chip (Ctrl Shift M) changes it for one chat. Qwen 3 thinks only on High; GPT-OSS sends reasoning_effort low/medium/high."})}
+              {field("Default thinking effort", "reasoning_mode", {options:[["auto","Auto · chosen per question"],["off","Off · answer straight away"],["low","Low"],["medium","Medium"],["high","High · thinks longer"]],hint:"New chats start here. Change one chat with the effort menu (Ctrl Shift M). Some models only think longer on High."})}
 
               <SettingsDisclosure title="Model files (advanced)" hint="Engine, file paths, context size and processor placement.">
 
@@ -5473,7 +5474,7 @@ const SettingsDialog = memo(function SettingsDialog({ bridge, open, setOpen, the
 
               <div className="section-kicker"><Volume2 size={15}/> Offline read aloud</div>
 
-              <p className="voice-description">Natural speech on this PC. No internet or chat-model inference is used for playback.</p>
+              
 
               <label className="setting-field"><span className="field-label">Voice engine</span><ThemedSelect label="Voice engine" value={speech.provider || "kokoro"} onChange={provider=>setSpeechPreference({provider})} options={[["kokoro", `Kokoro · natural local voice${!speech.kokoroInstalled ? " · assets missing" : ""}`, !speech.kokoroInstalled], ["sapi", "Windows · installed system voices"]]} /></label>
 
@@ -5485,7 +5486,7 @@ const SettingsDialog = memo(function SettingsDialog({ bridge, open, setOpen, the
 
               {speechError && <p role="alert" className="speech-error">{speechError}</p>}
 
-              <p className="voice-description">The first voice use loads the CPU model. Long answers play in short chunks. Faster speeds trade listening time for clarity; progress follows audio duration.</p>
+              <p className="voice-description">The first playback takes a moment while the voice loads.</p>
 
             </section>}
 
@@ -5542,7 +5543,7 @@ const SettingsDialog = memo(function SettingsDialog({ bridge, open, setOpen, the
             {activeSection === "Model Manager" && <section className="settings-section settings-diagnostics"><SettingsDisclosure title="Diagnostics" hint="Test & benchmark, test local vision + OCR, and free up memory."><ModelStatusSection modelHealth={modelHealth} busy={busy} bridge={bridge} /></SettingsDisclosure></section>}
             {activeSection === "Compute & RAM" && <section className="settings-section"><div className="section-kicker"><Activity size={15} /> Image compute</div>
 
-              {field("Compute backend", "flux_backend", { options: BACKEND_OPTIONS, hint: "Automatic selects an available accelerator. NVIDIA CUDA uses your RTX 4060 when selected." })}
+              {field("Compute backend", "flux_backend", { options: BACKEND_OPTIONS, hint: "Automatic selects an available accelerator. NVIDIA CUDA uses your NVIDIA graphics card." })}
 
               {field("Image memory profile", "flux_memory", { options: MEMORY_PROFILE_OPTIONS, hint: "Memory safe uses the GPU for computation while keeping model weights on disk; recommended for 8 GB VRAM." })}
 
@@ -5586,7 +5587,7 @@ const SettingsDialog = memo(function SettingsDialog({ bridge, open, setOpen, the
 
         </div>
 
-        <div className="dialog-footer"><span className={`local-footnote autosave-state${settingsError ? " is-error" : ""}`} role="status">{savingSettings || settingsDirty ? <><LoaderCircle size={14} className="spin" />Saving…</> : settingsError ? "Not saved: fix the value above" : <><ShieldCheck size={14} />Changes save automatically · stored on this device</>}</span><div className="footer-actions"><button type="button" disabled={savingSettings} className="secondary-button" onClick={() => requestSettingsClose(false)}>Done</button></div></div>
+        <div className="dialog-footer"><span className={`local-footnote autosave-state${settingsError ? " is-error" : ""}`} role="status">{savingSettings || settingsDirty ? <><LoaderCircle size={14} className="spin" />Saving…</> : settingsError ? "Not saved: fix the value above" : <><ShieldCheck size={14} />Saved automatically</>}</span><div className="footer-actions"><button type="button" disabled={savingSettings} className="secondary-button" onClick={() => requestSettingsClose(false)}>Done</button></div></div>
 
         {discardPrompt && <div className="settings-discard-prompt" role="alertdialog" aria-modal="true" aria-labelledby="discard-settings-title"><div className="settings-discard-card"><strong id="discard-settings-title">Discard unsaved changes?</strong><p>Your saved preferences will remain unchanged.</p><div><button type="button" className="secondary-button" onClick={() => setDiscardPrompt(false)}>Keep editing</button><button type="button" className="primary-button" onClick={() => { setDiscardPrompt(false); setOpen(false); }}>Discard changes</button></div></div></div>}
 

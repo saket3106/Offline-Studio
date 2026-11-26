@@ -170,3 +170,11 @@
 .assistant-workspace .assistant-welcome h2 { margin: 0 0 12px !important; font-size: 28px !important; font-weight: 600 !important; letter-spacing: -.02em !important; }
 .app-shell .assistant-workspace .assistant-command .assistant-send { flex: none; width: 36px !important; min-width: 36px !important; height: 36px !important; min-height: 36px !important; padding: 0 !important; border-radius: 999px !important; }
 .assistant-workspace .assistant-hero-left { align-items: center; }
+
+/* Settings: the page title already names the section; no repeated kicker, no ring on the dialog itself. */
+.settings-dialog.settings-dialog:focus,
+.settings-dialog.settings-dialog:focus-visible { outline: none; }
+.settings-dialog .settings-section > .section-kicker:first-child { display: none; }
+.settings-dialog .assistant-setup { background: transparent; padding: 0; gap: 12px; }
+.settings-dialog .assistant-grid { gap: 12px; }
+@media (min-width: 821px) { .settings-dialog .assistant-grid { grid-template-columns: 1fr 1fr; } }
