@@ -37,9 +37,10 @@ WAKE_PHRASE='Hey Studio'
 # "High Studio" / "HeyStudio" / "iStudio" are how Whisper writes it in the 2026-11-26 eval (Kokoro voices).
 _WAKE_GREETING=r"(?:hey|hay|hei|hi|high|hello|ok|okay|hey there)"
 # Weak greetings ("A studio ...") wake only when nothing follows: "A studio apartment" is not a wake.
-_WAKE_WEAK=r"(?:a|eh|i)"
+# Owner's own voice (2026-11-26, tiny.en/large): "Yes Studio.", "His studio", "In studio", "A Studio".
+_WAKE_WEAK=r"(?:a|eh|i|yes|his|is|this|in)"
 _WAKE_NAME=r"(?:studio|studios|studio's|stu dio|studdio|stewdio|studia|studios'|stereo)"
-_WAKE=re.compile(r"(?:(?:uh|um|so|and|oh|okay|ok)\s+)?(?:"+_WAKE_GREETING+r"\s+"+_WAKE_NAME+r"|(?:hey|hi|high)studios?)(?=\s|$)|"+r"(?:(?:"+_WAKE_WEAK+r")\s+)?"+_WAKE_NAME+r"(?=\s*$)|istudio(?=\s*$)")
+_WAKE=re.compile(r"(?:(?:uh|um|so|and|oh|okay|ok)\s+)?(?:"+_WAKE_GREETING+r"\s+"+_WAKE_NAME+r"|(?:hey|hi|high)studios?)(?=\s|$)|"+r"(?:(?:"+_WAKE_WEAK+r")\s+)?"+_WAKE_NAME+r"(?:\s+(?:(?:"+_WAKE_WEAK+r")\s+)?"+_WAKE_NAME+r")*(?=\s*$)|istudio(?=\s*$)")
 
 
 def _wake_words(text):
@@ -59,6 +60,8 @@ def wake_match(text):
     raw=re.sub(r"\s+"," ",_WHISPER_TAG.sub(' ',str(text or ''))).strip()
     tokens=raw.split(' ');drop=len(joined[:m.end()].split())
     command=' '.join(tokens[drop:]).strip(' ,.!?;:-') if rest else ''
+    # "Hey Studio. Hey Studio." is still only the wake phrase.
+    if command and wake_match(command)[0]:command=wake_match(command)[1]
     return True,command
 
 
@@ -73,6 +76,21 @@ _WAKE_EXIT=re.compile(r"(?:(?:ok|okay|alright|all right|no|yes)\s+)?(?:stop(?: i
                       r"go to sleep|goodbye|good bye|bye(?: bye)?|thanks|thank you(?: so much| very much)?|shut up|quiet|be quiet|"
                       r"(?:thanks|thank you)(?: so much| very much)?(?: that's all| that is all| that's it| bye)?|exit|dismiss)"
                       r"(?:\s+(?:studio|please|thanks|thank you))*",re.I)
+
+
+_WAKE_GREET_ONLY={"hey","hay","hi","hello","ok","okay"}
+_WAKE_FILLER={"uh","um","so","oh","and"}
+
+
+def wake_veto(text):
+    """Second listen without the prompt: a greeting to a name that does not sound like "studio" (st..d: "stoodio",
+    "studyo", "stadio") cancels the wake. Without it the prompt woke on "Hey Siri", "Hey Stuart", "Hey, pseudo"."""
+    if wake_match(text)[0]:return False
+    words=[w for w in _wake_words(text)]
+    while words and words[0] in _WAKE_FILLER:words.pop(0)
+    if len(words)<2 or words[0] not in _WAKE_GREET_ONLY:return False
+    name=words[1].replace("'","")
+    return not re.match(r"st\w*d",name)
 
 
 def wake_exit_command(text):

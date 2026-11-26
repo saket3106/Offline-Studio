@@ -1,11 +1,18 @@
 # Offline Studio — Front-end redesign (2026-11-26, Claude session)
 
 ## Mission / current phase
-Phase 1 of the owner's roadmap (2026-11-26, "Yes, start Phase 1"): wake word "Hey Studio" and an always-on Assistant. Installed: `InPlace-WakeWord-20261126` (prior `InPlace-Voice-20261126`; rollback `tools/release_inplace.py rollback --name InPlace-WakeWord-20261126`, backup tag `pre-InPlace-WakeWord-20261126`). `InPlace-Wake-20261126` was built but superseded (matcher/prompt change), never installed.
+Phase 1 of the owner's roadmap (2026-11-26, "Yes, start Phase 1"): wake word "Hey Studio" and an always-on Assistant. Installed: `InPlace-WakeVoice-20261126` (prior `InPlace-WakeWord-20261126`; rollback `tools/release_inplace.py rollback --name InPlace-WakeVoice-20261126`, backup tag `pre-InPlace-WakeVoice-20261126`). `InPlace-Wake-20261126` was built but superseded (matcher/prompt change), never installed.
 Roadmap after Phase 1: (2) any PC: hardware detection and own models, (3) local OpenAI-style API, (4) automations, (5) editor completion and model comparison.
 
 ## Next step (exact)
-Owner to turn on Settings > Voice input > Wake word and try "Hey Studio" (QA reads `window.__offlineWake` over CDP 9333: bursts, lastCheckMs, engine, wakes). Off by default; Claude did not turn it on. Then Phase 2 (any PC: hardware detection, own models).
+Owner to say "Hey Studio" in the installed app (wake word is on). QA over CDP 9333: `window.__offlineWake` (bursts, lastCheckMs, engine "small", wakes). Then Phase 2 (any PC: hardware detection, own models).
+
+## Wake word fix from the owner's voice (2026-11-26)
+- Report: "Hey Studio" never woke. Live diagnostics: listener fine (134 bursts, engine small, ~0.38 s) but wakes 0.
+- Six of the owner's bursts were kept in page memory only (temporary `btoa` wrap over CDP, removed after) and transcribed locally, then deleted. tiny.en without a prompt: "Peace to you.", "His studio, his studio.", "Yes, Goodio." (0/4). With prompt "Hey Studio.": 3/4 + "Yes Studio.". Cough -> tag, dog bark -> blank.
+- Fix: prompt restored; weak forms "yes/his/is/this/in studio" (whole burst, repeatable); repeated phrase is not a command; `wake_veto`: a candidate is confirmed by a second listen without the prompt, which cancels it when it greets a name not shaped like studio (`st\w*d`), e.g. "Hey Siri", "Hey Stuart", "Hey, pseudo".
+- Result through `App.wake_check` (small model, CPU 2 threads): synthetic 42/42 heard, 0/84 false, median 390 ms (non-wake, one listen), ~0.75 s for a wake (two listens); owner's bursts 4/4 woke, cough/bark 0/2.
+- Checks: Python 2501/0 (wake tests 17); packaging PASS; exe SHA-256 `00e16158d149876a43cf6dea92203db41bf5688685f2770cc184fa8d106839f5`; 966 chats in backup, ok; relaunch Ready, listener running, 0 console errors.
 
 ## Wake word (Phase 1)
 - Phrase "Hey Studio"; "stop" / "that's all" / "thank you" / "never mind" / "bye" end the session; 8 s with no speech after an answer ends it (end chime). A command in the same breath ("Hey Studio, what time is it") becomes the first turn.

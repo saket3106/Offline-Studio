@@ -8,23 +8,34 @@ from unittest.mock import MagicMock, patch
 
 import app
 from app import _WARM_WHISPER, schedule_warm_whisper_stop, wake_model_path
-from live_voice import LiveVoiceSession, strip_wake_phrase, wake_exit_command, wake_match
+from live_voice import LiveVoiceSession, strip_wake_phrase, wake_exit_command, wake_match, wake_veto
 
 
 class WakeMatchTests(unittest.TestCase):
     def test_wake_phrase_variants_are_heard(self):
-        for text in ('Hey Studio.', 'Hey, Studio!', 'hey studio', 'Hi Studio', 'Okay Studio', 'Hey Stereo.', 'Studio?', 'Um, hey Studio.', 'High Studio.', 'HeyStudio OpenChrome.', 'iStudio.', 'A studio.'):
+        for text in ('Hey Studio.', 'Hey, Studio!', 'hey studio', 'Hi Studio', 'Okay Studio', 'Hey Stereo.', 'Studio?', 'Um, hey Studio.', 'High Studio.', 'HeyStudio OpenChrome.', 'iStudio.', 'A studio.', 'Yes Studio.', 'His studio, his studio.', 'In studio'):
             with self.subTest(text=text):
                 self.assertTrue(wake_match(text)[0])
 
     def test_command_in_the_same_breath_is_kept(self):
         self.assertEqual(wake_match('Hi Studio, what time is it?'), (True, 'what time is it'))
         self.assertEqual(wake_match('Hey Studio. Open Notepad.')[1], 'Open Notepad')
+        self.assertEqual(wake_match('Hey Studio. Hey Studio.'), (True, ''))
+        self.assertEqual(wake_match('Hey Studio, hey studio, open notepad')[1], 'open notepad')
 
     def test_ordinary_speech_does_not_wake(self):
-        for text in ('The studio is closed today.', 'Hey Siri', 'I went to the studio', 'Hey there', 'Thanks for watching!', '', '[BLANK_AUDIO]', 'Visual Studio Code is open', 'A studio apartment is cheaper', 'I studio hard', 'Hey, Sudo.'):
+        for text in ('The studio is closed today.', 'Hey Siri', 'I went to the studio', 'Hey there', 'Thanks for watching!', '', '[BLANK_AUDIO]', 'Visual Studio Code is open', 'A studio apartment is cheaper', 'I studio hard', 'Hey, Sudo.', 'Yes, studio time is booked', 'This studio is great', 'Peace to you.', '(coughing)'):
             with self.subTest(text=text):
                 self.assertFalse(wake_match(text)[0])
+
+    def test_second_listen_vetoes_greetings_to_someone_else(self):
+        for text in ('Hey Siri.', 'Hey Stewart.', 'Hey, pseudo!', 'Hey, Sudong.', 'Hey, Silhouee!'):
+            with self.subTest(text=text):
+                self.assertTrue(wake_veto(text))
+        # The owner's own "Hey Studio" heard without the prompt, and studio-like spellings, never veto.
+        for text in ('Peace to you.', 'Yes, Goodio.', 'His studio, his studio.', 'Hey Stoodyo', 'Hey Studio.', '(coughing)', ''):
+            with self.subTest(text=text):
+                self.assertFalse(wake_veto(text))
 
     def test_strip_wake_phrase(self):
         self.assertEqual(strip_wake_phrase('Hey Studio, what is the weather?').strip(' ,.?'), 'what is the weather')
@@ -88,9 +99,24 @@ class WakeCheckTests(unittest.TestCase):
              patch('voice_transport.transcribe_request', return_value=json.dumps({'text': 'Hey Studio, what time is it?'})) as request:
             event = app.App.wake_check(backend, 'wake-1', b'\x00\x00' * 16000, 16000, done)
         self.assertEqual((event['wake'], event['command'], event['engine'], event['id']), (True, 'what time is it', 'small', 'wake-1'))
-        self.assertNotIn(b'name="prompt"', request.call_args.args[1])
+        bodies = [c.args[1] for c in request.call_args_list]
+        self.assertEqual(len(bodies), 2)  # prompted listen, then the confirming listen without the prompt
+        self.assertIn(b'Hey Studio.', bodies[0]); self.assertNotIn(b'name="prompt"', bodies[1])
         done.assert_called_once()
         backend.emit_frontend.assert_called_once_with(event)
+
+    def test_a_sound_alike_is_cancelled_by_the_second_listen(self):
+        backend = self._backend(); server = MagicMock(); server.is_file.return_value = True
+        answers = iter([json.dumps({'text': 'Hey, Studio E!'}), json.dumps({'text': 'Hey Siri.'})])
+        with patch.object(app.WhisperTranscriptionWorker, '_path', return_value=server),              patch.object(app, 'ensure_wake_whisper', return_value=4321),              patch.object(app, 'load_config', return_value={}),              patch('voice_transport.transcribe_request', side_effect=lambda *a, **k: next(answers)):
+            event = app.App.wake_check(backend, 'wake-4', b'\x00\x00' * 16000, 16000)
+        self.assertFalse(event['wake']); self.assertEqual(event['command'], '')
+
+    def test_no_second_listen_when_the_first_did_not_wake(self):
+        backend = self._backend(); server = MagicMock(); server.is_file.return_value = True
+        with patch.object(app.WhisperTranscriptionWorker, '_path', return_value=server),              patch.object(app, 'ensure_wake_whisper', return_value=4321),              patch.object(app, 'load_config', return_value={}),              patch('voice_transport.transcribe_request', return_value=json.dumps({'text': 'What is for dinner?'})) as request:
+            event = app.App.wake_check(backend, 'wake-5', b'\x00\x00' * 16000, 16000)
+        self.assertFalse(event['wake']); self.assertEqual(request.call_count, 1)
 
     def test_without_any_whisper_it_asks_for_a_prewarm_and_reports_not_ready(self):
         backend = self._backend(); server = MagicMock(); server.is_file.return_value = True

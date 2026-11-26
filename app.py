@@ -79,7 +79,9 @@ _WARM_WHISPER = {'process': None, 'port': None, 'key': None, 'lock': threading.R
 # for the wake word needs no GPU and works on any PC. Without one, the main warm Whisper server checks them.
 _WAKE_WHISPER = {'process': None, 'port': None, 'model': None, 'lock': threading.RLock()}
 WAKE_MODEL_NAMES = ('ggml-tiny.en-q8_0.bin', 'ggml-tiny.en.bin', 'ggml-base.en-q5_1.bin', 'ggml-base.en.bin', 'ggml-tiny.en-q5_1.bin')
-# No initial prompt: in the 2026-11-26 eval it raised recall 39->41/42 but turned "Hey, Sudo." into "Hey, Studio." (2/84 false wakes).
+# Initial prompt for the wake check. Without it tiny.en heard the owner's "Hey Studio" as "Peace to you" / "Yes, Goodio" (0/4);
+# with it 3/4 (+"Yes Studio" via the matcher). Coughs and barks stay tags/blank. Cost: near-homophones ("Hey Sudo") may wake.
+WAKE_PROMPT = 'Hey Studio.'
 
 
 
@@ -14944,7 +14946,7 @@ class App(QMainWindow):
     def wake_check(self,request_id,pcm,rate,done=None):
         """One short speech burst -> did it start with "Hey Studio", and what followed in the same breath.
         Runs off the GUI thread. The audio and any words that are not the wake phrase are discarded, never logged."""
-        from live_voice import wake_match
+        from live_voice import wake_match,wake_veto
         from voice_transport import transcribe_request
         from types import SimpleNamespace
         started=time.perf_counter()
@@ -14967,12 +14969,17 @@ class App(QMainWindow):
                         self.frontend_bridge.assistantMainCall.emit(lambda:self.prewarm_whisper(make_room=True))
             if port:
                 wav=pcm_to_wav_16k(pcm,rate)
-                boundary='----OfflineWake'+uuid.uuid4().hex
-                body=WhisperTranscriptionWorker._multipart({'response_format':'json','temperature':'0.0','temperature_inc':'0.0','language':'en'},wav,boundary)
-                raw=transcribe_request(port,body,f'multipart/form-data; boundary={boundary}',threading.Event(),timeout=15)
-                try:text=str(json.loads(raw).get('text','')).strip()
-                except Exception:text=str(raw or '').strip()
-                heard,command=wake_match(text)
+                def hear(prompt):
+                    fields={'response_format':'json','temperature':'0.0','temperature_inc':'0.0','language':'en'}
+                    if prompt:fields['prompt']=prompt
+                    boundary='----OfflineWake'+uuid.uuid4().hex
+                    raw=transcribe_request(port,WhisperTranscriptionWorker._multipart(fields,wav,boundary),f'multipart/form-data; boundary={boundary}',threading.Event(),timeout=15)
+                    try:return str(json.loads(raw).get('text','')).strip()
+                    except Exception:return str(raw or '').strip()
+                heard,command=wake_match(hear(WAKE_PROMPT))
+                # The prompt also pulls sound-alikes toward the phrase ("Hey Siri" -> "Hey, Studio E!"):
+                # a candidate is confirmed by a second listen without it, which must not name someone else.
+                if heard and wake_veto(hear('')):heard,command=False,''
                 event.update(wake=heard,command=command if heard else '',engine=engine)
         except Exception as exc:
             event.update(ready=False,error=str(exc)[:200])
