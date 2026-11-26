@@ -5,6 +5,7 @@ import {describe,it,expect,afterEach} from 'vitest';
 import {render,screen,cleanup,fireEvent} from '@testing-library/react';
 import {QuickActions,QUICK_ACTIONS} from './shell.jsx';
 import {homeGreeting} from './product.jsx';
+import {RecentChats,chatDay} from './shell.jsx';
 afterEach(cleanup);
 
 const main = readFileSync('src/main.jsx','utf8'), css = readFileSync('src/home.css','utf8');
@@ -39,12 +40,36 @@ describe('home layout',()=>{
     expect(main).toContain('<p className="home-footer">Everything stays on this computer.</p>');
     expect(main).not.toContain('model-indicator state-');
   });
-  it('composer, greeting and chip numbers from the brief',()=>{
-    expect(css).toMatch(/min-height: 56px !important; border-radius: 28px !important; padding: 10px 10px 10px 18px !important;/);
-    expect(css).toMatch(/width: min\(768px, calc\(100% - 32px\)\) !important; max-width: 768px/);
-    expect(css).toMatch(/top: 38% !important/);
-    expect(css).toMatch(/font-size: 32px !important; font-weight: 600 !important;[^}]*letter-spacing: -0.02em/);
-    expect(css).toMatch(/height: 36px !important; padding: 0 14px !important;[\s\S]*font: 500 14px\/1/);
+  it('two-row composer, card grid and normal-flow column (redesign 2026-11-26)',()=>{
+    expect(css).toMatch(/min-height: 104px !important; border-radius: 28px !important/);
+    expect(css).toMatch(/width: min\(var\(--home-column, 780px\), calc\(100% - 48px\)\) !important/);
+    expect(css).toMatch(/position: static !important/);  // short windows scroll instead of overlapping
+    expect(css).toMatch(/grid-template-columns: repeat\(4, minmax\(0, 1fr\)\)/);
     expect(css).toMatch(/home-rise 140ms[^;]*80ms both/);  // 80 ms stagger + 140 ms = 220 ms
+  });
+});
+
+describe('recent chats on the home screen',()=>{
+  const chats=[{id:'a',title:'Older',updated:'2026-11-01T10:00:00'},{id:'b',title:'Newest',updated:'2026-11-20T10:00:00'},
+    {id:'c',title:'New chat',updated:'2026-11-21T10:00:00'},{id:'d',title:'Middle',updated:'2026-11-10T10:00:00'},{id:'e',title:'Oldest',updated:'2026-10-01T10:00:00'}];
+  it('lists the three latest titled chats, newest first, and opens one',()=>{
+    const opened=[];
+    render(<RecentChats chats={chats} onOpen={id=>opened.push(id)}/>);
+    const rows=screen.getAllByRole('listitem').map(li=>li.querySelector('span').textContent);
+    expect(rows).toEqual(['Newest','Middle','Older']);
+    fireEvent.click(screen.getByText('Newest'));
+    expect(opened).toEqual(['b']);
+    cleanup();
+  });
+  it('renders nothing without history',()=>{
+    const {container}=render(<RecentChats chats={[]} onOpen={()=>{}}/>);
+    expect(container.innerHTML).toBe('');
+    cleanup();
+  });
+  it('names today and yesterday',()=>{
+    const now=new Date(2026,10,26,12);
+    expect(chatDay('2026-11-26T01:00:00',now)).toBe('Today');
+    expect(chatDay('2026-11-25T23:00:00',now)).toBe('Yesterday');
+    expect(chatDay('',now)).toBe('');
   });
 });

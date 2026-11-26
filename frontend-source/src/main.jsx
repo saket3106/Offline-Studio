@@ -21,7 +21,7 @@ import remarkGfm from "remark-gfm";
 
 import rehypeHighlight from "rehype-highlight";
 
-import {
+import { ArrowLeft,
   Server, BookOpen, Bot,
 
   Activity, AudioLines, AlertCircle, ArrowDown, ArrowUp, ArrowUpRight, Check, ChevronDown, ChevronRight, Clipboard, Copy, Download,
@@ -62,7 +62,7 @@ import {createSpeechOutput} from "./speechOutput.js";
 import {AssistantCards,mergeAssistantCard,EmailSetup,TaskTray} from "./assistantCards.jsx";
 import {AssistantWorkspace,RunCard,mergeRun} from "./assistantWorkspace.jsx";
 import {ChatBulkBar,ChatRenameInput} from "./sidebarControls.jsx";
-import {Rail,ProfileMenu,StatusChip,QuickActions,ToolChip,COMPOSER_TOOLS,applyComposerTool,PlusMenuList,PLUS_ICONS,EffortMenu,ProjectsSection,HoverTooltips,useFeedback,initFeedback,writeFeedback,MessageCircleDashed} from "./shell.jsx";
+import {Rail,ProfileMenu,StatusChip,QuickActions, RecentChats,ToolChip,COMPOSER_TOOLS,applyComposerTool,PlusMenuList,PLUS_ICONS,EffortMenu,ProjectsSection,HoverTooltips,useFeedback,initFeedback,writeFeedback,MessageCircleDashed} from "./shell.jsx";
 import {ThumbsUp,ThumbsDown} from "lucide-react";
 import "./parity.css";
 import "./home.css";
@@ -71,6 +71,7 @@ import "./images-page.css";
 import "./shell.css";
 import "./pages.css";
 import "./redesign.css";
+import "./workbench.css";
 
 // E1: the first home of a session shows the time-of-day greeting; each later new chat rotates to the next variant.
 const greetingTurns = { chat: undefined, n: -1 };
@@ -210,7 +211,7 @@ const SETTINGS_SECTIONS = [
 
   ["Chat", "Models & chat", Cpu, "Choose your local engine and shape how it responds."],
 
-  ["Model Manager", "Models", Layers, "Your local models, their files and their runtime status."],
+  ["Model Manager", "Model library", Layers, "Your local models, their files and their runtime status."],
 
   ["Model Status", "Runtime status", Activity, "Read the actual state of your models and local resources."],
 
@@ -4209,27 +4210,18 @@ function Composer({ autoRead = false, onAutoReadChange, bridge, chatId, busy, on
   const [transcriptOptions, setTranscriptOptions] = useState([]);
 
   const input = useRef(null);
-  const [expanded,setExpanded]=useState(false);
   const measureInput=useCallback(()=>{
     const field=input.current;if(!field)return;
     const style=getComputedStyle(field),line=parseFloat(style.lineHeight)||24;
     const padding=parseFloat(style.paddingTop)+parseFloat(style.paddingBottom);
     const cap=Math.max(line*2,Math.min(line*7,innerHeight*.28));
-    // One line (tools, text, send) until the text needs more room: a line break, or text wider than the
-    // single-line field. Measured against the single-line width in both layouts, so it never flips back and forth.
-    const shell=field.parentElement,stacked=shell?.classList.contains('is-expanded');
-    const side=stacked?(shell.querySelector('.composer-tools')?.offsetWidth||0)+(shell.querySelector('.composer-actions')?.offsetWidth||0)+8:0;
-    const room=field.clientWidth-parseFloat(style.paddingLeft)-parseFloat(style.paddingRight)-side;
-    const width=composerTextWidth(field.value,style);
     // POLISH 2 motion: measure with transitions off, then animate from the old height to the new one (120 ms).
     const previous=field.style.height;field.style.transition='none';
     field.style.height='0px';
-    const multiline=field.value.includes("\n")||(width===null?field.scrollHeight>line*1.7+padding:width>room-2);
     const height=field.value?Math.min(field.scrollHeight,cap):Math.max(parseFloat(style.minHeight)||40,line+padding);
     if(previous&&previous!==height+'px'){field.style.height=previous;void field.offsetHeight;}
     field.style.transition='';
     field.style.height=height+'px';field.style.overflowY=field.scrollHeight>cap?'auto':'hidden';
-    setExpanded(multiline);
   },[]);
   useLayoutEffect(()=>{
     const field=input.current;if(!field)return;
@@ -4238,7 +4230,7 @@ function Composer({ autoRead = false, onAutoReadChange, bridge, chatId, busy, on
     return()=>{observer.disconnect();window.removeEventListener('resize',measureInput);};
   },[measureInput]);
 
-  useLayoutEffect(()=>measureInput(),[text,expanded,measureInput]);
+  useLayoutEffect(()=>measureInput(),[text,measureInput]);
 
   useEffect(() => {
 
@@ -4628,7 +4620,7 @@ function Composer({ autoRead = false, onAutoReadChange, bridge, chatId, busy, on
 
   return <div className={`composer-wrap ${className}`}>
 
-    <div className={`composer-shell ${expanded?"is-expanded":"is-compact"}${attachment.length?" has-attachments":""}`}>
+    <div className={`composer-shell is-expanded${attachment.length?" has-attachments":""}`}>
 
       {(attachment.length > 0 || uploads.length > 0) && <div className="attachment-strip">{attachment.map((file) => <FilePill key={file.path} file={file} onRemove={() => setAttachment((files) => files.filter((old) => old.path !== file.path))} />)}{uploads.map((file) => <FilePill key={file.id} file={file} onRemove={() => { cancelledUploads.current.add(file.id); setUploads(items => items.filter(item => item.id !== file.id)); }} />)}</div>}
 
@@ -5377,7 +5369,7 @@ const SettingsDialog = memo(function SettingsDialog({ bridge, open, setOpen, the
 
       <Dialog.Popup className="settings-dialog">
 
-        <div className="dialog-top"><div><Dialog.Title className="dialog-title">Settings</Dialog.Title><Dialog.Description className="visually-hidden">Manage models, voice, appearance and local data.</Dialog.Description></div><button type="button" disabled={savingSettings} className="icon-button" aria-label="Close settings" title="Close settings" onClick={() => requestSettingsClose(false)}><X size={18} /></button></div>
+        <div className="dialog-top"><button type="button" disabled={savingSettings} className="settings-back" aria-label="Close settings" title="Close settings (Esc)" onClick={() => requestSettingsClose(false)}><ArrowLeft size={16} aria-hidden="true" /><span>Back to app</span></button><div><Dialog.Title className="dialog-title">Settings</Dialog.Title><Dialog.Description className="visually-hidden">Manage models, voice, appearance and local data.</Dialog.Description></div></div>
 
         <div className="settings-layout">
 
@@ -7391,7 +7383,7 @@ function App() {
   const sideItems = useMemo(() => sidePanelItems(shownMessages), [shownMessages]);
   const composerProps = { autoRead, onAutoReadChange: setAutoRead, bridge, chatId, busy, onSend: send, attachment, setAttachment, voiceState, voicePartial, voiceEvent, voiceError, voiceMode, liveVoiceState, liveSession, onLiveControl:liveControl, onLiveVoiceToggle:toggleLiveVoiceMode, clearVoiceError: () => setVoiceError(""), onVoiceInserted: () => setVoiceEvent(null), onVoiceToggle: toggleVoiceCapture, dragActive, reasoningModel: supportsThinking(modelHealth?.modelName || modelHealth?.modelPath || ""), onEditLast: () => { if (busy || voiceMode) return false; const index = lastEditableUserIndex(shownMessages); if (index < 0) return false; setEditRequest(r => ({ id: shownMessages[index].id, nonce: r.nonce + 1 })); return true; }, initialText: composerPrefill, autoSendPrefill: composerAutoSend, onPrefillConsumed: () => { setComposerPrefill(""); setComposerAutoSend(false); }, showImageStrip: !messages.length, imageLevel: imageDetail?.level || "standard", agentMode, agentInfo, onAgentModeChange: null, toolbarExtras: null };
 
-  const renderProfile = expanded => <ProfileMenu theme={theme} onTheme={setThemeTo} onSettings={()=>openSettings("Chat")} onModels={()=>openSettings("Model Manager")} onShortcuts={()=>setShortcutsOpen(true)} onAbout={()=>setAboutOpen(true)} onMcp={()=>setMcpManagerOpen(true)} onRuntime={()=>openSettings("Model Status")} onAgentDesk={openAgentDesk} agentAvailable={agentInfo?.available===true} expanded={expanded}/>;
+  const renderProfile = expanded => <ProfileMenu theme={theme} onTheme={setThemeTo} onSettings={()=>openSettings("Chat")} onModels={()=>openSettings("Model Manager")} onShortcuts={()=>setShortcutsOpen(true)} onAbout={()=>setAboutOpen(true)} onMcp={()=>setMcpManagerOpen(true)} onRuntime={()=>openSettings("Model Status")} onAgentDesk={openAgentDesk} agentAvailable={agentInfo?.available===true} name={userName||""} expanded={expanded}/>;
 
   return <PresentationContext.Provider value={presentation}><MotionConfig reducedMotion={presentation.ui_motion==="reduced"?"always":"user"}><div className={"app-shell"+(sidebarOpen?" sidebar-open":"")+(statusBarHidden?" status-bar-hidden":"")}><AppMenuBar commands={appCommands} theme={theme}/>{dragActive && <div className="window-drop-overlay" role="status" aria-live="polite"><div><span className="window-drop-icon"><Plus size={22} aria-hidden="true" /></span><strong>Add anything</strong><span>Drop files here to add them to the conversation</span></div></div>}<a className="skip-link" href="#main-content" onClick={e=>{e.preventDefault();document.getElementById("main-content")?.focus();}}>Skip to content</a>
       <HoverTooltips/>
@@ -7454,6 +7446,7 @@ function App() {
           {id:"shortcuts",label:"Keyboard shortcuts",Icon:Keyboard,hint:"Ctrl /",run:()=>setShortcutsOpen(true)}
         ]}/></div>
       </header>
+      {["library","documents"].includes(activeView)&&<header className="page-head library-head"><h1>Library</h1><p>Your pictures, documents and code tools on this computer.</p></header>}
       {["library","documents"].includes(activeView)&&<nav className="library-view-tabs" aria-label="Library views"><button aria-pressed={activeView==="library"} onClick={()=>{setActiveView("library");loadLibrary();}}>Images</button><button aria-pressed={activeView==="documents"&&documentsView!=="code"} onClick={()=>{setDocumentsView("documents");setActiveView("documents");}}>Documents</button><button aria-pressed={activeView==="documents"&&documentsView==="code"} onClick={()=>{setDocumentsView("code");setActiveView("documents");}}>Code tools</button></nav>}
 
       
@@ -7549,6 +7542,7 @@ function App() {
           {!messages.length&&(modelHealth.modelSelectionState==="missing-model"||modelHealth.loadState==="missing-model")&&<p className="chat-model-hint">Choose a compatible local model to begin. <button onClick={()=>openSettings("Model Manager")}>Choose model</button></p>}
           <Composer key={chatId||"new"} {...composerProps}/>
           {!messages.length && !voiceMode && <QuickActions/>}
+          {!messages.length && !temporary && !voiceMode && <RecentChats chats={chats} disabled={busy} onOpen={loadChat} onSearch={()=>setCommandOpen(true)}/>}
         </div>
         {!messages.length && !temporary && !voiceMode && <p className="home-footer">Everything stays on this computer.</p>}
       </section>}</ViewBoundary>

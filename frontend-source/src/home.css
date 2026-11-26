@@ -1,59 +1,65 @@
-/* E1 (marathon 2026-11-18): the new-chat home. Loaded after every other stylesheet, so these numbers are final:
-   greeting 32/600 at about 38% from the top, composer 768 wide / 56 tall / radius 28 / padding 10 10 10 18 with 32 px
-   icon buttons and an inverse circular send, 4 suggestion pills (36 px, 14/500, 16 px icons, 8 px apart), the privacy
-   line pinned near the bottom, and a staggered 220 ms entrance. */
+/* New-chat home (redesigned 2026-11-26 on the owner's request; replaces the E1 layout of 2026-11-18).
+   One centred column: greeting, a roomy two-row composer, four action cards and the three latest chats.
+   The column sits in normal flow, so short windows scroll instead of overlapping. */
 
-.chat-workspace.is-empty { position: relative; }
+.chat-workspace.is-empty { position: relative; display: flex !important; flex-direction: column; align-items: center; overflow-y: auto; overflow-x: hidden; }
 .chat-workspace.is-empty .chat-composer-slot {
-  position: absolute !important; top: 38% !important; left: 50% !important; right: auto !important; bottom: auto !important;
-  transform: translate(-50%, -40px) !important; width: min(768px, calc(100% - 32px)) !important; max-width: 768px !important;
-  margin: 0 !important; padding: 0 !important;
+  position: static !important; transform: none !important; flex: none;
+  width: min(var(--home-column, 780px), calc(100% - 48px)) !important; max-width: var(--home-column, 780px) !important;
+  margin: auto 0 0 !important; padding: 32px 0 0 !important;
 }
 .chat-workspace.is-empty .chat-greeting {
-  margin: 0 0 28px !important; font-size: 32px !important; font-weight: 600 !important; line-height: 40px !important;
-  letter-spacing: -0.02em !important; text-align: center; color: var(--text-primary);
+  margin: 0 0 28px !important; font-size: 34px !important; font-weight: 600 !important; line-height: 42px !important;
+  letter-spacing: -0.025em !important; text-align: center; color: var(--text-primary);
 }
-.chat-workspace.is-empty .chat-greeting + .chat-editorial-subtitle { margin: -18px 0 24px !important; }
+.chat-workspace.is-empty .chat-greeting + .chat-editorial-subtitle { margin: -16px 0 24px !important; }
 
-/* Composer: same shape in the home and in a chat. */
-.composer-wrap > .composer-shell, .composer-wrap > .composer-shell.is-compact,
-.composer-wrap > .composer-shell.is-expanded, .composer-wrap > .composer-shell.has-attachments {
-  min-height: 56px !important; border-radius: 28px !important; padding: 10px 10px 10px 18px !important;
+/* Composer: text on top, tools and actions underneath; the same shape on the home and in a chat. */
+.composer-wrap > .composer-shell, .composer-wrap > .composer-shell.is-expanded, .composer-wrap > .composer-shell.has-attachments {
+  min-height: 104px !important; border-radius: 28px !important; padding: 10px 10px 10px 12px !important; align-content: space-between !important;
 }
-:root:not([data-theme="light"]) .composer-wrap > .composer-shell {
-  background: var(--bg-surface-2) !important; border: 1px solid var(--border-subtle) !important; box-shadow: none !important;
-}
-:root[data-theme="light"] .composer-wrap > .composer-shell {
-  background: #FFFFFF !important; border: 1px solid var(--border-subtle) !important; box-shadow: var(--shadow-composer) !important;
-}
+.composer-wrap > .composer-shell.is-expanded > textarea { padding: 6px 10px 8px !important; font-size: 16px !important; line-height: 24px !important; min-height: 44px; }
 .composer-wrap > .composer-shell .icon-button, .composer-wrap > .composer-shell .send-button, .composer-wrap > .composer-shell .voice-entry {
-  height: 32px !important; min-height: 32px !important;
+  height: 36px !important; min-height: 36px !important;
 }
-.composer-wrap > .composer-shell .icon-button, .composer-wrap > .composer-shell .send-button {
-  width: 32px !important; min-width: 32px !important; border-radius: 50% !important; padding: 0 !important;
-}
+.composer-wrap > .composer-shell .icon-button, .composer-wrap > .composer-shell .send-button { width: 36px !important; min-width: 36px !important; border-radius: 999px !important; padding: 0 !important; }
 .composer-wrap > .composer-shell .send-button:not(:disabled) { background: var(--send-bg) !important; color: var(--send-fg) !important; }
-.composer-wrap > .composer-shell textarea::placeholder { color: var(--text-3, var(--text-muted)) !important; }
+.composer-wrap > .composer-shell textarea::placeholder { color: var(--text-muted) !important; }
 
-/* Suggestions. */
-.chat-workspace.is-empty .home-quick-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px !important; margin-top: 16px !important; }
+/* Action cards. */
+.chat-workspace.is-empty .home-quick-actions { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px !important; margin-top: 18px !important; }
 .home-quick-action {
-  display: inline-flex !important; align-items: center; gap: 8px !important; height: 36px !important; padding: 0 14px !important;
-  border-radius: 999px !important; border: 1px solid var(--border-subtle) !important; background: transparent;
-  font: 500 14px/1 var(--font-sans) !important; color: var(--text-secondary);
-  transition: background-color var(--motion-fast, 120ms) var(--ease-standard, ease), color var(--motion-fast, 120ms) var(--ease-standard, ease);
+  display: grid !important; grid-template-columns: minmax(0, 1fr); justify-items: start; align-content: start; gap: 4px !important;
+  min-height: 112px; height: auto !important; padding: 14px !important; text-align: left;
+  border-radius: 14px !important; border: 1px solid var(--border-hairline) !important; background: var(--bg-surface-1);
+  font: 500 14px/1.35 var(--font-sans) !important; color: var(--text-primary) !important;
+  transition: background-color var(--motion-fast, 120ms) ease, border-color var(--motion-fast, 120ms) ease;
 }
-.home-quick-action:hover, .home-quick-action:focus-visible { background: var(--hover-bg) !important; color: var(--text-primary); }
-.home-quick-action svg { width: 16px; height: 16px; flex: none; }
+.home-quick-action:hover, .home-quick-action:focus-visible { background: var(--bg-surface-2) !important; border-color: var(--border-control) !important; }
+.home-quick-action svg { width: 18px; height: 18px; flex: none; margin-bottom: 8px; color: var(--text-secondary); }
+.home-quick-action small { font-size: 12.5px; font-weight: 400; line-height: 1.45; color: var(--text-muted); }
 .home-quick-action-ghost { box-sizing: border-box; background: var(--bg-surface-2) !important; }
 
-/* Privacy line near the bottom. */
+/* Latest conversations. */
+.home-recent { margin-top: 28px; }
+.home-recent-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 0 4px 6px; }
+.home-recent h2 { margin: 0; font-size: 12.5px !important; font-weight: 500 !important; letter-spacing: 0 !important; color: var(--text-muted); }
+.home-recent-head button { height: 28px; padding: 0 8px; border: 0; border-radius: 8px; background: transparent; color: var(--text-muted); font: 500 12.5px/1 var(--font-sans); cursor: pointer; }
+.home-recent-head button:hover { background: var(--bg-surface-2); color: var(--text-primary); }
+.home-recent ul { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--border-hairline); }
+.home-recent li { border-bottom: 1px solid var(--border-hairline); }
+.home-recent li button { display: flex; align-items: center; justify-content: space-between; gap: 16px; width: 100%; height: 44px; padding: 0 8px; border: 0; background: transparent; color: var(--text-secondary); font: 400 14px/1.4 var(--font-sans); text-align: left; cursor: pointer; }
+.home-recent li button:hover:not(:disabled) { background: var(--bg-surface-1); color: var(--text-primary); }
+.home-recent li span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.home-recent time { flex: none; font-size: 12.5px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+
+/* Privacy line at the foot of the column. */
 .chat-workspace.is-empty .home-footer {
-  position: absolute; left: 0; right: 0; bottom: 20px; margin: 0; text-align: center;
-  font: 400 12px/16px var(--font-sans); color: var(--text-3, var(--text-muted));
+  flex: none; margin: auto 0 0; padding: 28px 16px 20px; text-align: center;
+  font: 400 12px/16px var(--font-sans); color: var(--text-muted);
 }
 
-/* Entrance: greeting, composer, chips; 40 ms apart, 220 ms in total. */
+/* Entrance: greeting, composer, cards; 40 ms apart, 220 ms in total. */
 @keyframes home-rise { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 .chat-workspace.is-empty .chat-greeting { animation: home-rise 140ms cubic-bezier(.2, .8, .2, 1) both !important; }
 .chat-workspace.is-empty .composer-wrap { animation: home-rise 140ms cubic-bezier(.2, .8, .2, 1) 40ms both; }
@@ -61,24 +67,20 @@
 @media (prefers-reduced-motion: reduce) {
   .chat-workspace.is-empty .chat-greeting, .chat-workspace.is-empty .composer-wrap, .chat-workspace.is-empty .home-quick-actions { animation: none !important; }
 }
-@media (max-width: 640px) {
+@media (max-width: 720px) {
   .chat-workspace.is-empty .chat-greeting { font-size: 26px !important; line-height: 32px !important; }
+  .chat-workspace.is-empty .chat-composer-slot { width: calc(100% - 24px) !important; }
+  .chat-workspace.is-empty .home-quick-actions { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .home-quick-action { min-height: 0; }
 }
-
-/* Short desktop windows: keep the home content in document flow so wrapped suggestions cannot cover the privacy line. */
-@media (max-height: 420px) {
-  .chat-workspace.is-empty { overflow-y: auto; }
-  .chat-workspace.is-empty .chat-composer-slot {
-    position: relative !important; inset: auto !important; transform: none !important;
-    width: min(768px, calc(100% - 32px)) !important; max-width: 768px !important;
-    margin: auto 0 !important; padding: 10px 16px !important;
-  }
-  .chat-workspace.is-empty .chat-greeting {
-    margin-bottom: 14px !important; font-size: 26px !important; line-height: 32px !important;
-  }
-  .chat-workspace.is-empty .chat-greeting + .chat-editorial-subtitle { margin-bottom: 12px !important; }
-  .chat-workspace.is-empty .home-quick-actions { gap: 6px !important; margin-top: 10px !important; }
-  .chat-workspace.is-empty .home-footer {
-    position: static; display: table; flex: none; margin: 0 auto 12px; padding-top: 8px;
-  }
+@media (max-height: 760px) {
+  .chat-workspace.is-empty .chat-composer-slot { padding-top: 12px !important; }
+  .chat-workspace.is-empty .chat-greeting { margin-bottom: 18px !important; font-size: 28px !important; line-height: 34px !important; }
+  .home-quick-action { min-height: 0; }
+  .home-quick-action small { display: none; }
+  .home-quick-action svg { margin-bottom: 4px; }
+  .home-recent { margin-top: 16px; }
+  .chat-workspace.is-empty .home-footer { padding: 16px; }
 }
+/* Column order inside the slot. */
+.chat-workspace.is-empty .home-recent { order: 3; }

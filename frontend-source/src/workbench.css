@@ -1,0 +1,161 @@
+/* Offline Studio "Workbench" layout (2026-11-26). Loaded last. It decides the frame of the app:
+   a black window holding the sidebar, one raised panel for the work, a full-page Settings and a single page
+   template (title, description, content) shared by every workspace. Colour comes from theme.css. */
+
+:root { --page-width: 1120px; --reading-width: 800px; --home-column: 780px; --sidebar-fill: var(--bg-sidebar); }
+:root[data-theme="light"] { --sidebar-fill: var(--bg-sidebar); }
+
+/* ---------- Frame: the work sits on a raised panel inside the window. ------------------------------------------- */
+.app-shell > .main-panel, .app-shell > .settings-dialog { --bg-panel-local: var(--bg-panel); }
+.app-shell > .main-panel {
+  --bg-canvas: var(--bg-panel); --canvas: 17 17 17; --bg-app: 17 17 17;
+  margin: 8px 8px 8px 0; height: calc(100% - 16px) !important; min-height: 0;
+  border: 1px solid var(--border-hairline); border-radius: 14px; overflow: hidden;
+}
+:root[data-theme="light"] .app-shell > .main-panel { --canvas: 250 249 246; --bg-app: 250 249 246; }
+.app-shell:not(.sidebar-open) > .main-panel { margin-left: 8px; }
+.app-shell > .main-panel .topbar { background: transparent !important; }
+@media (max-width: 820px) { .app-shell > .main-panel, .app-shell:not(.sidebar-open) > .main-panel { margin: 0; height: 100% !important; border: 0; border-radius: 0; } }
+
+/* ---------- Sidebar ---------------------------------------------------------------------------------------------- */
+.app-shell > .sidebar { border-right: 0 !important; background: var(--bg-sidebar) !important; }
+.app-shell > .sidebar:not(.sidebar-collapsed) .brand-row { height: 60px; padding: 4px 12px 0 20px !important; }
+.sidebar .brand-name { font-size: 16px; }
+.sidebar :is(.new-chat-button, .side-nav .nav-item, > .sidebar-search-toggle) { margin-inline: 10px !important; width: calc(100% - 20px) !important; }
+.sidebar .new-chat-button { height: 44px !important; min-height: 44px !important; margin-bottom: 8px !important; background: var(--bg-surface-1) !important; border: 1px solid var(--border-subtle) !important; border-radius: 12px !important; font-weight: 500 !important; }
+.sidebar .new-chat-button:hover { background: var(--bg-surface-2) !important; border-color: var(--border-control) !important; }
+.sidebar .new-chat-button .shortcut { opacity: 1 !important; }
+.sidebar :is(.history-row, .sidebar-project-row) { margin-inline: 10px !important; }
+.sidebar .sidebar-footer { padding: 8px 10px 10px; }
+.sidebar .rail-profile.is-expanded { height: 44px !important; }
+.profile-avatar { width: 32px; height: 32px; font-size: 13px; font-weight: 600; background: var(--text-primary); color: var(--bg-sidebar); }
+@media (max-height: 640px) { .sidebar .new-chat-button { height: 32px !important; min-height: 32px !important; margin-bottom: 4px !important; } .app-shell > .sidebar:not(.sidebar-collapsed) .brand-row { height: 44px; } }
+
+/* ---------- One page template ----------------------------------------------------------------------------------- */
+.main-panel .page-head { flex: none; box-sizing: border-box; width: min(var(--page-width), calc(100% - 64px)); margin: 0 auto !important; padding: 12px 0 20px; text-align: left; }
+.main-panel .page-head h1 { margin: 0 0 6px !important; font-size: 30px !important; font-weight: 600 !important; line-height: 38px !important; letter-spacing: -.025em !important; color: var(--text-primary); }
+.main-panel .page-head p { margin: 0; font-size: 14.5px; line-height: 1.55; color: var(--text-muted); }
+.main-panel > .topbar .workspace-title { visibility: hidden; }
+.main-panel .library-view-tabs { align-self: center; box-sizing: border-box; width: min(var(--page-width), calc(100% - 64px)) !important; margin: 0 auto 8px !important; justify-content: flex-start !important; background: none !important; border: 0 !important; border-bottom: 1px solid var(--border-hairline) !important; border-radius: 0 !important; padding: 0 !important; gap: 24px !important; }
+.main-panel .library-view-tabs button { height: 36px !important; padding: 0 2px !important; border: 0 !important; border-bottom: 2px solid transparent !important; border-radius: 0 !important; background: none !important; box-shadow: none !important; color: var(--text-muted) !important; font-size: 14px !important; font-weight: 500 !important; }
+.main-panel .library-view-tabs button:hover { color: var(--text-primary) !important; }
+.main-panel .library-view-tabs button[aria-pressed="true"] { color: var(--text-primary) !important; border-bottom-color: var(--text-primary) !important; }
+
+/* Library grid */
+.main-panel .library-workbench { box-sizing: border-box; width: min(calc(var(--page-width) + 64px), 100%); margin-inline: auto; padding-inline: 32px; }
+.main-panel .library-workbench .library-header { padding-inline: 0 !important; border-bottom: 0 !important; }
+
+/* Images */
+.main-panel .images-page .images-header, .main-panel .images-page > header { box-sizing: border-box; }
+.main-panel .images-page h1 { font-size: 30px !important; letter-spacing: -.025em !important; }
+
+/* Knowledge and documents */
+.main-panel .knowledge-workspace { width: min(calc(var(--page-width) + 64px), 100%) !important; max-width: calc(var(--page-width) + 64px) !important; padding: 12px 32px 32px !important; }
+.main-panel .knowledge-workspace h1 { font-size: 30px !important; letter-spacing: -.025em !important; }
+.main-panel .documents-workspace :is(.knowledge-workbench, .code-workspace) { width: min(var(--page-width), calc(100% - 64px)) !important; max-width: var(--page-width) !important; }
+
+/* Projects: with nothing yet, one centred invitation instead of an empty column. */
+.main-panel .project-workspace { display: flex !important; flex-direction: column; }
+.main-panel .project-workbench { box-sizing: border-box; width: min(calc(var(--page-width) + 64px), 100%) !important; max-width: calc(var(--page-width) + 64px) !important; margin-inline: auto !important; padding-inline: 32px !important; flex: 1; min-height: 0; }
+.main-panel .project-workbench.is-blank { display: block !important; overflow: auto; }
+.main-panel .project-workbench.is-blank > .project-setup { display: none !important; }
+.main-panel .project-workbench.is-blank .project-overview-empty { box-sizing: border-box; max-width: none !important; width: 100%; margin: 0 !important; padding: 40px 24px !important; border: 1px solid var(--border-hairline); border-radius: 14px; background: var(--bg-surface-1); }
+.main-panel .project-starter-templates { width: min(760px, 100%); }
+.main-panel .project-starter-templates .templates-grid { gap: 10px !important; }
+.main-panel .project-starter-templates .template-card { text-align: left; padding: 14px !important; border: 1px solid var(--border-subtle) !important; border-radius: 12px !important; background: var(--bg-surface-2) !important; }
+.main-panel .project-starter-templates .template-card:hover:not(:disabled) { border-color: var(--border-control) !important; background: var(--bg-surface-3) !important; }
+.main-panel .project-starter-templates .template-card span { display: block; white-space: normal !important; -webkit-line-clamp: unset !important; }
+
+/* Assistant */
+.assistant-workspace .assistant-hero { width: min(var(--reading-width), calc(100% - 32px)) !important; }
+.assistant-workspace .assistant-hero h1 { font-size: 22px !important; }
+.assistant-workspace .assistant-suggestions { gap: 10px !important; }
+.assistant-workspace .assistant-chip { min-height: 56px; border-radius: 14px !important; background: var(--bg-surface-1) !important; border-color: var(--border-hairline) !important; color: var(--text-primary) !important; }
+.assistant-workspace .assistant-chip:hover:not(:disabled) { background: var(--bg-surface-2) !important; border-color: var(--border-control) !important; }
+
+/* ---------- Conversation ---------------------------------------------------------------------------------------- */
+.conversation-inner { max-width: var(--reading-width) !important; }
+.chat-workspace:not(.is-empty) .chat-composer-slot { width: min(var(--reading-width), 100%); margin-inline: auto; }
+
+/* ---------- Settings: a full page with its own sidebar. ---------------------------------------------------------- */
+.settings-dialog {
+  position: fixed !important; inset: 0 !important; translate: none !important; transform: none !important;
+  width: 100% !important; max-width: none !important; height: 100% !important; max-height: none !important;
+  display: grid !important; grid-template-columns: 288px minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto;
+  padding: 0 !important; margin: 0 !important; border-radius: 0 !important; box-shadow: none !important; background: var(--bg-sidebar) !important; overflow: hidden;
+}
+.settings-dialog > .dialog-top { grid-column: 1; grid-row: 1; display: flex !important; flex-direction: column; align-items: stretch !important; gap: 14px; padding: 14px 10px 4px !important; border: 0 !important; height: auto !important; }
+.settings-dialog > .dialog-top .dialog-title { margin: 0; padding: 0 10px; font-size: 22px !important; letter-spacing: -.02em !important; }
+.settings-back { display: flex; align-items: center; gap: 10px; height: 36px; padding: 0 10px; border: 0; border-radius: 8px; background: transparent; color: var(--text-secondary); font: 500 13.5px/1 var(--font-sans); text-align: left; cursor: pointer; }
+.settings-back:hover:not(:disabled) { background: var(--bg-surface-1); color: var(--text-primary); }
+.settings-dialog > .settings-layout { display: contents !important; }
+.settings-dialog .settings-nav { grid-column: 1; grid-row: 2; box-sizing: border-box; width: auto !important; min-width: 0; min-height: 0; overflow-y: auto; padding: 8px 10px 12px !important; border: 0 !important; background: transparent !important; }
+.settings-dialog .settings-nav button { height: 36px !important; font-weight: 400 !important; }
+.settings-dialog .settings-nav button.active { background: var(--bg-surface-2) !important; font-weight: 500 !important; }
+.settings-dialog .settings-nav-group-label { text-transform: none !important; letter-spacing: 0 !important; font-size: 12px !important; }
+.settings-dialog > .dialog-footer { grid-column: 1; grid-row: 3; display: flex !important; flex-direction: column; align-items: stretch !important; gap: 8px; padding: 10px !important; border: 0 !important; border-top: 1px solid var(--border-hairline) !important; background: transparent !important; }
+.settings-dialog > .dialog-footer .local-footnote { padding: 0 10px; font-size: 12px; }
+.settings-dialog > .dialog-footer .footer-actions { justify-content: flex-end; }
+.settings-dialog .settings-content {
+  --bg-canvas: var(--bg-panel);
+  grid-column: 2; grid-row: 1 / -1; min-width: 0; min-height: 0; overflow-y: auto; margin: 8px 8px 8px 0;
+  padding: 40px max(32px, calc((100% - 800px) / 2)) 48px !important;
+  border: 1px solid var(--border-hairline); border-radius: 14px; background: var(--bg-panel) !important;
+}
+.settings-dialog .settings-page-heading { border: 0 !important; padding: 0 0 8px !important; }
+.settings-dialog .settings-page-heading h2 { font-size: 28px !important; letter-spacing: -.025em !important; }
+.settings-dialog .settings-section { margin: 16px 0 0 !important; padding: 4px 20px !important; border: 1px solid var(--border-hairline) !important; border-radius: 14px !important; background: var(--bg-surface-1) !important; }
+.settings-dialog .settings-section > .section-kicker { padding: 12px 0 !important; font-size: 13px !important; color: var(--text-secondary) !important; }
+.settings-dialog .settings-section > :last-child { margin-bottom: 12px; }
+.settings-dialog .setting-field :is(input:not([type="checkbox"], [type="radio"], [type="range"], [aria-hidden="true"]), .themed-select-trigger) { background: var(--bg-surface-2) !important; }
+@media (max-width: 820px) {
+  .settings-dialog { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto minmax(0, 1fr) auto; }
+  .settings-dialog > .dialog-top { grid-row: 1; flex-direction: row; align-items: center !important; justify-content: space-between; padding: 10px !important; }
+  .settings-dialog .settings-nav { grid-column: 1; grid-row: 2; overflow: visible; padding: 0 10px 8px !important; }
+  .settings-dialog .settings-content { grid-column: 1; grid-row: 3; margin: 0 8px; padding: 20px 16px 32px !important; }
+  .settings-dialog > .dialog-footer { grid-row: 4; }
+}
+
+/* ---------- Large displays: use the room instead of leaving a small island in the middle. ------------------------- */
+@media (min-width: 1800px) {
+  :root { --page-width: 1360px; --reading-width: 880px; --home-column: 880px; }
+  .app-shell > .sidebar:not(.sidebar-collapsed) { --sidebar-width: 288px; }
+}
+@media (min-width: 1800px) and (min-height: 1000px) {
+  .chat-workspace.is-empty .chat-greeting { font-size: 40px !important; line-height: 48px !important; margin-bottom: 32px !important; }
+  .home-quick-action { min-height: 128px; }
+  .main-panel .page-head, .main-panel .knowledge-workspace { padding-top: 28px !important; }
+}
+
+/* Shared left edge. */
+.main-panel .project-workspace { padding: 0 !important; max-width: none !important; width: 100% !important; margin: 0 !important; }
+.main-panel .project-workbench > .project-setup { padding-left: 0 !important; }
+.main-panel .library-workbench :is(.library-grid, .library-scroll, .library-content) { padding-inline: 0 !important; }
+
+/* Images: the same title position and column as every other page. */
+.main-panel .images-page .images-head, .main-panel .images-page .images-body { box-sizing: border-box; width: min(calc(var(--page-width) + 64px), 100%) !important; margin-inline: auto !important; padding-inline: 32px !important; }
+.main-panel .images-page .images-head { padding-top: 12px !important; padding-bottom: 16px !important; gap: 20px; }
+.main-panel .library-results { padding-inline: 0 !important; }
+.main-panel .documents-workspace :is(.knowledge-workbench, .code-workspace) { padding-inline: 0 !important; width: min(var(--page-width), calc(100% - 64px)) !important; margin-inline: auto !important; }
+.main-panel .documents-workspace { padding-inline: 0 !important; max-width: none !important; width: 100% !important; }
+.main-panel .project-rail-title { display: none; }
+.main-panel .project-rail-header { justify-content: stretch; }
+.main-panel .project-rail-header .project-new-btn { width: 100%; justify-content: center; height: 36px; }
+.assistant-workspace .assistant-composer-container .assistant-command { border-radius: 28px !important; min-height: 64px; }
+@media (max-width: 720px) {
+  .main-panel .page-head, .main-panel .library-view-tabs { width: calc(100% - 32px) !important; }
+  .main-panel .page-head h1, .main-panel .knowledge-workspace h1, .main-panel .images-page h1 { font-size: 24px !important; line-height: 30px !important; }
+  .main-panel .page-head { padding-bottom: 12px; }
+  .main-panel :is(.knowledge-workspace, .library-workbench, .project-workbench) { padding-inline: 16px !important; }
+  .main-panel .images-page .images-head, .main-panel .images-page .images-body { padding-inline: 12px !important; }
+}
+.settings-dialog .settings-content input:is([type="text"], :not([type])):not([aria-hidden="true"], .themed-select-trigger input) { box-sizing: border-box; min-height: 36px; padding: 0 10px; border: 1px solid var(--border-subtle) !important; border-radius: 8px !important; background: var(--bg-surface-2) !important; color: var(--text-primary); }
+@media (min-width: 1800px) and (min-height: 1000px) {
+  .sidebar :is(.new-chat-button, .side-nav .nav-item, > .sidebar-search-toggle) { font-size: 15px !important; height: 44px !important; min-height: 44px !important; }
+  .sidebar .history-row .history-item { font-size: 14.5px !important; }
+  .chat-workspace.is-empty .composer-wrap > .composer-shell { min-height: 120px !important; }
+  .home-quick-action { font-size: 15px !important; padding: 18px !important; }
+  .home-quick-action small { font-size: 13.5px; }
+  .home-recent li button { font-size: 15px; }
+  .main-panel .page-head p { font-size: 15.5px; }
+}

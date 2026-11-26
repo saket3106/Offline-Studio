@@ -60,11 +60,11 @@ export function Rail({ activeView, onNavigate, onHome, sidebarOpen, onExpandSide
 
 /* ---------- Profile menu ------------------------------------------------------------------------------------- */
 
-export function ProfileMenu({ theme, onTheme, onSettings, onModels, onShortcuts, onAbout, onMcp, onRuntime, onAgentDesk, agentAvailable, expanded = false }) {
+export function ProfileMenu({ theme, onTheme, onSettings, onModels, onShortcuts, onAbout, onMcp, onRuntime, onAgentDesk, agentAvailable, expanded = false, name = "" }) {
   const dark = theme !== "light";
   return <ActionMenu.Root>
     <ActionMenu.Trigger className={"rail-button rail-profile sidebar-settings-btn" + (expanded ? " is-expanded" : "")} title={expanded ? undefined : "Profile and settings"} aria-label="Profile and settings">{expanded
-      ? <><span className="profile-avatar" aria-hidden="true"><CircleUserRound size={17} strokeWidth={1.7} /></span><span className="profile-text"><strong>This computer</strong><small>Offline and private</small></span><Settings2 size={15} strokeWidth={1.75} className="profile-cog" aria-hidden="true" /></>
+      ? <><span className="profile-avatar" aria-hidden="true">{name.trim() ? name.trim()[0].toUpperCase() : <CircleUserRound size={17} strokeWidth={1.7} />}</span><span className="profile-text"><strong>{name.trim() || "This computer"}</strong><small>Offline and private</small></span><Settings2 size={15} strokeWidth={1.75} className="profile-cog" aria-hidden="true" /></>
       : <CircleUserRound size={20} strokeWidth={1.7} />}</ActionMenu.Trigger>
     <ActionMenu.Portal><ActionMenu.Positioner side={expanded ? "top" : "right"} align={expanded ? "start" : "end"} sideOffset={expanded ? 6 : 10} collisionPadding={10} className="action-menu-positioner"><ActionMenu.Popup className="action-menu-popup profile-menu" aria-label="Profile and settings">
       <div className="profile-menu-head" aria-hidden="true"><span className="profile-menu-avatar"><CircleUserRound size={18} /></span><span><strong>This computer</strong><small>Offline · private</small></span></div>
@@ -141,10 +141,10 @@ export function StatusChip({ modelHealth = {}, busy, status, elapsedSeconds, mes
 /* ---------- Home quick actions ------------------------------------------------------------------------------- */
 
 export const QUICK_ACTIONS = [
-  { id: "image", label: "Create an image", Icon: ImagePlus },
-  { id: "write", label: "Write or edit", Icon: WandSparkles },
-  { id: "file", label: "Analyze a file", Icon: FileText },
-  { id: "web", label: "Look something up", Icon: Globe },
+  { id: "image", label: "Create an image", note: "Draw or restyle a picture", Icon: ImagePlus },
+  { id: "write", label: "Write or edit", note: "Drafts, replies and rewrites", Icon: WandSparkles },
+  { id: "file", label: "Analyze a file", note: "PDFs, documents and photos", Icon: FileText },
+  { id: "web", label: "Look something up", note: "Search the web with sources", Icon: Globe },
 ];
 
 export function requestComposerTool(tool, text = "") {
@@ -169,11 +169,34 @@ function flyChip(chip) {
   } catch { /* decorative only */ }
 }
 
+/** "Today", "Yesterday", a weekday within the week, otherwise a short date. */
+export function chatDay(value, now = new Date()) {
+  const date = new Date(value || "");
+  if (Number.isNaN(date.getTime())) return "";
+  const day = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+  const age = Math.round((day(now) - day(date)) / 86400000);
+  if (age <= 0) return "Today";
+  if (age === 1) return "Yesterday";
+  return date.toLocaleDateString(undefined, age < 7 ? { weekday: "long" } : { day: "numeric", month: "short" });
+}
+
+/** The newest real conversations, one click from the home screen. */
+export function RecentChats({ chats = [], onOpen, onSearch, disabled = false }) {
+  const recent = chats.filter((chat) => chat?.id && !chat.isDraftGroup && chat.title && chat.title !== "New chat")
+    .slice().sort((a, b) => String(b.updated || "").localeCompare(String(a.updated || ""))).slice(0, 3);
+  if (!recent.length) return null;
+  return <section className="home-recent" aria-labelledby="home-recent-title">
+    <div className="home-recent-head"><h2 id="home-recent-title">Pick up where you left off</h2>{onSearch && <button type="button" onClick={onSearch}>Search all</button>}</div>
+    <ul>{recent.map((chat) => <li key={chat.id}><button type="button" disabled={disabled} onClick={() => onOpen(chat.id)}>
+      <span>{chat.title}</span><time>{chatDay(chat.updated)}</time></button></li>)}</ul>
+  </section>;
+}
+
 export function QuickActions() {
   return <div className="home-quick-actions" role="group" aria-label="Quick actions">
-    {QUICK_ACTIONS.map(({ id, label, Icon }) => <button key={id} type="button" className="home-quick-action"
+    {QUICK_ACTIONS.map(({ id, label, note, Icon }) => <button key={id} type="button" className="home-quick-action" aria-label={label}
       onClick={(event) => { flyChip(event.currentTarget); requestComposerTool(id); }}>
-      <Icon size={16} strokeWidth={1.8} /><span>{label}</span></button>)}
+      <Icon size={18} strokeWidth={1.7} aria-hidden="true" /><span>{label}</span><small>{note}</small></button>)}
   </div>;
 }
 

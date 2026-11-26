@@ -1,11 +1,15 @@
 # Offline Studio — Front-end redesign (2026-11-26, Claude session)
 
 ## Mission / current phase
-Complete. `InPlace-Makeover-20261126` installed 2026-11-26 from prior `InPlace-Redesign-20261126`. Installed exe SHA-256 `b909d55a03245a4d5a225d14898cef27d921679915353959c077aef79505a0d7`; ui assets match. Backup `pre-InPlace-Makeover-20261126` (964 chats, dbBackupCheck ok). Rollback: `tools/release_inplace.py rollback --name InPlace-Makeover-20261126`.
+Owner rejected the Makeover release as too similar. "Workbench" layout redesign committed; releasing `InPlace-Workbench-20261126` (prior `InPlace-Makeover-20261126`).
 
 ## Next step (exact)
-None required. The app is running with CDP on 127.0.0.1:9333.
+prepare, build, PACKAGING_COMPATIBILITY, CDP busy/draft check, close, install, launch with CDP 9333, read-only verify with masked screenshots, commit CHECKPOINT.md + SOURCE_MANIFEST.sha256.
 
+## Workbench redesign [VERIFIED-MOCK]
+Raised work panel in a black window (`--bg-panel`, neutral greys in theme.css); two-row composer; home with action cards and three latest chats (home.css replaces the E1 layout on the owner's new request); full-page Settings; shared page header and column (workbench.css, loaded last). vitest 189, node 71, Python 2475, lint, design-lint, contrast 72/72, contract-calls 117 pass.
+
+## Previous release (Makeover)
 ## Live verification (VERIFIED-REAL, CDP 9333, read-only)
 1420 px, Black: sidebar starts at x=0 with name only (no logo), 6 nav rows and profile footer, no rail while open, rail when collapsed; Images/Library/Projects/Knowledge/Assistant open without overflow or error card; Settings sections render without overflow; composer empty, chip "Ready", zero console errors. Paper theme and phone width checked in the mock only.
 

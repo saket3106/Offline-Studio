@@ -406,10 +406,10 @@ export function ProjectWorkspace({bridge, chatId, onSelectChat, requestedProject
   return (
     <section className="document-workspace workspace-view local-workspace project-workspace">
       {creating && <NewProjectDialog busy={busy} onCancel={() => setCreating(false)} onCreate={createProject}/>}
-      <div className="workspace-heading sr-only"><h1>Projects</h1></div>
+      <header className="page-head"><h1>Projects</h1><p>Chats, files, instructions and notes that belong together.</p></header>
       <InlineError message={error} onRetry={refresh} className="workspace-error-banner"/>
 
-      <div className="project-workbench">
+      <div className={"project-workbench" + (projects.length ? "" : " is-blank")}>
         {/* Left Rail: Project Catalog & Setup */}
         <aside className="project-setup" aria-label="Projects catalog">
           <div className="project-rail-header">

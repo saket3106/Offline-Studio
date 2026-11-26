@@ -16,30 +16,32 @@
 /* Muted text was raised to 4.5:1 on every surface (2026-11-26 redesign audit; scripts/contrast.mjs checks this file). */
 /* ---------- Dark: pure black canvas, dark warm-neutral surfaces (owner brief 2026-11-14) */
 :root:not([data-theme="light"]):not([data-theme="high-contrast"]) {
-  --bg-canvas: #000000 !important; --bg-sidebar: #0B0B0A !important;
-  --bg-surface-1: #141413 !important; --bg-surface-2: #1C1C1A !important; --bg-surface-3: #262523 !important;
-  --canvas: 0 0 0 !important; --bg-app: 0 0 0 !important; --sidebar: 11 11 10 !important;
-  --panel: 20 20 19 !important; --panel-raised: 28 28 26 !important; --composer: 20 20 19 !important;
-  --text-primary: #E6E4DF !important; --foreground: 230 228 223 !important;
-  --text-body: #DCDAD4;
-  --text-secondary: #B0ADA6 !important; --text-muted: #8E8B85 !important; --muted: 142 139 133 !important;
-  --text-tertiary: #8E8B85 !important;
-  --border-hairline: #1E1E1C !important; --border-subtle: #2D2C29 !important; --border-control: #42403C !important;
-  --line: 30 30 28 !important; --line-strong: 45 44 41 !important;
-  --accent: 214 211 204 !important; --accent-hover: 232 229 223 !important; --accent-ink: 18 18 17 !important;
-  --accent-soft: rgba(214, 211, 204, .10) !important; --accent-subtle: 214 211 204 / .10 !important;
-  --accent-solid: #A9A6A0 !important;
-  --border-focus: #6E6B65 !important; --composer-focus-border: 66 64 60 !important;
-  --btn-primary-bg: #D6D3CC !important; --btn-primary-fg: #121211 !important; --accent-primary-hover: #E6E4DF !important;
+  --bg-canvas: #000000 !important; --bg-sidebar: #000000 !important;
+  --bg-surface-1: #191919 !important; --bg-surface-2: #222222 !important; --bg-surface-3: #2C2C2C !important;
+  --canvas: 0 0 0 !important; --bg-app: 0 0 0 !important; --sidebar: 0 0 0 !important;
+  --panel: 25 25 25 !important; --panel-raised: 34 34 34 !important; --composer: 30 30 30 !important;
+  --text-primary: #ECECEC !important; --foreground: 236 236 236 !important;
+  --text-body: #E0E0E0;
+  --text-secondary: #BCBCBC !important; --text-muted: #9C9C9C !important; --muted: 156 156 156 !important;
+  --text-tertiary: #9C9C9C !important;
+  --border-hairline: #232323 !important; --border-subtle: #323232 !important; --border-control: #474747 !important;
+  --line: 35 35 35 !important; --line-strong: 50 50 50 !important;
+  --accent: 236 236 236 !important; --accent-hover: 255 255 255 !important; --accent-ink: 17 17 17 !important;
+  --accent-soft: rgba(255, 255, 255, .09) !important; --accent-subtle: 255 255 255 / .09 !important;
+  --accent-solid: #ADADAD !important;
+  --border-focus: #7A7A7A !important; --composer-focus-border: 71 71 71 !important;
+  --btn-primary-bg: #ECECEC !important; --btn-primary-fg: #111111 !important; --accent-primary-hover: #FFFFFF !important;
   --danger: 196 106 98 !important; --warning: 176 173 166 !important; --success: 176 173 166 !important;
   --danger-text: #C46A62;
-  --code-bg: 13 13 12 !important; --code-header-bg: 22 22 21 !important;
+  --code-bg: 12 12 12 !important; --code-header-bg: 28 28 28 !important;
   --shadow-composer: 0 1px 2px rgba(0, 0, 0, .6), 0 12px 32px -20px rgba(0, 0, 0, .9);
-  --send-bg: #D6D3CC; --send-fg: #121211; --send-off-bg: #262523; --send-off-fg: #6E6B65;
+  --send-bg: #ECECEC; --send-fg: #111111; --send-off-bg: #2C2C2C; --send-off-fg: #7A7A7A;
+  --bg-panel: #111111;
 }
 
 /* ---------- Light: soft, unbleached paper (never bright white) */
 :root[data-theme="light"] {
+  --bg-panel: #FAF9F6;
   --bg-canvas: #F3F2EE !important; --bg-sidebar: #EAE9E4 !important;
   --bg-surface-1: #F9F8F5 !important; --bg-surface-2: #E7E6E1 !important; --bg-surface-3: #DCDBD5 !important;
   --canvas: 243 242 238 !important; --bg-app: 243 242 238 !important; --sidebar: 234 233 228 !important;
