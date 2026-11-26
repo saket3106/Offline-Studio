@@ -276,11 +276,17 @@ def _cached_document_index(cleaned: str, source_name: str) -> BM25Index:
     return index
 
 
+def clear_cache() -> None:
+    """Release large document strings pinned by the LRU index caches."""
+    _cached_document_index.cache_clear()
+    _cached_paged_index.cache_clear()
+
+
 def sanitize_untrusted_document_content(text: str) -> str:
     """Neutralize attempts to break out of XML or markdown data tags."""
     # Defang raw tags that look like end tags for our wrapper
-    sanitized = text.replace("</document_context>", "[/document_context]")
-    sanitized = sanitized.replace("<document_context", "[document_context")
+    sanitized = re.sub(r"<\s*/\s*document_context\s*>", "[/document_context]", text, flags=re.I)
+    sanitized = re.sub(r"<\s*document_context", "[document_context", sanitized, flags=re.I)
     sanitized = sanitized.replace("```system", "```data")
     return sanitized
 
@@ -300,7 +306,7 @@ def format_rag_context(chunks_with_scores: list[tuple[DocumentChunk, float]]) ->
     for chunk, score in chunks_with_scores:
         safe_body = sanitize_untrusted_document_content(chunk.text)
         parts.append(
-            f"--- [Source: {chunk.source_name} | PDF page {chunk.metadata.get('page', 'unknown')} | Chunk {chunk.chunk_index + 1} | Relevance: {score}] ---\n"
+            f"--- [Source: {sanitize_untrusted_document_content(str(chunk.source_name))} | PDF page {chunk.metadata.get('page', 'unknown')} | Chunk {chunk.chunk_index + 1} | Relevance: {score}] ---\n"
             f"{safe_body}\n"
         )
 

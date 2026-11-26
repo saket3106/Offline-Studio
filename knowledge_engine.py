@@ -25,13 +25,13 @@ class LocalEmbedding:
             for part in (path,*path.parents):
                 if part.is_symlink() or getattr(part,'is_junction',lambda:False)():raise PermissionError('Redirected embedding artifacts are unavailable.')
         self.model_sha=self._digest(self.model);self.vocab_sha=self._digest(self.vocab_path)
-        cfg_path=self.vocab_path.parent/'tokenizer_config.json';cfg=json.loads(cfg_path.read_text(encoding='utf-8')) if cfg_path.is_file() else {}
+        cfg_path=self.vocab_path.parent/'tokenizer_config.json';cfg=json.loads(cfg_path.read_text(encoding='utf-8-sig')) if cfg_path.is_file() else {}
         if cfg.get('tokenizer_class','BertTokenizer') not in {'BertTokenizer','BertTokenizerFast'}:raise ValueError('Only local BERT WordPiece tokenizers are supported by this encoder.')
         self.lowercase=bool(cfg.get('do_lower_case',True));self.strip_accents=cfg.get('strip_accents')
         if self.strip_accents is None:self.strip_accents=self.lowercase
         self.max_length=256
         length_path=self.vocab_path.parent/'sentence_bert_config.json'
-        if length_path.is_file():self.max_length=max(8,min(512,int(json.loads(length_path.read_text()).get('max_seq_length',256))))
+        if length_path.is_file():self.max_length=max(8,min(512,int(json.loads(length_path.read_text(encoding='utf-8-sig')).get('max_seq_length',256))))
         identity={'modelSha256':self.model_sha,'vocabSha256':self.vocab_sha,'preprocessingVersion':self.VERSION,'lowercase':self.lowercase,'stripAccents':self.strip_accents,'maxLength':self.max_length,'pooling':'attention-mask-mean-l2'}
         self.fingerprint=hashlib.sha256(json.dumps(identity,sort_keys=True).encode()).hexdigest();self._check();started=time.perf_counter()
         with self._cache_lock:
@@ -41,7 +41,7 @@ class LocalEmbedding:
             entry=self._cache.get(self.fingerprint)
             if entry is None:
                 import onnxruntime as ort
-                values=self.vocab_path.read_text(encoding='utf-8').splitlines()
+                values=self.vocab_path.read_text(encoding='utf-8-sig').splitlines()
                 if len(values)!=len(set(values)):raise ValueError('Embedding vocabulary contains duplicate tokens.')
                 vocabulary={value:i for i,value in enumerate(values)}
                 for name in ['[UNK]','[CLS]','[SEP]','[PAD]']:
@@ -236,7 +236,7 @@ class KnowledgeStore:
             # semantic confidence rather than treating every ranked hit equally.
             for ident,row in records.items():scores[ident]*=max(.25,len(set(terms).intersection(tokens(row[6])))/len(terms))
             query_vector=embedding.encode(query)
-            with self.lock:rows=self.con.execute('SELECT v.chunk_id,v.dimensions,v.vector FROM studio_vectors v JOIN document_chunks c ON c.id=v.chunk_id JOIN studio_knowledge k ON k.document_id=c.document_id WHERE v.model_hash=? AND k.project_id=? AND (k.expires IS NULL OR k.expires>?) LIMIT 10000',(embedding.fingerprint,project,time.time())).fetchall()
+            with self.lock:rows=self.con.execute('SELECT v.chunk_id,v.dimensions,v.vector FROM studio_vectors v JOIN document_chunks c ON c.id=v.chunk_id LEFT JOIN studio_knowledge k ON k.document_id=c.document_id WHERE v.model_hash=? AND coalesce(k.project_id,"")=? AND (k.expires IS NULL OR k.expires>?) LIMIT 10000',(embedding.fingerprint,project,time.time())).fetchall()
             ranking=[]
             for ident,dimensions,raw in rows:
                 if dimensions==len(query_vector):ranking.append((sum(a*b for a,b in zip(query_vector,struct.unpack('<'+'f'*dimensions,raw))),ident))
@@ -245,14 +245,16 @@ class KnowledgeStore:
                 semantic_scores[ident]=score
                 scores[ident]=scores.get(ident,0)+2*score/(61+rank)
                 if ident not in records:
-                    with self.lock:records[ident]=self.con.execute('SELECT c.id,c.document_id,c.page,c.section,c.start,c.end,c.text,d.path,d.hash,k.title,k.url,k.kind,k.metadata FROM document_chunks c JOIN workspace_documents d ON d.id=c.document_id JOIN studio_knowledge k ON k.document_id=d.id WHERE c.id=?',(ident,)).fetchone()
+                    with self.lock:records[ident]=self.con.execute('SELECT c.id,c.document_id,c.page,c.section,c.start,c.end,c.text,d.path,d.hash,k.title,k.url,k.kind,k.metadata FROM document_chunks c JOIN workspace_documents d ON d.id=c.document_id LEFT JOIN studio_knowledge k ON k.document_id=d.id WHERE c.id=?',(ident,)).fetchone()
+                    if records[ident] is None:records.pop(ident);scores.pop(ident,None);semantic_scores.pop(ident,None)
         matches=[];seen=set()
         for ident in sorted(scores,key=lambda ident:(scores[ident],semantic_scores.get(ident,0)),reverse=True):
             row=records[ident];path=Path(row[7])
             if not path.is_file():continue
             with self.lock:stat_row=self.con.execute('SELECT size,mtime_ns FROM workspace_documents WHERE id=?',(row[1],)).fetchone()
-            stat=path.stat()
-            if (stat.st_size,stat.st_mtime_ns)!=tuple(stat_row):continue
+            try:stat=path.stat()
+            except OSError:continue
+            if stat_row is None or (stat.st_size,stat.st_mtime_ns)!=tuple(stat_row):continue
             key=(row[1],row[2],row[4]//500)
             if key in seen:continue
             seen.add(key);citation='K'+hashlib.sha256((row[0]+row[8]).encode()).hexdigest()[:16]

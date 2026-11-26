@@ -729,6 +729,11 @@ def evidence_status(role,metrics):
     if m.get('tools') or m.get('runtime',{}).get('tools_executed'):return 'APPLICATION_TOOL_RECORD'
     return 'ASSISTANT_CLAIM_UNVERIFIED'
 
+def safe_local_iso(value):
+    """Local ISO time for a stored timestamp; 'unknown' for values Windows cannot convert."""
+    try:return datetime.datetime.fromtimestamp(float(value),tz=datetime.timezone.utc).astimezone().isoformat()
+    except (OSError,OverflowError,TypeError,ValueError):return 'unknown'
+
 class ConversationMemory:
     def __init__(self,con,lock,directory):
         self.con=con;self.lock=lock;self.directory=Path(directory);self.con.create_function('history_is_request',1,is_history_request);self.con.create_function('history_user_fact',1,lambda text:user_evidence_kind(text) in {'USER_STATEMENT','USER_ERROR_REPORT'});self.con.create_function('history_is_recall',1,lambda text:bool(memory_intent(text).get('retrieve')));self.migrate()
@@ -741,6 +746,7 @@ class ConversationMemory:
             if not exists and self.con.execute('SELECT count(*) FROM messages').fetchone()[0]:
                 from workspace_services import online_backup
                 online_backup(self.con,self.directory/'backups','pre-intelligence')
+            if self.con.in_transaction:raise RuntimeError('Finish the current database transaction before initializing conversation memory.')
             try:
                 self.con.execute('BEGIN IMMEDIATE')
                 for sql in [
@@ -896,7 +902,7 @@ class ConversationMemory:
             excerpt=body[begin:begin+1200] if not timeline else body[:1200]
             kind=evidence_status(role,metrics)
             if role=='user':kind=user_evidence_kind(body)
-            source={'id':'M'+str(mid),'messageId':mid,'chatId':cid,'title':title,'role':role,'created':created,'date':('unknown (imported source)' if metrics_dict(metrics).get('_original_date_unknown') else datetime.datetime.fromtimestamp(created).astimezone().isoformat()),'excerpt':excerpt[:700],'truncated':len(body)>len(excerpt),'evidenceKind':kind,'url':source_url(cid,mid)}
+            source={'id':'M'+str(mid),'messageId':mid,'chatId':cid,'title':title,'role':role,'created':created,'date':('unknown (imported source)' if metrics_dict(metrics).get('_original_date_unknown') else safe_local_iso(created)),'excerpt':excerpt[:700],'truncated':len(body)>len(excerpt),'evidenceKind':kind,'url':source_url(cid,mid)}
             if kind in {'APPLICATION_IMAGE_TELEMETRY','APPLICATION_IMAGE_COMPLETION_RECORD','APPLICATION_TOOL_RECORD'}:
                 data=metrics_dict(metrics);source['runtimeFacts']={k:data[k] for k in ('duration_seconds','image_state','image_action','native_dimensions','final_dimensions','model_calls') if k in data and isinstance(data[k],(str,int,float)) and (not isinstance(data[k],(int,float)) or math.isfinite(data[k]))}
             sources.append(source)
@@ -1175,7 +1181,7 @@ def import_history(recall,path,cancel=None):
     if existing:return {'imported':False,'unchanged':True,'chatIds':json.loads(existing[0])}
     text=raw.decode('utf-8-sig')
     if path.suffix.lower()=='.json':
-        data=json.loads(text);records=data if isinstance(data,list) else data.get('chats') or data.get('conversations') or [data]
+        data=json.loads(text);records=data if isinstance(data,list) else (data.get('chats') or data.get('conversations') or [data]) if isinstance(data,dict) else None
     else:records=[{'title':path.stem,'messages':[{'role':'user','content':text}]}]
     if not isinstance(records,list) or len(records)>500:raise ValueError('Expected at most 500 exported conversations.')
     normalized=[];count=0
@@ -1184,18 +1190,19 @@ def import_history(recall,path,cancel=None):
         cid=uuid.uuid4().hex;rows=[]
         for message in record['messages']:
             if cancel and cancel.is_set():raise RuntimeError('Cancelled')
+            if not isinstance(message,dict):continue
             role=message.get('role');body=message.get('content')
             if role not in ('user','assistant') or not isinstance(body,str):continue
             if len(body)>100000:raise ValueError('One imported message exceeds 100,000 characters.')
-            created=message.get('created',message.get('create_time'));unknown=not isinstance(created,(int,float))
-            if not unknown and (not 0<float(created)<time.time()+86400):raise ValueError('An imported message has an invalid timestamp.')
+            created=message.get('created',message.get('create_time'));unknown=type(created) not in (int,float)
+            if not unknown and (not math.isfinite(created) or not 0<float(created)<time.time()+86400):raise ValueError('An imported message has an invalid timestamp.')
             metrics={'_imported':True,'_original_date_unknown':unknown,'_source_file':path.name}
             rows.append((cid,role,body,0 if unknown else float(created),'',json.dumps(metrics)));count+=1
             if count>10000:raise ValueError('Import exceeds 10,000 messages.')
         normalized.append((cid,str(record.get('title',path.stem))[:70],rows))
     with recall.lock,recall.con:
         for cid,title,rows in normalized:
-            recall.con.execute('INSERT INTO chats VALUES(?,?,?)',(cid,title+' · imported',time.time()))
+            recall.con.execute('INSERT INTO chats(id,title,updated) VALUES(?,?,?)',(cid,title+' · imported',time.time()))
             recall.con.executemany('INSERT INTO messages(chat_id,role,content,created,attachment,metrics) VALUES(?,?,?,?,?,?)',rows)
         recall.con.execute('INSERT INTO intelligence_imports VALUES(?,?)',(digest,json.dumps([r[0] for r in normalized])))
     return {'imported':True,'messages':count,'chatIds':[r[0] for r in normalized],'sourceFilePreserved':True,'sourceClaimsNotRuntimeVerification':True}
@@ -1338,7 +1345,9 @@ def time_zone_hint(text,now=None):
             h=int(hour);m=int(minute or 0)
             if not 1<=h<=12 or m>59:continue
             h=h%12+(12 if meridian.lower().startswith('p') else 0);clock=(match.start(),h,m);break
-        if h24 is not None:clock=(match.start(),int(h24),int(m24));break
+        if h24 is not None:
+            if int(m24)>59:continue
+            clock=(match.start(),int(h24),int(m24));break
     if clock is None:
         # "What time is it in Tokyo (now)?" - current time in each named place.
         if len(places)>2 or not re.search(r'\bwhat\s+time\s+is\s+it\b|\bcurrent\s+time\b|\btime\s+(?:right\s+)?now\b|\blocal\s+time\b|\btime\s+is\s+it\b',t,re.I):return ''

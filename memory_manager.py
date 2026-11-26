@@ -54,6 +54,10 @@ SENSITIVE_PATTERNS = [
     re.compile(r"\b(?:api[_-]?key|secret|password|passwd|bearer\s+[A-Za-z0-9_\-\.]+)\b", re.I),
     re.compile(r"\b[A-Za-z0-9]{32,64}\b"),  # High entropy hex/hash strings
     re.compile(r"\b(?:\d{4}[ -]?){3}\d{4}\b"),  # Credit card numbers
+    re.compile(r"\b(?:sk|pk|rk)-[A-Za-z0-9_-]{16,}"),  # sk-... style API tokens
+    re.compile(r"\b(?:gh[pousr]|github_pat)_[A-Za-z0-9_]{20,}"),  # GitHub tokens
+    re.compile(r"\bAIza[0-9A-Za-z_-]{30,}"),  # Google API keys
+    re.compile(r"\bxox[abprs]-[A-Za-z0-9-]{10,}"),  # Slack tokens
 ]
 
 

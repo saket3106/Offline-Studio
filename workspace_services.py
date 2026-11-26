@@ -525,6 +525,11 @@ class LocalWorkspace:
             finally:source.close()
             migrate_database(self.con,self.directory)
             self.con.execute("UPDATE operation_journal SET state='interrupted',finished=?,error_code='RESTORED_CHECKPOINT' WHERE state='running'",(time.time(),));self.con.commit()
+        # Older backups lack later additive schemas; recreate them (never destructive).
+        from conversation_memory import ConversationMemory
+        from knowledge_engine import KnowledgeStore
+        ConversationMemory(self.con,self.lock,self.directory).migrate()
+        KnowledgeStore(self)
         return {**info,'checkpoint':checkpoint}
 
     def collection(self,name):
@@ -578,6 +583,10 @@ class LocalWorkspace:
                         chunks.append((chunk_id,doc_id,page.get('page'),heading,a,b,text[a:b]))
                 if cancel and cancel.is_set():raise RuntimeError('Cancelled')
                 with self.lock,self.con:
+                    owner=self.con.execute('SELECT id FROM workspace_documents WHERE path=?',(str(path),)).fetchone()
+                    if owner and owner[0]!=doc_id:
+                        # A concurrent indexer registered this path first: reuse its id.
+                        chunks=[(owner[0]+c[0][len(doc_id):],owner[0])+c[2:] for c in chunks];doc_id=owner[0]
                     self.con.execute('INSERT INTO workspace_documents VALUES(?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET hash=excluded.hash,size=excluded.size,mtime_ns=excluded.mtime_ns,metadata=excluded.metadata,indexed=excluded.indexed',(doc_id,str(path),digest,st.st_size,st.st_mtime_ns,json.dumps(meta),time.time()))
                     self.con.execute('DELETE FROM document_chunks WHERE document_id=?',(doc_id,))
                     self.con.executemany('INSERT INTO document_chunks VALUES(?,?,?,?,?,?,?)',chunks)
@@ -989,7 +998,8 @@ def preview_patch(path,original,replacement):
     import difflib
     path=Path(path).resolve()
     if not path.is_file() or path.stat().st_size>1024**2:raise ValueError('Choose a source file smaller than 1 MB.')
-    text=path.read_text(encoding='utf-8')
+    with path.open('r',encoding='utf-8',newline='') as handle:text=handle.read()
+    if '\r\n' in text and '\r' not in original+replacement:original=original.replace('\n','\r\n');replacement=replacement.replace('\n','\r\n')
     if not original or text.count(original)!=1:raise ValueError('Patch target must match exactly once.')
     result=text.replace(original,replacement,1)
     return {'beforeHash':hashlib.sha256(text.encode()).hexdigest(),'diff':''.join(difflib.unified_diff(text.splitlines(True),result.splitlines(True),fromfile=path.name,tofile=path.name)),'content':result}
@@ -1001,7 +1011,8 @@ def apply_patch_approved(path,original,replacement,before_hash,approved=False):
     if patch['beforeHash']!=before_hash:raise ValueError('Source changed after preview. Review a new patch.')
     path=Path(path).resolve();backup=path.with_name(path.name+'.offlinegpt-'+uuid.uuid4().hex[:8]+'.bak')
     backup.write_bytes(path.read_bytes());temporary=path.with_name(path.name+'.'+uuid.uuid4().hex+'.partial')
-    temporary.write_text(patch['content'],encoding='utf-8');temporary.replace(path)
+    with temporary.open('w',encoding='utf-8',newline='') as handle:handle.write(patch['content'])
+    temporary.replace(path)
     return {'path':str(path),'backup':str(backup)}
 
 
