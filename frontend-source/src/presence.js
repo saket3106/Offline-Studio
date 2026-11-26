@@ -5,7 +5,8 @@ import { useEffect, useState } from "react";
 
 export const EXIT_MS = 160;
 
-const reduced = () => typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+const reduced = () => (typeof document !== "undefined" && document.documentElement?.dataset?.motion === "reduced")
+  || (typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches);
 
 export function usePresence(open, ms = EXIT_MS) {
   const [shown, setShown] = useState(open);

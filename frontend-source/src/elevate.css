@@ -90,7 +90,7 @@
   .thinking-orb, .assistant-markdown.streaming-active > :last-child::after, .conversation-inner .thinking, .conversation-inner .assistant-activity { animation: none !important; }
   .conversation-inner .activity-details > summary, .conversation-inner .user-message:not(:last-child) .user-message-actions, .composer-wrap > .composer-shell { transition: none; }
 }
-:root[data-reduce-motion="true"] .shimmer-text, :root.reduce-motion .shimmer-text { background: none; color: var(--text-secondary); -webkit-text-fill-color: currentColor; }
+:root[data-reduce-motion="true"] .shimmer-text, :root[data-motion="reduced"] .shimmer-text, :root.reduce-motion .shimmer-text { background: none; color: var(--text-secondary); -webkit-text-fill-color: currentColor; }
 :root[data-theme="high-contrast"] .shimmer-text { animation: none; background: none; color: var(--text-primary); -webkit-text-fill-color: currentColor; }
 
 /* ======================= Workspaces (2026-11-17, second pass) ======================= */

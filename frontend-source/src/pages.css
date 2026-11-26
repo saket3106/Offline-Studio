@@ -303,7 +303,7 @@
 .settings-dialog .settings-search:focus-within { outline: 2px solid var(--border-focus); outline-offset: 2px; }
 .settings-dialog .settings-page-heading { padding-bottom: 14px; border-bottom: 1px solid var(--border-hairline); }
 .settings-dialog .settings-content:focus:not(:focus-visible) { outline: none; }
-@media (max-width: 760px) {
+@media (max-width: 820px) {
   .settings-dialog .settings-nav > :not(.settings-compact-picker) { display: none; }
   .settings-dialog .settings-nav { width: 100%; padding: 6px 16px; box-sizing: border-box; }
   .settings-dialog .settings-compact-picker {

@@ -221,3 +221,18 @@
 @media (max-width: 900px) {
   .project-workspace .project-header-bar > .project-title-wrap { flex: 1 0 100%; }
 }
+
+/* ---------- Short and narrow viewports (review BUG-031): scroll instead of clip, wrap instead of overflow. */
+.command-dialog { max-height: calc(100dvh - 18dvh - 16px); overflow-y: auto !important; overscroll-behavior: contain; }
+.image-editor { overflow-y: auto; overscroll-behavior: contain; }
+.main-panel .knowledge-workspace .knowledge-tabs { max-width: 100% !important; flex-wrap: wrap; }
+@media (max-width: 720px) {
+  .main-panel .documents-workspace :is(.knowledge-workbench, .code-workspace) { width: calc(100% - 32px) !important; }
+}
+@media (max-width: 640px) {
+  .studio-aspect-chips[role="group"] { grid-template-columns: repeat(auto-fit, minmax(84px, 1fr)); }
+  .images-composer-tools { flex-wrap: wrap; min-width: 0; max-width: 100%; }
+  .pref-row { flex-wrap: wrap; gap: 8px 16px; }
+  .pref-text { flex: 1 1 200px; }
+  .pref-control { flex: 0 1 auto; max-width: 100%; flex-wrap: wrap; }
+}

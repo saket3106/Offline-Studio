@@ -222,6 +222,9 @@ body, .app-shell, .main-panel { background: var(--bg-canvas) !important; color: 
 .assistant-step.is-done .assistant-step-dot { background: var(--text-secondary) !important; }
 .model-inspection-badge .inspection-ok, .model-inspection-badge .inspection-warning { color: var(--text-secondary) !important; }
 .chat-custom-checkbox.checked, .mcp-toggle-switch input:checked + .mcp-toggle-slider { background: var(--btn-primary-bg) !important; border-color: var(--btn-primary-bg) !important; }
+.mcp-toggle-slider { background-color: var(--bg-surface-3) !important; box-shadow: inset 0 0 0 1px var(--border-control); }
+.mcp-toggle-slider:before { background-color: var(--text-muted) !important; }
+.mcp-toggle-switch input:checked + .mcp-toggle-slider:before { background-color: var(--btn-primary-fg) !important; }
 .bulk-btn-danger:hover:not(:disabled) { background: color-mix(in srgb, var(--danger-text) 14%, transparent) !important; color: var(--danger-text) !important; }
 .agent-permission-option.full.selected { background: var(--bg-surface-3) !important; color: var(--text-primary) !important; }
 .context-meter.is-high .context-ring { background: conic-gradient(var(--text-primary) calc(var(--share) * 1turn), rgb(var(--line-strong)) 0) !important; }
@@ -258,4 +261,13 @@ body, .app-shell, .main-panel { background: var(--bg-canvas) !important; color: 
 
 @media (prefers-reduced-motion: reduce) {
   .new-chat-button .shortcut, .conversation-inner .assistant-message:not(:last-child) .message-actions, .composer-wrap > .composer-shell .send-button, .pref-switch, .pref-switch > span { transition: none; }
+}
+
+/* High contrast (data-contrast="true" sits on the dark theme) must win over the dark palette above (review BUG-030). */
+:root[data-contrast="true"][data-theme="dark"]:not([data-theme="light"]) {
+  --bg-canvas: #000000 !important; --bg-sidebar: #0e0e10 !important;
+  --text-primary: #fff !important; --text-secondary: #e8e8ea !important; --text-muted: #e8e8ea !important; --text-tertiary: #e8e8ea !important;
+  --foreground: 255 255 255 !important; --muted: 232 232 234 !important;
+  --line: 255 255 255 / 0.7 !important; --line-strong: 255 255 255 / 0.9 !important;
+  --border-control: #eee !important; --border-subtle: #eee !important; --border-hairline: #aaa !important;
 }

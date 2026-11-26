@@ -425,7 +425,7 @@ body { background: var(--bg-canvas); color: var(--text-primary); }
 
 
 /* Assistant toasts: top right, under the header's search button. */
-.assistant-toasts { position: fixed; top: 64px; right: 20px; z-index: 60; display: grid; gap: 8px; width: min(340px, calc(100vw - 32px)); pointer-events: none; }
+.assistant-toasts { position: fixed; top: 64px; right: 20px; z-index: 80; display: grid; gap: 8px; width: min(340px, calc(100vw - 32px)); pointer-events: none; }
 .assistant-toast { pointer-events: auto; display: flex; align-items: center; gap: 10px; padding: 10px 10px 10px 12px; border-radius: 12px; background: color-mix(in srgb, var(--bg-surface-1) 92%, transparent); border: 1px solid var(--border-subtle); box-shadow: 0 10px 30px rgba(0,0,0,.35); backdrop-filter: blur(12px); animation: assistant-toast-in 220ms cubic-bezier(.2,.8,.2,1); }
 .assistant-toast.is-done { border-color: color-mix(in srgb, #4caf7a 40%, var(--border-subtle)); }
 .assistant-toast-icon { flex: none; width: 28px; height: 28px; border-radius: 8px; display: grid; place-items: center; background: var(--bg-surface-2); color: var(--text-secondary); }
@@ -472,7 +472,7 @@ body { background: var(--bg-canvas); color: var(--text-primary); }
 .task-item.is-open .task-pill, .task-item:hover .task-pill { background: var(--bg-surface-1); }
 .task-pill.is-awaiting { color: var(--accent-solid); border-color: color-mix(in srgb, var(--accent-solid) 40%, transparent); }
 .task-pill.is-done { color: #4caf7a; border-color: color-mix(in srgb, #4caf7a 35%, transparent); }
-.task-pill.is-error, .task-pill.is-not_found { color: #e07a76; border-color: color-mix(in srgb, #e07a76 35%, transparent); }
+.task-pill.is-error, .task-pill.is-not_found { color: var(--danger-text); border-color: color-mix(in srgb, var(--danger-text) 35%, transparent); }
 .task-time { flex: none; font-size: 11px; color: var(--text-muted); }
 .task-chevron { flex: none; color: var(--text-muted); transition: transform var(--motion-fast, 120ms); }
 .task-item.is-open .task-chevron { transform: rotate(180deg); }

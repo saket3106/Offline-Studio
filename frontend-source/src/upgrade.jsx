@@ -16,7 +16,7 @@ import notices from "./frontendNotices.json";
 // POLISH 1.5: switching Black / Paper / System cross-fades the page background over 200 ms (none under reduced motion).
 export function fadeTheme(apply) {
   const root = document.documentElement;
-  if (window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches) { apply(); return; }
+  if (root.dataset.motion === "reduced" || root.dataset.reduceMotion === "true" || window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches) { apply(); return; }
   if (typeof document.startViewTransition === "function") { root.classList.add("theme-view-fade"); const vt = document.startViewTransition(apply); vt.finished?.finally?.(() => root.classList.remove("theme-view-fade")); return; }
   root.classList.add("theme-fading"); apply();
   clearTimeout(fadeTheme.timer); fadeTheme.timer = setTimeout(() => root.classList.remove("theme-fading"), 220);
