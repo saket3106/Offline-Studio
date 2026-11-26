@@ -35,14 +35,29 @@ def canonical_url(value):
     return urlunsplit((p.scheme,authority,p.path or '/',p.query,''))
 
 
+_NAT64=(ipaddress.ip_network('64:ff9b::/96'),ipaddress.ip_network('64:ff9b:1::/48'),ipaddress.ip_network('::/96'))
+
+
+def address_is_public(ip):
+    """True only for a globally routable address. Python counts NAT64 (64:ff9b::/96) and IPv4-compatible
+    (::/96) addresses as global, so 64:ff9b::127.0.0.1 would reach this PC (review BUG-008)."""
+    if isinstance(ip,str):ip=ipaddress.ip_address(ip)
+    if (not ip.is_global or ip.is_multicast or ip.is_reserved or ip.is_private or ip.is_loopback
+            or ip.is_link_local or ip.is_unspecified):return False
+    if ip.version==6:
+        embedded=[ip.ipv4_mapped,ip.sixtofour]
+        if ip.teredo:embedded.extend(ip.teredo)
+        if any(ip in net for net in _NAT64):embedded.append(ipaddress.IPv4Address(int(ip)&0xFFFFFFFF))
+        if any(item is not None and not address_is_public(item) for item in embedded):return False
+        if any(ip in net for net in _NAT64):return False  # translated or legacy addresses are never needed by research
+    return True
+
+
 def public_addresses(host,port,resolver=socket.getaddrinfo):
     addresses=sorted({item[4][0] for item in resolver(host,port,type=socket.SOCK_STREAM)})
     if not addresses:raise ResearchError('The website did not resolve.')
     for address in addresses:
-        ip=ipaddress.ip_address(address)
-        embedded=[getattr(ip,'ipv4_mapped',None),getattr(ip,'sixtofour',None)]
-        if getattr(ip,'teredo',None):embedded.extend(ip.teredo)
-        if not ip.is_global or ip.is_multicast or any(item and not item.is_global for item in embedded):raise ResearchError('Research cannot access private, reserved or internal addresses.')
+        if not address_is_public(ipaddress.ip_address(address.split('%',1)[0])):raise ResearchError('Research cannot access private, reserved or internal addresses.')
     return addresses
 
 
@@ -150,7 +165,13 @@ class SafeWebClient:
                     if len(body)>maximum:raise ResearchError('Download exceeds the configured byte limit.')
                 out.update(status=response.status,headers={k.lower():v for k,v in response.getheaders()},body=bytes(body),url=url)
             except BaseException as exc:out['error']=exc
-            finally:done.set()
+            finally:
+                # A cancel or TLS failure before the socket was handed to the connection would leak it (review BUG-024).
+                opened=active.get('socket')
+                if opened is not None and connection.sock is not opened:
+                    try:opened.close()
+                    except OSError:pass
+                done.set()
         worker=threading.Thread(target=execute,daemon=True,name='bounded-public-web');worker.start();end=min(self.deadline,time.monotonic()+timeout)
         try:
             while not done.wait(.025):
@@ -285,7 +306,7 @@ def jsonld_lines(raw):
                 facts+=[f"{_ld_value(p.get('name'))}: {_ld_value(p)}" for p in value[:30] if isinstance(p,dict) and p.get('name')]
                 continue
             if key=='offers':
-                shown=_ld_value(value if not isinstance(value,list) else value[0])
+                shown=_ld_value(value if not isinstance(value,list) else (value[0] if value else ''))
                 if shown:facts.append('price: '+shown)
                 continue
             shown=_ld_value(value)
@@ -300,7 +321,7 @@ class PageExtractor(HTMLParser):
         super().__init__(convert_charrefs=True);self.url=url;self.skip=0;self.title=False;self.title_parts=[];self.parts=[];self.images=[];self.published='';self.canonical=url
         self.tables=[];self.table_count=0;self.ld=None;self.ld_lines=[];self.caption=False
     def handle_starttag(self,tag,attrs):
-        attrs=dict(attrs)
+        attrs={key:(value if value is not None else '') for key,value in attrs}  # <meta property> has no value
         if tag=='script' and str(attrs.get('type','')).lower()=='application/ld+json' and not self.skip:self.ld=[]
         if tag in self.DROP:self.skip+=1
         if tag=='title':self.title=True
@@ -412,7 +433,9 @@ def extract_page(result):
         parser.feed(raw);parser.close();method='html'
         # Product facts published as JSON-LD lead the page text (they name the exact model and its offer price).
         text='\n'.join(parser.ld_lines)+'\n'+' '.join(parser.parts)
-    elif 'json' in content_type:text=json.dumps(json.loads(raw),ensure_ascii=False)
+    elif 'json' in content_type:
+        try:text=json.dumps(json.loads(raw),ensure_ascii=False)
+        except ValueError:raise ResearchError('The page returned malformed JSON.') from None
     else:text=raw
     text=re.sub(r'[^\S\n]+',' ',text);text=re.sub(r'\n\s*\n+','\n',text).strip()[:150_000]
     if len(text)<80:raise ResearchError('The page has insufficient readable content; it may require browser rendering.')
@@ -535,6 +558,11 @@ def local_search_available(start=True,runner=None):
                 except (OSError,http.client.HTTPException,ResearchError):pass
                 if keeper.poll() is not None:break  # the start script failed
                 time.sleep(.5)
+            if not ok and keeper.poll() is None:
+                # Startup timed out: do not leave wsl.exe sleeping for 30 minutes (review BUG-048).
+                try:keeper.terminate()
+                except OSError:pass
+                _LOCAL_SEARCH.pop('keeper',None)
         except (OSError,subprocess.SubprocessError):ok=False
         _LOCAL_SEARCH.update(ok=ok,checked=time.monotonic());return ok
 
@@ -585,7 +613,7 @@ class SearchProviders:
         url=canonical_url(value)
         try:address=ipaddress.ip_address(urlsplit(url).hostname)
         except ValueError:return url
-        if not address.is_global or address.is_multicast:raise ResearchError('Private/reserved result URL rejected.')
+        if not address_is_public(address):raise ResearchError('Private/reserved result URL rejected.')
         return url
     _WIKI_LOCK=threading.Lock()
     def _json(self,url,headers=None,limit=750_000):
@@ -617,8 +645,9 @@ class SearchProviders:
         return data,response
     def _query(self,url,headers=None,reference=False):
         if reference:
-            if self.reference_query_count>=self.reference_budget:raise ResearchError('Configured visual reference query budget exhausted.')
-            self.client.check();self.reference_query_count+=1
+            with self._budget_lock:
+                if self.reference_query_count>=self.reference_budget:raise ResearchError('Configured visual reference query budget exhausted.')
+                self.client.check();self.reference_query_count+=1
         else:
             with self._budget_lock:  # searches run in parallel threads (2026-11-14)
                 if self.query_count>=self.query_budget:raise ResearchError('Configured discovery query budget exhausted.')
@@ -679,8 +708,11 @@ class SearchProviders:
         # The same engine and words once per run: a DuckDuckGo human check fell back to the news search that a
         # parallel search also ran, spending the query budget twice on identical results (real app 20261114u).
         key=(provider,query.casefold(),page,limit)
-        if key not in self._found:self._found[key]=self._search(provider,query,False,page,limit)
-        return list(self._found[key])
+        with self._budget_lock:found=self._found.get(key)
+        if found is None:
+            found=self._search(provider,query,False,page,limit)
+            with self._budget_lock:found=self._found.setdefault(key,found)
+        return list(found)
     def _search(self,provider,query,images,page,limit):
         if images and provider in {'public','web','wikimedia','wikipedia','commons'}:return self._commons(query,page,limit,reference=True)
         if provider=='ddg':return self._duckduckgo(query,limit)
