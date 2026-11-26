@@ -108,6 +108,9 @@ body { font-feature-settings: "cv11", "ss01"; -webkit-font-smoothing: antialiase
 .action-menu-popup [role^="menuitem"] svg { color: var(--text-muted); }
 .action-menu-popup [role^="menuitem"][data-highlighted], .action-menu-popup [role^="menuitem"]:hover { background: var(--rd-hover) !important; }
 .action-menu-popup [role^="menuitem"][data-highlighted] svg { color: var(--text-primary); }
+.command-dialog .command-results button { height: 32px !important; min-height: 32px !important; border-radius: 8px !important; font-size: 13.5px !important; }
+.command-dialog .command-results button:hover { background: var(--rd-hover) !important; }
+.command-dialog .command-results button.command-selected { background: var(--rd-selected) !important; color: var(--text-primary) !important; box-shadow: inset 0 0 0 1px var(--rd-hair); }
 .action-menu-separator { background: var(--rd-hair) !important; margin: 5px 4px !important; }
 .menu-hint { font-size: 11.5px !important; color: var(--text-muted) !important; margin-left: auto; letter-spacing: .02em; }
 .profile-menu-head { padding: 8px 10px 10px !important; }
@@ -210,7 +213,7 @@ body { font-feature-settings: "cv11", "ss01"; -webkit-font-smoothing: antialiase
 /* Welcome suggestions: two even columns wide enough for one-line prompts. */
 .assistant-workspace .assistant-welcome .assistant-suggestions { width: min(640px, 100%) !important; max-width: 640px !important; grid-template-columns: repeat(2, minmax(0, 1fr)) !important; gap: 8px !important; }
 .assistant-workspace .assistant-welcome .assistant-chip {
-  min-height: 44px; padding: 0 14px !important; border-radius: 12px !important; background: var(--bg-surface-1) !important; color: var(--text-secondary) !important;
+  min-height: 44px; height: auto !important; padding: 10px 14px !important; border-radius: 12px !important; background: var(--bg-surface-1) !important; color: var(--text-secondary) !important;
   font-size: 13.5px !important; line-height: 1.35 !important; text-align: left; box-shadow: var(--rd-highlight);
 }
 .assistant-workspace .assistant-welcome .assistant-chip:hover { color: var(--text-primary) !important; border-color: var(--rd-line-strong) !important; background: var(--bg-surface-2) !important; }
@@ -220,7 +223,15 @@ body { font-feature-settings: "cv11", "ss01"; -webkit-font-smoothing: antialiase
 .assistant-workspace .assistant-bubble.user-bubble { background: var(--bg-surface-2) !important; border: 1px solid var(--rd-hair) !important; }
 
 /* ---------- Settings ------------------------------------------------------------------------------------------- */
-.settings-dialog .settings-nav-group-label { font-size: 11px !important; font-weight: 500 !important; letter-spacing: .06em !important; text-transform: uppercase; color: var(--text-muted) !important; }
+.settings-dialog .settings-nav-group-label { font-size: 11px !important; font-weight: 500 !important; letter-spacing: .06em !important; text-transform: uppercase !important; color: var(--text-muted) !important; }
+.settings-dialog .settings-nav button { height: 32px; border-radius: 8px !important; font-size: 13.5px !important; color: var(--text-secondary) !important; transition: background-color var(--rd-fast) var(--rd-ease), color var(--rd-fast) var(--rd-ease); }
+.settings-dialog .settings-nav button:hover { background: var(--rd-hover) !important; color: var(--text-primary) !important; }
+.settings-dialog .settings-nav button.active { background: var(--rd-selected) !important; color: var(--text-primary) !important; font-weight: 500 !important; }
+.settings-dialog .settings-nav button svg { color: var(--text-muted); }
+.settings-dialog .settings-nav button.active svg { color: var(--text-primary); }
+.settings-dialog .settings-page-heading h2 { font-size: 22px !important; letter-spacing: -.018em !important; line-height: 1.25 !important; }
+.settings-dialog .settings-page-heading p { font-size: 13.5px !important; color: var(--text-muted) !important; }
+.settings-dialog .field-label { font-size: 13.5px !important; font-weight: 500 !important; color: var(--text-primary) !important; }
 .settings-dialog .settings-section { border-color: var(--rd-hair) !important; }
 
 /* ---------- Scrollbars: thin and quiet ---------------------------------------------------------------------------- */
