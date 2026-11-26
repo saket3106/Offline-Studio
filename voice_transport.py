@@ -10,11 +10,17 @@ def transcribe_request(port, body, content_type, cancel, timeout=120):
     connection = http.client.HTTPConnection('127.0.0.1', int(port), timeout=timeout)
     done = threading.Event()
     outcome = {}
+    guard = threading.Lock()
+    state = {'closing': False}
 
     def request():
         try:
             connection.connect()
-            outcome['socket'] = connection.sock
+            with guard:
+                if cancel.is_set() or state['closing']:
+                    connection.close()
+                    raise InterruptedError('Local transcription cancelled.')
+                outcome['socket'] = connection.sock
             connection.request('POST', '/inference', body=body,
                                headers={'Content-Type': content_type})
             response = connection.getresponse()
@@ -47,6 +53,8 @@ def transcribe_request(port, body, content_type, cancel, timeout=120):
             raise outcome['error']
         return outcome['text']
     finally:
+        with guard:
+            state['closing'] = True
         stream = outcome.get('socket') or connection.sock
         if stream:
             try:

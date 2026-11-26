@@ -31,6 +31,7 @@ SPEEDS = (.75, 1., 1.25, 1.5, 1.75, 2.)
 # Bounded audio cache configuration
 
 MAX_CACHE_FILES = 200
+PARTIAL_MAX_AGE_SECONDS = 600  # abandoned synthesis temp files from a killed worker
 
 MAX_CACHE_BYTES = 50 * 1024 * 1024  # 50 MB
 
@@ -216,6 +217,13 @@ def prune_voice_cache(cache_dir, max_bytes=MAX_CACHE_BYTES, target_bytes=TARGET_
 
                 continue
 
+            if entry.suffix.lower() == ".partial":
+                try:
+                    if time.time() - entry.stat().st_mtime > PARTIAL_MAX_AGE_SECONDS:
+                        entry.unlink(missing_ok=True)
+                except OSError:
+                    pass
+                continue
             if entry.suffix.lower() == ".wav":
 
                 try:
@@ -787,7 +795,7 @@ WEB_AUDIO_SINK = None
 WEB_AUDIO_TIMEOUT_MS = 2500
 
 
-def make_controller(parent, asset_dir, config, save_config, cache_dir=None):
+def make_controller(parent, asset_dir, config, save_config, cache_dir=None, cfg_getter=None):
 
     """Create Qt-based SpeechController with stream pipelining, caching, and session reuse."""
 
@@ -913,6 +921,7 @@ def make_controller(parent, asset_dir, config, save_config, cache_dir=None):
             self.cfg = config
 
             self.save_config = save_config
+            self._cfg_getter = cfg_getter
 
             self.provider = self.cfg.get('speech_engine', 'kokoro' if self.catalog else 'sapi')
 
@@ -1047,6 +1056,12 @@ def make_controller(parent, asset_dir, config, save_config, cache_dir=None):
         def _sapi_state(self, state):
 
             self.state = state.name.lower()
+            if self.state == 'error':
+                try:
+                    detail = self.sapi.errorString()
+                except Exception:
+                    detail = ''
+                self.error = str(detail or 'Windows speech failed.')
 
             self.emit()
 
@@ -1114,6 +1129,24 @@ def make_controller(parent, asset_dir, config, save_config, cache_dir=None):
 
 
 
+        def _persist_voice_config(self):
+            """Save only the voice keys on top of the freshest config, never a stale snapshot."""
+            getter = self._cfg_getter
+            fresh = None
+            if getter is not None:
+                try:
+                    fresh = getter()
+                except Exception:
+                    fresh = None
+            if not isinstance(fresh, dict):
+                self.save_config(self.cfg)
+                return
+            merged = dict(fresh)
+            for key in ('speech_engine', 'speech_speed', 'kokoro_voice', 'speech_voice'):
+                if key in self.cfg:
+                    merged[key] = self.cfg[key]
+            self.save_config(merged)
+
         def settings(self, values):
 
             if set(values) == {'speed'}:
@@ -1128,7 +1161,7 @@ def make_controller(parent, asset_dir, config, save_config, cache_dir=None):
 
                 self.cfg['speech_speed'] = speed
 
-                self.save_config(self.cfg)
+                self._persist_voice_config()
 
                 if self.current:
 
@@ -1198,7 +1231,7 @@ def make_controller(parent, asset_dir, config, save_config, cache_dir=None):
 
             self.cfg.update(speech_engine=provider, speech_speed=speed)
 
-            self.save_config(self.cfg)
+            self._persist_voice_config()
 
             self.emit()
 
@@ -1459,7 +1492,7 @@ def make_controller(parent, asset_dir, config, save_config, cache_dir=None):
                     self.stream_buffer = buf[code_start + 3:]
                     self.in_code_block = True
                     if pre_code:
-                        clean = normalize_speech_text(pre_code)
+                        clean = sanitize_spoken_text(pre_code)
                         clean = re.sub(r'[*_`#~]+', '', clean).strip()
                         if clean:
                             if not self.chunks:
@@ -1499,7 +1532,7 @@ def make_controller(parent, asset_dir, config, save_config, cache_dir=None):
                     if not m:
                         # The first spoken phrase must not wait for the entire
                         # answer's period. Break only at a real word boundary.
-                        m = re.match(r'(?s)^.{18,'+str(target_cap)+r'}\s',buf)
+                        m = re.match(r'(?s)^.{18,'+str(target_cap)+r'}\s',buf) or re.match(r'(?s)^.{18,}?\s',buf)
                 if m:
                     idx_m = m.end()
                     raw_chunk = buf[:idx_m].strip()
@@ -1533,7 +1566,9 @@ def make_controller(parent, asset_dir, config, save_config, cache_dir=None):
                 self.stop()
             else:
                 self._request_next()
-                if not self.current and not self.ready and not self.inflight and self.next_index >= len(self.chunks):
+                if getattr(self, 'provider', '') == 'sapi':
+                    self.streaming = False
+                elif not self.current and not self.ready and not self.inflight and self.next_index >= len(self.chunks):
                     self.position=len(self.text);self.streaming=False;self.state='ready'
                     self.idle.start(300000);self.emit()
 
@@ -1581,8 +1616,29 @@ def make_controller(parent, asset_dir, config, save_config, cache_dir=None):
 
 
 
+        def _speak_sapi_chunks(self):
+            """Windows SAPI path for streamed chunks; never starts the Kokoro worker."""
+            try:
+                self._sapi()
+                self.sapi.setRate(max(-.8, min(.8, (self.speed - 1) / 1.25)))
+                while self.next_index < len(self.chunks):
+                    text = self.chunks[self.next_index]
+                    self.next_index += 1
+                    queue = getattr(self.sapi, 'enqueue', None)
+                    if queue is not None:
+                        queue(text)
+                    else:
+                        self.sapi.say(text)
+            except Exception as exc:
+                self._fail(str(exc))
+                return
+            self.emit()
+
         def _request_next(self):
 
+            if self.provider == 'sapi' and self.token and self.next_index < len(self.chunks):
+                self._speak_sapi_chunks()
+                return
             if not self.token or self.inflight or self.next_index >= len(self.chunks):
 
                 return
@@ -1685,7 +1741,9 @@ def make_controller(parent, asset_dir, config, save_config, cache_dir=None):
 
             except Exception as exc:self._fail(str(exc));return
 
-            self.process.write((json.dumps(request) + '\n').encode())
+            if self.process.write((json.dumps(request) + '\n').encode()) < 0:
+                self._fail('Could not queue local speech synthesis.')
+                return
 
             self.emit()
 
@@ -1856,7 +1914,7 @@ def make_controller(parent, asset_dir, config, save_config, cache_dir=None):
 
                 self._play_next()
 
-            elif self.next_index >= len(self.chunks) and not self.inflight and (not getattr(self, 'streaming', False) or getattr(self, 'streaming_finished', False)):
+            elif not self.ready and self.next_index >= len(self.chunks) and not self.inflight and (not getattr(self, 'streaming', False) or getattr(self, 'streaming_finished', False)):
 
                 self.position = len(self.text)
 
@@ -1989,6 +2047,9 @@ def make_controller(parent, asset_dir, config, save_config, cache_dir=None):
             if self.process:
 
                 process = self.process
+                self.warmup_id = ''
+                if self.state == 'warming':
+                    self.state = 'ready'
 
                 self.process = None
 

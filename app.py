@@ -22082,7 +22082,7 @@ class DesktopBridge(QObject):
 
 
 
-        self.speech=make_controller(self,kokoro_dir,load_config(),save_config,cache_dir=DATA_DIR/'cache/speech')
+        self.speech=make_controller(self,kokoro_dir,load_config(),save_config,cache_dir=DATA_DIR/'cache/speech',cfg_getter=load_config)
 
 
 
