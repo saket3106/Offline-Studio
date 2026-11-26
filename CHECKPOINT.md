@@ -1,11 +1,16 @@
 # Offline Studio — Front-end redesign (2026-11-26, Claude session)
 
 ## Mission / current phase
-Phase 1 of the owner's roadmap (2026-11-26, "Yes, start Phase 1"): wake word "Hey Studio" and an always-on Assistant. Installed: `InPlace-VoiceEcho-20261126` (prior `InPlace-VoiceNames-20261126`; rollback `tools/release_inplace.py rollback --name InPlace-VoiceEcho-20261126`, backup tag `pre-InPlace-VoiceEcho-20261126`). `InPlace-Wake-20261126` was built but superseded (matcher/prompt change), never installed.
+Phase 1 of the owner's roadmap (2026-11-26, "Yes, start Phase 1"): wake word "Hey Studio" and an always-on Assistant. Installed: `InPlace-VoiceRepair-20261126` (prior `InPlace-VoiceEcho-20261126`; rollback `tools/release_inplace.py rollback --name InPlace-VoiceRepair-20261126`, backup tag `pre-InPlace-VoiceRepair-20261126`). `InPlace-Wake-20261126` was built but superseded (matcher/prompt change), never installed.
 Roadmap after Phase 1: (2) any PC: hardware detection and own models, (3) local OpenAI-style API, (4) automations, (5) editor completion and model comparison.
 
 ## Next step (exact)
-Owner decides on the remaining weak spots (Punjabi artist names like "AP Dhillon" heard as "Ebit is learns"; Hinglish phrases; quiet speech). Options not started: let the local LLM repair a misheard music/app request using the known-names list; a Hinglish-aware language setting.
+Phase 2 (owner: "then we have to move to phase 2"): any PC — hardware detection and choosing/getting the right models. Start by surveying what already exists (model_library.py, model_runtime.py, integrated_runtime.py hardware/VRAM code, Model Manager UI) before proposing the plan.
+
+## Model repair of misheard names (2026-11-26)
+- `AssistantAgent.repair_name(kind, heard, candidates)` (local model, reasoning low, JSON schema) wired as `PCControl.name_repair`; used only when nothing matched: open_app with no installed match (answer must be one of the 40 closest installed names), close_app with no window match (must be an open app), play_music with no known artist (answer at most 4 words longer, then re-normalized).
+- Eval on gpt-oss-20b (private llama-server, low reasoning): apps 5/5 + correct "none" for Photoshop ("and he gravity" -> Antigravity, "vela rant" -> Valorant, "visual code" -> Visual Studio Code, "lenovo advantage" -> Lenovo Vantage, "spot if I" -> Spotify), 1-3 s. Music: "Arjit Singh" -> Arijit Singh, "Badsha" -> Badshah; heavily garbled "Ebit is learns Brown Moonday" and "Karen Ogler" left unchanged. A sound-it-out prompt turned "Karen Ogler" into "Kanye West", so it was reverted to the conservative prompt.
+- Checks: Python 2523/0 (repair tests 7); packaging PASS; exe SHA-256 `45855f80ebb76474e39ed8f61cafcece264cd993748eac52c9d626612499b8bb`; 966 chats, ok; relaunch Ready, 0 console errors.
 
 ## Owner live voice test (2026-11-26)
 - 16 hard sentences read into the app (EC+NS on; AGC was on because the wake listener shares the device), 81 s, speech -25.4 dBFS, noise -55.1 dBFS. Audio kept in page memory, scored, deleted.

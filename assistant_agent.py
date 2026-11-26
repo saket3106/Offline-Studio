@@ -38,6 +38,41 @@ class AssistantAgent:
         self.dispatcher = CapabilityDispatcher(self.capabilities)
         self.traces: list[dict] = []
         self._local = threading.local()
+        if getattr(control, "name_repair", "unset") is None:
+            control.name_repair = self.repair_name
+
+    def repair_name(self, kind: str, heard: str, candidates: list[str]) -> str:
+        """The local model's reading of a misheard name in a voice request; '' when unsure or unavailable.
+        Owner voice test 2026-11-26: "AP Dhillon's Brown Munde" was transcribed "Ebit is learns Brown Moonday"."""
+        engine = self.engine_getter() if self.engine_getter else None
+        if engine is None:
+            return ""
+        if kind == "music":
+            system = ("A music request was transcribed from speech, so an artist or song name may be misspelled or misheard "
+                      "(it sounds similar but is written wrong). Known artists include: " + ", ".join(candidates[:60]) + ". "
+                      "Return the request with the artist and song spelled as they really are, using what you know about real "
+                      "artists and songs. Change only misheard names; keep every other word. If nothing is misheard, return it unchanged.")
+            schema = {"type": "object", "properties": {"query": {"type": "string"}}, "required": ["query"]}
+            key = "query"
+        else:
+            system = ("A spoken app name was transcribed from speech and may be misheard. Pick the one app from this list that it "
+                      "sounds like: " + "; ".join(candidates[:40]) + ". Answer with the exact name from the list, or an empty "
+                      "string if none of them sounds like it.")
+            schema = {"type": "object", "properties": {"name": {"type": "string"}}, "required": ["name"]}
+            key = "name"
+        try:
+            result = engine.chat_completion([{"role": "system", "content": system}, {"role": "user", "content": heard}],
+                                            max_tokens=400, temperature=0, allowed_tools=[], reasoning_effort="low",
+                                            response_schema=schema)
+            try:
+                from model_runtime import engine_visible_text
+                raw = engine_visible_text(engine, result)
+            except Exception:
+                raw = result if isinstance(result, str) else str(result)
+            match = re.search(r"\{.*\}", re.sub(r"<think>.*?</think>", "", raw or "", flags=re.S), re.S)
+            return str(json.loads(match.group(0)).get(key) or "").strip() if match else ""
+        except Exception:
+            return ""
 
     # ------------------------------------------------------------------ helpers
     def risk(self, tool: str) -> str:

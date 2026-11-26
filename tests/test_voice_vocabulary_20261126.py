@@ -126,5 +126,74 @@ class SpokenCommandTests(unittest.TestCase):
         self.assertEqual(runner.call_args.args[0], ['taskkill', '/IM', 'antigravity.exe'])
 
 
+class ModelNameRepairTests(unittest.TestCase):
+    """Misheard names go to the local model only when nothing matched; a wrong or empty answer changes nothing."""
+    def _control(self, repair, apps=()):
+        control = pc.PCControl(starter=MagicMock(), windows=lambda: [], close_window=MagicMock(), is_window=lambda h: False)
+        index = MagicMock(); index.apps.return_value = [{'name': n} for n in apps]
+        def choice(q):
+            for n in apps:
+                if n.casefold() == q.casefold(): return {'name': n, 'path': n}
+            raise ValueError('none')
+        index.launch_choice.side_effect = choice
+        control.app_index = index; control.name_repair = repair
+        return control
+
+    def test_misheard_app_is_opened_when_the_model_picks_an_installed_one(self):
+        repair = MagicMock(return_value='Valorant')
+        control = self._control(repair, ['Valorant', 'Spotify'])
+        with patch('assistant_actions.launch_app') as launch:
+            result = control.open_app('vela rant')
+        self.assertEqual(result['message'], 'Opened Valorant.'); launch.assert_called_once()
+        self.assertEqual(repair.call_args.args[0], 'app')
+
+    def test_a_name_outside_the_list_is_refused(self):
+        control = self._control(MagicMock(return_value='Photoshop'), ['Valorant'])
+        with self.assertRaises(ValueError):
+            control.open_app('photo shop')
+
+    def test_known_names_never_reach_the_model(self):
+        repair = MagicMock(return_value='Valorant')
+        control = self._control(repair, ['Valorant'])
+        with patch('assistant_actions.launch_app'):
+            control.open_app('Valorant')
+        repair.assert_not_called()
+
+    def test_music_query_is_repaired_only_without_a_known_artist(self):
+        repair = MagicMock(return_value='Arijit Singh Kesariya')
+        control = self._control(repair)
+        with patch('assistant_actions.play_music_action', return_value={'ok': True}) as play:
+            control.play_music('Arjit Sing Kesariya')
+            self.assertEqual(play.call_args.args[0], 'Arijit Singh Kesariya')
+            repair.reset_mock()
+            control.play_music('Arijit Singh Kesariya')
+            repair.assert_not_called()
+
+    def test_a_runaway_answer_is_ignored(self):
+        control = self._control(MagicMock(return_value='a very long invented answer about many different songs and artists'))
+        with patch('assistant_actions.play_music_action', return_value={'ok': True}) as play:
+            control.play_music('lofi beats')
+        self.assertEqual(play.call_args.args[0], 'lofi beats')
+
+    def test_misheard_close_uses_open_apps_only(self):
+        windows = [{'process': 'Antigravity', 'title': 'p - Antigravity', 'handle': 7}]
+        repair = MagicMock(return_value='Antigravity')
+        control = pc.PCControl(windows=lambda: windows, close_window=MagicMock(), is_window=lambda h: False)
+        control.name_repair = repair
+        result = control.close_app('and he gravity')
+        self.assertTrue(result['closed']); self.assertEqual(repair.call_args.args[2], ['Antigravity'])
+
+    def test_agent_asks_the_model_with_low_reasoning_and_reads_json(self):
+        import assistant_agent
+        engine = MagicMock(); engine.chat_completion.return_value = '{"name": "Spotify"}'
+        agent = assistant_agent.AssistantAgent.__new__(assistant_agent.AssistantAgent)
+        agent.engine_getter = lambda: engine
+        with patch('model_runtime.engine_visible_text', side_effect=lambda e, r: r):
+            self.assertEqual(agent.repair_name('app', 'spot if I', ['Spotify', 'Steam']), 'Spotify')
+        self.assertEqual(engine.chat_completion.call_args.kwargs['reasoning_effort'], 'low')
+        agent.engine_getter = lambda: None
+        self.assertEqual(agent.repair_name('app', 'x', ['Spotify']), '')
+
+
 if __name__ == '__main__':
     unittest.main()

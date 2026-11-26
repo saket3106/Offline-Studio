@@ -245,6 +245,9 @@ class PCControl:
         self.power_status_fn = power_status_fn
         self.reminder_engine = reminder_engine
         self.last_played = ""
+        # name_repair(kind, heard, candidates) -> str: the local model's guess at a misheard name
+        # ("Ebit is learns" -> "AP Dhillon"). Set by the Assistant; used only when nothing matched.
+        self.name_repair = None
         self.timers: dict[str, threading.Timer] = {}
         self.tools = {t.name: t for t in self._catalog()}
 
@@ -429,14 +432,42 @@ Write-Output 'Unverified'
         except ValueError:
             # "Open YouTube" / "open Gmail": no installed app, so open the site instead of failing.
             site = KNOWN_SITES.get(re.sub(r"\s+", " ", (name or "").strip().lower()))
-            if site is None:
+            if site is not None:
+                self._start(site)
+                return {"ok": True, "message": f"Opened {site.split('//', 1)[-1].removeprefix('www.')}.", "url": site}
+            match = self._repaired_app(name)
+            if match is None:
                 raise
-            self._start(site)
-            return {"ok": True, "message": f"Opened {site.split('//', 1)[-1].removeprefix('www.')}.", "url": site}
         launch_app(match, starter=self.starter)
         if match.get("name") and match["name"] not in RECENT_APP_NAMES:
             RECENT_APP_NAMES.append(match["name"])
         return {"ok": True, "message": f"Opened {match['name']}."}
+
+    def _repair(self, kind: str, heard: str, candidates: list[str]) -> str:
+        if not self.name_repair or not (heard or "").strip():
+            return ""
+        try:
+            return str(self.name_repair(kind, heard, candidates) or "").strip()[:120]
+        except Exception:
+            return ""
+
+    def _repaired_app(self, name: str):
+        """A misheard app name: the model picks one installed app that sounds like it, or none."""
+        import difflib
+        try:
+            apps = self.app_index.apps()
+        except Exception:
+            return None
+        names = list(dict.fromkeys(a["name"] for a in apps if a.get("name")))
+        heard = re.sub(r"[^a-z0-9]", "", (name or "").lower())
+        names.sort(key=lambda n: -difflib.SequenceMatcher(None, heard, re.sub(r"[^a-z0-9]", "", n.lower())).ratio())
+        choice = self._repair("app", name, names[:40])
+        if not choice or choice.casefold() not in {n.casefold() for n in names[:40]}:
+            return None
+        try:
+            return self.app_index.launch_choice(choice)
+        except ValueError:
+            return None
 
     @staticmethod
     def resolve_windows_to_close(windows: list[dict], name: str) -> list[dict]:
@@ -520,6 +551,14 @@ Write-Output 'Unverified'
             raise RuntimeError("System processes and Offline Studio itself cannot be closed here.")
         wins = self.windows_fn() or []
         targets = self.resolve_windows_to_close(wins, raw)
+        if not targets and wins and self.name_repair:
+            from live_voice import app_names_from_windows
+            open_names = app_names_from_windows(wins, limit=30)
+            choice = self._repair("app", raw, open_names)
+            if choice and choice.casefold() in {n.casefold() for n in open_names}:
+                targets = self.resolve_windows_to_close(wins, choice)
+                if targets:
+                    raw = choice
         closeable = [
             window for window in targets
             if window.get("process", "").casefold().removesuffix(".exe") not in protected
@@ -777,6 +816,12 @@ Write-Output 'Unverified'
                 launch_app(top, starter=self.starter)
                 return {"ok": True, "message": f"Launching {top['name']}."}
         normalized_q = aa.normalize_music_query(query)
+        artists = list(dict.fromkeys(aa.ARTIST_ALIASES.values()))
+        if source == "youtube" and normalized_q and not any(a.casefold() in normalized_q.casefold() for a in artists):
+            # No known artist recognized: the model may know what was misheard ("Ebit is learns Brown Moonday").
+            fixed = self._repair("music", normalized_q, artists)
+            if fixed and fixed.casefold() != normalized_q.casefold() and len(fixed.split()) <= len(normalized_q.split()) + 4:
+                normalized_q = aa.normalize_music_query(fixed)
         intel_mode = getattr(self, "intelligence_mode", "hybrid")
         result = aa.play_music_action(normalized_q, source=source, starter=self.starter, intelligence_mode=intel_mode)
         if result.get("ok") and (result.get("video_id") or source == "local"):
