@@ -453,6 +453,21 @@ class _BoundedInterpreter:
             raise ValueError('Value size limit exceeded')
         return value
 
+    def cap_arguments(self, name, args):
+        """Reject oversized work before a builtin allocates or spins in C (range(10**10), list(range(10**10)))."""
+        if name=='range':
+            if not 1<=len(args)<=3 or not all(type(a) is int for a in args): raise ValueError('range() needs 1-3 integer arguments')
+            r=range(*args)
+            try: size=len(r)
+            except OverflowError: size=1<<62
+            if size>4096: raise ValueError('Value size limit exceeded')
+        for a in args:
+            if isinstance(a,range):
+                try: size=len(a)
+                except OverflowError: size=1<<62
+                if size>4096: raise ValueError('Value size limit exceeded')
+            elif isinstance(a,(list,tuple,set,dict,str)) and len(a)>4096: raise ValueError('Value size limit exceeded')
+
     def expr(self, n, env):
         self.tick()
         if isinstance(n, ast.Constant): return self.bounded(n.value)
@@ -498,6 +513,8 @@ class _BoundedInterpreter:
                 value=self.expr(item,env)
             return value
         if isinstance(n,ast.IfExp): return self.expr(n.body if self.expr(n.test,env) else n.orelse,env)
+        if isinstance(n,ast.Slice):
+            return slice(*(self.expr(p,env) if p is not None else None for p in (n.lower,n.upper,n.step)))
         if isinstance(n,ast.Subscript): return self.bounded(self.expr(n.value,env)[self.expr(n.slice,env)])
         if isinstance(n,ast.Call) and isinstance(n.func,ast.Name) and not n.keywords:
             name=n.func.id; args=[self.expr(a,env) for a in n.args]
@@ -515,6 +532,7 @@ class _BoundedInterpreter:
                 except _ReturnValue as r: return r.value
                 finally: self.depth-=1
                 return None
+            self.cap_arguments(name,args)
             allowed={'len':len,'range':range,'sum':sum,'min':min,'max':max,'abs':abs,'round':round,'int':int,'float':float,'str':str,'bool':bool,'sorted':sorted,'list':list,'tuple':tuple,'all':all,'any':any,'enumerate':lambda v:list(enumerate(v)),'zip':lambda *v:list(zip(*v))}
             if name not in allowed: raise ValueError('Call unavailable in bounded checks: '+name)
             return self.bounded(allowed[name](*args))

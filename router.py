@@ -604,7 +604,7 @@ def route_request(text: str, has_document: bool = False, rag_context: str = "") 
     }
 
 
-def get_relevant_tools(analysis: dict[str, Any] | None = None, prompt_text: str | None = None) -> list[str] | None:
+def _route_relevant_tools(analysis: dict[str, Any] | None = None, prompt_text: str | None = None) -> list[str] | None:
     """Determine the subset of tool names required for the given analysis.
     Returns [] for simple conversational requests (DIRECT, CONSTRAINT, CLASSIFICATION_ONLY).
     Returns specific tool names when relevant.
@@ -712,6 +712,16 @@ def get_relevant_tools(analysis: dict[str, Any] | None = None, prompt_text: str 
         return []
 
     return None
+
+
+def get_relevant_tools(analysis: dict[str, Any] | None = None, prompt_text: str | None = None,
+                       file_search_root: bool = False) -> list[str] | None:
+    """Tool names for a request. file_search is routed only when the caller has an authorized folder configured
+    (file_search_root=True); with no root the tool has nothing it may search, so it is never selected."""
+    tools = _route_relevant_tools(analysis, prompt_text)
+    if tools is None or file_search_root:
+        return tools
+    return [name for name in tools if name != "file_search"]
 
 
 # ---------------------------------------------------------------- image follow-up edits

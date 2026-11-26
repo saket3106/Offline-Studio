@@ -212,16 +212,17 @@ def solve_structured_planning(text: str) -> dict[str, Any] | None:
     tasks: dict[str, dict[str, Any]] = {}
     unit = "hours"
 
+    def _unit_of(raw: str) -> str:
+        raw = raw.lower()
+        return "days" if "day" in raw or raw == "d" else "minutes" if "min" in raw or raw == "m" else "hours"
+
+    # Durations may mix minutes/hours/days: normalise every task to the smallest unit named so sums stay valid.
+    _minutes_per = {"minutes": 1, "hours": 60, "days": 1440}
+    unit = min((_unit_of(m.group(3)) for m in valid_matches), key=_minutes_per.get)
+
     for i, m in enumerate(valid_matches):
         tid = m.group(1).strip().upper()
-        duration = float(m.group(2))
-        raw_unit = m.group(3).lower()
-        if "day" in raw_unit:
-            unit = "days"
-        elif "min" in raw_unit:
-            unit = "minutes"
-        else:
-            unit = "hours"
+        duration = float(m.group(2)) * _minutes_per[_unit_of(m.group(3))] / _minutes_per[unit]
 
         start_pos = m.start()
         end_pos = valid_matches[i + 1].start() if i + 1 < len(valid_matches) else len(text)

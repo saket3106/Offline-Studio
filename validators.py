@@ -914,12 +914,11 @@ class LogicValidator(BaseValidator):
                 "cannot be uniquely determined",
                 "cannot determine",
                 "could be either",
-                "either",
-                "or",
                 "possibilities",
                 "solutions exist",
             ]
-            if not any(k in low for k in indicators):
+            # "or"/"either" are whole-word cues only: "for", "more", "world", "neither" are not evidence.
+            if not (any(k in low for k in indicators) or re.search(r"\b(?:or|either)\b", low)):
                 return ValidationResult(
                     valid=False,
                     errors=[
@@ -1220,11 +1219,11 @@ class HallucinationWordingValidator(BaseValidator):
         if context.get("factual_grounding_state") == "MIXED":
             # A phrase mentioned in a sibling task, quoted example, or benchmark
             # instruction must not affect the unsupported task's validation.
-            ids = set(context.get("unsupported_task_ids") or [])
-            spans = list(re.finditer(r"(?m)^\s*(?:\*\*)?(?:task\s+|question\s+)?(\d{1,3})[.) :]+", text, re.I))
+            ids = {str(i).strip().upper().lstrip("0") or "0" for i in (context.get("unsupported_task_ids") or [])}
+            spans = list(re.finditer(r"(?m)^\s*(?:\*\*)?(?:task\s+|question\s+)?(\d{1,3}(?:\.[A-Z])?)[.) :]+", text, re.I))
             chunks = []
             for index, match in enumerate(spans):
-                if int(match.group(1)) in ids:
+                if match.group(1).upper().lstrip("0") in ids:
                     end = spans[index + 1].start() if index + 1 < len(spans) else len(text)
                     chunks.append(text[match.start():end])
             text = "\n".join(chunks)

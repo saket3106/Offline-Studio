@@ -417,6 +417,17 @@ def extract_and_evaluate_math(text: str) -> dict[str, Any] | None:
         text,
     )
     if sequence:
+        # Only genuine percentage chains: at least one term carries %, the chain is not an operand of * / ^ (e.g.
+        # "2 * 100 - 20 + 5"), and plain dash-separated numbers (dates such as 12-05-2026) are never a chain.
+        before = text[:sequence.start()].rstrip()
+        after = text[sequence.end():].lstrip()
+        if (
+            "%" not in sequence.group("changes")
+            or (before and before[-1] in "*/^×÷(+-")
+            or (after and after[0] in "*/^×÷(")
+        ):
+            sequence = None
+    if sequence:
         try:
             original = Decimal(sequence.group("base").replace(",", ""))
             running = original

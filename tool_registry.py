@@ -57,7 +57,12 @@ class CalculatorTool(BaseTool):
         if not expr:
             return "Error: No expression provided to calculate."
         try:
-            val = safe_eval_expression(expr)
+            try:
+                # Strict first so function-argument commas survive: min(10, 20), round(3.1415, 2).
+                val = safe_eval_expression(expr, strict_syntax=True)
+            except Exception:
+                # Prose with thousands separators ("1,000 + 5") needs the comma-stripping path.
+                val = safe_eval_expression(expr)
             if isinstance(val, float) and val.is_integer():
                 val = int(val)
             return f"Result: {val}"
@@ -181,10 +186,15 @@ class FileSearchTool(BaseTool):
     }
 
     def __init__(self, allowed_root: Path | None = None):
-        self.allowed_root = (allowed_root or Path.cwd()).resolve()
+        # Fail closed: with no explicitly authorized folder there is nothing to search (never default to the CWD).
+        self.allowed_root = Path(allowed_root).resolve() if allowed_root else None
 
     def execute(self, pattern: str = "*", subfolder: str = "", max_results: int = 15, **kwargs) -> str:
         pattern = pattern.strip() or "*"
+        if self.allowed_root is None:
+            if ".." in Path(str(subfolder or "")).parts:
+                return "Security error: Path traversal outside allowed workspace directory is forbidden."
+            return "Error: File search is unavailable because no folder has been authorized for it."
         target_dir = (self.allowed_root / subfolder).resolve()
 
         # Strict path traversal protection
@@ -287,17 +297,26 @@ class ReminderTool(BaseTool):
         if self.create is None:return 'Error: Reminder creation is not authorized by this request.'
         return json.dumps(self.create(title,due),ensure_ascii=False)
 
+def _decode_json_object(text: str, start: int):
+    """Decode the brace-balanced JSON object beginning at text[start]; (obj, end) or None."""
+    try:
+        obj, end = json.JSONDecoder().raw_decode(text, start)
+    except ValueError:
+        return None
+    return (obj, end) if isinstance(obj, dict) else None
+
+
 class ToolRegistry:
     """Registry managing available local tools and parsing tool requests."""
 
-    def __init__(self,memory_search=None,document_search=None,reminder_create=None):
+    def __init__(self,memory_search=None,document_search=None,reminder_create=None,file_search_root=None):
         self.tools: dict[str, BaseTool] = {}
         self.register(MemorySearchTool(memory_search))
         self.register(DocumentSearchTool(document_search));self.register(ReminderTool(reminder_create))
         self.register(CalculatorTool())
         self.register(DateTimeTool())
         self.register(SystemInfoTool())
-        self.register(FileSearchTool())
+        self.register(FileSearchTool(file_search_root))
         self.register(PythonRunnerTool())
 
     def register(self, tool: BaseTool) -> None:
@@ -425,12 +444,13 @@ class ToolRegistry:
                     })
             except Exception:
                 # Handle possible key=value or call:tool format
-                call_match = re.match(r"(?:call:)?(\w+)\s*(\{.*\})", raw, re.DOTALL)
-                if call_match:
-                    t_name, t_args_str = call_match.group(1), call_match.group(2)
+                call_match = re.match(r"(?:call:)?(\w+)\s*(?=\{)", raw)
+                decoded = _decode_json_object(raw, call_match.end()) if call_match else None
+                if call_match and decoded:
+                    t_name = call_match.group(1)
                     if self.get_tool(t_name):
                         try:
-                            t_args = json.loads(t_args_str)
+                            t_args = decoded[0]
                             calls.append({
                                 "id": f"call_{len(calls) + 1}",
                                 "name": t_name,
@@ -443,11 +463,14 @@ class ToolRegistry:
             return calls
 
         # 2. Parse Qwen/Harmony <|call|>tag{...}<|return|> format
-        harmony_matches = re.findall(r"<\|call\|>\s*(\w+)\s*(\{.*?\})\s*<\|return\|>", text, re.DOTALL)
-        for t_name, t_args_str in harmony_matches:
+        harmony_matches = []
+        for hm in re.finditer(r"<\|call\|>\s*(\w+)\s*(?=\{)", text):
+            decoded = _decode_json_object(text, hm.end())
+            if decoded and text[decoded[1]:].lstrip().startswith("<|return|>"):
+                harmony_matches.append((hm.group(1), decoded[0]))
+        for t_name, t_args in harmony_matches:
             if self.get_tool(t_name):
                 try:
-                    t_args = json.loads(t_args_str)
                     calls.append({
                         "id": f"call_{len(calls) + 1}",
                         "name": t_name,
@@ -460,10 +483,13 @@ class ToolRegistry:
             return calls
 
         # 3. Parse markdown code blocks ```json { ... } ```
-        code_blocks = re.findall(r"```(?:json)?\s*(\{.*?\})\s*```", text, re.DOTALL)
-        for block in code_blocks:
+        code_blocks = []
+        for fm in re.finditer(r"```(?:json)?\s*(?=\{)", text):
+            decoded = _decode_json_object(text, fm.end())
+            if decoded and text[decoded[1]:].lstrip().startswith("```"):
+                code_blocks.append(decoded[0])
+        for data in code_blocks:
             try:
-                data = json.loads(block)
                 name = data.get("name") or data.get("tool")
                 args = data.get("arguments", {})
                 if name and isinstance(name, str) and self.get_tool(name.strip()):
@@ -749,7 +775,7 @@ _CHAT_PROFILE = {
     "calculator": ("computation", "none", "math_engine.safe_eval_expression", 5, True, None),
     "datetime": ("computation", "none", "local clock", 5, True, None),
     "system_info": ("system", "read", "platform and GPU queries", 15, True, None),
-    "file_search": ("files", "read", "FileSearchTool (allowed root only, traversal-protected)", 15, True, None),
+    "file_search": ("files", "read", "FileSearchTool (allowed root only, traversal-protected)", 15, True, "file_search_root"),
     "python_runner": ("computation", "none", "code_engine.SafeCodeRunner (syntax check; execution disabled)", 10, True, None),
     "memory_search": ("memory", "read", "conversation_memory.ConversationMemory.search", 30, False, "memory_search"),
     "document_search": ("documents", "read", "workspace document index (rag)", 30, False, "workspace"),
@@ -955,10 +981,10 @@ class CapabilityRegistry:
                 excluded[spec.id] = "not relevant to this request"
             elif mode == "chat" and not spec.chat_discoverable:
                 excluded[spec.id] = "not offered to ordinary chat"
-            elif not ok:
-                excluded[spec.id] = reason
             elif not structured_tools:
                 excluded[spec.id] = "the active model cannot make structured tool calls"
+            elif not ok:
+                excluded[spec.id] = reason
             elif spec.id not in self._adapters:
                 excluded[spec.id] = "runs in its own workflow, not as a model tool call"
             else:
@@ -1159,7 +1185,10 @@ class PermissionBroker:
             return "denied", "Code execution and external actions are not available to ordinary chat."
         if spec.mode != context.mode:
             return "denied", f"{spec.id} belongs to {spec.mode} mode."
-        if spec.approval == "user_request" and spec.id not in context.user_requested and spec.requires is None:
+        # A host-set state flag named by spec.requires (e.g. reminder_allowed, derived from the user's own prompt) is
+        # accepted as the user request; a spec with no such proof must be listed in user_requested.
+        host_authorized = bool(spec.requires and (context.state or {}).get(spec.requires))
+        if spec.approval == "user_request" and spec.id not in context.user_requested and not host_authorized:
             return "approval_required", "This action runs only when you ask for it."
         if spec.approval == "exact_arguments":
             digest = argument_digest(spec.id, arguments)
