@@ -327,7 +327,7 @@ export function AssistantWorkspace({
           <span className="assistant-header-mark" aria-hidden="true"><AudioLines size={19}/></span>
           <div>
             <h1>Assistant</h1>
-            {!voiceActive && <span className="assistant-header-status" role="status">{isSpeaking ? "Speaking" : activity}</span>}
+            {!voiceActive && <span className={`assistant-header-status${!isSpeaking && activity === "Ready" ? " sr-only" : ""}`} role="status">{isSpeaking ? "Speaking" : activity}</span>}
           </div>
         </div>
         <div className="assistant-hero-actions">

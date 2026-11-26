@@ -168,3 +168,5 @@
 .assistant-workspace:not(.has-conversation) > .assistant-composer-container { margin-bottom: auto !important; }
 .assistant-workspace:not(.has-conversation) .assistant-welcome { min-height: 0 !important; height: auto !important; margin: 0 auto !important; padding: 0 16px 8px !important; }
 .assistant-workspace .assistant-welcome h2 { margin: 0 0 12px !important; font-size: 28px !important; font-weight: 600 !important; letter-spacing: -.02em !important; }
+.app-shell .assistant-workspace .assistant-command .assistant-send { flex: none; width: 36px !important; min-width: 36px !important; height: 36px !important; min-height: 36px !important; padding: 0 !important; border-radius: 999px !important; }
+.assistant-workspace .assistant-hero-left { align-items: center; }
