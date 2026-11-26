@@ -159,10 +159,16 @@ def ensure_wake_whisper(cfg,server,timeout=20):
         _WAKE_WHISPER.update(process=process,port=port,model=str(model))
     until=time.monotonic()+timeout
     while time.monotonic()<until:
-        if process.poll() is not None:raise RuntimeError(f'The wake word model stopped while loading (exit code {process.poll()}).')
+        if process.poll() is not None:
+            with _WAKE_WHISPER['lock']:
+                if _WAKE_WHISPER.get('process') is process:_WAKE_WHISPER.update(process=None,port=None,model=None)
+            raise RuntimeError(f'The wake word model stopped while loading (exit code {process.poll()}).')
         try:
             with socket.create_connection(('127.0.0.1',port),timeout=0.1):return port
         except OSError:time.sleep(0.05)
+    # Never leave a half-started server behind: the next call starts a fresh one.
+    with _WAKE_WHISPER['lock']:
+        if _WAKE_WHISPER.get('process') is process:stop_wake_whisper()
     raise RuntimeError('The wake word model did not start in time.')
 
 def stop_warm_whisper(expected=None):
@@ -25277,6 +25283,48 @@ class DesktopBridge(QObject):
 
 
 
+def navigation_decision(url,ui_dir,main_frame=True):
+    """Where a navigation inside the app window may go: 'allow', 'external' (ask, then the
+    user's own browser) or 'block'. The window must never leave the bundled UI (review BUG-005)."""
+    text=str(url or '').strip();low=text.casefold()
+    if low.startswith(('about:blank','about:srcdoc','data:','blob:')):return 'allow' if not main_frame or low.startswith('about:blank') else 'block'
+    if low.startswith('file:'):
+        try:
+            local=Path(QUrl(text).toLocalFile()).resolve();base=Path(ui_dir).resolve()
+            if local==base or base in local.parents:return 'allow'
+        except Exception:pass
+        return 'block'
+    if main_frame and re.match(r'(?:https?:|mailto:)',low):return 'external'
+    return 'block'
+
+
+class GuardedWebPage(QWebEnginePage):
+    """Keeps the privileged app page on its own UI; links open outside only after the user agrees."""
+    def __init__(self,ui_dir,parent=None,opener=None):
+        super().__init__(parent);self.ui_dir=Path(ui_dir);self.opener=opener;self._popups=[]
+    def acceptNavigationRequest(self,url,nav_type,is_main_frame):
+        decision=navigation_decision(url.toString(),self.ui_dir,is_main_frame)
+        if decision=='allow':return True
+        if decision=='external' and nav_type==QWebEnginePage.NavigationType.NavigationTypeLinkClicked:
+            QTimer.singleShot(0,lambda u=QUrl(url):self._open_outside(u))
+        return False
+    def createWindow(self,window_type):
+        # target=_blank / window.open: catch the URL in a throwaway page and never show it.
+        popup=QWebEnginePage(self);self._popups.append(popup)
+        def caught(url,popup=popup):
+            if navigation_decision(url.toString(),self.ui_dir,True)=='external':self._open_outside(QUrl(url))
+            try:self._popups.remove(popup)
+            except ValueError:pass
+            popup.deleteLater()
+        popup.urlChanged.connect(caught)
+        return popup
+    def _open_outside(self,url):
+        if self.opener is not None:return self.opener(url)
+        shown=url.toDisplayString()[:300]
+        answer=QMessageBox.question(self.parent() if isinstance(self.parent(),QWidget) else None,'Open link','Open this link in your web browser?\n\n'+shown)
+        if answer==QMessageBox.Yes:QDesktopServices.openUrl(url)
+
+
 class DesktopWebView(QWebEngineView):
 
 
@@ -25406,6 +25454,7 @@ class DesktopWindow(QMainWindow):
 
 
         self.view=DesktopWebView(DesktopBridge(backend,self),self);self.bridge=self.view.bridge;backend.frontend_bridge=self.bridge;self.setCentralWidget(self.view)
+        self.ui_dir=(Path(os.environ['OFFLINE_STUDIO_DEV_UI_DIR']) if not getattr(sys,'frozen',False) and os.environ.get('OFFLINE_STUDIO_DEV_UI_DIR') else APP_DIR/'ui');self.view.setPage(GuardedWebPage(self.ui_dir,self.view))
         # No white flash: the page paints the saved theme's canvas before the UI script runs.
         try:self.view.page().setBackgroundColor(QColor('#FBFAF7' if load_config().get('theme')=='light' else '#000000'))
         except Exception:logger.debug('Page background not set',exc_info=True)
@@ -25427,7 +25476,7 @@ class DesktopWindow(QMainWindow):
 
 
 
-        self.view.load(QUrl.fromLocalFile(str((Path(os.environ['OFFLINE_STUDIO_DEV_UI_DIR']) if not getattr(sys,'frozen',False) and os.environ.get('OFFLINE_STUDIO_DEV_UI_DIR') else APP_DIR/'ui')/'index.html')))
+        self.view.load(QUrl.fromLocalFile(str(self.ui_dir/'index.html')))
 
 
 
@@ -25550,6 +25599,8 @@ class DesktopWindow(QMainWindow):
             intent.cancel();event.ignore();QTimer.singleShot(250,self.close);return
         warmup=getattr(self.backend,'voice_prewarm_worker',None)
         if warmup is not None and warmup.isRunning():
+            try:warmup.cancel()
+            except Exception:pass
             event.ignore();QTimer.singleShot(250,self.close);return
         voice_worker=self.backend.voice_worker
 
@@ -25608,14 +25659,15 @@ class DesktopWindow(QMainWindow):
 
 
         if self.bridge.speech is not None:self.bridge.speech.shutdown()
-
-
-
         try:self.backend.engines.shutdown()
-
-
-
         except Exception:pass
+        try:stop_wake_whisper()
+        except Exception:pass
+        for name in ('_wake_tray_icon','completion_tray'):
+            icon=getattr(self.bridge,name,None)
+            if icon is not None:
+                try:icon.hide()
+                except Exception:pass
 
 
 
