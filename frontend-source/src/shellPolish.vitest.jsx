@@ -3,7 +3,7 @@ import React from 'react';
 import {readFileSync} from 'node:fs';
 import {describe,it,expect,afterEach} from 'vitest';
 import {render,screen,cleanup,fireEvent} from '@testing-library/react';
-import {Rail,QuickActions,COMPOSER_TOOLS,applyComposerTool,ToolChip,EffortMenu} from './shell.jsx';
+import {Rail,COMPOSER_TOOLS,applyComposerTool,ToolChip,EffortMenu} from './shell.jsx';
 afterEach(cleanup);
 
 const main=readFileSync('src/main.jsx','utf8');
@@ -53,15 +53,6 @@ describe('composer chips',()=>{
     render(<ToolChip tool="write" onRemove={()=>{removed=true;}}/>);
     fireEvent.click(screen.getByRole('button',{name:'Remove Write or edit'}));
     expect(removed).toBe(true);
-  });
-  it('home quick actions request their tool instead of inserting text',()=>{
-    const seen=[];const on=e=>seen.push(e.detail);window.addEventListener('studio:composer-tool',on);
-    render(<QuickActions/>);
-    fireEvent.click(screen.getByRole('button',{name:/Write or edit/}));
-    fireEvent.click(screen.getByRole('button',{name:/Create an image/}));
-    window.removeEventListener('studio:composer-tool',on);
-    expect(seen).toEqual([{tool:'write',text:''},{tool:'image',text:''}]);
-    expect(main).toContain('if (next === "image") setStripHidden(false);');
   });
   it('the effort chip uses a down chevron and opens upward',()=>{
     render(<EffortMenu value="auto" onChange={()=>{}}/>);

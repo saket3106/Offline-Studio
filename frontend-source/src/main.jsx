@@ -62,7 +62,7 @@ import {createSpeechOutput} from "./speechOutput.js";
 import {AssistantCards,mergeAssistantCard,EmailSetup,TaskTray} from "./assistantCards.jsx";
 import {AssistantWorkspace,RunCard,mergeRun} from "./assistantWorkspace.jsx";
 import {ChatBulkBar,ChatRenameInput} from "./sidebarControls.jsx";
-import {Rail,ProfileMenu,StatusChip,QuickActions, RecentChats,ToolChip,COMPOSER_TOOLS,applyComposerTool,PlusMenuList,PLUS_ICONS,EffortMenu,ProjectsSection,HoverTooltips,useFeedback,initFeedback,writeFeedback,MessageCircleDashed} from "./shell.jsx";
+import {Rail,ProfileMenu,StatusChip,ToolChip,COMPOSER_TOOLS,applyComposerTool,PlusMenuList,PLUS_ICONS,EffortMenu,ProjectsSection,HoverTooltips,useFeedback,initFeedback,writeFeedback,MessageCircleDashed} from "./shell.jsx";
 import {ThumbsUp,ThumbsDown} from "lucide-react";
 import "./parity.css";
 import "./home.css";
@@ -4210,18 +4210,27 @@ function Composer({ autoRead = false, onAutoReadChange, bridge, chatId, busy, on
   const [transcriptOptions, setTranscriptOptions] = useState([]);
 
   const input = useRef(null);
+  const [expanded,setExpanded]=useState(false);
   const measureInput=useCallback(()=>{
     const field=input.current;if(!field)return;
     const style=getComputedStyle(field),line=parseFloat(style.lineHeight)||24;
     const padding=parseFloat(style.paddingTop)+parseFloat(style.paddingBottom);
     const cap=Math.max(line*2,Math.min(line*7,innerHeight*.28));
+    // One line (tools, text, send) until the text needs more room: a line break, or text wider than the
+    // single-line field. Measured against the single-line width in both layouts, so it never flips back and forth.
+    const shell=field.parentElement,stacked=shell?.classList.contains('is-expanded');
+    const side=stacked?(shell.querySelector('.composer-tools')?.offsetWidth||0)+(shell.querySelector('.composer-actions')?.offsetWidth||0)+8:0;
+    const room=field.clientWidth-parseFloat(style.paddingLeft)-parseFloat(style.paddingRight)-side;
+    const width=composerTextWidth(field.value,style);
     // POLISH 2 motion: measure with transitions off, then animate from the old height to the new one (120 ms).
     const previous=field.style.height;field.style.transition='none';
     field.style.height='0px';
+    const multiline=field.value.includes("\n")||(width===null?field.scrollHeight>line*1.7+padding:width>room-2);
     const height=field.value?Math.min(field.scrollHeight,cap):Math.max(parseFloat(style.minHeight)||40,line+padding);
     if(previous&&previous!==height+'px'){field.style.height=previous;void field.offsetHeight;}
     field.style.transition='';
     field.style.height=height+'px';field.style.overflowY=field.scrollHeight>cap?'auto':'hidden';
+    setExpanded(multiline);
   },[]);
   useLayoutEffect(()=>{
     const field=input.current;if(!field)return;
@@ -4230,7 +4239,7 @@ function Composer({ autoRead = false, onAutoReadChange, bridge, chatId, busy, on
     return()=>{observer.disconnect();window.removeEventListener('resize',measureInput);};
   },[measureInput]);
 
-  useLayoutEffect(()=>measureInput(),[text,measureInput]);
+  useLayoutEffect(()=>measureInput(),[text,expanded,measureInput]);
 
   useEffect(() => {
 
@@ -4620,7 +4629,7 @@ function Composer({ autoRead = false, onAutoReadChange, bridge, chatId, busy, on
 
   return <div className={`composer-wrap ${className}`}>
 
-    <div className={`composer-shell is-expanded${attachment.length?" has-attachments":""}`}>
+    <div className={`composer-shell ${expanded?"is-expanded":"is-compact"}${attachment.length?" has-attachments":""}`}>
 
       {(attachment.length > 0 || uploads.length > 0) && <div className="attachment-strip">{attachment.map((file) => <FilePill key={file.path} file={file} onRemove={() => setAttachment((files) => files.filter((old) => old.path !== file.path))} />)}{uploads.map((file) => <FilePill key={file.id} file={file} onRemove={() => { cancelledUploads.current.add(file.id); setUploads(items => items.filter(item => item.id !== file.id)); }} />)}</div>}
 
@@ -7541,10 +7550,7 @@ function App() {
           )}
           {!messages.length&&(modelHealth.modelSelectionState==="missing-model"||modelHealth.loadState==="missing-model")&&<p className="chat-model-hint">Choose a compatible local model to begin. <button onClick={()=>openSettings("Model Manager")}>Choose model</button></p>}
           <Composer key={chatId||"new"} {...composerProps}/>
-          {!messages.length && !voiceMode && <QuickActions/>}
-          {!messages.length && !temporary && !voiceMode && <RecentChats chats={chats} disabled={busy} onOpen={loadChat} onSearch={()=>setCommandOpen(true)}/>}
         </div>
-        {!messages.length && !temporary && !voiceMode && <p className="home-footer">Everything stays on this computer.</p>}
       </section>}</ViewBoundary>
 
     </main>

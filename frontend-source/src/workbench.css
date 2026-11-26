@@ -2,7 +2,7 @@
    a black window holding the sidebar, one raised panel for the work, a full-page Settings and a single page
    template (title, description, content) shared by every workspace. Colour comes from theme.css. */
 
-:root { --page-width: 1120px; --reading-width: 800px; --home-column: 780px; --sidebar-fill: var(--bg-sidebar); }
+:root { --page-width: 1120px; --reading-width: 800px; --sidebar-fill: var(--bg-sidebar); }
 :root[data-theme="light"] { --sidebar-fill: var(--bg-sidebar); }
 
 /* ---------- Frame: the work sits on a raised panel inside the window. ------------------------------------------- */
@@ -118,12 +118,10 @@
 
 /* ---------- Large displays: use the room instead of leaving a small island in the middle. ------------------------- */
 @media (min-width: 1800px) {
-  :root { --page-width: 1360px; --reading-width: 880px; --home-column: 880px; }
+  :root { --page-width: 1360px; --reading-width: 880px; }
   .app-shell > .sidebar:not(.sidebar-collapsed) { --sidebar-width: 288px; }
 }
 @media (min-width: 1800px) and (min-height: 1000px) {
-  .chat-workspace.is-empty .chat-greeting { font-size: 40px !important; line-height: 48px !important; margin-bottom: 32px !important; }
-  .home-quick-action { min-height: 128px; }
   .main-panel .page-head, .main-panel .knowledge-workspace { padding-top: 28px !important; }
 }
 
@@ -153,11 +151,8 @@
 @media (min-width: 1800px) and (min-height: 1000px) {
   .sidebar :is(.new-chat-button, .side-nav .nav-item, > .sidebar-search-toggle) { font-size: 15px !important; height: 44px !important; min-height: 44px !important; }
   .sidebar .history-row .history-item { font-size: 14.5px !important; }
-  .chat-workspace.is-empty .composer-wrap > .composer-shell { min-height: 120px !important; }
-  .home-quick-action { font-size: 15px !important; padding: 18px !important; }
-  .home-quick-action small { font-size: 13.5px; }
-  .home-recent li button { font-size: 15px; }
   .main-panel .page-head p { font-size: 15.5px; }
 }
 .settings-dialog > .settings-layout > .settings-nav { background: transparent !important; }
 .settings-back:focus-visible { outline-offset: -2px !important; }
+.settings-dialog.settings-dialog > .dialog-top { background: transparent !important; }
