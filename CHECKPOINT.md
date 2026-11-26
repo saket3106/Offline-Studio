@@ -1,11 +1,17 @@
-# Offline Studio — Assistant reliability and polish (2026-11-24, Claude session)
+# Offline Studio — Front-end redesign (2026-11-26, Claude session)
 
 ## Mission / current phase
-Complete. `InPlace-AssistantPolish-20261124` installed 2026-11-24 from prior `InPlace-Conversation-20261124`. Installed exe SHA-256 `51293cbc9e073360143edc2afae7da8f741d22bc8cad5b050ae67ec3356ad1ad`; ui assets match Source/ui. Backup: `Backups/Updates/pre-InPlace-AssistantPolish-20261124` (dbBackupCheck ok). Rollback: `tools/release_inplace.py rollback --name InPlace-AssistantPolish-20261124`.
+Releasing `InPlace-Redesign-20261126` (prior `InPlace-AssistantPolish-20261124`, exe 51293cbc…ad1ad). Redesign: `frontend-source/src/redesign.css` (last stylesheet) plus the sidebar wordmark in main.jsx; muted text raised to 4.5:1 in theme.css; contrast.mjs checks the applied palette.
 
 ## Next step (exact)
-None required. Optional: live-check clarifying choices and history persistence with a real Assistant command once the owner is present (sending commands acts on the PC).
+prepare → build → confirm app closed → install → launch with CDP 9333 → read-only verify → commit SOURCE_MANIFEST.
 
+## Redesign commits
+- f724e28 Stage 1: design layer for shell, thread, pages, Assistant; muted text 4.5:1 [VERIFIED-MOCK].
+- d5ec5d7 Stage 2: Settings nav/headings, command-palette selection, Assistant tiles on phones [VERIFIED-MOCK].
+- Checks: vitest 184/184; lint, design-lint, contrast 72/72, contract-calls PASS; views at 1440/1024/375 without horizontal overflow, Black and Paper.
+
+## Previous release (AssistantPolish)
 ## Live verification (VERIFIED-REAL, CDP 9333, read-only)
 Assistant view at 1420 px viewport: workspace 1000 px (was 430), input placeholder fits, no horizontal overflow, status chip "Ready", history storage key initialised, zero console errors or exceptions. No commands sent; composer was empty.
 
