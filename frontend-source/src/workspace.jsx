@@ -406,7 +406,7 @@ export function ProjectWorkspace({bridge, chatId, onSelectChat, requestedProject
   return (
     <section className="document-workspace workspace-view local-workspace project-workspace">
       {creating && <NewProjectDialog busy={busy} onCancel={() => setCreating(false)} onCreate={createProject}/>}
-      <header className="page-head"><h1>Projects</h1><p>Chats, files, instructions and notes that belong together.</p></header>
+      <header className="page-head"><h1>Projects</h1></header>
       <InlineError message={error} onRetry={refresh} className="workspace-error-banner"/>
 
       <div className={"project-workbench" + (projects.length ? "" : " is-blank")}>

@@ -7455,7 +7455,7 @@ function App() {
           {id:"shortcuts",label:"Keyboard shortcuts",Icon:Keyboard,hint:"Ctrl /",run:()=>setShortcutsOpen(true)}
         ]}/></div>
       </header>
-      {["library","documents"].includes(activeView)&&<header className="page-head library-head"><h1>Library</h1><p>Your pictures, documents and code tools on this computer.</p></header>}
+      {["library","documents"].includes(activeView)&&<header className="page-head library-head"><h1>Library</h1></header>}
       {["library","documents"].includes(activeView)&&<nav className="library-view-tabs" aria-label="Library views"><button aria-pressed={activeView==="library"} onClick={()=>{setActiveView("library");loadLibrary();}}>Images</button><button aria-pressed={activeView==="documents"&&documentsView!=="code"} onClick={()=>{setDocumentsView("documents");setActiveView("documents");}}>Documents</button><button aria-pressed={activeView==="documents"&&documentsView==="code"} onClick={()=>{setDocumentsView("code");setActiveView("documents");}}>Code tools</button></nav>}
 
       

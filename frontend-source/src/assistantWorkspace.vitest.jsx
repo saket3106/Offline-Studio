@@ -8,14 +8,12 @@ const props=(over={})=>({runs:[],onCommand:vi.fn(),onQuick:vi.fn(async()=>({ok:t
  settings:{autoLowRisk:true},onSettings:vi.fn(),voiceActive:false,onToggleVoice:vi.fn(),cards:[],cardHandlers:{onExecute:vi.fn(),onCancel:vi.fn(),onDismiss:vi.fn(),onSaveEmail:vi.fn()},...over});
 
 describe('assistant workspace',()=>{
- it('runs a typed command and a suggestion',()=>{
+ it('runs a typed command; the welcome has no suggestion buttons',()=>{
   const p=props();render(<AssistantWorkspace {...p}/>);
   fireEvent.change(screen.getByLabelText('Tell the assistant what to do'),{target:{value:'volume 30'}});
   fireEvent.click(screen.getByRole('button',{name:'Send'}));
   expect(p.onCommand).toHaveBeenCalledWith('volume 30');
-  fireEvent.click(screen.getByRole('button',{name:'Set a timer for 10 minutes'}));
-  expect(screen.getByLabelText('Tell the assistant what to do').value).toBe('Set a timer for 10 minutes');
-  expect(p.onCommand).toHaveBeenCalledTimes(1);
+  expect(screen.queryByRole('button',{name:'Set a timer for 10 minutes'})).toBeNull();
  });
  it('quick tiles report their result',async()=>{
   const p=props();render(<AssistantWorkspace {...p}/>);

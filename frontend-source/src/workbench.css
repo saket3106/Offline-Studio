@@ -59,7 +59,8 @@
 .main-panel .project-workbench { box-sizing: border-box; width: min(calc(var(--page-width) + 64px), 100%) !important; max-width: calc(var(--page-width) + 64px) !important; margin-inline: auto !important; padding-inline: 32px !important; flex: 1; min-height: 0; }
 .main-panel .project-workbench.is-blank { display: block !important; overflow: auto; }
 .main-panel .project-workbench.is-blank > .project-setup { display: none !important; }
-.main-panel .project-workbench.is-blank .project-overview-empty { box-sizing: border-box; max-width: none !important; width: 100%; margin: 0 !important; padding: 40px 24px !important; border: 1px solid var(--border-hairline); border-radius: 14px; background: var(--bg-surface-1); }
+.main-panel .project-workbench.is-blank .project-overview-empty { box-sizing: border-box; max-width: none !important; width: 100%; margin: 0 !important; padding: 64px 24px !important; border: 0; background: transparent; }
+.main-panel .project-workbench.is-blank .project-overview-empty h2 { font-size: 22px !important; font-weight: 600 !important; }
 .main-panel .project-starter-templates { width: min(760px, 100%); }
 .main-panel .project-starter-templates .templates-grid { gap: 10px !important; }
 .main-panel .project-starter-templates .template-card { text-align: left; padding: 14px !important; border: 1px solid var(--border-subtle) !important; border-radius: 12px !important; background: var(--bg-surface-2) !important; }
@@ -69,9 +70,6 @@
 /* Assistant */
 .assistant-workspace .assistant-hero { width: min(var(--reading-width), calc(100% - 32px)) !important; }
 .assistant-workspace .assistant-hero h1 { font-size: 22px !important; }
-.assistant-workspace .assistant-suggestions { gap: 10px !important; }
-.assistant-workspace .assistant-chip { min-height: 56px; border-radius: 14px !important; background: var(--bg-surface-1) !important; border-color: var(--border-hairline) !important; color: var(--text-primary) !important; }
-.assistant-workspace .assistant-chip:hover:not(:disabled) { background: var(--bg-surface-2) !important; border-color: var(--border-control) !important; }
 
 /* ---------- Conversation ---------------------------------------------------------------------------------------- */
 .conversation-inner { max-width: var(--reading-width) !important; }
@@ -156,3 +154,17 @@
 .settings-dialog > .settings-layout > .settings-nav { background: transparent !important; }
 .settings-back:focus-visible { outline-offset: -2px !important; }
 .settings-dialog.settings-dialog > .dialog-top { background: transparent !important; }
+
+/* ---------- Quieter chrome (owner request 2026-11-26: clean, minimal, uncluttered). ------------------------------ */
+/* One page title size everywhere; titles speak for themselves. */
+.app-shell .main-panel :is(.page-head h1, .knowledge-workspace .workspace-heading h1, .images-page .images-head h1) { font-size: 22px !important; font-weight: 600 !important; line-height: 30px !important; letter-spacing: -.015em !important; }
+.app-shell .main-panel .page-head { padding-bottom: 12px; }
+/* The sidebar already has search; the top bar keeps it only when the sidebar is closed. */
+@media (min-width: 821px) { .app-shell.sidebar-open .topbar-right > button[aria-label="Search commands"] { display: none !important; } }
+.app-shell .topbar .status-chip { border-color: transparent !important; background: transparent !important; }
+.app-shell .topbar .status-chip:hover { background: var(--bg-surface-2) !important; }
+/* Assistant: a greeting with the input directly under it until the conversation starts. */
+.assistant-workspace:not(.has-conversation) > .assistant-scroll-region { flex: 0 1 auto !important; margin-top: auto !important; min-height: 0; }
+.assistant-workspace:not(.has-conversation) > .assistant-composer-container { margin-bottom: auto !important; }
+.assistant-workspace:not(.has-conversation) .assistant-welcome { min-height: 0 !important; height: auto !important; margin: 0 auto !important; padding: 0 16px 8px !important; }
+.assistant-workspace .assistant-welcome h2 { margin: 0 0 12px !important; font-size: 28px !important; font-weight: 600 !important; letter-spacing: -.02em !important; }

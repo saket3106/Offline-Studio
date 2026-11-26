@@ -5,7 +5,7 @@ import "./assistantWorkspace.css";
 import {
   ShieldAlert, Play, SkipBack, SkipForward, Volume1, Volume2, VolumeX,
   SunDim, Sun, Camera, FolderDown, Settings, BatteryCharging, Mic,
-  Square, AppWindow, ClipboardList, Clock, Trash2, ChevronDown, Sparkles, ArrowUp, ArrowDown, SlidersHorizontal, AudioLines
+  Square, AppWindow, ClipboardList, Clock, Trash2, ChevronDown, ArrowUp, ArrowDown, SlidersHorizontal, AudioLines
 } from "lucide-react";
 
 // Assistant workspace ("Jarvis"): one command box that controls this PC through allowlisted
@@ -38,13 +38,6 @@ export const QUICK = [
   { label: "PC status", tool: "system_status", args: {}, Icon: BatteryCharging },
   { label: "Open windows", tool: "list_windows", args: {}, Icon: AppWindow },
   { label: "Clipboard", tool: "read_clipboard", args: {}, Icon: ClipboardList },
-];
-
-export const SUGGESTIONS = [
-  "Play bohemian rhapsody on YouTube",
-  "Open Spotify and set the volume to 30",
-  "What's the time",
-  "Set a timer for 10 minutes",
 ];
 
 export const STATUS_TEXT = {
@@ -361,14 +354,7 @@ export function AssistantWorkspace({
       {!hasConversation ? (
 
         <div className="assistant-welcome">
-          <span className="assistant-welcome-mark" aria-hidden="true"><Sparkles size={29} strokeWidth={1.5}/></span>
           <h2>What can I help you with?</h2>
-          <div className="assistant-suggestions">
-            {SUGGESTIONS.slice(0, 4).map(s => <button key={s} className="assistant-chip"
-              onClick={() => { setText(s); input.current?.focus(); }} disabled={voiceActive}>
-              {s}<ArrowUp size={14} aria-hidden="true"/>
-            </button>)}
-          </div>
         </div>
       ) : (
         <div className="assistant-feed" aria-label="Conversation" aria-live="polite">
