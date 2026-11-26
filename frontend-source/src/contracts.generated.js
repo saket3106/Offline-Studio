@@ -289,6 +289,27 @@ export const METHODS = {
   "required": 1,
   "returns": "none"
  },
+ "checkWakeWord": {
+  "params": [
+   [
+    "request_id",
+    "str",
+    false
+   ],
+   [
+    "data",
+    "str",
+    false
+   ],
+   [
+    "rate",
+    "int",
+    false
+   ]
+  ],
+  "required": 3,
+  "returns": "json"
+ },
  "choosePath": {
   "params": [
    [
@@ -1331,6 +1352,17 @@ export const METHODS = {
   "required": 1,
   "returns": "json"
  },
+ "setWakeWord": {
+  "params": [
+   [
+    "enabled",
+    "bool",
+    false
+   ]
+  ],
+  "required": 1,
+  "returns": "json"
+ },
  "speakResponse": {
   "params": [
    [
@@ -1447,6 +1479,11 @@ export const METHODS = {
   "params": [],
   "required": 0,
   "returns": "none"
+ },
+ "startWakeVoice": {
+  "params": [],
+  "required": 0,
+  "returns": "json"
  },
  "stop": {
   "params": [],
@@ -1689,6 +1726,18 @@ export const EVENTS = {
   "releasedEpochMs": "number?",
   "text": "str",
   "turnId": "any?"
+ },
+ "wakeResult": {
+  "command": "str",
+  "engine": "str?",
+  "error": "str?",
+  "id": "str",
+  "ms": "number?",
+  "ready": "bool",
+  "wake": "bool"
+ },
+ "wakeWord": {
+  "enabled": "bool"
  },
  "workspaceProgress": {
   "message": "str",

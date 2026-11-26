@@ -57,7 +57,8 @@ import { SpeechEndpoint, acceptsSession, voiceDeadline } from "./voiceCapture.js
 import {VoiceBar,VoiceInputMeter} from "./VoiceSession.jsx";
 import {ArtifactPane,openArtifact,canPreview,toggleSidePanel} from "./ArtifactPane.jsx";
 import {AppMenuBar,HelpDialog} from "./menus.jsx";
-import {startBargeInMonitor,smoothLiveState,PcmCarry} from "./bargeIn.js";
+import {startBargeInMonitor,smoothLiveState,PcmCarry,resampleInt16} from "./bargeIn.js";
+import {startWakeListener,chunkPcm,pcmToBase64,playChime,WAKE_FOLLOW_UP_MS} from "./wakeWord.js";
 import {createSpeechOutput} from "./speechOutput.js";
 import {AssistantCards,mergeAssistantCard,EmailSetup,TaskTray} from "./assistantCards.jsx";
 import {AssistantWorkspace,RunCard,mergeRun} from "./assistantWorkspace.jsx";
@@ -4817,6 +4818,8 @@ const LANGUAGE_OPTIONS = [
 
 ];
 
+const WAKE_WORD_OPTIONS = [["off", "Off"], ["on", "On · say “Hey Studio”"]];
+
 const VAD_OPTIONS = [
 
   ["low", "Low · detect quieter speech"],
@@ -5462,6 +5465,8 @@ const SettingsDialog = memo(function SettingsDialog({ bridge, open, setOpen, the
 
               {field("Microphone", "voice_device", { options: [["", "Default system microphone"], ...voiceDevices.map((device) => [device.id, device.name])], hint: voiceDevices.length ? "Microphones are captured by the local app and never uploaded." : "The default input is used if Windows does not expose named devices yet." })}
 
+              {field("Wake word", "wake_word", { options: WAKE_WORD_OPTIONS, value: settings.wake_word === "on" ? "on" : "off", onChange: (name, next) => { update(name, next); bridge?.setWakeWord?.(next === "on", () => {}); }, hint: "Say “Hey Studio” to talk to the Assistant, and “stop” to end. Listening stays on this computer." })}
+
               {field("Speech detection sensitivity", "voice_vad_sensitivity", { options: VAD_OPTIONS, hint: "In voice conversations, a turn ends after 1.5 seconds of silence, or when you let go of the key." })}
 
               {field("Transcription mode", "voice_transcription_mode", { options: TRANSCRIPTION_MODE_OPTIONS, hint: "Your voice is turned into text on this computer before anything is sent to the chat." })}
@@ -5793,6 +5798,10 @@ function App() {
   const voiceOptions=useRef({enabled:false,autoEnd:true,pending:false,spoken:new Set()});
 
   const voiceModeTransition = useRef(false);
+  // "Hey Studio": a background listener while Live Voice is off; see wakeWord.js.
+  const [wakeEnabled,setWakeEnabled]=useState(false);
+  const wakeRef=useRef({listener:null,starting:false,inFlight:null,pending:null,carry:null,seq:0,inSession:false,followTimer:null,flightTimer:null});
+  const wakeResultRef=useRef(null);
 
   voiceOptions.current.enabled=voiceMode; voiceOptions.current.autoEnd=autoEnd;
 
@@ -6214,6 +6223,9 @@ function App() {
   // After a barge-in the monitor keeps recording (PcmCarry) until the next turn's capture
   // starts, then hands over the user's first words instead of losing them.
   const takeBargeInCarry = (sampleRate) => {
+    // Words said with or right after "Hey Studio" start the first wake turn.
+    const wake = wakeRef.current.carry;
+    if (wake) { wakeRef.current.carry = null; return { chunks: chunkPcm(resampleInt16(wake.pcm, wake.rate, sampleRate), sampleRate), confirmed: true }; }
     const holder = bargeInRef.current;
     if (!holder?.fired) return { chunks: [], confirmed: false };
     const chunks = holder.carry.take(sampleRate); stopBargeIn();
@@ -6245,6 +6257,22 @@ function App() {
     else if (!snapshot.active || ["listening","speech_detected","transcribing","starting","idle","error","paused","interrupting"].includes(state)) spokeThisTurnRef.current = false;
     const shown = smoothLiveState(liveSessionRef.current.state, state, spokeThisTurnRef.current);
     liveSessionRef.current=snapshot;setLiveSession(shown === state ? snapshot : { ...snapshot, state: shown });
+    { // Wake sessions end on "stop", or when nobody speaks within the follow-up window.
+      const w = wakeRef.current;
+      if (snapshot.active && snapshot.wake) w.inSession = true;
+      if (w.inSession && !snapshot.active) { w.inSession = false; playChime("end"); }
+      if (snapshot.active && snapshot.wake && state === "listening" && !snapshot.muted) {
+        if (!w.followTimer) {
+          const check = () => {
+            const live = liveSessionRef.current;
+            if (!live.active || !live.wake || live.state !== "listening") { w.followTimer = null; return; }
+            if (voiceCaptureRef.current?.endpoint?.speech) { w.followTimer = window.setTimeout(check, 1500); return; }
+            w.followTimer = null; liveControl("exit");
+          };
+          w.followTimer = window.setTimeout(check, WAKE_FOLLOW_UP_MS);
+        }
+      } else if (w.followTimer) { window.clearTimeout(w.followTimer); w.followTimer = null; }
+    }
     // Barge-in: listen (level only, no transcription) while the answer is being spoken.
     const timing = bargeTimingRef.current;
     if (timing && timing.stoppedAt === null && state !== "speaking") {
@@ -6322,6 +6350,82 @@ function App() {
       voiceModeTransition.current = false;
     }
   };
+
+  // ---- "Hey Studio" ----
+  const stopWakeListener = () => {
+    const w = wakeRef.current; w.starting = false; w.pending = null; w.inFlight = null; window.clearTimeout(w.flightTimer);
+    const listener = w.listener; w.listener = null; listener?.stop?.();
+  };
+  const sendWakeBurst = (burst) => {
+    const w = wakeRef.current;
+    if (!w.listener) return;
+    if (w.inFlight) { w.pending = burst; return; }
+    const id = `wake-${++w.seq}`; w.inFlight = { id, burst };
+    // A lost answer must not stall listening.
+    window.clearTimeout(w.flightTimer); w.flightTimer = window.setTimeout(() => { if (w.inFlight?.id === id) { w.inFlight = null; const next = w.pending; w.pending = null; if (next) sendWakeBurst(next); } }, 20000);
+    try {
+      bridge?.checkWakeWord?.(id, pcmToBase64(burst.pcm), burst.rate, raw => {
+        const reply = parse(raw, {});
+        if (!reply.ok && w.inFlight?.id === id) { w.inFlight = null; window.clearTimeout(w.flightTimer); }
+      });
+    } catch { w.inFlight = null; }
+  };
+  const startWakeSession = async () => {
+    if (voiceModeTransition.current || voiceOptions.current.enabled) { wakeRef.current.carry = null; return; }
+    voiceModeTransition.current = true; setVoiceError("");
+    try {
+      setActiveView("assistant"); activeViewRef.current = "assistant";
+      await materializeChat();
+      const result = parse(await settingsRequest(bridge, "startWakeVoice"), {});
+      if (!result?.ok || !result.active) throw new Error(result?.error || "The assistant could not start listening.");
+      voiceOptions.current.enabled = true; setVoiceMode(true); setAgentMode(false);
+      if (result.session) applyLiveSession(result.session);
+    } catch (error) {
+      wakeRef.current.carry = null; voiceOptions.current.enabled = false; setVoiceMode(false);
+      setVoiceError(error?.message || "The assistant could not start listening.");
+    } finally {
+      voiceModeTransition.current = false;
+    }
+  };
+  wakeResultRef.current = (event) => {
+    const w = wakeRef.current;
+    if (!w.inFlight || event.id !== w.inFlight.id) return;
+    const { burst } = w.inFlight; w.inFlight = null; window.clearTimeout(w.flightTimer);
+    if (window.__offlineWake) Object.assign(window.__offlineWake, { lastCheckMs: event.ms, engine: event.engine, ready: event.ready, wakes: (window.__offlineWake.wakes || 0) + (event.wake ? 1 : 0) });
+    if (!event.wake || !w.listener) { const next = w.pending; w.pending = null; if (next && w.listener) sendWakeBurst(next); return; }
+    // Heard: keep what followed the phrase, stop listening (the session opens its own microphone), chime.
+    const tail = w.listener.take(); const rate = burst.rate;
+    const parts = (event.command && !burst.truncated ? [burst.pcm] : []).concat(tail.rate === rate ? tail.chunks : []);
+    const total = parts.reduce((n, c) => n + c.length, 0);
+    if (total) { const pcm = new Int16Array(total); let o = 0; for (const c of parts) { pcm.set(c, o); o += c.length; } w.carry = { pcm, rate }; } else w.carry = null;
+    stopWakeListener(); playChime("wake");
+    startWakeSession();
+  };
+  const wakeShouldListen = wakeEnabled && !voiceMode;
+  useEffect(() => {
+    if (!wakeShouldListen || !bridge?.checkWakeWord) { stopWakeListener(); return; }
+    const w = wakeRef.current; if (w.listener || w.starting) return;
+    w.starting = true; let cancelled = false;
+    (async () => {
+      try {
+        const cfg = parse(await call(bridge, "getSettings"), {}) || {};
+        const listener = await startWakeListener({ deviceId: cfg.voice_device || "", onBurst: sendWakeBurst, onError: () => { stopWakeListener(); } });
+        if (cancelled || !w.starting) { listener.stop(); return; }
+        w.listener = listener;
+      } catch { /* microphone unavailable: the wake word stays idle until it is turned on again */ }
+      finally { w.starting = false; }
+    })();
+    return () => { cancelled = true; stopWakeListener(); };
+  }, [wakeShouldListen, bridge]);
+  useEffect(() => {
+    if (!bridge?.setWakeWord) return;
+    let active = true;
+    call(bridge, "getSettings").then(raw => {
+      const cfg = parse(raw, {}) || {};
+      if (active && cfg.wake_word === "on") { setWakeEnabled(true); bridge.setWakeWord(true, () => {}); }
+    }).catch(() => {});
+    return () => { active = false; };
+  }, [bridge]);
 
 
 
@@ -6637,6 +6741,8 @@ function App() {
       }
 
       if (event.type === "speechPlayback") setGlobalSpeech(event.playback || {});
+      if (event.type === "wakeResult") { wakeResultRef.current?.(event); return; }
+      if (event.type === "wakeWord") { setWakeEnabled(!!event.enabled); return; }
       if (event.type === "liveVoiceSession") { applyLiveSession(event); return; }
       if (event.type === "liveVoiceMode" && !event.active) {
         voiceOptions.current.enabled=false;setVoiceMode(false);

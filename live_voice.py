@@ -31,6 +31,58 @@ def phantom_transcript(text,live_speech=True):
     return not live_speech and bool(_SHORT_FILLER.fullmatch(value))
 
 
+# Wake word ("Hey Studio"). Whisper checks short speech bursts; these rules decide what it heard.
+# Whisper writes the phrase many ways ("Hey, Studio!", "Hey studios", "Hi Studio", "A studio", "Hey stereo").
+WAKE_PHRASE='Hey Studio'
+# "High Studio" / "HeyStudio" / "iStudio" are how Whisper writes it in the 2026-11-26 eval (Kokoro voices).
+_WAKE_GREETING=r"(?:hey|hay|hei|hi|high|hello|ok|okay|hey there)"
+# Weak greetings ("A studio ...") wake only when nothing follows: "A studio apartment" is not a wake.
+_WAKE_WEAK=r"(?:a|eh|i)"
+_WAKE_NAME=r"(?:studio|studios|studio's|stu dio|studdio|stewdio|studia|studios'|stereo)"
+_WAKE=re.compile(r"(?:(?:uh|um|so|and|oh|okay|ok)\s+)?(?:"+_WAKE_GREETING+r"\s+"+_WAKE_NAME+r"|(?:hey|hi|high)studios?)(?=\s|$)|"+r"(?:(?:"+_WAKE_WEAK+r")\s+)?"+_WAKE_NAME+r"(?=\s*$)|istudio(?=\s*$)")
+
+
+def _wake_words(text):
+    value=_WHISPER_TAG.sub(' ',str(text or '')).casefold().replace('’',"'")
+    return re.sub(r"[^a-z0-9' ]+"," ",value).split()
+
+
+def wake_match(text):
+    """(heard, command): heard is True when the burst starts with the wake phrase (or is only "Studio");
+    command is what followed it in the same breath ("Hey Studio, what time is it?" -> "what time is it")."""
+    words=_wake_words(text)
+    joined=' '.join(words)
+    m=_WAKE.match(joined)
+    if not m:return False,''
+    rest=joined[m.end():].strip()
+    # The original casing and punctuation of the command, for the Assistant.
+    raw=re.sub(r"\s+"," ",_WHISPER_TAG.sub(' ',str(text or ''))).strip()
+    tokens=raw.split(' ');drop=len(joined[:m.end()].split())
+    command=' '.join(tokens[drop:]).strip(' ,.!?;:-') if rest else ''
+    return True,command
+
+
+def strip_wake_phrase(text):
+    """A turn inside a wake session may repeat the wake phrase ("Hey Studio, and the weather?"): drop it."""
+    heard,command=wake_match(text)
+    return command if heard else str(text or '').strip()
+
+
+_WAKE_EXIT=re.compile(r"(?:(?:ok|okay|alright|all right|no|yes)\s+)?(?:stop(?: it| that| listening| talking)?|cancel(?: that| it)?|never ?mind|nevermind|"
+                      r"(?:that's|that is|that'll be|that will be) (?:all|it|everything)|nothing(?: else)?|no thanks|no thank you|"
+                      r"go to sleep|goodbye|good bye|bye(?: bye)?|thanks|thank you(?: so much| very much)?|shut up|quiet|be quiet|"
+                      r"(?:thanks|thank you)(?: so much| very much)?(?: that's all| that is all| that's it| bye)?|exit|dismiss)"
+                      r"(?:\s+(?:studio|please|thanks|thank you))*",re.I)
+
+
+def wake_exit_command(text):
+    """In a session the wake word opened, these end it and go back to waiting for "Hey Studio" (like "Alexa, stop")."""
+    words=_wake_words(text)
+    if not words:return False
+    value=' '.join(words)
+    return bool(_WAKE_EXIT.fullmatch(value) or re.fullmatch(_FAREWELL,value))
+
+
 
 def session_command(text):
     """Live Voice control for a whole utterance, also when Whisper hears it as several sentences.
@@ -291,11 +343,13 @@ class LiveVoiceSession:
         self.error='';self.submitted=set();self.timeline=deque(maxlen=history_limit);self.last_snapshot=None
         self.turn_timelines={}
         self.quiet_until=0.;self.started=0.;self.turn_started=0.;self.capture_requested_at=0.
+        # True while the session was opened by the wake word: it ends on "stop" and after a quiet follow-up window.
+        self.wake=False
 
     @_session_locked
     def snapshot(self):
         return {'sessionId':self.session_id,'chatId':self.chat_id,'generation':self.generation,'revision':self.revision,
-                'turnId':self.turn_id,'state':self.state,'active':self.active,'surface':getattr(self,'surface','chat'),
+                'turnId':self.turn_id,'state':self.state,'active':self.active,'surface':getattr(self,'surface','chat'),'wake':bool(getattr(self,'wake',False)),
                 'muted':self.paused,'captureRequested':self.capture_requested,
                 'prepared':self.prepared,'captureReady':self.capture_ready,
                 'error':self.error,'duplex':'half','timeline':[dict(e) for e in list(self.timeline)[-24:]],
@@ -329,7 +383,7 @@ class LiveVoiceSession:
         if not chat:raise ValueError('Open a conversation before starting Live Voice.')
         self.session_id=uuid.uuid4().hex;self.chat_id=chat;self.generation+=1
         self.active=True;self.paused=False;self.prepared=False;self.capture_requested=False
-        self.turn_id='';self.error='';self.awaiting_model=False;self.busy_seen=False
+        self.turn_id='';self.error='';self.awaiting_model=False;self.busy_seen=False;self.wake=False
         self.response_id='';self.started=self.clock();self.timeline.clear();self.turn_timelines.clear();self.quiet_until=0
         return self.publish('starting')
 
@@ -405,7 +459,7 @@ class LiveVoiceSession:
         if not self.active:return self.snapshot()
         self.capture_requested=False;self.publish('stopping')
         self.active=False;self.paused=False;self.prepared=False;self.generation+=1
-        self.turn_id='';self.awaiting_model=False;self.response_id='';self.error=''
+        self.turn_id='';self.awaiting_model=False;self.response_id='';self.error='';self.wake=False
         return self.publish('idle')
 
     @_session_locked

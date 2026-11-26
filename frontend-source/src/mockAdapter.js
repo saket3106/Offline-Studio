@@ -370,6 +370,10 @@ export function createMockAdapter({
     // Live Voice fixture: drive the composer voice bar through its states.
     // ?voice=thinking|speaking|transcribing|error picks the starting state.
     setAssistantVoiceMode: (next, cb) => bridge.setLiveVoiceMode(next, cb),
+    startWakeVoice: (cb) => bridge.setLiveVoiceMode(true, (raw) => { voice = { ...voice, wake: true }; reply(cb, { ...JSON.parse(raw), session: voice }); }),
+    setWakeWord: (next, cb) => { settings.wake_word = next ? "on" : "off"; reply(cb, { ok: true, enabled: !!next, wakeEngine: "main", wakeModel: "" }); event.emit(encode({ type: "wakeWord", enabled: !!next })); },
+    // ?wake=1 answers every burst as "Hey Studio"; otherwise nothing wakes.
+    checkWakeWord: (id, data, rate, cb) => { reply(cb, { ok: true }); const wake = new URLSearchParams(location.search).get("wake") === "1"; setTimeout(() => event.emit(encode({ type: "wakeResult", id, wake, command: "", ready: true, engine: "main", ms: 120 })), 120); },
     setLiveVoiceMode: (next, cb) => {
       const state = new URLSearchParams(location.search).get("voice") || "listening";
       voice = next ? { active: true, sessionId: "mock-voice", generation: 1, revision: 1, state, captureReady: true, prepared: true, muted: false } : { active: false, state: "idle", sessionId: "mock-voice", generation: 1, revision: 99 };

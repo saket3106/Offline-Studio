@@ -74,7 +74,12 @@ logger = logging.getLogger("offline_gpt")
 
 
 
-_WARM_WHISPER = {'process': None, 'port': None, 'key': None, 'lock': threading.RLock(), 'timer': None}
+_WARM_WHISPER = {'process': None, 'port': None, 'key': None, 'lock': threading.RLock(), 'timer': None, 'pinned': False}
+# Wake word ("Hey Studio"): a small English Whisper model on the processor checks short speech bursts, so waiting
+# for the wake word needs no GPU and works on any PC. Without one, the main warm Whisper server checks them.
+_WAKE_WHISPER = {'process': None, 'port': None, 'model': None, 'lock': threading.RLock()}
+WAKE_MODEL_NAMES = ('ggml-tiny.en-q8_0.bin', 'ggml-tiny.en.bin', 'ggml-base.en-q5_1.bin', 'ggml-base.en.bin', 'ggml-tiny.en-q5_1.bin')
+# No initial prompt: in the 2026-11-26 eval it raised recall 39->41/42 but turned "Hey, Sudo." into "Hey, Studio." (2/84 false wakes).
 
 
 
@@ -99,12 +104,64 @@ def warm_whisper_backend():
 def schedule_warm_whisper_stop(seconds):
     """Stop the warm Whisper server after `seconds` idle (Live Voice keeps it with no timer)."""
     with _WARM_WHISPER['lock']:
+        if _WARM_WHISPER.get('pinned'):return False  # it is listening for the wake word
         process=_WARM_WHISPER.get('process')
         if process is None or process.poll() is not None:return False
         timer=_WARM_WHISPER.get('timer')
         if timer:timer.cancel()
         timer=threading.Timer(seconds,stop_warm_whisper,args=(process,));timer.daemon=True;_WARM_WHISPER['timer']=timer;timer.start()
         return True
+
+
+def wake_model_path(cfg):
+    """The small Whisper model for wake-word checks: Settings value, else a known file beside the main model."""
+    explicit=str(cfg.get('wake_model_path') or '').strip()
+    if explicit and Path(explicit).is_file():return Path(explicit)
+    folders=[]
+    main=str(cfg.get('voice_model_path') or '').strip()
+    if main:folders.append(Path(main).parent)
+    folders.append(APP_DIR.parent/'Models'/'Whisper')
+    for folder in folders:
+        for name in WAKE_MODEL_NAMES:
+            if (folder/name).is_file():return folder/name
+    return None
+
+
+def stop_wake_whisper():
+    with _WAKE_WHISPER['lock']:
+        process=_WAKE_WHISPER.get('process');_WAKE_WHISPER.update(process=None,port=None,model=None)
+    if process is not None and process.poll() is None:
+        try:process.terminate();process.wait(3)
+        except Exception:
+            try:process.kill()
+            except Exception:pass
+
+
+def ensure_wake_whisper(cfg,server,timeout=20):
+    """Port of the processor-only wake-word server, started on first use; None when no small model is installed."""
+    model=wake_model_path(cfg)
+    if model is None:return None
+    with _WAKE_WHISPER['lock']:
+        process=_WAKE_WHISPER.get('process')
+        if process is not None and process.poll() is None and _WAKE_WHISPER.get('model')==str(model):return _WAKE_WHISPER['port']
+        stop_wake_whisper()
+        with socket.socket(socket.AF_INET,socket.SOCK_STREAM) as probe:probe.bind(('127.0.0.1',0));port=probe.getsockname()[1]
+        # Two threads at below-normal priority: a short burst on tiny.en takes ~0.1 s and leaves the processor free.
+        command=[str(server),'--model',str(model),'--host','127.0.0.1','--port',str(port),'--threads','2',
+                 '--best-of','1','--beam-size','1','--no-timestamps','--no-gpu','--language','en']
+        logs=DATA_DIR/'logs';logs.mkdir(exist_ok=True)
+        with (logs/'whisper-wake.log').open('a',encoding='utf-8') as runtime_log:
+            process=subprocess.Popen(command,cwd=str(server.parent),stdin=subprocess.DEVNULL,stdout=runtime_log,stderr=subprocess.STDOUT,
+                                     creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0)|getattr(subprocess,'BELOW_NORMAL_PRIORITY_CLASS',0))
+        tie_child_to_app(process)
+        _WAKE_WHISPER.update(process=process,port=port,model=str(model))
+    until=time.monotonic()+timeout
+    while time.monotonic()<until:
+        if process.poll() is not None:raise RuntimeError(f'The wake word model stopped while loading (exit code {process.poll()}).')
+        try:
+            with socket.create_connection(('127.0.0.1',port),timeout=0.1):return port
+        except OSError:time.sleep(0.05)
+    raise RuntimeError('The wake word model did not start in time.')
 
 def stop_warm_whisper(expected=None):
 
@@ -14872,6 +14929,58 @@ class App(QMainWindow):
         if recognition is not None and recognition.isRunning():return
         self._whisper_rewarm=False;self.prewarm_whisper()
 
+    def wake_status(self):
+        """How the wake word is checked: a small model on the processor, or the main Whisper."""
+        small=wake_model_path(load_config())
+        return {'wakeModel':small.name if small else '','wakeEngine':'small' if small else 'main'}
+    def set_wake_word(self,enabled):
+        self.wake_word_on=bool(enabled)
+        small=wake_model_path(load_config()) is not None
+        with _WARM_WHISPER['lock']:_WARM_WHISPER['pinned']=bool(enabled) and not small
+        if not enabled:
+            stop_wake_whisper()
+            if not getattr(self,'voice_mode_active',False):schedule_warm_whisper_stop(60)
+        elif not small:self.prewarm_whisper(make_room=True)
+    def wake_check(self,request_id,pcm,rate,done=None):
+        """One short speech burst -> did it start with "Hey Studio", and what followed in the same breath.
+        Runs off the GUI thread. The audio and any words that are not the wake phrase are discarded, never logged."""
+        from live_voice import wake_match
+        from voice_transport import transcribe_request
+        from types import SimpleNamespace
+        started=time.perf_counter()
+        event={'type':'wakeResult','id':str(request_id)[:64],'wake':False,'command':'','ready':True,'engine':''}
+        try:
+            cfg=load_config()
+            server=WhisperTranscriptionWorker._path(SimpleNamespace(cfg=cfg),'voice_server_path')
+            port=ensure_wake_whisper(cfg,server) if server.is_file() else None;engine='small'
+            if port is None:
+                engine='main'
+                with _WARM_WHISPER['lock']:
+                    _WARM_WHISPER['pinned']=True
+                    process=_WARM_WHISPER.get('process');port=_WARM_WHISPER.get('port')
+                    timer=_WARM_WHISPER.get('timer')
+                    if timer:timer.cancel();_WARM_WHISPER['timer']=None
+                    if process is None or process.poll() is not None:port=None
+                if port is None:
+                    event['ready']=False
+                    if not getattr(self,'voice_mode_active',False) and self.frontend_bridge:
+                        self.frontend_bridge.assistantMainCall.emit(lambda:self.prewarm_whisper(make_room=True))
+            if port:
+                wav=pcm_to_wav_16k(pcm,rate)
+                boundary='----OfflineWake'+uuid.uuid4().hex
+                body=WhisperTranscriptionWorker._multipart({'response_format':'json','temperature':'0.0','temperature_inc':'0.0','language':'en'},wav,boundary)
+                raw=transcribe_request(port,body,f'multipart/form-data; boundary={boundary}',threading.Event(),timeout=15)
+                try:text=str(json.loads(raw).get('text','')).strip()
+                except Exception:text=str(raw or '').strip()
+                heard,command=wake_match(text)
+                event.update(wake=heard,command=command if heard else '',engine=engine)
+        except Exception as exc:
+            event.update(ready=False,error=str(exc)[:200])
+        finally:
+            event['ms']=round((time.perf_counter()-started)*1000,1)
+            if done:done()
+        self.emit_frontend(event)
+        return event
     def prewarm_whisper(self,make_room=False):
         worker=getattr(self,'voice_prewarm_worker',None)
         if worker is not None and worker.isRunning():return
@@ -18476,6 +18585,14 @@ class App(QMainWindow):
             if not isinstance(heard,(int,float)):heard=stages.get('USER_SPEECH_END_MS') if isinstance(stages.get('USER_SPEECH_END_MS'),(int,float)) and stages.get('USER_SPEECH_END_MS')>300 else 0
             if phantom_transcript(text,live_speech=heard>=250):
                 record['phantomTranscript']=True;self._save_voice_profile(turn);live.retry();return
+            if getattr(live,'wake',False):
+                # A session the wake word opened: "Hey Studio" again is not a request, and "stop" / "that's all"
+                # / "thank you" end it like a smart speaker (back to waiting for the wake word).
+                from live_voice import strip_wake_phrase,wake_exit_command
+                text=strip_wake_phrase(text)
+                if not text.strip():live.retry();return
+                if wake_exit_command(text) or session_command(text) in ('interrupt','exit'):
+                    self.frontend_bridge.liveVoiceControl(sid,'exit');return
             command=session_command(text)
             pending=getattr(live,'pending_intent','')
             if pending:
@@ -18555,6 +18672,12 @@ class App(QMainWindow):
             App._speak_voice_assistant(self,turn,chat,sid,result['card'].get('spoken') or ('Done.' if result.get('ok') else 'That did not work.'));return True
         if pending and answer=='cancel':
             host.cancel(pending['id']);App._speak_voice_assistant(self,turn,chat,sid,'Okay, cancelled.');return True
+        if assistant_surface:
+            # Fast lane: the time, date or day is read from the clock (under 10 ms), not planned by the model.
+            from intelligence import clock_answer
+            reply=clock_answer(text)
+            if reply:
+                App._speak_voice_assistant(self,turn,chat,sid,reply);return True
         try:agent=self.frontend_bridge._assistant_agent()
         except Exception:agent=None
         if agent is not None:
@@ -23742,6 +23865,53 @@ class DesktopBridge(QObject):
     def setAssistantVoiceMode(self,enabled):
         return DesktopBridge._set_live_voice_mode(self,enabled,'assistant')
 
+    @Slot(result=str)
+    @checked
+    def startWakeVoice(self):
+        """The wake word was heard: a Live Voice session on the Assistant that ends on "stop" or after a quiet follow-up."""
+        result=json.loads(DesktopBridge._set_live_voice_mode(self,True,'assistant'))
+        live=DesktopBridge._live_voice_session(self)
+        if result.get('active'):
+            live.wake=True;result['session']=live.publish()
+        return json.dumps(result)
+    @Slot(bool,result=str)
+    @checked
+    def setWakeWord(self,enabled):
+        cfg=load_config();cfg['wake_word']='on' if enabled else 'off';save_config(cfg)
+        self.backend.set_wake_word(bool(enabled))
+        DesktopBridge._wake_tray(self,bool(enabled))
+        self.event.emit(json.dumps({'type':'wakeWord','enabled':bool(enabled)}))
+        return json.dumps({'ok':True,'enabled':bool(enabled),**self.backend.wake_status()})
+    @Slot(str,str,int,result=str)
+    @checked
+    def checkWakeWord(self,request_id,data,rate):
+        """Checks one speech burst (16-bit mono PCM, base64, at most 8 s) for "Hey Studio"; the answer is a wakeResult event."""
+        if load_config().get('wake_word')!='on':return json.dumps({'ok':False,'error':'The wake word is off.'})
+        if getattr(self.backend,'voice_mode_active',False):return json.dumps({'ok':False,'error':'Live Voice is already listening.'})
+        pcm=base64.b64decode(str(data or ''),validate=True)
+        if not 0<len(pcm)<=int(rate)*2*8:return json.dumps({'ok':False,'error':'A wake check takes one short burst of speech.'})
+        lock=getattr(self,'_wake_lock',None)
+        if lock is None:lock=self._wake_lock=threading.Lock()
+        if not lock.acquire(blocking=False):return json.dumps({'ok':False,'busy':True})
+        if not getattr(self,'_wake_tray_icon',None):DesktopBridge._wake_tray(self,True)
+        threading.Thread(target=self.backend.wake_check,args=(request_id,pcm,int(rate),lock.release),name='wake-check',daemon=True).start()
+        return json.dumps({'ok':True})
+    def _wake_tray(self,enabled):
+        """A tray icon while the microphone waits for the wake word (privacy indicator; its menu turns it off)."""
+        icon=getattr(self,'_wake_tray_icon',None)
+        if not enabled:
+            if icon is not None:icon.hide();icon.deleteLater();self._wake_tray_icon=None
+            return
+        if icon is not None or not QSystemTrayIcon.isSystemTrayAvailable():return
+        from PySide6.QtWidgets import QMenu
+        icon=QSystemTrayIcon(self.window.windowIcon(),self);icon.setToolTip('Offline Studio · Listening for "Hey Studio"')
+        menu=QMenu();menu.addAction('Open Offline Studio',lambda:DesktopBridge._show_window(self))
+        menu.addAction('Stop listening for "Hey Studio"',lambda:DesktopBridge.setWakeWord(self,False))
+        icon.setContextMenu(menu);icon._menu=menu
+        icon.activated.connect(lambda reason:DesktopBridge._show_window(self) if reason==QSystemTrayIcon.ActivationReason.Trigger else None)
+        icon.show();self._wake_tray_icon=icon
+    def _show_window(self):
+        self.window.showNormal();self.window.raise_();self.window.activateWindow()
     def _set_live_voice_mode(self,enabled,surface):
         live=DesktopBridge._live_voice_session(self)
         if enabled and not live.active:

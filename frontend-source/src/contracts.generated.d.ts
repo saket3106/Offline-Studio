@@ -26,6 +26,8 @@ export interface BridgeMethods {
   cancelAgent(done?: () => void): void;
   cancelVoiceInput(done?: () => void): void;
   cancelWorkspace(request_id: string, done?: () => void): void;
+  /** One speech burst (base64 16-bit mono PCM, at most 8 s) to check for the wake phrase; answered by a wakeResult event. */
+  checkWakeWord(request_id: string, data: string, rate: number, done?: (result: string) => void): void;
   choosePath(kind: string, done?: (result: string) => void): void;
   clearAllMemories(done?: (result: string) => void): void;
   closeApp(done?: () => void): void;
@@ -139,6 +141,8 @@ export interface BridgeMethods {
   setLiveVoiceMode(enabled: boolean, done?: (result: string) => void): void;
   setMessageFeedback(message_id: string, value: string, done?: (result: string) => void): void;
   setResearchApiKey(raw: string, done?: (result: string) => void): void;
+  /** Turns listening for "Hey Studio" on or off (saved; tray icon while on). */
+  setWakeWord(enabled: boolean, done?: (result: string) => void): void;
   speakResponse(message_id: string, content: string, done?: (result: string) => void): void;
   speechAudioEvent(seq: number, kind: string, value: number, done?: () => void): void;
   speechSettings(raw: string, done?: (result: string) => void): void;
@@ -147,6 +151,8 @@ export interface BridgeMethods {
   startLiveVoiceInput(sid: string, generation: number, done?: (result: string) => void): void;
   startReferenceImage(ident: string, prompt: string, project: string, done?: (result: string) => void): void;
   startVoiceInput(done?: () => void): void;
+  /** The wake word was heard: Live Voice on the Assistant, ended by "stop" or a quiet follow-up window. */
+  startWakeVoice(done?: (result: string) => void): void;
   stop(done?: () => void): void;
   stopLiveVoiceInput(sid: string, turn: string, done?: () => void): void;
   stopVoiceInput(done?: () => void): void;
@@ -193,9 +199,11 @@ export interface Event_voiceError { type: "voiceError"; message: string; chatId?
 export interface Event_voiceLiveState { type: "voiceLiveState"; value: string; }
 export interface Event_voiceState { type: "voiceState"; value: string; turnId?: unknown; chatId?: string | number; }
 export interface Event_voiceText { type: "voiceText"; text: string; alternatives?: unknown; turnId?: unknown; chatId?: string | number; liveSessionId?: unknown; emittedEpochMs?: number; releasedEpochMs?: number; }
+export interface Event_wakeResult { type: "wakeResult"; id: string; wake: boolean; command: string; ready: boolean; engine?: string; ms?: number; error?: string; }
+export interface Event_wakeWord { type: "wakeWord"; enabled: boolean; }
 export interface Event_workspaceProgress { type: "workspaceProgress"; requestId: string | number; message: string; }
 export interface Event_workspaceResult { type: "workspaceResult"; requestId: string | number; action: string; ok: boolean; value?: unknown; cancelled?: boolean; error?: unknown; }
-export type BridgeEvent = Event_activity | Event_agentStatus | Event_appearancePreferences | Event_append | Event_assistantAction | Event_assistantNotice | Event_assistantRun | Event_busy | Event_chat | Event_chatChanged | Event_intelligenceNotice | Event_intelligenceProgress | Event_intelligenceResult | Event_intelligenceSettings | Event_job | Event_libraryUpdated | Event_liveVoiceMode | Event_liveVoiceSession | Event_localReminder | Event_messageUpdate | Event_messages | Event_modelHealth | Event_navigateChat | Event_recolorRequested | Event_reminderDismissed | Event_speechAudio | Event_speechPlayback | Event_status | Event_voiceError | Event_voiceLiveState | Event_voiceState | Event_voiceText | Event_workspaceProgress | Event_workspaceResult;
+export type BridgeEvent = Event_activity | Event_agentStatus | Event_appearancePreferences | Event_append | Event_assistantAction | Event_assistantNotice | Event_assistantRun | Event_busy | Event_chat | Event_chatChanged | Event_intelligenceNotice | Event_intelligenceProgress | Event_intelligenceResult | Event_intelligenceSettings | Event_job | Event_libraryUpdated | Event_liveVoiceMode | Event_liveVoiceSession | Event_localReminder | Event_messageUpdate | Event_messages | Event_modelHealth | Event_navigateChat | Event_recolorRequested | Event_reminderDismissed | Event_speechAudio | Event_speechPlayback | Event_status | Event_voiceError | Event_voiceLiveState | Event_voiceState | Event_voiceText | Event_wakeResult | Event_wakeWord | Event_workspaceProgress | Event_workspaceResult;
 export declare const METHODS: Record<keyof BridgeMethods, { params: [string, string, boolean][]; required: number; returns: "json" | "none" }>;
 export declare const EVENTS: Record<BridgeEvent["type"], Record<string, string>>;
 export declare function checkCall(name: string, args: unknown[]): string | null;
