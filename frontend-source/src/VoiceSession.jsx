@@ -30,7 +30,7 @@ export function VoiceBar({session={state:'idle'},transcript='',onControl}) {
  useEffect(()=>{
   const key=event=>{
    if(event.key!=='Escape'||event.defaultPrevented||event.shiftKey||event.ctrlKey||event.metaKey||event.altKey||
-      document.querySelector('[role="dialog"]:not(.is-closing), [role="menu"]:not(.is-closing)'))return;
+      document.querySelector('[role="dialog"]:not(.is-closing), [role="menu"]:not(.is-closing), [role="listbox"]'))return;
    event.preventDefault();
    onControl?.('exit');
   };

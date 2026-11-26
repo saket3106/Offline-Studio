@@ -16,7 +16,7 @@ def regular_path(raw):
 def execute(workspace,config,args,cancel,emit=lambda _:None,engines=None):
     engine=IntelligenceEngine(workspace,config);knowledge=engine.knowledge;operation=args.get('operation','list');project=str(args.get('projectId',''))[:100]
     if operation=='health':return engine.health()
-    if operation=='providerProbe':return engine.probe_provider(str(args.get('query') or 'Royal Enfield Hunter 350'),NetworkGrant(**args['_networkGrant']),cancel)
+    if operation=='providerProbe':return engine.probe_provider(str(args.get('query') or 'Electric bicycle'),NetworkGrant(**args['_networkGrant']),cancel)
     if operation=='discoverImages':return engine.discover_images(str(args.get('query','')),NetworkGrant(**args['_networkGrant']),project,args.get('_chatId',''),cancel)
     if operation in {'savedReferences','removeReference','subjectComposite'}:
         from reference_workflow import ReferenceStore,composite_subject

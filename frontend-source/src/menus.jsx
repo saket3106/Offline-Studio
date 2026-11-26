@@ -85,10 +85,12 @@ function Items({ items, run }) {
         <Items items={cmd} run={run} />
       </Menu.Popup></Menu.Positioner></Menu.Portal>
     </Menu.SubmenuRoot>;
-    return <Menu.Item key={label} className="app-menu-item" onClick={() => run(cmd)} aria-checked={checked === undefined ? undefined : !!checked}>
+    const body = <>
       <span className="app-menu-check" aria-hidden="true">{checked ? <Check size={13} /> : null}</span>
       <span className="app-menu-label">{label}</span>{hint && <kbd className="app-menu-hint">{hint}</kbd>}
-    </Menu.Item>;
+    </>;
+    if (checked === undefined) return <Menu.Item key={label} className="app-menu-item" onClick={() => run(cmd)}>{body}</Menu.Item>;
+    return <Menu.CheckboxItem key={label} className="app-menu-item" checked={!!checked} closeOnClick onClick={() => run(cmd)}>{body}</Menu.CheckboxItem>;
   });
 }
 

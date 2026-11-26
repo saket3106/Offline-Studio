@@ -7,7 +7,7 @@ const percentile = (values, p) => { const s = [...values].sort((a, b) => a - b);
 
 // Speaker-to-microphone coupling learned during this app session (mic level / playback level), so
 // each new spoken answer starts calibrated instead of relearning it. Conservative until learned.
-let learnedCoupling = null;
+let learnedCoupling = null, learnedDevice = null;
 export const resetLearnedCoupling = () => { learnedCoupling = null; };
 
 /** Pure decision logic, unit-tested. Feed RMS samples (0..1) with timestamps in ms.
@@ -170,10 +170,20 @@ export async function startBargeInMonitor({ stream = null, deviceId = "", onBarg
     if (deviceId) audio.deviceId = { exact: deviceId };
     stream = owned = await navigator.mediaDevices.getUserMedia({ audio, video: false });
   }
+  // The speaker-to-microphone coupling belongs to one microphone: a different device starts uncalibrated.
+  const deviceKey = stream.getAudioTracks?.()[0]?.getSettings?.().deviceId || deviceId || "";
+  if (learnedDevice !== null && learnedDevice !== deviceKey) { resetLearnedCoupling(); detector.reset?.(); }
+  learnedDevice = deviceKey;
   const Context = window.AudioContext || window.webkitAudioContext;
-  // 16 kHz matches the capture context, so carried audio usually needs no resampling.
-  let context; try { context = new Context({ sampleRate: 16000, latencyHint: "interactive" }); } catch { context = new Context({ latencyHint: "interactive" }); }
-  const source = context.createMediaStreamSource(stream);
+  let context, source;
+  try {
+    // 16 kHz matches the capture context, so carried audio usually needs no resampling.
+    try { context = new Context({ sampleRate: 16000, latencyHint: "interactive" }); } catch { context = new Context({ latencyHint: "interactive" }); }
+    source = context.createMediaStreamSource(stream);
+  } catch (error) {
+    owned?.getTracks().forEach((t) => t.stop()); try { context?.close?.()?.catch?.(() => {}); } catch { /* never opened */ }
+    throw error;
+  }
   let stopped = false, timer = null, node = null, sink = null, workletUrl = null;
   if (context.state === "suspended") context.resume().catch(() => {});
   // QA diagnostics (read through DevTools): levels the detector saw during playback.

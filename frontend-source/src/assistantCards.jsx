@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useState, useSyncExternalStore } from "react";
 import { Rocket, Zap, Mail, MessageCircle, X, ListChecks, ChevronDown } from "lucide-react";
 
 // Local assistant action cards: preview → Confirm / Cancel. Nothing runs on this PC until the
@@ -180,7 +180,15 @@ const STATUS_LABEL = { awaiting: "Needs you", drafting: "Writing", running: "Wor
 export const taskRank = (status) => (NEEDS_USER.includes(status) ? 0 : ACTIVE.includes(status) ? 1 : 2);
 const ago = (ms) => { const s = Math.max(0, Math.round((Date.now() - ms) / 1000)); return s < 60 ? "just now" : s < 3600 ? `${Math.round(s / 60)} min ago` : `${Math.round(s / 3600)} h ago`; };
 
+// While a TaskTray is mounted it owns the toasts; AssistantCards then leaves them out (no duplicate stacks, and
+// its dismiss would delete the card for good while the tray only hides the toast).
+let trayCount = 0; const trayListeners = new Set();
+const trayChanged = (delta) => { trayCount += delta; trayListeners.forEach((l) => l()); };
+const subscribeTray = (l) => { trayListeners.add(l); return () => trayListeners.delete(l); };
+const trayMounted = () => trayCount > 0;
+
 export function TaskTray({ cards = [], runs = [], renderRun, onExecute, onCancel, onDismiss, onSaveEmail, onStopRun, onDismissRun, onHideToast }) {
+  useEffect(() => { trayChanged(1); return () => trayChanged(-1); }, []);
   const [open, setOpen] = useState(false); const [expanded, setExpanded] = useState(null);
   const known = React.useRef(new Set(cards.map((c) => c.id))); const root = React.useRef(null);
   const items = [
@@ -263,8 +271,9 @@ export function TaskTray({ cards = [], runs = [], renderRun, onExecute, onCancel
 }
 
 export function AssistantCards({ cards, onExecute, onCancel, onDismiss, onSaveEmail }) {
+  const trayOwnsToasts = useSyncExternalStore(subscribeTray, trayMounted, () => false);
   if (!cards?.length) return null;
-  const toasts = cards.filter(isToast), inline = cards.filter((c) => !isToast(c));
+  const toasts = trayOwnsToasts ? [] : cards.filter(isToast), inline = cards.filter((c) => !isToast(c));
   return (
     <>
       {toasts.length > 0 && <div className="assistant-toasts" aria-live="polite">{toasts.map((card) => <Toast key={card.id} card={card} onCancel={onCancel} onDismiss={onDismiss}/>)}</div>}

@@ -140,7 +140,7 @@ class IntelligenceHost(QObject):
         if operation in {'remove','deleteMemory','removeReference'}:
             if QMessageBox.question(self.bridge.window,'Remove local knowledge','Remove this indexed source, memory or saved reference record? Original files, cached reference images and chats are preserved.',QMessageBox.Yes|QMessageBox.No,QMessageBox.No)!=QMessageBox.Yes:raise PermissionError('Removal cancelled.')
         if operation in {'research','providerProbe','discoverImages'}:
-            query=str(args.get('query') or ('Royal Enfield Hunter 350' if operation=='providerProbe' else ''))
+            query=str(args.get('query') or ('Electric bicycle' if operation=='providerProbe' else ''))
             if not query.strip():raise ValueError('Enter a research or reference query.')
             grant=self.grant(query)
             if grant:args['_networkGrant']=grant.__dict__

@@ -303,7 +303,7 @@ export function markMath(markdown = "") {
 export function tableToMarkdown(rows = []) {
   if (!rows.length) return "";
   const width = Math.max(...rows.map((r) => r.length));
-  const cell = (v) => String(v ?? "").replace(/\|/g, "\|").replace(/\s*\n\s*/g, " ").trim();
+  const cell = (v) => String(v ?? "").replace(/\|/g, "\\|").replace(/\s*\n\s*/g, " ").trim();
   const line = (r) => "| " + Array.from({ length: width }, (_, i) => cell(r[i])).join(" | ") + " |";
   return [line(rows[0]), "| " + Array.from({ length: width }, () => "---").join(" | ") + " |", ...rows.slice(1).map(line)].join("\n");
 }
@@ -352,7 +352,7 @@ export function sidePanelItems(messages) {
     const p = String(path || "").trim();
     if (!p || p === "{}" || p === "[]" || seenFiles.has(p.toLowerCase())) return;
     seenFiles.add(p.toLowerCase());
-    files.push({ path: p, name: p.split(/[\/]/).pop(), from });
+    files.push({ path: p, name: p.split(/[\\/]/).pop(), from });
   };
   (Array.isArray(messages) ? messages : []).forEach((m, index) => {
     if (!m || m.streaming) return;
@@ -381,7 +381,7 @@ export function sidePanelItems(messages) {
 
 // The effort chip shows only for models that can reason (an unknown model name keeps it visible).
 export function supportsThinking(name) {
-  const value = String(name || "").split(/[\/]/).pop();
+  const value = String(name || "").split(/[\\/]/).pop();
   if (!value.trim()) return true;
   return /(qwen-?3|qwq|gpt-?oss|deepseek-?r1|r1-?distill|magistral|phi-?4[\w-]*reasoning|exaone[\w-]*deep|smollm-?3|hermes-?4|granite[\w.-]*thinking)/i.test(value);
 }

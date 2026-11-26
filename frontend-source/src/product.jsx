@@ -176,7 +176,7 @@ export function AppearancePreferences({ bridge, onSaved, themeControl = null }) 
       })
       .catch(e => alive.current && setError(e.message))
       .finally(() => alive.current && setPending(false));
-    return () => { alive.current = false; if (savedRef.current) applyPresentationToDOM(savedRef.current); };
+    return () => { alive.current = false; if (savedRef.current && !dirtyRef.current) applyPresentationToDOM(savedRef.current); };
   }, [bridge]);
 
   const apply = async reset => {
@@ -207,6 +207,9 @@ export function AppearancePreferences({ bridge, onSaved, themeControl = null }) 
   const local = (k, v, set) => { writeUI(k, v); set(v); applyLocalDisplay(); };
 
   const dirty = saved ? JSON.stringify(saved) !== JSON.stringify(draft) : false;
+  // Closing the page inside the auto-save delay keeps the change: flush it instead of reverting.
+  const dirtyRef = useRef(false), draftRef = useRef(draft); dirtyRef.current = dirty; draftRef.current = draft;
+  useEffect(() => () => { if (dirtyRef.current) { const { theme: _theme, ...values } = draftRef.current; Promise.resolve(preferenceRequest(bridge, 'saveAppearancePreferences', JSON.stringify(values))).catch(() => {}); } }, [bridge]);
   // Auto-save shortly after the last change (theme saves itself).
   const applyRef = useRef(apply); applyRef.current = apply;
   useEffect(() => {

@@ -9,7 +9,7 @@ import {
   ChevronDown, Gauge, MoreHorizontal, RectangleHorizontal,
 } from "lucide-react";
 import { humanImageTitle } from "./presentation.js";
-import { SlidingTabs } from "./controls.jsx";
+import { SlidingTabs, tabListKeyDown } from "./controls.jsx";
 
 /** E3: the three honest quality tiers (C2), shown as one chip inside the composer. */
 export const IMAGE_TIERS = [["fast", "Fast · 1K", "Quickest"], ["quality", "Quality · 2K", "Sharper, takes longer"], ["ultra", "Ultra · 4K", "Most detail, slowest"]];
@@ -80,7 +80,15 @@ function usePopover() {
   useEffect(() => {
     if (!open) return;
     const away = e => { if (!ref.current?.contains(e.target)) setOpen(false); };
-    const esc = e => { if (e.key === "Escape") { e.stopPropagation(); setOpen(false); } };
+    const esc = e => {
+      if (e.key === "Escape") { e.stopPropagation(); setOpen(false); ref.current?.querySelector("button")?.focus(); return; }
+      if ((e.key === "ArrowDown" || e.key === "ArrowUp") && ref.current?.contains(document.activeElement)) {
+        const items = [...ref.current.querySelectorAll("button:not([disabled])")];
+        if (items.length < 2) return;
+        e.preventDefault();
+        items[(items.indexOf(document.activeElement) + (e.key === "ArrowDown" ? 1 : -1) + items.length) % items.length].focus();
+      }
+    };
     document.addEventListener("pointerdown", away);
     document.addEventListener("keydown", esc, true);
     return () => { document.removeEventListener("pointerdown", away); document.removeEventListener("keydown", esc, true); };
@@ -236,9 +244,9 @@ export function ImageTemplateStrip({ selected, onPick, onClose }) {
   const shown = IMAGE_TEMPLATES.filter(t => t.tab === tab);
   const thumbs = useTemplateThumbs();
   return <div className="image-strip" role="region" aria-label="Image styles" onKeyDown={e => { if (e.key === "Escape") { e.stopPropagation(); onClose?.(); } }}>
-    <div className="image-strip-tabs" role="tablist">
+    <div className="image-strip-tabs" role="tablist" onKeyDown={tabListKeyDown}>
       {[["explore", "Explore"], ["templates", "Templates"]].map(([id, name]) =>
-        <button key={id} type="button" role="tab" aria-selected={tab === id} className={tab === id ? "is-active" : ""} onClick={() => setTab(id)}>{name}</button>)}
+        <button key={id} type="button" role="tab" aria-selected={tab === id} tabIndex={tab === id ? 0 : -1} className={tab === id ? "is-active" : ""} onClick={() => setTab(id)}>{name}</button>)}
     </div>
     <div className="image-strip-row">
       {shown.map(t => <TemplateCard key={t.id} compact template={t} thumb={thumbs[t.id]} selected={selected?.id === t.id} onPick={onPick} />)}
@@ -319,10 +327,21 @@ export function ImageEditor({ image, busy = false, onApply, onClose }) {
   const undo = () => { const s = strokesRef.current; if (!s.length) return; redoRef.current = [...redoRef.current, s[s.length - 1]].slice(-50); commit(s.slice(0, -1)); };
   const redo = () => { const r = redoRef.current; if (!r.length) return; redoRef.current = r.slice(0, -1); commit([...strokesRef.current, r[r.length - 1]]); };
   useEffect(() => { schedule(); }, [natural, mode]);
+  // The overlay must follow the picture when the window or the stage resizes.
+  useEffect(() => {
+    const img = picture.current;
+    if (!img || typeof ResizeObserver === "undefined") return undefined;
+    const ro = new ResizeObserver(() => schedule());
+    ro.observe(img);
+    return () => ro.disconnect();
+  }, []);
+  // Modal focus: remember what opened the editor and give focus back when it closes.
+  const root = useRef(null), opener = useRef(typeof document === "undefined" ? null : document.activeElement);
+  useEffect(() => { const back = opener.current; return () => { if (back && back !== document.body && document.contains(back)) back.focus?.(); }; }, []);
   useEffect(() => () => { if (frame.current) (window.cancelAnimationFrame || clearTimeout)(frame.current); }, []);
   const point = e => { const r = overlay.current.getBoundingClientRect(); return [Math.min(1, Math.max(0, (e.clientX - r.left) / (r.width || 1))), Math.min(1, Math.max(0, (e.clientY - r.top) / (r.height || 1)))]; };
   const down = e => {
-    if (mode !== "select" || drawing.current) return;
+    if (mode !== "select" || drawing.current || (e.button ?? 0) !== 0) return;
     e.currentTarget.setPointerCapture?.(e.pointerId);
     const r = overlay.current.getBoundingClientRect();
     drawing.current = { erase, r: size / 2 / (r.width || 1), points: [point(e)] };
@@ -346,14 +365,23 @@ export function ImageEditor({ image, busy = false, onApply, onClose }) {
     drawMask(canvas, strokes, Math.max(1, Math.round(natural.w * scale)), Math.max(1, Math.round(natural.h * scale)));
     onApply?.({ kind: "region", prompt: prompt.trim(), mask: canvas.toDataURL("image/png"), feather });
   };
-  return <div className="image-editor" role="dialog" aria-modal="true" aria-label="Edit image" onKeyDown={e => {
+  return <div className="image-editor" ref={root} role="dialog" aria-modal="true" aria-label="Edit image" onKeyDown={e => {
+    if (e.key === "Tab" && root.current) {
+      const stops = [...root.current.querySelectorAll('button:not([disabled]), input:not([disabled]), [tabindex]:not([tabindex="-1"])')].filter(n => n.tabIndex >= 0);
+      if (stops.length) {
+        const first = stops[0], last = stops[stops.length - 1], at = document.activeElement;
+        if (e.shiftKey && (at === first || !root.current.contains(at))) { e.preventDefault(); last.focus(); }
+        else if (!e.shiftKey && (at === last || !root.current.contains(at))) { e.preventDefault(); first.focus(); }
+      }
+      return;
+    }
     if (e.key === "Escape") { e.stopPropagation(); onClose?.(); return; }
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z" && e.target.tagName !== "INPUT") { e.preventDefault(); e.shiftKey ? redo() : undo(); }
   }}>
     <div className="image-editor-head">
-      <div className="images-tabs" role="tablist" aria-label="Edit mode">
+      <div className="images-tabs" role="tablist" aria-label="Edit mode" onKeyDown={tabListKeyDown}>
         {[["select", "Select & edit"], ["whole", "Edit whole image"]].map(([id, name]) =>
-          <button key={id} type="button" role="tab" aria-selected={mode === id} className={mode === id ? "is-active" : ""} onClick={() => setMode(id)}>{name}</button>)}
+          <button key={id} type="button" role="tab" aria-selected={mode === id} tabIndex={mode === id ? 0 : -1} className={mode === id ? "is-active" : ""} onClick={() => setMode(id)}>{name}</button>)}
       </div>
       <div className="image-editor-head-actions">
         <button type="button" className="image-editor-apply" disabled={!ready} onClick={apply}>Apply edit</button>

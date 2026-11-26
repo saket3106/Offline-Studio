@@ -84,10 +84,10 @@ export async function startWakeListener({ deviceId = "", onBurst, onError } = {}
   if (deviceId) audio.deviceId = { exact: deviceId };
   const stream = await navigator.mediaDevices.getUserMedia({ audio, video: false });
   const Context = window.AudioContext || window.webkitAudioContext;
-  let context; try { context = new Context({ sampleRate: 16000, latencyHint: "playback" }); } catch { context = new Context({ latencyHint: "playback" }); }
+  let context; try { context = new Context({ sampleRate: 16000, latencyHint: "playback" }); } catch { try { context = new Context({ latencyHint: "playback" }); } catch (error) { stream.getTracks().forEach((t) => t.stop()); throw error; } }
   const segmenter = new WakeSegmenter(); const tail = new WakeTail();
   let stopped = false, node = null, sink = null, url = null;
-  const source = context.createMediaStreamSource(stream);
+  let source; try { source = context.createMediaStreamSource(stream); } catch (error) { stream.getTracks().forEach((t) => t.stop()); context.close().catch(() => {}); throw error; }
   const debug = { startedAt: performance.now(), bursts: 0, rate: context.sampleRate };
   try { window.__offlineWake = debug; } catch { /* diagnostics only */ }
   try {
@@ -106,7 +106,8 @@ export async function startWakeListener({ deviceId = "", onBurst, onError } = {}
       if (burst) { debug.bursts++; debug.lastMs = burst.ms; tail.clear(); try { onBurst?.(burst); } catch { /* listener only */ } }
     };
     source.connect(node); node.connect(sink); sink.connect(context.destination);
-    if (context.state === "suspended") await context.resume().catch(() => {});
+    // A blocked autoplay policy never settles resume(): bound the wait, the graph starts when allowed.
+    if (context.state === "suspended") await Promise.race([context.resume().catch(() => {}), new Promise((resolve) => setTimeout(resolve, 800))]);
   } catch (error) {
     stream.getTracks().forEach((t) => t.stop()); context.close().catch(() => {}); if (url) URL.revokeObjectURL(url);
     throw error;

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { resolveTheme, THEMES, virtualRows } from "./uiLogic.js";
 export function readUI(key, fallback) {
   try {
@@ -21,9 +21,16 @@ export function writeUI(key, value) {
   } catch {}
 }
 export function useUIState(key, fallback) {
-  const [v, set] = useState(() => readUI(key, fallback));
-  useEffect(() => writeUI(key, v), [key, v]);
-  return [v, set];
+  const [state, setState] = useState(() => ({ key, v: readUI(key, fallback) }));
+  // A new key loads that key's own stored value; the previous value is never written under it.
+  const current = state.key === key ? state : { key, v: readUI(key, fallback) };
+  if (current !== state) setState(current);
+  useEffect(() => writeUI(key, current.v), [key, current.v]);
+  const set = useCallback((next) => setState((s) => {
+    const base = s.key === key ? s.v : readUI(key, fallback);
+    return { key, v: typeof next === "function" ? next(base) : next };
+  }), [key]); // eslint-disable-line react-hooks/exhaustive-deps
+  return [current.v, set];
 }
 export function applyLocalDisplay() {
   const r = document.documentElement,

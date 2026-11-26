@@ -25,6 +25,17 @@ export function SlidingTabs({ label, value, options, onChange, className = "" })
   </div>;
 }
 
+/** Roving arrow-key navigation for a tablist: put it on the role="tablist" element. */
+export function tabListKeyDown(event) {
+  const step = { ArrowRight: 1, ArrowLeft: -1 }[event.key];
+  if (!step) return;
+  const tabs = [...event.currentTarget.querySelectorAll('[role="tab"]')], at = tabs.indexOf(document.activeElement);
+  if (at < 0) return;
+  event.preventDefault();
+  const next = tabs[(at + step + tabs.length) % tabs.length];
+  next.focus(); next.click();
+}
+
 /** E5: a labeled button that opens a menu ("Add ⌄", "Index ⌄", "New ⌄"). */
 export function MenuButton({ label, icon = null, items = [], primary = false, disabled = false, className = "" }) {
   return <Menu.Root>

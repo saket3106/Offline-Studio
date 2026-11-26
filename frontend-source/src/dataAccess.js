@@ -20,7 +20,7 @@ export function actionLabel(name) { return String(name || "that action").replace
 // The event signal: each listener receives the raw string as before, after the contract check.
 function checkedSignal(native, signal) {
   if (!signal || typeof signal.connect !== "function") return signal;
-  const wrapped = new WeakMap();
+  const wrapped = new WeakMap(); // listener -> every wrapper it was connected with
   return {
     connect(listener) {
       const fn = (raw, ...rest) => {
@@ -28,10 +28,15 @@ function checkedSignal(native, signal) {
         if (problem) reportContract(native, problem, { direction: "event", sample: String(raw).slice(0, 160) });
         return listener(raw, ...rest);
       };
-      wrapped.set(listener, fn);
+      const list = wrapped.get(listener) || []; list.push(fn); wrapped.set(listener, list);
       return signal.connect(fn);
     },
-    disconnect(listener) { const fn = wrapped.get(listener); wrapped.delete(listener); return signal.disconnect(fn || listener); },
+    disconnect(listener) {
+      const list = wrapped.get(listener);
+      if (!list?.length) return signal.disconnect(listener);
+      const fn = list.pop(); if (!list.length) wrapped.delete(listener);
+      return signal.disconnect(fn);
+    },
   };
 }
 

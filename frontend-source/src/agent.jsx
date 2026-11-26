@@ -235,6 +235,7 @@ export function AgentPermissionChoice({ info, onInfo, request, onError }) {
 
 export function AgentWorkspacePanel({ bridge, chatId, info, onInfo, request, error, onAttach, onOpenMcpManager, onDisable, inlineApprovals = false }) {
   const [events, setEvents] = useState([]);
+  const activityKey = useRef(0);
   const [approval, setApproval] = useState(null);
   const [history, setHistory] = useState([]);
   const [artifacts, setArtifacts] = useState([]);
@@ -259,7 +260,7 @@ export function AgentWorkspacePanel({ bridge, chatId, info, onInfo, request, err
   useEffect(() => {
     setTrustedExecution(false); setApprovalNow(Date.now());
     if (!approval?.expiresAt) return;
-    const timer = setInterval(() => setApprovalNow(Date.now()), 500);
+    const timer = setInterval(() => { const t = Date.now(); setApprovalNow(t); if (t >= approval.expiresAt) clearInterval(timer); }, 500);
     return () => clearInterval(timer);
   }, [approval?.requestId]);
 
@@ -277,7 +278,7 @@ export function AgentWorkspacePanel({ bridge, chatId, info, onInfo, request, err
     const onEvent = raw => {
       let event; try { event = JSON.parse(raw); } catch { return; }
       if (!alive || event.type !== "agentStatus" || (event.chatId && event.chatId !== chatId)) return;
-      setEvents(previous => [...previous.filter(item => item.taskId === event.taskId), event].slice(-32));
+      setEvents(previous => [...previous.filter(item => item.taskId === event.taskId), { ...event, activityKey: ++activityKey.current }].slice(-32));
       if (Array.isArray(event.previews)) setPreviews(event.previews);
       if (Array.isArray(event.traces)) setLiveTraces(event.traces);
       approvalGeneration.current++;
@@ -348,7 +349,7 @@ export function AgentWorkspacePanel({ bridge, chatId, info, onInfo, request, err
         {!isAgentTerminal(latest.state) && <button onClick={() => bridge?.cancelAgent?.()}><Square size={12}/> Cancel</button>}
       </div>}
       {liveTraces.length > 0 && <AgentExecutionTraceView traces={liveTraces} live={!isAgentTerminal(latest?.state)} />}
-      {events.length > 0 && <details className="agent-desk-list"><summary>Task activity</summary><ol>{events.map((event,index) => <li key={index} className={event.failed ? "failed" : ""}>{plainActivity(event.summary)}{event.failed ? " · failed" : ""}</li>)}</ol></details>}
+      {events.length > 0 && <details className="agent-desk-list"><summary>Task activity</summary><ol>{events.map(event => <li key={event.activityKey} className={event.failed ? "failed" : ""}>{plainActivity(event.summary)}{event.failed ? " · failed" : ""}</li>)}</ol></details>}
       {previews.length > 0 && <div aria-label="Visually inspected images">{previews.map(item => <figure key={item.id}>
         <img src={item.thumbnail} alt={`Inspected source: ${item.name}`} width="160" style={{maxHeight:120,objectFit:"contain"}}/>
         <figcaption>{item.name} • Visually inspected</figcaption><button type="button" onClick={() => bridge?.openFile?.(item.path)}>Open original</button>
@@ -432,7 +433,7 @@ export function AgentLiveSteps({ bridge, chatId, request }) {
   useEffect(() => {
     setTrusted(false); setNow(Date.now());
     if (!approval?.expiresAt) return;
-    const timer = setInterval(() => setNow(Date.now()), 500);
+    const timer = setInterval(() => { const t = Date.now(); setNow(t); if (t >= approval.expiresAt) clearInterval(timer); }, 500);
     return () => clearInterval(timer);
   }, [approval?.requestId]);
   const running = !!state && !isAgentTerminal(state);

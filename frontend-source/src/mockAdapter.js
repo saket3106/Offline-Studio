@@ -155,7 +155,7 @@ export function createMockAdapter({
   const researchRuns = [
     {
       id: "run-ok",
-      query: "Compare Royal Enfield Hunter 350 variants (synthetic fixture)",
+      query: "Compare two product variants (synthetic fixture)",
       state: "COMPLETED",
       packet: {
         state: "COMPLETED",

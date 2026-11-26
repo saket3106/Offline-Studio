@@ -283,19 +283,19 @@ export function AssistantWorkspace({
         <p>Sound and action defaults</p>
       </div>
       <div className="assistant-control-preferences">
-        <label className="assistant-toggle-label">
+        <div className="assistant-toggle-label">
           <span>Speak typed replies</span>
           <button type="button" aria-label="Speak replies" aria-pressed={settings?.speakReplies !== false}
             className={`pref-switch${settings?.speakReplies !== false ? " is-on" : ""}`}
             onClick={() => onSettings?.({speakReplies: settings?.speakReplies === false})}><span/></button>
-        </label>
-        <label className="assistant-toggle-label">
+        </div>
+        <div className="assistant-toggle-label">
           <span>Run everyday actions without asking</span>
           <button type="button" role="switch" aria-label="Run everyday actions without asking"
             aria-checked={settings?.autoLowRisk !== false}
             className={`pref-switch${settings?.autoLowRisk !== false ? " is-on" : ""}`}
             onClick={() => onSettings?.({autoLowRisk: settings?.autoLowRisk === false})}><span/></button>
-        </label>
+        </div>
       </div>
       <div className="assistant-quick-heading">
         <h2>Quick actions</h2>
@@ -412,7 +412,7 @@ export function mergeRun(runs, run) {
   if (!run?.id) return runs;
   const i = runs.findIndex((r) => r.id === run.id);
   if (i < 0) return [run, ...runs].slice(0, 30);
-  if (run.revision && (runs[i].revision || 0) >= run.revision) return runs;
+  if (run.revision != null && (runs[i].revision ?? -1) >= run.revision) return runs;
   const next = runs.slice();
   next[i] = run;
   return next;

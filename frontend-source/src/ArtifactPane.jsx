@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, CodeXml, Columns2, ExternalLink, Eye, FileText, Globe, RotateCw, X } from "lucide-react";
 import { PanelResizeHandle } from "./upgrade.jsx";
+import { tabListKeyDown } from "./controls.jsx";
 
 // Languages the pane can render. Everything else still opens, as code only.
 const PREVIEWABLE = new Set(["html", "htm", "svg", "xml"]);
@@ -22,8 +23,8 @@ function SidePanelIndex({ items, tab, setTab, onCode, onSource, onFile }) {
   const list = items?.[tab] || [];
   const empty = { code: "Code from answers in this chat appears here.", sources: "Web pages an answer used appear here.", files: "Files you attached or the app created appear here." }[tab];
   return <div className="side-index">
-    <div className="side-tabs" role="tablist" aria-label="Side panel sections">
-      {TABS.map(([key, text, Icon]) => <button key={key} type="button" role="tab" aria-selected={tab === key} className={tab === key ? "is-active" : ""} onClick={() => setTab(key)}>
+    <div className="side-tabs" role="tablist" aria-label="Side panel sections" onKeyDown={tabListKeyDown}>
+      {TABS.map(([key, text, Icon]) => <button key={key} type="button" role="tab" aria-selected={tab === key} tabIndex={tab === key ? 0 : -1} className={tab === key ? "is-active" : ""} onClick={() => setTab(key)}>
         <Icon size={14} aria-hidden="true" /><span>{text}</span>{items?.[key]?.length > 0 && <small>{items[key].length}</small>}
       </button>)}
     </div>
@@ -48,18 +49,23 @@ export function openArtifact(detail) {
 }
 
 // The preview runs in an opaque-origin sandbox (no same-origin, no network): scripts may run
-// inside the frame, but they cannot reach the app, the bridge, files, or the internet.
-const CSP = "default-src 'none'; img-src data: blob:; media-src data: blob:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; font-src data:";
+// inside HTML frames, but they cannot reach the app, the bridge, files, or the internet.
+// SVG and XML previews run no scripts at all.
+const CSP_BASE = "default-src 'none'; img-src data: blob:; media-src data: blob:; style-src 'unsafe-inline'; font-src data:; base-uri 'none'; form-action 'none'";
+const CSP = CSP_BASE + "; script-src 'unsafe-inline'";
+const CSP_NO_SCRIPT = CSP_BASE + "; script-src 'none'";
+export const isMarkupPreview = (lang) => { const l = String(lang || "").toLowerCase(); return l === "svg" || l === "xml"; };
+const META_REFRESH = /<meta\b[^>]*http-equiv\s*=\s*["']?\s*refresh\b[^>]*>/gi;
 export function previewDocument(lang, source) {
-  const meta = `<meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${CSP}"><meta name="viewport" content="width=device-width,initial-scale=1">`;
-  const l = String(lang || "").toLowerCase();
-  if (l === "svg" || l === "xml") {
-    return `<!doctype html><html><head>${meta}<style>html,body{margin:0;height:100%;background:#fff}body{display:grid;place-items:center}svg{max-width:100%;max-height:100vh;height:auto}</style></head><body>${source}</body></html>`;
+  const noScript = isMarkupPreview(lang);
+  const meta = `<meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${noScript ? CSP_NO_SCRIPT : CSP}"><meta name="viewport" content="width=device-width,initial-scale=1">`;
+  const text = String(source || "").replace(META_REFRESH, "");
+  if (noScript) {
+    return `<!doctype html><html><head>${meta}<style>html,body{margin:0;height:100%;background:#fff}body{display:grid;place-items:center}svg{max-width:100%;max-height:100vh;height:auto}</style></head><body>${text}</body></html>`;
   }
-  const text = String(source || "");
-  if (/<head[\s>]/i.test(text)) return text.replace(/<head([^>]*)>/i, `<head$1>${meta}`);
-  if (/<html[\s>]/i.test(text)) return text.replace(/<html([^>]*)>/i, `<html$1><head>${meta}</head>`);
-  return `<!doctype html><html><head>${meta}</head><body>${text}</body></html>`;
+  // Our own <head> comes first, so no comment or script in the source can displace the policy;
+  // the parser folds the author's <html>/<head> into it.
+  return `<!doctype html><html><head>${meta}</head>${text}`;
 }
 
 const VIEWS = [["preview", "Preview", Eye], ["code", "Code", CodeXml], ["split", "Split", Columns2]];
@@ -153,7 +159,7 @@ export function ArtifactPane({ onOpen, items = null, onOpenSource, onOpenFile })
       </header>
       <div className="artifact-body">
         {previewable && view !== "code" && (
-          <iframe key={reload} className="artifact-frame" title={`${label} preview`} sandbox="allow-scripts" referrerPolicy="no-referrer" srcDoc={doc} />
+          <iframe key={reload} className="artifact-frame" title={`${label} preview`} sandbox={isMarkupPreview(artifact.lang) ? "" : "allow-scripts"} referrerPolicy="no-referrer" srcDoc={doc} />
         )}
         {view !== "preview" && (
           <pre className="artifact-code" tabIndex={0} aria-label={`${label} source`}><code>{artifact.source}</code></pre>

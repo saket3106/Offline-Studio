@@ -924,7 +924,7 @@ class SearchProviders:
     def _crossref_date(row):
         parts=(row.get('published',{}).get('date-parts') or row.get('published-online',{}).get('date-parts') or [[]])[0]
         return '-'.join(str(value).zfill(4 if index==0 else 2) for index,value in enumerate(parts[:3]))
-    def probe(self,query='Royal Enfield Hunter 350',images=False):
+    def probe(self,query='Electric bicycle',images=False):
         started=time.monotonic()
         try:
             rows=self.search(query,images=images,limit=3)

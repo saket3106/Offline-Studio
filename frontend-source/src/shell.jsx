@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import { measuredGiB } from "./presentation.js";
 import { formatModelName } from "./uiLogic.js";
+import { plainError } from "./agentLogic.js";
 
 /* ---------- Icon rail ---------------------------------------------------------------------------------------- */
 
@@ -109,9 +110,9 @@ export function StatusChip({ modelHealth = {}, busy, status, elapsedSeconds, mes
   // POLISH 2: live state without jargon. "Working" while anything runs (the step itself stays in the answer row).
   const label = note || (busy ? "Working" : attention || "Ready");
   const spoken = busy ? `${label}, working${status ? ` (${status})` : ""}` : label;
-  const eject = async () => { setEjecting(true); try { await onUnload?.(); setNote("Models unloaded"); } catch (e) { setNote(String(e?.message || e)); } finally { setEjecting(false); } };
+  const eject = async () => { setEjecting(true); try { await onUnload?.(); setNote("Models unloaded"); } catch (e) { setNote(plainError(String(e?.message || e)).slice(0, 140) || "Could not unload"); } finally { setEjecting(false); } };
   const residents = Array.isArray(modelHealth.residentModels) ? modelHealth.residentModels : [];
-  const ejectOne = async (row) => { setEjecting(true); try { await onUnloadModel?.(row.id); setNote(`${row.name} unloaded`); } catch (e) { setNote(String(e?.message || e)); } finally { setEjecting(false); } };
+  const ejectOne = async (row) => { setEjecting(true); try { await onUnloadModel?.(row.id); setNote(`${row.name} unloaded`); } catch (e) { setNote(plainError(String(e?.message || e)).slice(0, 140) || "Could not unload"); } finally { setEjecting(false); } };
   return <Popover.Root>
     <Popover.Trigger className={"status-chip" + (busy ? " is-busy" : "") + (attention && !busy ? " is-attention" : "") + (share !== null && share > .85 ? " is-high" : "")} aria-label={`Local runtime: ${spoken}`} title="Local runtime">
       <span className={"status-chip-dot" + (loaded ? " is-loaded" : "")} aria-hidden="true" />
@@ -182,7 +183,7 @@ export function PlusMenuList({ items, onClose }) {
   };
   return <div className="plus-menu" onKeyDown={move}>
     <label className="plus-menu-search"><Search size={14} aria-hidden="true" /><input ref={field} value={query} onChange={e => setQuery(e.target.value)} placeholder="Search tools" aria-label="Search tools"
-      onKeyDown={e => { if (e.key === "Enter" && shown[0]) { e.preventDefault(); shown[0].run(); } }} /></label>
+      onKeyDown={e => { const first = shown.find(i => !i.disabled); if (e.key === "Enter" && first) { e.preventDefault(); first.run(); } }} /></label>
     {shown.map(item => <button key={item.id} type="button" role={item.checked === undefined ? "menuitem" : "menuitemcheckbox"} aria-checked={item.checked === undefined ? undefined : !!item.checked}
       className="plus-menu-item" disabled={item.disabled} onClick={item.run}>
       <item.Icon size={16} strokeWidth={1.8} aria-hidden="true" />

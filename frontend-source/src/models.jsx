@@ -55,16 +55,18 @@ const registryCache=new WeakMap();
 
 export function ModelManager({bridge,busy,onSelection,onHealth}){
  const [models,setModels]=useState([]),[query,setQuery]=useState(''),[running,setRunning]=useState(''),[error,setError]=useState(''),[notice,setNotice]=useState(''),[status,setStatus]=useState({}),[details,setDetails]=useState(''),[fit,setFit]=useState({});
- const active=useRef(true),pending=useRef('');
+ const active=useRef(true),pending=useRef(''),gen=useRef(0);
  const [loaded,setLoaded]=useState(false);
  const [discovered,setDiscovered]=useState([]);
  const [pc,setPc]=useState(null),[voice,setVoice]=useState('');
- const readPc=async()=>{try{const r=await request({operation:'hardware'});const settings=parse(await call(bridge,'getSettings'));if(active.current){setPc(r.value);setVoice(settings.voice_model_path||'')}}catch{}};
+ const readPc=async()=>{const g=gen.current;try{const r=await request({operation:'hardware'});const settings=parse(await call(bridge,'getSettings'));if(active.current&&g===gen.current){setPc(r.value);setVoice(settings.voice_model_path||'')}}catch{}};
  useEffect(()=>{active.current=true;return()=>{active.current=false}},[]);
+ // A new bridge supersedes every read still in flight for the previous one.
+ useEffect(()=>{gen.current++;return()=>{gen.current++}},[bridge]);
  // One source of truth: live modelHealth pushes (load/unload/memory guard) update this page too.
  useEffect(()=>{const receive=raw=>{const e=parse(raw);if(e.type==='workspaceProgress' && e.requestId===pending.current)setNotice(e.message);if(e.type==='modelHealth'&&e.status&&typeof e.status==='object')setStatus(s=>({...s,...e.status}))};bridge?.event?.connect(receive);return()=>{try{bridge?.event?.disconnect(receive)}catch{}}},[bridge]);
  const request=async args=>workspaceCall(bridge,'modelLibrary',args,id=>{pending.current=id;setRunning(id)});
- const refresh=async()=>{const result=await request({operation:'list'});if(active.current){const value=result.value;if(!Array.isArray(value?.models)||!value.status)throw new Error('The registry returned an invalid response. Retry the read.');registryCache.set(bridge,value);setModels(value.models);setStatus(value.status);setLoaded(true);onHealth?.(value.status)}};
+ const refresh=async()=>{const g=gen.current;const result=await request({operation:'list'});if(active.current&&g===gen.current){const value=result.value;if(!Array.isArray(value?.models)||!value.status)throw new Error('The registry returned an invalid response. Retry the read.');registryCache.set(bridge,value);setModels(value.models);setStatus(value.status);setLoaded(true);onHealth?.(value.status)}};
  const run=async args=>{
   if(running || (busy && args.operation!=='list'))return;
   setRunning('starting');setError('');setNotice('');

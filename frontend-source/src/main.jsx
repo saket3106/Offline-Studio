@@ -3322,7 +3322,7 @@ const AssistantMarkdown = React.memo(function AssistantMarkdown({ content, bridg
 
   }), [bridge]);
 
-  return <ReactMarkdown urlTransform={url=>url.startsWith("offlinegpt://")?url:/^(https?:|mailto:|#)/.test(url)?url:""} remarkPlugins={markdownPlugins} rehypePlugins={streaming ? undefined : highlightPlugins} components={components}>{protectDunders(content)}</ReactMarkdown>;
+  return <ReactMarkdown urlTransform={url=>url.startsWith("offlinegpt://")?url:/^(https?:|mailto:|#)/i.test(url)?url:""} remarkPlugins={markdownPlugins} rehypePlugins={streaming ? undefined : highlightPlugins} components={components}>{protectDunders(content)}</ReactMarkdown>;
 
 });
 
@@ -4506,6 +4506,8 @@ function Composer({ autoRead = false, onAutoReadChange, bridge, chatId, busy, on
 
 
 
+  const pasteAlive = useRef(true);
+  useEffect(() => { pasteAlive.current = true; return () => { pasteAlive.current = false; }; }, []);
   const handlePaste = (e) => {
 
     const clipboardData = e.clipboardData || window.clipboardData;
@@ -4522,8 +4524,10 @@ function Composer({ autoRead = false, onAutoReadChange, bridge, chatId, busy, on
         reader.onprogress = (ev) => { if (ev.lengthComputable) updateUpload(id, { progress: .8 * ev.loaded / ev.total }); };
         reader.onerror = () => { finishUpload(id, null); showToast("The pasted picture could not be read."); };
         reader.onload = async () => {
+          if (!pasteAlive.current) return;
           updateUpload(id, { progress: .9 });
           const result = parse(await call(bridge, "attachPastedImage", String(reader.result || "")), {});
+          if (!pasteAlive.current) return;
           finishUpload(id, result?.ok ? result.file : null);
           if (!result?.ok) showToast(result?.error || "The pasted picture could not be attached.");
         };
@@ -4875,7 +4879,9 @@ const SettingField = memo(function SettingField({
 
   inspection = null,
 
-placeholder = ""
+placeholder = "",
+
+max = undefined
 
 }) {
 
@@ -4904,6 +4910,7 @@ placeholder = ""
             disabled={disabled}
 
             type={type}
+            max={max}
 
             value={currentValue}
             placeholder={shownPlaceholder}
@@ -5443,7 +5450,7 @@ const SettingsDialog = memo(function SettingsDialog({ bridge, open, setOpen, the
 
               {field("Hardware profile", "hardware_profile", { options: HARDWARE_PROFILE_OPTIONS, hint: "How much memory and processor the assistant may use." })}
 
-              {field("Context window", "chat_context", { type: "number", hint: "How much of the conversation the model reads at once." })}
+              {field("Context window", "chat_context", { type: "number", max: 4096, hint: "How much of the conversation the model reads at once. Up to 4096 tokens." })}
 
               {field("Chat compute placement", "chat_gpu", {options:[["auto","Automatic GPU placement"],["cpu","Processor only"]],hint:"Processor only is slower but works without a graphics card."})}
               {field("Chat engine", "chat_engine", {options:[["auto","Automatic"],["bundled","Built-in (NVIDIA or processor)"],["vulkan","Vulkan (AMD or Intel graphics)"]],hint:"Automatic uses Vulkan only on AMD or Intel graphics, after its download in Model Manager."})}
@@ -6472,7 +6479,8 @@ function App() {
 
   };
 
-  useEffect(()=>{const timer=setInterval(()=>{if(document.visibilityState!=="hidden")refreshModelHealth();},15000);return()=>clearInterval(timer);},[bridge]);
+  useEffect(()=>{const timer=setInterval(()=>{if(document.visibilityState!=="hidden")refreshModelHealth()?.catch?.(()=>{});},60000);return()=>clearInterval(timer);},[bridge]);
+  useEffect(()=>()=>{try{speechOutputRef.current?.close?.();}catch{}speechOutputRef.current=null;},[]);
 
   const loadChat = async (id) => {
     if (!id || nativeBusy.current) return false;
@@ -7224,7 +7232,7 @@ function App() {
     // Local assistant actions (open/play an app, gaming mode, email) become a confirm card
     // instead of a chat turn; nothing runs until the user confirms on the card.
     if (!useAgent && !imageBrief && !(file || []).length && bridge?.assistantPlan) {
-      const plan = parse(await call(bridge, "assistantPlan", text), {});
+      let plan = {}; try { plan = parse(await call(bridge, "assistantPlan", text), {}); } catch { plan = {}; }
       if (plan?.ok && plan.card) { setAssistantCards(cards => mergeAssistantCard(cards, plan.card)); return true; }
       if (plan?.ok && plan.run) {
         // The command runs in the Tasks tray and is also answered here, in the conversation.
@@ -7241,7 +7249,7 @@ function App() {
 
     // One smart chat box: multi-step file / project / code jobs go to the local Agent automatically.
     if (!useAgent && !imageBrief && !voiceMode && agentInfo?.available === true && bridge?.routeMessage) {
-      const route = parse(await call(bridge, "routeMessage", text, !!(file || []).length), {});
+      let route = {}; try { route = parse(await call(bridge, "routeMessage", text, !!(file || []).length), {}); } catch { route = {}; }
       if (route?.route === "agent") { useAgent = true; autoAgentRef.current = true; setAgentMode(true); }
     }
 
@@ -7293,6 +7301,7 @@ function App() {
   const setThemeTo = async (next) => { if (next === theme) return; writeUI("themeMode",next);writeTheme(next);window.dispatchEvent(new Event("offline-studio-display"));try { await preferenceRequest(bridge,"saveAppearancePreferences",JSON.stringify({theme:next})); } catch(e) {setStatus(e.message);} };
   const openAgentDesk = () => { if (agentInfo?.available !== true) return; autoAgentRef.current=false;setAgentMode(true);setActiveView("chat");setInspectorOpen(true); };
   const navigateTo = (view) => { setActiveView(view); if (view === "library") loadLibrary(false); };
+  const navBind = useRef({});
   // Projects in the sidebar: names from the projects store, chats nested by the chat list's projectId.
   const loadSidebarProjects = useCallback(async () => {
     if (!bridge?.workspaceRequest) return;
@@ -7302,15 +7311,16 @@ function App() {
   useEffect(() => { if (bridge) initFeedback(bridge); }, [bridge]);
   useEffect(() => { const reload = () => { loadSidebarProjects(); syncChats(); }; window.addEventListener("studio:projects-changed", reload); return () => window.removeEventListener("studio:projects-changed", reload); }, [loadSidebarProjects]);
   useEffect(() => {
-    const onNavigate = (event) => { const view = String(event.detail || ""); if (["projects","studio","images","knowledge","library","assistant","documents"].includes(view)) navigateTo(view); };
-    const onOpenSettings = (event) => openSettings(String(event.detail || "Chat"));
+    const onNavigate = (event) => { const view = String(event.detail || ""); if (["projects","studio","images","knowledge","library","assistant","documents"].includes(view)) navBind.current.navigateTo?.(view); };
+    const onOpenSettings = (event) => navBind.current.openSettings?.(String(event.detail || "Chat"));
     window.addEventListener("studio:navigate", onNavigate);
     window.addEventListener("studio:open-settings", onOpenSettings);
     return () => { window.removeEventListener("studio:navigate", onNavigate); window.removeEventListener("studio:open-settings", onOpenSettings); };
-  });
+  }, []);
   const handleTheme = async () => { writeUI("themeMode",theme === "dark" ? "light" : "dark");writeTheme(theme === "dark" ? "light" : "dark");window.dispatchEvent(new Event("offline-studio-display"));try { await preferenceRequest(bridge,"saveAppearancePreferences",JSON.stringify({theme:theme === "dark" ? "light" : "dark"})); } catch(e) {setStatus(e.message);} };
 
   const openSettings = (section = "Chat") => { setSettingsSection(section); setSettingsOpen(true); };
+  navBind.current = { navigateTo, openSettings };
   // Back / Forward (Alt+← / Alt+→): the places you visited in this session, as views and chats.
   const navHistory = useRef({ stack: [], index: -1, moving: false });
   useEffect(() => {

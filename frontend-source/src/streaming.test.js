@@ -36,7 +36,7 @@ test("math becomes typeset blocks and inline spans; code and prices stay as writ
 
 test("tables copy as Markdown and CSV", () => {
   const rows = [["Name", "Note"], ["a|b", 'say "hi", ok'], ["c"]];
-  assert.equal(tableToMarkdown(rows), "| Name | Note |\n| --- | --- |\n| a\|b | say \"hi\", ok |\n| c |  |");
+  assert.equal(tableToMarkdown(rows), "| Name | Note |\n| --- | --- |\n| a\\|b | say \"hi\", ok |\n| c |  |");
   assert.equal(tableToCsv(rows), 'Name,Note\r\na|b,"say ""hi"", ok"\r\nc');
 });
 
