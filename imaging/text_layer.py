@@ -61,7 +61,7 @@ def render_text_layer(image, text, place='top', face='sans', role='headline'):
     areas = {'top': (0.08, 0.05, 0.92, 0.30), 'bottom': (0.08, 0.70, 0.92, 0.95),
              'left': (0.06, 0.18, 0.50, 0.82), 'right': (0.54, 0.30, 0.94, 0.70)}
     ax0, ay0, ax1, ay1 = areas.get(place, areas['top'])
-    box_w, box_h = int((ax1 - ax0) * W), int((ay1 - ay0) * H)
+    box_w, box_h = max(1, int((ax1 - ax0) * W)), max(1, int((ay1 - ay0) * H))
     draw = ImageDraw.Draw(base)
     size = max(12, int(min(box_h * 0.62, W * 0.16)))
     upper = face == 'display' and len(text) <= 24
@@ -75,8 +75,9 @@ def render_text_layer(image, text, place='top', face='sans', role='headline'):
             break
         size = int(size * 0.92)
     total_h = line_h * len(lines)
-    x0, y0 = int(ax0 * W), int(ay0 * H) + (box_h - total_h) // 2
-    mean, spread = _luminance(base, (x0, y0, x0 + box_w, y0 + total_h))
+    x0 = max(0, min(W - 1, int(ax0 * W)))
+    y0 = max(0, min(H - 1, int(ay0 * H) + (box_h - total_h) // 2))
+    mean, spread = _luminance(base, (x0, y0, min(W, x0 + box_w), min(H, max(y0 + 1, y0 + total_h))))
     light = mean < 140
     fill = (250, 248, 244) if light else (22, 22, 24)
     shadow_col = (0, 0, 0, 150) if light else (255, 255, 255, 120)
@@ -99,13 +100,22 @@ def render_text_layer(image, text, place='top', face='sans', role='headline'):
 
 def apply_text_layer(path, text, place='top', face='sans'):
     """Set `text` on the image file at `path`, in place (atomic replace). Returns True when written."""
-    from PIL import Image
-    if not text:
+    import uuid
+    from PIL import Image, ImageOps
+    path = os.fspath(path)
+    if not text or not str(text).strip():
         return False
     with Image.open(path) as im:
-        out = render_text_layer(im, text, place=place, face=face)
-    tmp = path + '.text.tmp' + os.path.splitext(path)[1]
-    fmt = {'.png': 'PNG', '.jpg': 'JPEG', '.jpeg': 'JPEG', '.webp': 'WEBP'}.get(os.path.splitext(path)[1].lower(), 'PNG')
-    out.save(tmp, fmt, **({'quality': 95} if fmt in ('JPEG', 'WEBP') else {}))
-    os.replace(tmp, path)
+        out = render_text_layer(ImageOps.exif_transpose(im), text, place=place, face=face)
+    ext = os.path.splitext(path)[1]
+    tmp = f'{path}.{uuid.uuid4().hex}.text.tmp{ext}'
+    fmt = {'.png': 'PNG', '.jpg': 'JPEG', '.jpeg': 'JPEG', '.webp': 'WEBP'}.get(ext.lower(), 'PNG')
+    try:
+        out.save(tmp, fmt, **({'quality': 95} if fmt in ('JPEG', 'WEBP') else {}))
+        os.replace(tmp, path)
+    finally:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
     return True

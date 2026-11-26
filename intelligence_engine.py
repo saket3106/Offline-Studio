@@ -1359,9 +1359,8 @@ class IntelligenceEngine:
         if not response['headers'].get('content-type','').lower().startswith(('image/png','image/jpeg','image/webp')):raise ValueError('Reference must be PNG, JPEG or WebP; active formats are unavailable.')
         from PIL import Image,ImageOps
         import io
-        with Image.open(io.BytesIO(response['body'])) as image:
+        with Image.open(io.BytesIO(response['body'])) as image:  # header only; prepare_reference decodes the pixels once
             if image.width*image.height>20_000_000:raise ValueError('Reference exceeds the decoded image limit.')
-            image.load();converted=ImageOps.exif_transpose(image).convert('RGB')
         from reference_workflow import ReferenceStore,prepare_reference
         folder=(self.knowledge.directory/'knowledge'/'references').absolute();folder.mkdir(parents=True,exist_ok=True)
         incoming=folder/('.incoming-'+uuid.uuid4().hex+'.img')

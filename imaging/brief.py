@@ -74,7 +74,7 @@ FORMATS = [
     (r'\b(?:instagram|insta|ig)\s+(?:story|reel)s?\b', '9:16', 'quality', 'instagram story'),
     (r'\b(?:instagram|insta|ig)\s+post\b', '1:1', 'quality', 'instagram post'),
     (r'\b(?:youtube\s+)?thumbnail\b', '16:9', None, 'thumbnail'),
-    (r'\ba4\s+(?:poster|print|flyer)?\b', '5:7', 'ultra', 'a4'),
+    (r'\ba4\b', '5:7', 'ultra', 'a4'),
     (r'\bultra\s*-?\s*wide\b|\b21\s*:\s*9\b', '21:9', None, 'ultrawide'),
     (r'\bwide\s*screen\b|\b16\s*:\s*9\b', '16:9', None, 'widescreen'),
     (r'\b9\s*:\s*16\b', '9:16', None, '9:16'),
@@ -224,7 +224,7 @@ def parse_brief(text, chips=None, template=None, defaults=None):
             brief['aspect'] = aspect_of(w, h)
             spans['aspect'] = spans['resolution'] = f"text:'{explicit.group(0)}'"
             brief['quality_tier'] = 'ultra' if max(w, h) >= 3000 else 'quality' if max(w, h) > 1600 else 'fast'
-        work = _cut(work, explicit.span())
+            work = _cut(work, explicit.span())  # an out-of-range "100x100 grid" stays in the subject text
     # 3. Keywords (recorded; applied after chips by precedence).
     for pat, tier, label in RESOLUTION:
         m = re.search(r'(?:\b(?:in|at)\s+)?' + pat + r'(?:\s+(?:resolution|quality|res))?', work, re.I)

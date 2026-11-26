@@ -69,7 +69,10 @@ class ImageOperation(str, Enum):
     CROP = "CROP"
 
 
-def recolor_intent(prompt):
+def recolor_intent(prompt, has_image=True):
+    """Fast-recolor parameters, or None. A recolor edits an existing picture, so has_image=False never matches."""
+    if not has_image:
+        return None
     low = str(prompt or '').lower().strip()
     if not low:
         return None
@@ -107,20 +110,21 @@ def recolor_intent(prompt):
     color_names_pattern = r'(red|black|white|blue|green|yellow|orange|purple|pink|silver|gold|crimson|ruby|burgundy|grey|gray)'
     finish_pattern = r'(?:(?:glossy|matte|metallic|dark|bright|deep|light|satin)\s+)*'
 
+    # Match on the operative text only: a negated clause ("do not paint the car red") is not a request.
     match = re.search(
         r'\b(?:change|make|turn|recolou?r|repaint|paint)\b.{0,120}\b(?:to\s+|into\s+)?' + finish_pattern + color_names_pattern + r'\b',
-        low
+        operative
     )
     if not match:
         match = re.search(
             r'\b(?:to\s+|into\s+)' + finish_pattern + color_names_pattern + r'\b',
-            low
+            operative
         )
-    if not match and ('recolor' in low or 'fast recolor' in low or 'recolour' in low):
-        match = re.search(finish_pattern + color_names_pattern + r'\b', low)
+    if not match and ('recolor' in operative or 'fast recolor' in operative or 'recolour' in operative):
+        match = re.search(finish_pattern + color_names_pattern + r'\b', operative)
 
     # Subject check
-    has_subject = bool(re.search(r'\b(car|vehicle|mustang|porsche|lamborghini|ferrari|bmw|body|paint|shirt|product|finish|exterior|colou?r)\b', low))
+    has_subject = bool(re.search(r'\b(car|vehicle|mustang|porsche|lamborghini|ferrari|bmw|body|paint|shirt|product|finish|exterior|colou?r)\b', operative))
     if not match or not has_subject:
         return None
 
@@ -165,7 +169,7 @@ def select_image_operation(prompt: str, has_image: bool = False) -> tuple[ImageO
         return None, {}
 
     # 2. FAST_RECOLOR: Route simple, unambiguous color-only edits BEFORE expensive planning
-    intent = recolor_intent(prompt)
+    intent = recolor_intent(prompt, has_image=has_image)
     if intent:
         return ImageOperation.FAST_RECOLOR, intent
 
@@ -247,6 +251,7 @@ class ImageRunProfile:
             try:
                 import psutil
             except ImportError:psutil=None
+            nvidia=shutil.which('nvidia-smi')  # looked up once; AMD / Intel machines never spawn it
             while not self.stop_event.is_set():
                 row={'elapsedMs':round((time.perf_counter()-self.started)*1000,2)}
                 if self.memory_probe:
@@ -256,7 +261,8 @@ class ImageRunProfile:
                         row['committedBytes']=memory['pagefile_total']-memory['pagefile_available']
                 if psutil:row.update(cpuPercent=psutil.cpu_percent(),pagefileUsedBytes=psutil.swap_memory().used)
                 try:
-                    output=subprocess.run(['nvidia-smi','--query-gpu=name,driver_version,memory.used,memory.total,utilization.gpu,clocks.sm,power.draw,temperature.gpu','--format=csv,noheader,nounits'],capture_output=True,text=True,timeout=2,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
+                    if not nvidia:raise OSError('nvidia-smi unavailable')
+                    output=subprocess.run([nvidia,'--query-gpu=name,driver_version,memory.used,memory.total,utilization.gpu,clocks.sm,power.draw,temperature.gpu','--format=csv,noheader,nounits'],capture_output=True,text=True,timeout=2,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
                     if output.returncode==0:
                         row['gpu']=dict(zip(('name','driver','dedicatedUsedMiB','totalMiB','utilizationPercent','clockMHz','powerW','temperatureC'),(v.strip() for v in output.stdout.splitlines()[0].split(','))))
                 except (OSError,subprocess.TimeoutExpired,IndexError):pass
@@ -456,8 +462,11 @@ def validate_image_file(
 
         reader = QImageReader(str(path))
         reader.setDecideFormatFromContent(True)
+        # Compare the raw header with the untransformed decoder size; EXIF orientation applies only to the pixels.
+        reader.setAutoTransform(False)
+        raw_size = reader.size()
         reader.setAutoTransform(True)
-        reader_size = reader.size()
+        reader_size = raw_size
         if reader_size.isValid():
             reader_width, reader_height = reader_size.width(), reader_size.height()
             if width and (width, height) != (reader_width, reader_height):
@@ -465,6 +474,9 @@ def validate_image_file(
                     f"header dimensions {width}x{height} disagree with decoder dimensions {reader_width}x{reader_height}"
                 )
             width, height = reader_width, reader_height
+            transformed = reader.size()
+            if transformed.isValid() and (transformed.width(), transformed.height()) != (width, height):
+                width, height = transformed.width(), transformed.height()  # EXIF-rotated size is what the pixels will be
         if width <= 0 or height <= 0:
             raise ImageValidationError("decoder could not read positive image dimensions")
         if width > MAX_IMAGE_SIDE or height > MAX_IMAGE_SIDE:
@@ -536,7 +548,8 @@ def write_normalized_image(
     path.parent.mkdir(parents=True, exist_ok=True)
     # Encode to a sibling temp file and move it into place only after it validates, so a full disk or a failed
     # encode never leaves a truncated image under the real name.
-    partial = path.with_name(f".{path.stem}.{os.getpid()}.partial{path.suffix}")
+    import uuid
+    partial = path.with_name(f".{path.stem}.{uuid.uuid4().hex}.partial.{'jpg' if fmt == 'jpeg' else 'png'}")
     try:
         writer = QImageWriter(str(partial), fmt.encode("ascii"))
         writer.setQuality(max(70, min(100, int(quality))))
@@ -588,14 +601,23 @@ def copy_validated_image(
     log_path: str | os.PathLike | None = None,
 ) -> ImageInfo:
     """Copy an already validated image without re-encoding or altering pixels."""
+    import uuid
     _, source_info = validate_image_file(source_path, stage=f"{stage} source", log_path=log_path)
     target = Path(output_path)
     target.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copyfile(source_info.path, target)
-    _, target_info = validate_image_file(target, stage=stage, log_path=log_path)
-    if (source_info.mime_type, source_info.width, source_info.height) != (
-        target_info.mime_type, target_info.width, target_info.height
-    ):
-        raise ImageValidationError(f"{stage}: copied raster metadata changed unexpectedly")
-    return target_info
+    partial = target.with_name(f".{target.stem}.{uuid.uuid4().hex}.partial{target.suffix}")
+    try:
+        shutil.copyfile(source_info.path, partial)
+        _, target_info = validate_image_file(partial, stage=stage, log_path=log_path)
+        if (source_info.mime_type, source_info.width, source_info.height) != (
+            target_info.mime_type, target_info.width, target_info.height
+        ):
+            raise ImageValidationError(f"{stage}: copied raster metadata changed unexpectedly")
+        os.replace(partial, target)
+    finally:
+        try:
+            partial.unlink()
+        except OSError:
+            pass
+    return dataclass_replace(target_info, path=target)
 

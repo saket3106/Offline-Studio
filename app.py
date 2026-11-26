@@ -16919,7 +16919,7 @@ class App(QMainWindow):
         # Date, country, time zone and currency of this PC: "launch price" means the user's price, "tomorrow" their date.
         try:
             from intelligence import learn_home_city,user_context_line
-            learn_home_city(text)  # "I live in Pune": later weather and local questions use it
+            learn_home_city(text,allowed=self.store.recall.enabled() and str(getattr(self,'current','')) not in set(self.store.temporary_ids()))  # saved only with memory on, never from a Temporary Chat (review BUG-026)
             system+='\n'+user_context_line()
         except Exception:pass
         # Clock conversions between named places are computed exactly; the small model only phrases them.

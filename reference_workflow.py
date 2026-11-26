@@ -15,6 +15,9 @@ def _cancelled(cancel):
 
 
 def _regular(raw,require_file=True):
+    text=os.fspath(raw) if isinstance(raw,os.PathLike) else str(raw)
+    if text.startswith(('\\\\','//')):raise PermissionError('Network (UNC) reference paths are unavailable.')
+    if ':' in text[(2 if re.match(r'[A-Za-z]:',text) else 0):]:raise PermissionError('Alternate data stream reference paths are unavailable.')
     path=Path(raw).absolute()
     for part in [path,*path.parents]:
         if part.is_symlink() or getattr(part,'is_junction',lambda:False)():raise PermissionError('Redirected reference paths are unavailable.')
@@ -42,6 +45,16 @@ def _image(path,cancel=None):
     return result
 
 
+def _orientation(image):
+    try:return int(image.getexif().get(0x0112,1) or 1)
+    except Exception:return 1
+
+
+def _oriented_size(image):
+    """Pixel size after EXIF orientation (what exif_transpose would produce)."""
+    return (image.height,image.width) if _orientation(image) in (5,6,7,8) else image.size
+
+
 def working_reference(path,cache_dir,max_side=2048):
     """The image itself when it is within the reference limits, else a cached PNG copy scaled to max_side.
 
@@ -50,8 +63,9 @@ def working_reference(path,cache_dir,max_side=2048):
     from PIL import Image,ImageOps
     source=_regular(path)
     with Image.open(source) as image:
-        size=image.size;fmt=image.format
-    if source.stat().st_size<=MAX_REFERENCE_BYTES and max(size)<=max_side and fmt in {'PNG','JPEG','WEBP'}:return source
+        size=_oriented_size(image);fmt=image.format;rotated=_orientation(image)>1
+    # An EXIF-rotated file is always normalized so the edit canvas, the mask and the saved reference share one orientation.
+    if not rotated and source.stat().st_size<=MAX_REFERENCE_BYTES and max(size)<=max_side and fmt in {'PNG','JPEG','WEBP'}:return source
     folder=_regular(cache_dir,False);folder.mkdir(parents=True,exist_ok=True)
     target=folder/(_sha(source)[:32]+f'-{max_side}.png')
     if target.is_file():return _regular(target)
@@ -59,7 +73,11 @@ def working_reference(path,cache_dir,max_side=2048):
         if image.width*image.height>4*MAX_REFERENCE_PIXELS:raise ValueError('Selected raster is too large to edit.')
         picture=ImageOps.exif_transpose(image).convert('RGB')
     picture.thumbnail((max_side,max_side),Image.LANCZOS)
-    partial=target.with_suffix('.part');picture.save(partial,format='PNG');partial.replace(target)
+    partial=target.with_name(target.name+'.'+uuid.uuid4().hex+'.part.png')
+    try:
+        picture.save(partial,format='PNG');partial.replace(target)
+    finally:
+        partial.unlink(missing_ok=True)
     return _regular(target)
 
 
@@ -69,9 +87,12 @@ def save_edit_mask(data_url,cache_dir,feather=0):
     Returns (path, covered fraction). An empty selection is refused so a mistaken click never re-renders a picture."""
     import base64
     from PIL import Image,ImageFilter
-    match=re.fullmatch(r'data:image/png;base64,([A-Za-z0-9+/=\s]+)',str(data_url or ''),re.S)
+    data_url=str(data_url or '')
+    if len(data_url)>16_500_000:raise ValueError('The selection is too large.')  # 12 MB of PNG is at most ~16 MB of base64
+    match=re.fullmatch(r'data:image/png;base64,([A-Za-z0-9+/=\s]+)',data_url,re.S)
     if not match:raise ValueError('The selection could not be read.')
-    raw=base64.b64decode(match.group(1))
+    try:raw=base64.b64decode(match.group(1))
+    except ValueError:raise ValueError('The selection could not be read.') from None
     if len(raw)>12_000_000:raise ValueError('The selection is too large.')
     with Image.open(io.BytesIO(raw)) as image:
         if image.format!='PNG' or image.width<1 or image.height<1 or image.width*image.height>MAX_REFERENCE_PIXELS:raise ValueError('The selection could not be read.')
@@ -81,35 +102,48 @@ def save_edit_mask(data_url,cache_dir,feather=0):
     feather=max(0,min(40,int(feather or 0)))
     if feather:mask=mask.filter(ImageFilter.GaussianBlur(feather))
     folder=_regular(cache_dir,False);folder.mkdir(parents=True,exist_ok=True)
-    target=folder/(uuid.uuid4().hex+'.png');mask.save(target,format='PNG')
+    target=folder/(uuid.uuid4().hex+'.png');partial=folder/(target.name+'.part.png')
+    try:
+        mask.save(partial,format='PNG');partial.replace(target)
+    finally:
+        partial.unlink(missing_ok=True)
     return target,round(covered,4)
 
 
 def fit_mask(mask_path,reference_path,cache_dir):
     """The mask scaled to the edit reference, so --mask matches --init-img pixel for pixel."""
     from PIL import Image
-    with Image.open(_regular(reference_path)) as reference:size=reference.size
+    with Image.open(_regular(reference_path)) as reference:size=_oriented_size(reference)
     mask=_regular(mask_path)
     folder=_regular(cache_dir,False);folder.mkdir(parents=True,exist_ok=True)
     target=folder/(mask.stem+f'-{size[0]}x{size[1]}.png')
     if not target.is_file():
-        with Image.open(mask) as image:image.convert('L').resize(size,Image.BILINEAR).save(target,format='PNG')
+        partial=folder/(target.name+'.'+uuid.uuid4().hex+'.part.png')
+        try:
+            with Image.open(mask) as image:image.convert('L').resize(size,Image.BILINEAR).save(partial,format='PNG')
+            partial.replace(target)
+        finally:
+            partial.unlink(missing_ok=True)
     return target
 
 
 def prepare_reference(path,cache_dir,source_metadata=None,cancel=None):
     """Normalize actual selected bytes into an immutable content-addressed PNG."""
-    source=_regular(path);raw_hash=_sha(source);image=_image(source,cancel);folder=_regular(cache_dir,False);folder.mkdir(parents=True,exist_ok=True)
+    source=_regular(path);image=_image(source,cancel);raw_hash=_sha(source);folder=_regular(cache_dir,False);folder.mkdir(parents=True,exist_ok=True)
     stream=io.BytesIO();image.save(stream,format='PNG');data=stream.getvalue();image_hash=hashlib.sha256(data).hexdigest();target=folder/(image_hash+'.png')
     if target.exists():
         _regular(target)
         if _sha(target)!=image_hash:raise ValueError('Cached reference bytes differ from their recorded identity.')
     else:
         _cancelled(cancel)
+        partial=folder/(image_hash+'.'+uuid.uuid4().hex+'.part.png')
         try:
-            with target.open('xb') as handle:handle.write(data)
-        except FileExistsError:
-            if _sha(_regular(target))!=image_hash:raise ValueError('Reference cache identity collision.')
+            partial.write_bytes(data)
+            if target.exists():
+                if _sha(_regular(target))!=image_hash:raise ValueError('Reference cache identity collision.')
+            else:partial.replace(target)
+        finally:
+            partial.unlink(missing_ok=True)
     metadata=source_metadata or {}
     return {**metadata,'path':str(target),'sourcePath':str(source),'sourceHash':raw_hash,'imageHash':image_hash,'contentFingerprint':image_hash,'width':image.width,'height':image.height,'status':'SAVED_REFERENCE','conditioningActive':False}
 

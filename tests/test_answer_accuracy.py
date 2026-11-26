@@ -135,7 +135,7 @@ class HomeCityTests(unittest.TestCase):
 
     def test_city_is_learned_and_used_for_weather(self):
         self.assertEqual(weather_place("What's the weather like today?"), "")
-        self.assertEqual(learn_home_city("i live in pune with my family"), "Pune")
+        self.assertEqual(learn_home_city("i live in pune with my family", allowed=True), "Pune")
         self.assertEqual(home_city(), "Pune")
         self.assertEqual(weather_place("What's the weather like today?"), "Pune")
         self.assertEqual(weather_place("weather in Delhi tomorrow"), "Delhi")

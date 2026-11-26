@@ -376,7 +376,9 @@ def user_context_line(locale: dict[str, Any] | None = None, today: "Any" = None)
 _CITY_SAID = re.compile(
     r"\b(?:i\s+(?:live|stay|reside)\s+in|i(?:'m|\s+am)\s+(?:from|based\s+in|living\s+in|staying\s+in)|my\s+(?:home\s+)?(?:city|town)\s+is|"
     r"i(?:'ve|\s+have)\s+moved\s+to)\s+([A-Z][A-Za-z.'-]+(?:\s+[A-Z][A-Za-z.'-]+){0,2})", re.I)
-_NOT_CITY = {"india", "a", "an", "the", "here", "there", "home", "office", "bed", "love", "trouble", "college", "school"}
+_NOT_CITY = {"india", "a", "an", "the", "here", "there", "home", "office", "bed", "love", "trouble", "college", "school",
+             "my", "our", "your", "his", "her", "their", "its", "this", "that", "these", "those", "me", "us", "you", "him", "them",
+             "i", "we", "it", "they", "he", "she", "some", "any", "no", "work", "town", "city"}
 
 
 def _profile_path() -> Path:
@@ -392,8 +394,11 @@ def home_city() -> str:
         return ""
 
 
-def learn_home_city(text: str) -> str:
-    """Store the city from "I live in Pune" / "my city is Nagpur" / "I'm from Indore"; returns the stored city or ''."""
+def learn_home_city(text: str, allowed: bool = False) -> str:
+    """Return the city from "I live in Pune" / "my city is Nagpur" / "I'm from Indore", or ''.
+
+    The city is written to the profile only when `allowed` is true; the caller passes False for a Temporary Chat or
+    when conversation memory is off, so nothing said there is persisted."""
     match = _CITY_SAID.search(str(text or ""))
     if not match:
         return ""
@@ -407,6 +412,8 @@ def learn_home_city(text: str) -> str:
     city = " ".join(w[:1].upper() + w[1:] for w in kept)
     if not city or city.lower() in _NOT_CITY or kept[0].lower() in _NOT_CITY:
         return ""
+    if not allowed:
+        return city
     try:
         path = _profile_path()
         try:
@@ -415,7 +422,12 @@ def learn_home_city(text: str) -> str:
             profile = {}
         if profile.get("homeCity") != city:
             profile["homeCity"] = city
-            path.write_text(json.dumps(profile, ensure_ascii=False), encoding="utf-8")
+            partial = path.with_name(path.name + "." + uuid.uuid4().hex + ".tmp")
+            try:
+                partial.write_text(json.dumps(profile, ensure_ascii=False), encoding="utf-8")
+                os.replace(partial, path)
+            finally:
+                partial.unlink(missing_ok=True)
     except (OSError, ImportError):
         return ""
     return city
