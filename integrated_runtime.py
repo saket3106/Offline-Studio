@@ -2334,7 +2334,7 @@ class _VisibleChatStream:
 
 
 
-            if '<|channel|>' in self.pending or '<|start|>assistant' in self.pending:
+            if '<|channel|>' in self.pending.lower() or '<|start|>assistant' in self.pending.lower():
 
 
 
@@ -3246,7 +3246,7 @@ class _LocalLlamaServer:
 
 
 
-        connection = http.client.HTTPConnection('127.0.0.1', self.port, timeout=min(timeout, .5))
+        connection = http.client.HTTPConnection('127.0.0.1', self._live_port(), timeout=min(timeout, .5))
 
 
 
@@ -3712,7 +3712,7 @@ class _LocalLlamaServer:
 
 
 
-        self.api_key = secrets.token_urlsafe(32)
+        self.api_key = secrets.token_hex(24)  # never starts with '-', so llama-server cannot read it as an option (review BUG-012)
 
 
 
@@ -5085,7 +5085,7 @@ class _LocalLlamaServer:
 
 
 
-                    connection = http.client.HTTPConnection("127.0.0.1", self.port, timeout=900)
+                    connection = http.client.HTTPConnection("127.0.0.1", self._live_port(), timeout=900)
 
 
 
@@ -5107,7 +5107,7 @@ class _LocalLlamaServer:
                     if response.status == 400 and payload.get("tool_choice") == "required":
                         # A runtime without forced tool choice: ask again with "auto" instead of failing the turn.
                         response.read(); connection.close(); payload["tool_choice"] = "auto"; diagnostics["tool_choice_fallback"] = True
-                        connection = http.client.HTTPConnection("127.0.0.1", self.port, timeout=900); state["connection"] = connection
+                        connection = http.client.HTTPConnection("127.0.0.1", self._live_port(), timeout=900); state["connection"] = connection
                         if connection_callback:
                             connection_callback(connection)
                         connection.request("POST", "/v1/chat/completions", body=json.dumps(payload, ensure_ascii=False).encode("utf-8"), headers=headers)
@@ -5973,6 +5973,13 @@ class _LocalLlamaServer:
 
 
 
+
+    def _live_port(self):
+        # stop() clears the port while a request thread may still be starting one; never fall back to port 80 (review BUG-012).
+        port = self.port
+        if not isinstance(port, int) or port <= 0:
+            raise RuntimeError('The local model engine stopped.')
+        return port
 
     def stop(self, graceful=True):
 
