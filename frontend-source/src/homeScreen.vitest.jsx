@@ -28,6 +28,11 @@ describe('home layout',()=>{
     expect(entrance).toContain('backwards');
     expect(entrance).not.toMatch(/(both|forwards)/);
   });
+  it('keeps the temporary-chat note below the composer instead of pulling it up into it',()=>{
+    const rules=css.split(String.fromCharCode(10)).filter(line=>line.includes('.chat-editorial-subtitle {'));
+    expect(rules.length).toBeGreaterThan(0);
+    for(const rule of rules)expect(rule).not.toMatch(/margin[^;]*: *-/);
+  });
   it('has no shortcut cards or chips; Analyze a file stays in the + menu',()=>{
     expect(main).not.toContain('QuickActions');
     expect(css).not.toContain('home-quick');

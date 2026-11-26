@@ -12,7 +12,8 @@
   margin: 0 0 24px !important; font-size: 28px !important; font-weight: 600 !important; line-height: 36px !important;
   letter-spacing: -0.02em !important; text-align: center; color: var(--text-primary);
 }
-.chat-workspace.is-empty .chat-greeting + .chat-editorial-subtitle { margin: -18px 0 24px !important; }
+/* The note sits under the composer (flex order), so it needs space above, never a pull-up. */
+.chat-workspace.is-empty .chat-greeting + .chat-editorial-subtitle { margin: 12px 0 0 !important; }
 
 /* Composer: same shape in the home and in a chat. */
 .composer-wrap > .composer-shell, .composer-wrap > .composer-shell.is-compact,
@@ -56,5 +57,4 @@
   .chat-workspace.is-empty .chat-greeting {
     margin-bottom: 14px !important; font-size: 26px !important; line-height: 32px !important;
   }
-  .chat-workspace.is-empty .chat-greeting + .chat-editorial-subtitle { margin-bottom: 12px !important; }
 }
