@@ -209,3 +209,9 @@
 /* Image studio: the five shape choices share the column instead of spilling past it. */
 .studio-aspect-chips[role="group"] { display: grid !important; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; }
 .studio-aspect-chips[role="group"] .studio-chip { min-width: 0; padding: 7px 2px; }
+
+/* Smallest window (640x400): the Controls panel ends inside the window; the Settings footer takes one row. */
+.assistant-workspace .assistant-controls-panel { max-height: min(72vh, calc(100vh - 160px)) !important; }
+@media (max-height: 520px) {
+  .settings-dialog .dialog-footer { flex-direction: row; align-items: center; justify-content: space-between; padding-block: 6px; }
+}
