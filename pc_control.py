@@ -87,6 +87,12 @@ def _win32():
     u.IsWindowVisible.argtypes = [w.HWND]; u.IsIconic.argtypes = [w.HWND]; u.GetWindow.argtypes = [w.HWND, w.UINT]; u.GetWindow.restype = w.HWND
     u.GetWindowLongW.argtypes = [w.HWND, ctypes.c_int]; u.GetWindowThreadProcessId.argtypes = [w.HWND, ctypes.POINTER(w.DWORD)]
     u.ShowWindow.argtypes = [w.HWND, ctypes.c_int]; u.SetForegroundWindow.argtypes = [w.HWND]; u.GetForegroundWindow.restype = w.HWND
+    u.PostMessageW.argtypes = [w.HWND, w.UINT, w.WPARAM, w.LPARAM]; u.PostMessageW.restype = w.BOOL
+    u.IsWindow.argtypes = [w.HWND]; u.IsWindow.restype = w.BOOL
+    u.GetClassNameW.argtypes = [w.HWND, w.LPWSTR, ctypes.c_int]; u.GetClassNameW.restype = ctypes.c_int
+    u.EnumWindows.argtypes = [ctypes.c_void_p, w.LPARAM]; u.EnumWindows.restype = w.BOOL
+    u.keybd_event.argtypes = [w.BYTE, w.BYTE, w.DWORD, ctypes.c_size_t]; u.keybd_event.restype = None
+    u.LockWorkStation.argtypes = []; u.LockWorkStation.restype = w.BOOL
     k.GlobalAlloc.argtypes = [w.UINT, ctypes.c_size_t]; k.GlobalAlloc.restype = ctypes.c_void_p
     k.GlobalLock.argtypes = [ctypes.c_void_p]; k.GlobalLock.restype = ctypes.c_void_p
     k.GlobalUnlock.argtypes = [ctypes.c_void_p]; k.GlobalFree.argtypes = [ctypes.c_void_p]
@@ -249,12 +255,13 @@ class PCControl:
         # ("Ebit is learns" -> "AP Dhillon"). Set by the Assistant; used only when nothing matched.
         self.name_repair = None
         self.timers: dict[str, threading.Timer] = {}
+        self._timer_lock, self._timer_seq = threading.Lock(), 0
         self.tools = {t.name: t for t in self._catalog()}
 
     # ------------------------------------------------------------------ OS primitives
     @staticmethod
     def _send_key(vk: int):
-        user32 = ctypes.windll.user32
+        user32, _ = _win32()
         user32.keybd_event(vk, 0, 0, 0); user32.keybd_event(vk, 0, 2, 0)
 
     def _start(self, target: str):
@@ -527,7 +534,12 @@ Write-Output 'Unverified'
         for w in windows:
             p = re.sub(r"[\s\-_.]", "", w.get("process", "").lower().removesuffix(".exe"))
             t = w.get("title", "").lower()
-            if (p and squashed and (squashed == p or squashed in p)) or (t and (q in t or t in q or (len(squashed) >= 4 and squashed in re.sub(r"[\s\-_.]", "", t)))):
+            proc_hit = bool(p and squashed and (squashed == p or (len(squashed) >= 3 and squashed in p)))
+            title_hit = bool(t and q and (
+                re.search(r"(?<!\w)" + re.escape(q) + r"(?!\w)", t)
+                or (len(t) >= 4 and re.search(r"(?<!\w)" + re.escape(t) + r"(?!\w)", q))
+                or (len(squashed) >= 4 and squashed in re.sub(r"[\s\-_.]", "", t))))
+            if proc_hit or title_hit:
                 matched.append(w)
         if not matched and len(squashed) >= 5:
             # Misheard names ("anti gravity", "antigravitty"): the closest open app by spelling, if it is close.
@@ -604,7 +616,7 @@ Write-Output 'Unverified'
     def screenshot(self):
         if not self.screenshot_fn:
             raise RuntimeError("Screenshots are unavailable.")
-        folder = _known_folders()["pictures"] / "Offline Studio"
+        folder = Path(self.known_folders_fn()["pictures"]) / "Offline Studio"
         folder.mkdir(parents=True, exist_ok=True)
         path = folder / f"Screenshot {_dt.datetime.now():%Y-%m-%d %H.%M.%S}.png"
         self.screenshot_fn(str(path))
@@ -614,7 +626,7 @@ Write-Output 'Unverified'
         minutes = float(minutes)
         if not 0 < minutes <= 24 * 60:
             raise ValueError("Timers can be 1 second to 24 hours.")
-        tid = f"t{int(time.time() * 1000)}"
+        tid = self._new_timer_id()
         label_str = label.strip()
 
         if self.reminder_engine and label_str.startswith("Reminder:"):
@@ -702,7 +714,7 @@ Write-Output 'Unverified'
         if self.keypress is not self._send_key:
             for k in keys: self.keypress(k)
             return
-        user32 = ctypes.windll.user32
+        user32, _ = _win32()
         for k in keys: user32.keybd_event(k, 0, 0, 0)
         for k in reversed(keys): user32.keybd_event(k, 0, 2, 0)
 
@@ -715,12 +727,27 @@ Write-Output 'Unverified'
         self._start(url); return {"ok": True, "message": f"Opened {url}."}
 
     def lock(self):
-        ctypes.windll.user32.LockWorkStation(); return {"ok": True, "message": "PC locked."}
+        _win32()[0].LockWorkStation(); return {"ok": True, "message": "PC locked."}
 
     def sleep(self):
         # SetSuspendState(hibernate=False, force=False, disableWake=False)
-        threading.Timer(1.5, lambda: ctypes.windll.powrprof.SetSuspendState(0, 0, 0)).start()
-        return {"ok": True, "message": "Going to sleep."}
+        tid = self._new_timer_id()
+        t = threading.Timer(1.5, lambda: (self.timers.pop(tid, None), ctypes.windll.powrprof.SetSuspendState(0, 0, 0)))
+        t.daemon = True; t.start(); self.timers[tid] = t
+        return {"ok": True, "message": "Going to sleep.", "timerId": tid}
+
+    def cancel_timer(self, timer_id: str) -> bool:
+        """Cancels a pending timer (including a pending sleep) by id."""
+        t = self.timers.pop(timer_id, None)
+        if t is None:
+            return False
+        t.cancel()
+        return True
+
+    def _new_timer_id(self) -> str:
+        with self._timer_lock:
+            self._timer_seq += 1
+            return f"t{int(time.time() * 1000)}-{self._timer_seq}"
 
     def list_windows(self):
         wins = self.windows_fn()
@@ -785,10 +812,16 @@ Write-Output 'Unverified'
         if not dl or not Path(dl).is_dir():
             raise RuntimeError("Downloads folder not found.")
         dl_path = Path(dl)
-        files = [p for p in dl_path.iterdir() if p.is_file() and not p.name.startswith(".")]
+        files = []
+        for p in dl_path.iterdir():
+            try:  # a temp download can vanish between listing and stat()
+                if p.is_file() and not p.name.startswith("."):
+                    files.append((p.stat().st_mtime, p))
+            except OSError:
+                continue
         if not files:
             return {"ok": True, "message": "No files found in Downloads.", "path": None}
-        latest = max(files, key=lambda p: p.stat().st_mtime)
+        latest = max(files, key=lambda item: item[0])[1]
         is_exec = latest.suffix.lower() in DANGEROUS_DOWNLOAD_EXTS
 
         if not open_file:

@@ -94,7 +94,13 @@ def echoes_prompt(text,prompt):
     if not prompt:return False
     listed=re.sub(r"\s+"," ",prompt.casefold())
     said=[w.strip(" .!?\"'").casefold() for w in re.split(r"[,;\n]+",str(text or '').strip()) if w.strip(" .!?\"'")]
-    return len(said)>=2 and all(re.sub(r"\s+"," ",w) in listed for w in said)
+    if len(said)<2:return False
+    def piece_listed(piece,last):
+        piece=re.sub(r"\s+"," ",piece)
+        # Whole words only ("no" is not inside "notepad"); the final piece may be cut mid-name ("Sonu Nig").
+        if re.search(r"(?<![a-z0-9])"+re.escape(piece)+r"(?![a-z0-9])",listed):return True
+        return last and len(piece)>=3 and re.search(r"(?<![a-z0-9])"+re.escape(piece),listed) is not None
+    return all(piece_listed(w,i==len(said)-1) for i,w in enumerate(said))
 # Wake word ("Hey Studio"). Whisper checks short speech bursts; these rules decide what it heard.
 # Whisper writes the phrase many ways ("Hey, Studio!", "Hey studios", "Hi Studio", "A studio", "Hey stereo").
 WAKE_PHRASE='Hey Studio'
@@ -122,8 +128,13 @@ def wake_match(text):
     rest=joined[m.end():].strip()
     # The original casing and punctuation of the command, for the Assistant.
     raw=re.sub(r"\s+"," ",_WHISPER_TAG.sub(' ',str(text or ''))).strip()
-    tokens=raw.split(' ');drop=len(joined[:m.end()].split())
-    command=' '.join(tokens[drop:]).strip(' ,.!?;:-') if rest else ''
+    # Strip the wake prefix from the raw text by pattern, so punctuation like "Hey, Studio—open" cannot shift word counts.
+    prefix_words=re.split(r"\s+",joined[:m.end()].strip())
+    raw_prefix=re.compile(r"^[^A-Za-z0-9']*"+r"[^A-Za-z0-9']+".join(re.escape(x) for x in prefix_words)+r"(?![A-Za-z0-9'])",re.I)
+    stripped=raw_prefix.match(raw.replace('’',"'"))
+    if rest:
+        command=(raw.replace('’',"'")[stripped.end():] if stripped else ' '.join(raw.split(' ')[len(prefix_words):])).strip(' ,.!?;:-—–')
+    else:command=''
     # "Hey Studio. Hey Studio." is still only the wake phrase.
     if command and wake_match(command)[0]:command=wake_match(command)[1]
     return True,command
@@ -277,8 +288,8 @@ def _one_command_core(text):
 
 def voice_intent_candidate(text):
     """Control-like utterances only; no classifier call for ordinary turns."""
-    value=str(text or '').replace('â€™',"'").strip().casefold()
-    if not value or len(value)>240 or re.search(r'["â€œâ€`]|\b(?:how|explain|happens|someone|command|said|told|if|do not|don.t|never)\b',value):return False
+    value=str(text or '').replace('’',"'").strip().casefold()
+    if not value or len(value)>240 or re.search(r'["“”`]|\b(?:how|explain|happens|someone|command|said|told|if|do not|don.t|never)\b',value):return False
     if re.search(r'\b(?:bye|goodbye|enough|tomorrow|goodnight|good night|call it a day|gotta go|have to go|need to go|talk later|see you)\b',value):return True
     return bool(re.search(r'\b(?:done|finish|mute|unmute)\b',value) or re.search(r'\b(?:stop|end|exit|leave|close|pause|resume|start|cease|quit|wrap)\b',value) and re.search(r'\b(?:listening|voice|session|talking|conversation|up|mode|live|chat|here)\b',value))
 
@@ -381,25 +392,32 @@ class SpeechPreview:
     notice = ' The full answer is in the chat.'
     def __init__(self, limit=None):
         self.limit = limit; self.pending = ''; self.delivered = 0; self.closed = False
+    def _fit(self, text):
+        # An over-long first sentence is trimmed at a word boundary instead of being dropped whole.
+        head = text[:self.limit]
+        if len(text) > self.limit and not text[self.limit:self.limit + 1].isspace():
+            head = head.rsplit(None, 1)[0] if len(head.split()) > 1 else ''
+        return head.rstrip()
     def push(self, delta):
         if self.closed: return ''
         if self.limit is None: return str(delta or '')
         self.pending += str(delta or '')
         output = ''
         while self.pending:
-            match = re.search(r'[.!?](?:\s|$)|\n', self.pending)
+            match = re.search(r'[.!?]\s|\n', self.pending)
             if match is None and len(self.pending) + self.delivered <= self.limit: break
             end = match.end() if match else len(self.pending)
             sentence = self.pending[:end]
             if len(sentence) + self.delivered > self.limit:
                 self.pending = ''; self.closed = True
-                return output + self.notice
+                return output + (self._fit(sentence) if not self.delivered else '') + self.notice
             output += sentence; self.delivered += len(sentence); self.pending = self.pending[end:]
         return output
     def finish(self):
         if self.closed: return ''
         pending = self.pending; self.pending = ''; self.closed = True
-        if self.limit is not None and self.delivered + len(pending) > self.limit: return self.notice
+        if self.limit is not None and self.delivered + len(pending) > self.limit:
+            return (self._fit(pending) if not self.delivered else '') + self.notice
         return pending
 
 
@@ -464,7 +482,7 @@ class LiveVoiceSession:
         if busy:raise ValueError('Finish or cancel the active task before starting Live Voice.')
         if not chat:raise ValueError('Open a conversation before starting Live Voice.')
         self.session_id=uuid.uuid4().hex;self.chat_id=chat;self.generation+=1
-        self.active=True;self.paused=False;self.prepared=False;self.capture_requested=False
+        self.active=True;self.paused=False;self.prepared=False;self.capture_requested=False;self.capture_ready=False
         self.turn_id='';self.error='';self.awaiting_model=False;self.busy_seen=False;self.wake=False
         self.response_id='';self.started=self.clock();self.timeline.clear();self.turn_timelines.clear();self.quiet_until=0
         return self.publish('starting')
@@ -520,27 +538,27 @@ class LiveVoiceSession:
     @_session_locked
     def retry(self):
         if not self.active:return
-        self.generation+=1;self.turn_id='';self.error='';self.prepared=False
+        self.generation+=1;self.turn_id='';self.error='';self.prepared=False;self.capture_ready=False
         self.awaiting_model=False;self.busy_seen=False;self.capture_requested=False
         self.publish('recovering')
 
     @_session_locked
     def mute(self,value):
         if not self.active:return
-        self.paused=bool(value);self.capture_requested=False;self.generation+=1
+        self.paused=bool(value);self.capture_requested=False;self.capture_ready=False;self.generation+=1
         self.turn_id='';self.publish('paused' if self.paused else 'recovering')
 
     @_session_locked
     def interrupt(self):
         if not self.active:return
-        self.generation+=1;self.turn_id='';self.awaiting_model=False;self.capture_requested=False
+        self.generation+=1;self.turn_id='';self.awaiting_model=False;self.capture_requested=False;self.capture_ready=False
         self.quiet_until=self.clock()+.25;self.publish('interrupting')
 
     @_session_locked
     def close(self):
         if not self.active:return self.snapshot()
         self.capture_requested=False;self.publish('stopping')
-        self.active=False;self.paused=False;self.prepared=False;self.generation+=1
+        self.active=False;self.paused=False;self.prepared=False;self.capture_ready=False;self.generation+=1
         self.turn_id='';self.awaiting_model=False;self.response_id='';self.error='';self.wake=False
         return self.publish('idle')
 
