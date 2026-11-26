@@ -215,3 +215,9 @@
 @media (max-height: 520px) {
   .settings-dialog .dialog-footer { flex-direction: row; align-items: center; justify-content: space-between; padding-block: 6px; }
 }
+
+/* Narrow Projects header: the name gets its own row and the counts never wrap inside their pills. */
+.project-workspace .project-meta-pill { white-space: nowrap; }
+@media (max-width: 900px) {
+  .project-workspace .project-header-bar > .project-title-wrap { flex: 1 0 100%; }
+}
