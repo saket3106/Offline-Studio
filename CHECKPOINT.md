@@ -1,10 +1,15 @@
 # Offline Studio — Front-end redesign (2026-11-26, Claude session)
 
 ## Mission / current phase
-Owner standing request (2026-11-26): keep the front end clean and minimal, add no shortcuts, keep auditing and fixing autonomously. Installed: `InPlace-Details-20261126` (prior `InPlace-Polish-20261126`; rollback `tools/release_inplace.py rollback --name InPlace-Details-20261126`, backup tag `pre-InPlace-Details-20261126`).
+Owner standing request (2026-11-26): keep the front end clean and minimal, add no shortcuts, keep auditing and fixing autonomously. Installed: `InPlace-Compact-20261126` (prior `InPlace-Details-20261126`; rollback `tools/release_inplace.py rollback --name InPlace-Compact-20261126`, backup tag `pre-InPlace-Compact-20261126`).
 
 ## Next step (exact)
 Continue auditing; no release in progress. Open candidates: dead `.home-quick-*` CSS in parity.css/redesign.css; `test_helper_with_live_parent_or_other_folder_is_kept` failed once (passes on rerun).
+
+## Compact release
+- Installed InPlace-Compact-20261126 [VERIFIED-REAL: launch, add menu position, zero console errors].
+- Fixed: temporary-chat note overlapping the composer; Assistant Controls panel running past a 640x400 window; Settings footer height in short windows; narrow Projects header [VERIFIED-MOCK].
+- Checks: Python 2477/0, vitest 187, node 71, lint, design-lint, contrast 72/72, contract-calls 117; packaging PASS; exe SHA-256 `9409eea13b4d1e6b4cdbe948ebee62ed66a46101f0625eefa9aac97dd0e3b8d9`; 964 chats in backup, check ok.
 
 ## Details release
 - Installed InPlace-Details-20261126 (prior InPlace-Polish-20261126; backup tag pre-InPlace-Details-20261126) [VERIFIED-REAL: launch, add menu position, zero console errors].
