@@ -1,10 +1,25 @@
 # Offline Studio — Front-end redesign (2026-11-26, Claude session)
 
 ## Mission / current phase
-Owner standing request (2026-11-26): keep the front end clean and minimal, add no shortcuts, keep auditing and fixing autonomously. Installed: `InPlace-Compact-20261126` (prior `InPlace-Details-20261126`; rollback `tools/release_inplace.py rollback --name InPlace-Compact-20261126`, backup tag `pre-InPlace-Compact-20261126`).
+Owner request (2026-11-26, screen recording): dictation and Live Voice were slow, and Live Voice turned the read-aloud audio into made-up turns that cut answers off. Installed: `InPlace-Voice-20261126` (prior `InPlace-Compact-20261126`; rollback `tools/release_inplace.py rollback --name InPlace-Voice-20261126`, backup tag `pre-InPlace-Voice-20261126`).
 
 ## Next step (exact)
-Continue auditing; no release in progress. Open candidates: dead `.home-quick-*` CSS in parity.css/redesign.css; `test_helper_with_live_parent_or_other_folder_is_kept` failed once (passes on rerun).
+Owner to try Live Voice and dictation on the new build. Read `window.__offlineBargeInDebug` (confirmed/rejected counters), `__offlineSpeechOutput.holds` and the voice profiles (`phantomTranscript`, `LIVE_VOICED_MS`) over CDP 9333 after a real session. Open candidates: dead `.home-quick-*` CSS.
+
+## Voice release
+- What the recording showed: phantom turns ("Thank you.", "I'm sorry.", "I don't know how to do this.") with no user speech. Barge-in fired at reference 0 (the gap after a sentence) on the echo tail (peaks 0.15-0.53, threshold 0.012). Dictation ran on the CPU at 1.1 GB free VRAM (STT_INFERENCE 7018 ms). Voice answers spent 37-39 s thinking.
+- Fixes:
+  - `bargeIn.js`: the reference holds through the echo tail (250 ms half-life).
+  - `BargeInConfirm`: a fire pauses page playback, and only speech that continues in the silence (200 ms within 1 s, after 300 ms settle) interrupts; otherwise playback resumes and the detector re-arms less sensitive.
+  - The carry is trimmed to 1.2 s before the fire.
+  - `speechOutput.js`: `hold`/`release`; the reference is shifted by output latency and covers the last sentence's tail.
+  - `main.jsx`: `LIVE_VOICED_MS`; an unconfirmed (Qt-route) carry with less than 250 ms of the user's own voice is discarded.
+  - `live_voice.phantom_transcript`, used in `voice_transcription_done`.
+  - `app.WHISPER_CUDA_MIN_VRAM` = 1100 MB (measured peak +0.9 GB, 0.8 s on CUDA).
+  - An automatic GPU start that dies retries on the CPU.
+  - Live Voice uses quick effort on Auto.
+- Evidence: UNIT-TESTED (vitest 187, node 83 including new barge-in/confirm/speech-output tests; Python 2484/0 including `tests/test_voice_snappy_20261126.py`); VERIFIED-REAL launch only (bundle contains the new code, chip Ready, zero console errors). Live voice was not exercised through speakers, by policy.
+- Checks: lint, design-lint, contrast 72/72, contract-calls 117; packaging PASS; exe SHA-256 `83515b0194b8290ec2274a0803ef64b209fba3fb3d9bd5efae4a933a89659c5f`; 965 chats in backup, check ok.
 
 ## Compact release
 - Installed InPlace-Compact-20261126 [VERIFIED-REAL: launch, add menu position, zero console errors].

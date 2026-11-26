@@ -4204,13 +4204,19 @@ def make_whisper_loopback_opener():
     return opener
 
 
-def select_whisper_backend(requested=None, free_vram=None, min_vram_bytes=1400 * 1024 * 1024, allow_cuda_fallback=False):
+# Free VRAM Whisper needs on the GPU. Measured 2026-11-26 on an 8 GB RTX 4060 with the chat model resident:
+# large-v3-turbo q5 peaked at +0.90 GB and transcribed 8 s in 0.8 s, while the old 1.4 GB rule sent dictation
+# to the CPU at 1.1 GB free (7-13 s per utterance).
+WHISPER_CUDA_MIN_VRAM=1100*1024*1024
+
+
+def select_whisper_backend(requested=None, free_vram=None, min_vram_bytes=WHISPER_CUDA_MIN_VRAM, allow_cuda_fallback=False):
     """Deterministic, centralized Whisper backend selection policy.
 
     Parameters:
         requested: Requested backend string ('cpu', 'cuda', 'auto', or None/empty).
         free_vram: Free VRAM in bytes (from available_cuda_memory), or None if CUDA is unavailable.
-        min_vram_bytes: Minimum free VRAM required for stable Whisper CUDA execution (default: 1400 MB).
+        min_vram_bytes: Minimum free VRAM required for stable Whisper CUDA execution (default: 1100 MB).
         allow_cuda_fallback: Whether explicit CUDA requests are permitted to fall back to CPU
                              when VRAM is insufficient (e.g., during non-fatal recovery).
                              If False, explicit CUDA failure raises a RuntimeError.
@@ -4531,11 +4537,11 @@ class WhisperTranscriptionWorker(QThread):
 
             # 2. VRAM pressure: User explicitly requested CUDA, but VRAM is insufficient.
             #    We attempt to unload the chat model to free up VRAM for CUDA Whisper.
-            vram_pressure = bool(warm_backend is None and cfg_backend == 'cuda' and (gpu_free is None or gpu_free < 1400 * 1024**2))
+            vram_pressure = bool(warm_backend is None and cfg_backend == 'cuda' and (gpu_free is None or gpu_free < WHISPER_CUDA_MIN_VRAM))
             # Live Voice start (make_room): Whisper loads on the GPU first and the chat model is fitted
             # around it afterwards, instead of Whisper falling back to the CPU (10-12 s per turn).
             vram_pressure = vram_pressure or bool(warm_backend is None and getattr(self, 'make_room', False) and cfg_backend == 'auto'
-                and gpu_free is not None and gpu_free < 1400 * 1024**2 and getattr(getattr(self.engine, 'runtime', None), 'ready', False))
+                and gpu_free is not None and gpu_free < WHISPER_CUDA_MIN_VRAM and getattr(getattr(self.engine, 'runtime', None), 'ready', False))
 
             if self.engine and (ram_pressure or vram_pressure):
                 self.state.emit('loading')
@@ -4543,7 +4549,7 @@ class WhisperTranscriptionWorker(QThread):
                 self.unloaded_chat = True
                 gpu_free = available_cuda_memory()
                 for _ in range(15):  # the driver can report the freed memory a moment late
-                    if gpu_free is None or gpu_free >= 1400 * 1024**2:break
+                    if gpu_free is None or gpu_free >= WHISPER_CUDA_MIN_VRAM:break
                     time.sleep(0.2);gpu_free = available_cuda_memory()
                 available = physical_memory_status().get('available')
 
@@ -4554,7 +4560,7 @@ class WhisperTranscriptionWorker(QThread):
                 backend, backend_reason = select_whisper_backend(
                     cfg_backend,
                     gpu_free,
-                    min_vram_bytes=1400 * 1024**2,
+                    min_vram_bytes=WHISPER_CUDA_MIN_VRAM,
                     allow_cuda_fallback=False
                 )
                 if backend == 'cpu':
@@ -4562,6 +4568,8 @@ class WhisperTranscriptionWorker(QThread):
             self.metrics['selectedBackend'] = backend
             self.metrics['backendReason'] = backend_reason
 
+            # Set only when this call launches the server; a reused warm process has nothing to relaunch.
+            command=env=None
             with _WARM_WHISPER['lock']:
                 timer = _WARM_WHISPER.get('timer')
                 if timer:
@@ -4633,7 +4641,7 @@ class WhisperTranscriptionWorker(QThread):
 
 
                         gpu_free = available_cuda_memory()
-                        backend, _ = select_whisper_backend(cfg_backend, gpu_free, min_vram_bytes=1400 * 1024**2, allow_cuda_fallback=False)
+                        backend, _ = select_whisper_backend(cfg_backend, gpu_free, min_vram_bytes=WHISPER_CUDA_MIN_VRAM, allow_cuda_fallback=False)
                         if backend == 'cpu':threads = whisper_cpu_threads(threads)
                         key = (str(server), str(model), threads, backend)
 
@@ -4703,6 +4711,7 @@ class WhisperTranscriptionWorker(QThread):
 
 
 
+            cuda_retried=False;logs=DATA_DIR/'logs'
             ready_until=time.monotonic()+45
 
 
@@ -4720,6 +4729,19 @@ class WhisperTranscriptionWorker(QThread):
 
 
                 if process.poll() is not None:
+                    # An automatic GPU start that dies (e.g. another program took the VRAM after it was measured)
+                    # retries once on the CPU instead of failing the recording.
+                    if backend=='cuda' and cfg_backend!='cuda' and not cuda_retried and command:
+                        cuda_retried=True;backend='cpu';threads=whisper_cpu_threads(threads)
+                        self.metrics.update(selectedBackend='cpu',backendReason='cuda_start_failed_cpu')
+                        command=[c for c in command if c not in ('--flash-attn','--no-fallback')]+['--no-gpu']
+                        command[command.index('--threads')+1]=str(threads)
+                        with _WARM_WHISPER['lock']:
+                            with (logs/'whisper-runtime.log').open('a',encoding='utf-8') as runtime_log:
+                                process=subprocess.Popen(command,cwd=str(server.parent),env=env,stdin=subprocess.DEVNULL,stdout=runtime_log,stderr=subprocess.STDOUT,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0));tie_child_to_app(process)
+                            _WARM_WHISPER.update(process=process,port=port,key=(str(server),str(model),threads,'cpu'))
+                        with self.process_lock:self.process=process
+                        ready_until=time.monotonic()+45;continue
 
 
 
@@ -16718,6 +16740,10 @@ class App(QMainWindow):
         research=getattr(self,'_intelligence_packet',None)
         if profile['mode']=='deep' and configured_effort=='auto' and research and research.get('chatId')==getattr(self,'current','') and research.get('context') and research.get('sources'):
             profile={'mode':'standard','effort':'medium'}
+        # Live Voice: Auto effort answers without hidden thinking (a spoken reply waited 37-39 s on high effort,
+        # measured 2026-11-26). An effort the user chose for this chat still applies.
+        if getattr(self,'voice_mode_active',False) and effort_level=='auto' and profile.get('mode')!='quick':
+            profile={**profile,'mode':'quick','effort':'low'}
         analysis['reasoning_mode']=profile['mode'];analysis['reasoning_effort']=profile['effort']
         # A1/A2: the routing decision and the effort choice, with reasons, for Response details.
         try:
@@ -18443,7 +18469,13 @@ class App(QMainWindow):
         live=getattr(self,'live_voice_session',None);sid=record.get('liveSessionId','')
         if sid:
             if not live or not live.matches(sid,turn=turn) or chat!=self.current:return
-            from live_voice import session_command
+            from live_voice import session_command,phantom_transcript
+            # Words Whisper made up from silence or from the read-aloud tail are not a turn ("Thank you." cut answers
+            # off, measured 2026-11-26). The page reports how long its own microphone heard speech.
+            stages=record.get('stages') or {};heard=stages.get('LIVE_VOICED_MS')
+            if not isinstance(heard,(int,float)):heard=stages.get('USER_SPEECH_END_MS') if isinstance(stages.get('USER_SPEECH_END_MS'),(int,float)) and stages.get('USER_SPEECH_END_MS')>300 else 0
+            if phantom_transcript(text,live_speech=heard>=250):
+                record['phantomTranscript']=True;self._save_voice_profile(turn);live.retry();return
             command=session_command(text)
             pending=getattr(live,'pending_intent','')
             if pending:
@@ -23552,7 +23584,7 @@ class DesktopBridge(QObject):
 
 
 
-            allowed={'MIC_BUTTON_ACTIVATED_MS','MIC_CAPTURE_STARTED_MS','USER_SPEECH_END_MS','MIC_RELEASED_MS','END_OF_SPEECH_DETECTED_MS','AUDIO_FINALIZED_MS','BACKEND_TO_FRONTEND_MS','TEXT_VISIBLE_MS','TOTAL_POST_SPEECH_LATENCY_MS'}
+            allowed={'MIC_BUTTON_ACTIVATED_MS','MIC_CAPTURE_STARTED_MS','USER_SPEECH_END_MS','LIVE_VOICED_MS','BARGE_IN_CARRY_CHUNKS','MIC_RELEASED_MS','END_OF_SPEECH_DETECTED_MS','AUDIO_FINALIZED_MS','BACKEND_TO_FRONTEND_MS','TEXT_VISIBLE_MS','TOTAL_POST_SPEECH_LATENCY_MS'}
 
 
 

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { BargeInDetector, smoothLiveState, PcmCarry, resampleInt16, resetLearnedCoupling } from './bargeIn.js';
+import { BargeInDetector, BargeInConfirm, smoothLiveState, PcmCarry, resampleInt16, resetLearnedCoupling } from './bargeIn.js';
 
 // Feed [rms, count] runs every 20 ms; return the time it fired, or null.
 const run = (d, samples, step = 20) => { let t = 0; for (const [rms, n] of samples) for (let i = 0; i < n; i++) { if (d.push(rms, t)) return t; t += step; } return null; };
@@ -129,4 +129,67 @@ test('reference: jittery leakage (±35 %, random gaps, 3 couplings, 5 answers ea
       assert.equal(runRef(new BargeInDetector(), frames), null, `coupling ${k} answer ${a}`);
     }
   }
+});
+
+// Read-aloud tail (2026-11-26 video): the reference drops to 0 when a sentence's samples end, but the room
+// and the output device keep sounding for a few hundred ms. That tail alone used to fire barge-in.
+const sentencesWithTail = (k, sentences, tailHalfLifeMs = 100) => {
+  const out = [];
+  for (let s = 0; s < sentences; s++) {
+    let last = 0;
+    for (let i = 0; i < 40; i++) { last = 0.12 + 0.06 * Math.sin(i + s); out.push([k * last + 0.004, last, 1]); }
+    for (let i = 0; i < 15; i++) out.push([k * last * Math.pow(0.5, (i + 1) * 20 / tailHalfLifeMs) + 0.004, 0, 1]);
+  }
+  return out;
+};
+
+test('reference: the echo tail after each sentence never triggers', () => {
+  for (const k of [0.3, 0.6, 1.2]) { resetLearnedCoupling(); assert.equal(runRef(new BargeInDetector(), sentencesWithTail(k, 12)), null, `coupling ${k}`); }
+});
+
+test('reference: without the hold the same tail would have fired (the 2026-11-26 failure)', () => {
+  resetLearnedCoupling();
+  assert.notEqual(runRef(new BargeInDetector({ refHoldMs: 1e-6 }), sentencesWithTail(0.6, 12)), null);
+});
+
+test('reference: a voice right after a sentence ends is still caught', () => {
+  resetLearnedCoupling();
+  const voice = []; for (let i = 0; i < 40; i++) voice.push([0.06 + (i % 3 ? 0 : -0.015), 0, 1]);
+  const at = runRef(new BargeInDetector(), [...sentencesWithTail(0.3, 2), ...voice]);
+  assert.ok(at !== null && at - 2200 <= 600, `triggered at ${at}`);
+});
+
+test('rearm after a rejected fire listens again with a higher coupling', () => {
+  resetLearnedCoupling();
+  const d = new BargeInDetector(); runRef(d, answer(0.3, 100)); const before = d.coupling;
+  d.fired = true; d.rearm();
+  assert.equal(d.fired, false); assert.ok(d.coupling > before * 1.4, `${before} -> ${d.coupling}`);
+});
+
+// Confirmation while playback is paused.
+const confirmRun = (c, samples, start = 0) => { let t = start; for (const [rms, n] of samples) for (let i = 0; i < n; i++) { t += 20; const v = c.push(rms, t); if (v) return [v, t - start]; } return [null, t - start]; };
+
+test('confirm: echo that stops with the playback is rejected within 1.35 s', () => {
+  const [verdict, ms] = confirmRun(new BargeInConfirm({ startedAt: 0, fireLevel: 0.4, noise: 0.004 }), [[0.2, 8], [0.005, 100]]);
+  assert.equal(verdict, 'rejected'); assert.ok(ms <= 1350, `${ms} ms`);
+});
+
+test('confirm: a person who keeps talking quietly (0.03 RMS) is confirmed in about half a second', () => {
+  const speech = []; for (let i = 0; i < 100; i++) speech.push([i % 4 === 3 ? 0.01 : 0.03, 1]);
+  const [verdict, ms] = confirmRun(new BargeInConfirm({ startedAt: 0, fireLevel: 0.3, noise: 0.004 }), speech);
+  assert.equal(verdict, 'confirmed'); assert.ok(ms <= 650, `${ms} ms`);
+});
+
+test('confirm: room noise and a single click are rejected', () => {
+  const noise = []; for (let i = 0; i < 80; i++) noise.push([i === 30 ? 0.3 : 0.006 + (i % 5) * 0.001, 1]);
+  assert.equal(confirmRun(new BargeInConfirm({ startedAt: 0, fireLevel: 0.1, noise: 0.005 }), noise)[0], 'rejected');
+});
+
+test('carry: freeze keeps only the last part before the fire; unfreeze returns to a rolling pre-roll', () => {
+  const c = new PcmCarry({ preMs: 2500 }); const chunk = () => new Int16Array(1600);
+  for (let i = 0; i < 25; i++) c.push(chunk(), 16000);
+  c.freeze(1200); assert.ok(c.ms <= 1200 && c.ms >= 1100, `${c.ms}`);
+  for (let i = 0; i < 40; i++) c.push(chunk(), 16000);
+  c.unfreeze(); assert.ok(c.ms <= 2500 && !c.frozen, `${c.ms}`);
+  assert.deepEqual(c.take(16000), []);
 });

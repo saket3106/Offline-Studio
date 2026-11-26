@@ -12,6 +12,26 @@ from collections import deque
 from functools import wraps
 
 
+# Whisper invents these on silence, music or a loudspeaker's tail; none is a request.
+_WHISPER_TAG=re.compile(r"\[[^\]]{0,40}\]|\((?:music|applause|laughs?|laughter|silence|inaudible|blank[_ ]audio|no speech|background noise)[^)]{0,20}\)|[♪♫]+",re.I)
+_WHISPER_HALLUCINATION=re.compile(r"(?:thanks?(?: you)? (?:so much |very much )?for watching|(?:please )?(?:like and )?subscribe(?: to (?:my|the|our) channel)?|subtitles? (?:by|made by|from)\b.*|(?:transcribed|translated|captions?) by\b.*|see you (?:in the )?next (?:time|video)|amara\.org.*)",re.I)
+_FILLER=r"(?:thank you(?: very much| so much)?|thanks|okay|ok|i'?m sorry|sorry|you|bye(?: bye)?|so|hmm+|uh+|um+|mm+|oh|ah|yeah|i don'?t know how to do this)"
+_SHORT_FILLER=re.compile(_FILLER+r"(?:(?: and)? "+_FILLER+r")*",re.I)
+
+
+def phantom_transcript(text,live_speech=True):
+    """True when a Live Voice transcript is not something the person said.
+    Measured 2026-11-26: with nobody speaking, the read-aloud tail reached Whisper as "Thank you.",
+    "I'm sorry." and "I don't know how to do this." and each one cut the answer off. Short fillers
+    are dropped only when the microphone heard no real speech of its own (live_speech False)."""
+    raw=_WHISPER_TAG.sub(' ',str(text or ''))
+    value=re.sub(r"[\s.,!?…-]+"," ",raw.casefold().replace('’',"'")).strip()
+    if not value:return True
+    if _WHISPER_HALLUCINATION.fullmatch(value):return True
+    return not live_speech and bool(_SHORT_FILLER.fullmatch(value))
+
+
+
 def session_command(text):
     """Live Voice control for a whole utterance, also when Whisper hears it as several sentences.
     Measured 2026-11-07: "End this live voice chat. End." and "No, the voice mode is still active.

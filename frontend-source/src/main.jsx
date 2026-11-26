@@ -5933,7 +5933,12 @@ function App() {
       await voiceDeadline(session.context.resume(),5000,"The audio device did not resume. Check the microphone, then retry.");
 
       session.timings.MIC_CAPTURE_STARTED_MS=performance.now()-session.activated;
-      if (session.live) { session.carry = takeBargeInCarry(session.context.sampleRate); if (session.carry.length) session.timings.BARGE_IN_CARRY_CHUNKS = session.carry.length; }
+      if (session.live) {
+        const taken = takeBargeInCarry(session.context.sampleRate); session.carry = taken.chunks;
+        // Qt playback cannot be paused to confirm a barge-in, so its carry may be only the answer's echo.
+        session.carryUnconfirmed = taken.chunks.length > 0 && !taken.confirmed;
+        if (taken.chunks.length) session.timings.BARGE_IN_CARRY_CHUNKS = taken.chunks.length;
+      }
 
       bridge?.recordVoiceTiming?.(JSON.stringify({stages:session.timings}));
 
@@ -6081,6 +6086,9 @@ function App() {
           session.peakRms = Math.max(session.peakRms || 0, endpoint.rms);
           window.dispatchEvent(new CustomEvent('offline-voice-level',{detail:endpoint.rms}));
           if (endpoint.speech && endpoint.voiced) session.timings.USER_SPEECH_END_MS = performance.now()-session.activated;
+          // Voiced time heard by this microphone itself (not the barge-in carry): the backend drops filler
+          // transcripts ("Thank you.") that come with almost none of it.
+          if (endpoint.voiced) session.timings.LIVE_VOICED_MS = (session.timings.LIVE_VOICED_MS || 0) + 1000 * event.data.pcm.byteLength / 2 / session.context.sampleRate;
           if (endpoint.speech && session.live && !session.reportedSpeech) {
             session.reportedSpeech=true;bridge?.markLiveVoiceSpeech?.(session.live.sessionId,session.turnId);
           }
@@ -6108,6 +6116,11 @@ function App() {
         session.preRoll = [];
         // Short-noise rejection happens before buffering below.
         if (!session.stopping && endpoint?.finish && (session.live || voiceOptions.current.autoEnd)) {
+          if (session.live && session.carryUnconfirmed && (session.timings.LIVE_VOICED_MS || 0) < 250) {
+            // The "speech" was only the carried read-aloud audio: listen again instead of sending it.
+            bridge?.liveVoiceControl?.(session.live.sessionId,"silence",()=>{});
+            voiceStartToken.current++;releaseVoiceCapture(voiceCaptureRef);return;
+          }
           session.timings.END_OF_SPEECH_DETECTED_MS=performance.now()-session.activated;
           stopVoiceCapture(true); setVoiceState("transcribing");
         }
@@ -6202,21 +6215,24 @@ function App() {
   // starts, then hands over the user's first words instead of losing them.
   const takeBargeInCarry = (sampleRate) => {
     const holder = bargeInRef.current;
-    if (!holder?.fired) return [];
+    if (!holder?.fired) return { chunks: [], confirmed: false };
     const chunks = holder.carry.take(sampleRate); stopBargeIn();
     if (window.__offlineBargeIn) window.__offlineBargeIn.carryMs = Math.round(chunks.reduce((n, c) => n + c.length, 0) * 1000 / sampleRate);
-    return chunks;
+    return { chunks, confirmed: holder.confirmed };
   };
   const startBargeIn = () => {
     const holder = { stop: null, cancelled: false, fired: false, carry: new PcmCarry(), carryTimer: null }; bargeInRef.current = holder;
     const warm = warmMicRef.current;
     const stream = warm?.stream?.getAudioTracks?.().some(track => track.readyState === "live") ? warm.stream : null;
-    startBargeInMonitor({ stream, carry: holder.carry, deviceId: warm?.cfg?.voice_device || "", reference: () => speechOutputRef.current?.level?.() ?? null, onBargeIn: (info) => {
+    // Page playback pauses while the monitor checks that a person is talking; only then does the answer stop.
+    const onHold = () => bargeInRef.current === holder && speechOutputRef.current?.hold?.() === true;
+    const onRelease = (resume) => speechOutputRef.current?.release?.(resume);
+    startBargeInMonitor({ stream, carry: holder.carry, deviceId: warm?.cfg?.voice_device || "", reference: () => speechOutputRef.current?.level?.() ?? null, onHold, onRelease, onBargeIn: (info) => {
       if (bargeInRef.current !== holder) return;
-      holder.fired = true;
+      holder.fired = true; holder.confirmed = Number.isFinite(info.confirmedAfterMs);
       holder.carryTimer = window.setTimeout(() => { if (bargeInRef.current === holder) stopBargeIn(); }, 10000);
       bargeTimingRef.current = { detectedAt: info.detectedAt, stoppedAt: null };
-      window.__offlineBargeIn = { detectedAt: info.detectedAt, threshold: info.threshold, echo: info.echo, stopMs: null };
+      window.__offlineBargeIn = { detectedAt: info.detectedAt, threshold: info.threshold, echo: info.echo, confirmedAfterMs: info.confirmedAfterMs ?? null, stopMs: null };
       liveControl("interrupt");
     } }).then(stop => { if (holder.cancelled) stop(); else holder.stop = stop; })
       .catch(() => { if (bargeInRef.current === holder) bargeInRef.current = null; });

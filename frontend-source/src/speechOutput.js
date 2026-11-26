@@ -17,6 +17,9 @@ export function levelFrames(buffer) {
 
 export function createSpeechOutput(report, AudioContextClass = globalThis.AudioContext || globalThis.webkitAudioContext) {
   let ctx = null, current = null, latest = 0, stoppedUpTo = 0, positionTimer = null, activeAt = -1e9, fallbackAt = -1e9;
+  // Barge-in hold: playback paused here while the monitor checks that a person is talking.
+  // backendPaused tracks the backend's own pause so a released hold never resumes it.
+  let held = false, releaseHeld = null, heldGate = null, backendPaused = false, previous = null;
   const clock = () => (globalThis.performance?.now?.() ?? Date.now());
   // QA counters (read through DevTools) proving which route played the speech.
   const stats = { plays: 0, started: 0, ended: 0, errors: 0, stops: 0, lastError: "" };
@@ -34,7 +37,7 @@ export function createSpeechOutput(report, AudioContextClass = globalThis.AudioC
   };
   const halt = () => {
     clearInterval(positionTimer); positionTimer = null;
-    const playing = current; current = null;
+    const playing = current; current = null; previous = null;
     if (playing) { playing.done = true; try { playing.src.onended = null; playing.src.stop(); } catch { /* not started */ } }
   };
   const decode = (base64) => { const raw = atob(base64); const bytes = new Uint8Array(raw.length); for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i); return bytes.buffer; };
@@ -42,6 +45,11 @@ export function createSpeechOutput(report, AudioContextClass = globalThis.AudioC
   async function play({ seq, data, rate = 1 }) {
     latest = seq; halt(); stats.plays++;
     try {
+      // The next sentence can arrive during a barge-in hold: wait for its verdict instead of reporting an
+      // error (which would move speech to Qt), bounded in case the monitor is gone. A check lasts at most
+      // 1.3 s; the backend's start watchdog (WEB_AUDIO_TIMEOUT_MS) is 2.5 s.
+      if (held) { await Promise.race([heldGate, new Promise((resolve) => setTimeout(resolve, 1600))]); if (held) release(false); }
+      if (latest !== seq || stoppedUpTo >= seq) return;
       const c = await ensure();
       if (c.state !== "running") throw new Error(`audio output is ${c.state}`);
       const buffer = await c.decodeAudioData(decode(data));
@@ -50,7 +58,7 @@ export function createSpeechOutput(report, AudioContextClass = globalThis.AudioC
       const src = c.createBufferSource(); src.buffer = buffer; src.playbackRate.value = rate || 1; src.connect(c.destination);
       const entry = { seq, src, startedAt: c.currentTime, done: false, rate: rate || 1, frames };
       current = entry;
-      src.onended = () => { activeAt = clock(); if (current === entry && !entry.done) { entry.done = true; current = null; clearInterval(positionTimer); report(seq, "ended", 0); } };
+      src.onended = () => { activeAt = clock(); if (current === entry && !entry.done) { entry.done = true; current = null; previous = entry; clearInterval(positionTimer); report(seq, "ended", 0); } };
       src.start(); activeAt = clock();
       report(seq, "started", 0);
       positionTimer = setInterval(() => {
@@ -63,28 +71,52 @@ export function createSpeechOutput(report, AudioContextClass = globalThis.AudioC
     }
   }
 
+  function release(resume = true) {
+    if (!held) return; held = false; const done = releaseHeld; releaseHeld = null; heldGate = null; done?.();
+    if (resume && !backendPaused && ctx && ctx.state === "suspended") ctx.resume?.()?.catch?.(() => {});
+  }
+  /** Peak level audible now for one entry: the device plays ctx.currentTime late by its output latency. */
+  const entryLevel = (entry, c) => {
+    const latency = Math.min(0.5, Math.max(0, (c.outputLatency || 0) + (c.baseLatency || 0)));
+    const t = (c.currentTime - entry.startedAt - latency) * entry.rate; const f = entry.frames;
+    if (!f?.length || t > f.length * FRAME_S + 0.15) return 0;
+    const end = Math.min(f.length - 1, Math.floor((t + 0.04) / FRAME_S)); let peak = 0;
+    for (let i = Math.max(0, Math.floor((t - 0.15) / FRAME_S)); i <= end; i++) peak = Math.max(peak, f[i]);
+    return peak;
+  };
+
   return {
+    /** Pauses page playback for a barge-in check; true if an answer is being read (also in the gap between
+     *  two sentences, where the next one then waits) and is now paused. */
+    hold() {
+      if (held || !ctx || ctx.state !== "running" || !current && clock() - activeAt >= 4000) return false;
+      held = true; stats.holds = (stats.holds || 0) + 1; heldGate = new Promise((resolve) => { releaseHeld = resolve; });
+      ctx.suspend?.()?.catch?.(() => {});
+      return true;
+    },
+    /** Ends a hold; resume=false leaves playback paused (the interrupt that follows stops it). */
+    release,
+    get held() { return held; },
     handle(message) {
       const { op, seq } = message || {};
       if (op === "play") return play(message);
       if (op === "stop") { stats.stops++; stoppedUpTo = Math.max(stoppedUpTo, seq || 0); if (!current || current.seq <= seq) halt(); return; }
-      if (op === "pause") { ctx?.suspend?.(); return; }
-      if (op === "resume") { ctx?.resume?.(); return; }
+      if (op === "pause") { backendPaused = true; ctx?.suspend?.(); return; }
+      if (op === "resume") { backendPaused = false; if (!held) ctx?.resume?.(); return; }
       if (op === "rate" && current) { current.src.playbackRate.value = message.rate || 1; current.rate = message.rate || 1; }
     },
     get playing() { return !!current; },
-    /** Barge-in reference: RMS the page is playing now (max over the last 120 ms, covering the speaker->mic
-     *  delay), 0 in the gaps of a page-played answer, null when the page is not the speech route (Qt). */
+    /** Barge-in reference: RMS audible now (max over the last 150 ms, shifted by the device's output latency,
+     *  so a sentence's last syllable still counts after its samples were handed over), 0 in the gaps of a
+     *  page-played answer, null when the page is not the speech route (Qt). */
     level() {
       const now = clock();
       if (now - fallbackAt < 30000) return null;
-      if (!current) return now - activeAt < 4000 ? 0 : null;
-      if (!ctx || ctx.state !== "running") return 0;
-      const t = (ctx.currentTime - current.startedAt) * current.rate; const f = current.frames;
-      const end = Math.min(f.length - 1, Math.floor((t + 0.02) / FRAME_S)); let peak = 0;
-      for (let i = Math.max(0, Math.floor((t - 0.12) / FRAME_S)); i <= end; i++) peak = Math.max(peak, f[i]);
-      return peak;
+      if (!ctx || ctx.state !== "running") return current || now - activeAt < 4000 ? 0 : null;
+      if (current) return entryLevel(current, ctx);
+      if (now - activeAt >= 4000) return null;
+      return previous ? entryLevel(previous, ctx) : 0;
     },
-    close() { halt(); ctx?.close?.(); ctx = null; },
+    close() { release(false); halt(); ctx?.close?.(); ctx = null; },
   };
 }

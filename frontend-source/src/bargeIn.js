@@ -18,12 +18,18 @@ export const resetLearnedCoupling = () => { learnedCoupling = null; };
  *  capture VAD counts speech from 0.012-0.024; QA had boosted the interrupting voice 3× to pass. */
 export class BargeInDetector {
   constructor({ floor = 0.035, ratio = 2.2, sustainMs = 250, calibrateMs = 500, maxEcho = 0.2, halfLifeMs = 3000,
-    refFloor = 0.012, refRatio = 1.4, initialCoupling = 1.5, maxCoupling = 4 } = {}) {
-    Object.assign(this, { floor, ratio, sustainMs, calibrateMs, maxEcho, halfLifeMs, refFloor, refRatio, initialCoupling, maxCoupling });
+    refFloor = 0.012, refRatio = 1.4, initialCoupling = 1.5, maxCoupling = 4, refHoldMs = 250 } = {}) {
+    Object.assign(this, { floor, ratio, sustainMs, calibrateMs, maxEcho, halfLifeMs, refFloor, refRatio, initialCoupling, maxCoupling, refHoldMs });
     this.reset();
   }
   reset() { this.started = null; this.last = null; this.samples = []; this.echo = 0; this.speechMs = 0; this.fired = false;
-    this.ref = null; this.noise = 0.004; this.coupling = learnedCoupling ?? this.initialCoupling; this.couplingSamples = []; }
+    this.ref = null; this.refHold = 0; this.noise = 0.004; this.coupling = learnedCoupling ?? this.initialCoupling; this.couplingSamples = []; }
+  /** After a fire that turned out to be the assistant's own voice: listen again, less sensitive to it. */
+  rearm(factor = 1.5) {
+    this.fired = false; this.speechMs = 0;
+    if (this.ref !== null) { this.coupling = Math.min(this.maxCoupling, Math.max(0.05, this.coupling) * factor); learnedCoupling = this.coupling; }
+    else this.echo = Math.min(this.maxEcho, Math.max(this.echo, this.floor) * factor);
+  }
   get threshold() {
     if (this.ref === null) return Math.max(this.floor, Math.min(this.maxEcho, this.echo) * this.ratio);
     return Math.max(this.refFloor, this.noise * 3.5, this.coupling * this.ref * this.refRatio + this.noise * 2);
@@ -52,10 +58,15 @@ export class BargeInDetector {
     return false;
   }
   pushWithReference(rms, now, dt) {
-    const ref = this.ref; const playing = ref > 0.03; const echoPart = Math.max(0, rms - this.noise);
+    // The room and the output device keep sounding after a sentence's samples end (reverb, speaker and
+    // driver latency), while the reference drops to 0 at once: the threshold then fell to the noise
+    // floor and the tail fired barge-in (peaks 0.15-0.53 at ref 0, measured 2026-11-26). The reference
+    // used for the threshold therefore decays with a short half-life instead of vanishing.
+    const live = this.ref; this.refHold = Math.max(live, (this.refHold || 0) * Math.pow(0.5, dt / this.refHoldMs));
+    const ref = this.ref = Math.max(live, this.refHold); const playing = live > 0.03; const echoPart = Math.max(0, rms - this.noise);
     if (now - this.started < this.calibrateMs) {
       // Learn the coupling from the first half second of playback (the user rarely speaks this early).
-      if (playing) { this.couplingSamples.push(echoPart / ref); this.coupling = Math.min(this.maxCoupling, Math.max(learnedCoupling ?? 0, percentile(this.couplingSamples, 0.9))); }
+      if (playing) { this.couplingSamples.push(echoPart / live); this.coupling = Math.min(this.maxCoupling, Math.max(learnedCoupling ?? 0, percentile(this.couplingSamples, 0.9))); }
       else if (ref < 0.005) this.noise = Math.min(0.02, Math.max(0.001, this.noise * 0.9 + rms * 0.1));
       return false;
     }
@@ -73,7 +84,7 @@ export class BargeInDetector {
       if (playing) {
         // Leakage envelope on the coupling: only frames consistent with leakage update it, so the
         // user's quiet speech cannot ratchet it up; relaxes slowly.
-        this.coupling = Math.min(this.maxCoupling, Math.max(this.coupling * Math.pow(0.5, dt / (this.halfLifeMs * 3)), echoPart / ref));
+        this.coupling = Math.min(this.maxCoupling, Math.max(this.coupling * Math.pow(0.5, dt / (this.halfLifeMs * 3)), echoPart / live));
         learnedCoupling = Math.max(0.05, this.coupling);
       } else if (ref < 0.005) this.noise = Math.min(0.02, Math.max(0.001, this.noise * 0.97 + rms * 0.03));
     }
@@ -94,7 +105,7 @@ export function resampleInt16(pcm, from, to) {
  *  When the user interrupts, it freezes (keeps everything from just before their first word)
  *  and keeps recording until the next turn's capture starts, so those words reach transcription. */
 export class PcmCarry {
-  constructor({ preMs = 2000, maxMs = 12000 } = {}) { Object.assign(this, { preMs, maxMs }); this.chunks = []; this.ms = 0; this.rate = 0; this.frozen = false; this.taken = false; }
+  constructor({ preMs = 2500, maxMs = 12000 } = {}) { Object.assign(this, { preMs, maxMs }); this.chunks = []; this.ms = 0; this.rate = 0; this.frozen = false; this.taken = false; }
   push(pcm, rate) {
     if (this.taken || !pcm?.length || !rate) return;
     if (rate !== this.rate) { if (this.frozen && this.rate) return; this.chunks = []; this.ms = 0; this.rate = rate; }
@@ -102,7 +113,17 @@ export class PcmCarry {
     this.chunks.push(pcm); this.ms += 1000 * pcm.length / rate;
     if (!this.frozen) while (this.ms > this.preMs && this.chunks.length > 1) { const c = this.chunks.shift(); this.ms -= 1000 * c.length / rate; }
   }
-  freeze() { this.frozen = true; }
+  /** Stops trimming. With keepMs, first drops audio older than keepMs (the assistant's voice before the
+   *  user's first word would otherwise be transcribed as theirs). */
+  freeze(keepMs = Infinity) {
+    while (this.ms > keepMs && this.chunks.length > 1) { const c = this.chunks.shift(); this.ms -= 1000 * c.length / this.rate; }
+    this.frozen = true;
+  }
+  /** A fire that was not the user: go back to a rolling pre-roll. */
+  unfreeze() {
+    if (this.taken) return; this.frozen = false;
+    while (this.ms > this.preMs && this.chunks.length > 1) { const c = this.chunks.shift(); this.ms -= 1000 * c.length / this.rate; }
+  }
   /** Returns the carried audio once, as ~100 ms Int16Array chunks at targetRate ([] unless frozen). */
   take(targetRate) {
     if (!this.frozen || this.taken) return [];
@@ -118,8 +139,31 @@ export class PcmCarry {
 
 /** Monitors a microphone stream (shared or its own); returns stop(). Calls onBargeIn({detectedAt, threshold, echo}).
  *  With a PcmCarry, also records audio (worklet engine only) and freezes it when barge-in fires. */
-/** `reference()` returns the level the page is playing now (0..1), or null when speech is not played by the page. */
-export async function startBargeInMonitor({ stream = null, deviceId = "", onBargeIn, detector = new BargeInDetector(), carry = null, reference = null } = {}) {
+/** Confirms a fire while playback is paused: the assistant's own voice stops with it, a person keeps talking.
+ *  Pure, unit-tested. push() returns "confirmed", "rejected" or null (still listening). */
+export class BargeInConfirm {
+  constructor({ startedAt, fireLevel = 0, noise = 0.004, settleMs = 300, windowMs = 1000, needMs = 200 } = {}) {
+    // With playback paused the echo is gone after the settle time, so the bar only has to clear room noise:
+    // a quiet speaking voice is ~0.03 RMS at the microphone (capture VAD counts speech from 0.012).
+    Object.assign(this, { startedAt, settleMs, windowMs, needMs, last: startedAt, voicedMs: 0,
+      threshold: Math.max(0.015, noise * 4, Math.min(0.025, fireLevel * 0.2)) });
+  }
+  push(rms, now) {
+    const dt = Math.min(60, Math.max(0, now - this.last)); this.last = now; const age = now - this.startedAt;
+    if (age < this.settleMs) return null; // the room and the output device are still ringing out
+    if (rms > this.threshold) this.voicedMs += dt; else this.voicedMs = Math.max(0, this.voicedMs - dt * 0.25);
+    if (this.voicedMs >= this.needMs) return "confirmed";
+    return age >= this.settleMs + this.windowMs ? "rejected" : null;
+  }
+}
+
+/** `reference()` returns the level the page is playing now (0..1), or null when speech is not played by the page.
+ *  With page playback, `onHold()` pauses it when the detector fires and returns true if it did; the fire then
+ *  becomes a barge-in only if speech continues in the silence (`onRelease(resume)` ends the pause either way).
+ *  Measured 2026-11-26: without this, the read-aloud tail alone stopped answers mid-sentence and Whisper
+ *  turned the echo into "Thank you." turns. Qt playback cannot be paused here and keeps the direct path. */
+export async function startBargeInMonitor({ stream = null, deviceId = "", onBargeIn, detector = new BargeInDetector(), carry = null, reference = null,
+  onHold = null, onRelease = null, carryKeepMs = 1200 } = {}) {
   let owned = null;
   if (!stream) {
     const audio = { echoCancellation: true, noiseSuppression: true, autoGainControl: false, channelCount: { ideal: 1 } };
@@ -135,13 +179,28 @@ export async function startBargeInMonitor({ stream = null, deviceId = "", onBarg
   // QA diagnostics (read through DevTools): levels the detector saw during playback.
   const debug = { startedAt: performance.now(), samples: 0, peak: 0, threshold: 0, echo: 0, contextState: context.state, fired: false, engine: "" };
   try { (window.__offlineBargeInDebug ||= []).push(debug); if (window.__offlineBargeInDebug.length > 20) window.__offlineBargeInDebug.shift(); } catch { /* diagnostics only */ }
+  let confirm = null;
+  const bargeIn = (now, extra = {}) => { debug.fired = true; onBargeIn?.({ detectedAt: now, threshold: detector.threshold, echo: detector.echo, ...extra }); };
   const onLevel = (rms) => {
     if (stopped) return;
-    const now = performance.now(); let ref = null; try { ref = reference ? reference() : null; } catch { ref = null; }
+    const now = performance.now();
+    if (confirm) {
+      const verdict = confirm.push(rms, now); debug.confirmPeak = Math.max(debug.confirmPeak || 0, +rms.toFixed(4));
+      if (!verdict) return;
+      const held = confirm; confirm = null;
+      if (verdict === "confirmed") { debug.confirmed = (debug.confirmed || 0) + 1; onRelease?.(false); bargeIn(now, { confirmedAfterMs: Math.round(now - held.startedAt) }); }
+      else { debug.rejected = (debug.rejected || 0) + 1; carry?.unfreeze(); detector.rearm(); onRelease?.(true); }
+      return;
+    }
+    let ref = null; try { ref = reference ? reference() : null; } catch { ref = null; }
     const fired = detector.push(rms, now, ref);
     debug.samples++; debug.peak = Math.max(debug.peak, +rms.toFixed(4)); debug.threshold = +detector.threshold.toFixed(4); debug.echo = +detector.echo.toFixed(4); debug.contextState = context.state;
     debug.ref = ref === null ? null : +ref.toFixed(4); debug.coupling = +detector.coupling.toFixed(3); debug.noise = +detector.noise.toFixed(4); if (ref !== null) debug.refFrames = (debug.refFrames || 0) + 1;
-    if (fired) { debug.fired = true; carry?.freeze(); onBargeIn?.({ detectedAt: now, threshold: detector.threshold, echo: detector.echo }); }
+    if (!fired) return;
+    carry?.freeze(carryKeepMs); debug.fireLevel = +rms.toFixed(4); debug.fireRef = debug.ref;
+    let paused = false; if (ref !== null && onHold) { try { paused = onHold() === true; } catch { paused = false; } }
+    if (paused) confirm = new BargeInConfirm({ startedAt: now, fireLevel: rms, noise: detector.noise });
+    else bargeIn(now);
   };
   // Levels are measured on the audio thread: page timers are throttled to ~1/s while the
   // window is hidden (e.g. the user is in a game), audio-thread messages are not.
@@ -171,6 +230,7 @@ export async function startBargeInMonitor({ stream = null, deviceId = "", onBarg
   }
   return () => {
     if (stopped) return; stopped = true; clearInterval(timer);
+    if (confirm) { confirm = null; try { onRelease?.(true); } catch { /* playback already gone */ } }
     try { if (node) { node.port.onmessage = null; node.disconnect(); } sink?.disconnect(); source.disconnect(); } catch { /* already disconnected */ }
     if (workletUrl) URL.revokeObjectURL(workletUrl);
     owned?.getTracks().forEach((t) => t.stop()); context.close().catch(() => {});
