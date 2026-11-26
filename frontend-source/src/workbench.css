@@ -198,3 +198,6 @@
 /* ...and its quick actions wrap inside the panel instead of scrolling sideways. */
 .assistant-workspace .assistant-controls-panel .assistant-quick { display: flex !important; flex-wrap: wrap !important; justify-content: flex-start; }
 .assistant-workspace .assistant-controls-panel .assistant-controls-section-heading p { display: none; }
+
+/* Page-level button rules must not strip the primary menu button (it went white-on-white on hover). */
+.main-panel .menu-button.menu-button.is-primary { background: var(--send-bg); color: var(--send-fg); border-color: transparent; }
