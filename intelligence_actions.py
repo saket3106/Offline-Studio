@@ -64,12 +64,6 @@ def execute(workspace,config,args,cancel,emit=lambda _:None,engines=None):
         sources=engine.search(str(args.get('query','')),project,cancel)
         retrieval='hybrid FTS5 + local ONNX' if any(row.get('retrieval') in {'semantic','hybrid'} for row in sources) else 'local FTS5 lexical'
         return {'sources':sources,'retrieval':retrieval}
-    if operation=='savedReferences':
-        from reference_workflow import ReferenceStore
-        return {'references':ReferenceStore(knowledge.ws).list(project)}
-    if operation=='removeReference':
-        from reference_workflow import ReferenceStore
-        return ReferenceStore(knowledge.ws).remove(args['id'],project)
     if operation=='research':
         grant=NetworkGrant(**args['_networkGrant']) if args.get('_networkGrant') else None
         return engine.prepare(str(args.get('query','')),project=project,chat=args.get('_chatId',''),grant=grant,cancel=cancel,emit=emit)

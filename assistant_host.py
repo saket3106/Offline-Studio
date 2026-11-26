@@ -25,6 +25,7 @@ _CONFIRM_RE = re.compile(rf"(?:{_AFFIRM} )*(?:{_AFFIRM}|do it|go ahead|go|send i
 _CANCEL_RE = re.compile(r"\b(?:no|nope|nah|cancel|stop|don't|dont|do not|not|never|never mind|nevermind|forget it|abort)\b")
 _HOLD_RE = re.compile(r"\b(?:wait|hold|hang on|change|edit|instead|but|actually|later|first)\b")
 VOICE_CARD_TTL = 300.0
+MAX_CARDS = 200
 
 
 def spoken_answer(text: str):
@@ -171,6 +172,10 @@ class AssistantHost:
             card.update(status="error", error=str(exc)[:300], summary="That action isn't available right now.", spoken="Sorry, I couldn't prepare that.")
         with self.lock:
             self.cards[card["id"]] = card
+            # Bounded: finished cards beyond the newest MAX_CARDS are forgotten (review BUG-059).
+            finished = [k for k, v in self.cards.items() if v.get("status") not in {"awaiting", "drafting", "running"}]
+            for k in finished[:max(0, len(self.cards) - MAX_CARDS)]:
+                self.cards.pop(k, None)
             snapshot = dict(card)
         if snapshot["status"] == "drafting":  # registered before the draft thread can look it up
             threading.Thread(target=self._draft, args=(card["id"],), name="assistant-email-draft", daemon=True).start()
@@ -300,90 +305,97 @@ class AssistantHost:
             if card["status"] != "awaiting":
                 return {"ok": False, "error": "This action is not waiting for confirmation.", "card": dict(card)}
             card["status"] = "running"
+            work = dict(card)  # changed privately, published under the lock (review BUG-018)
         try:
-            if card["kind"] == "launch":
-                app = card["app"]
+            if work["kind"] == "launch":
+                app = work["app"]
                 if overrides.get("appIndex") is not None:
-                    choices = [card["app"], *card.get("alternatives", [])]
+                    choices = [work["app"], *work.get("alternatives", [])]
                     app = choices[int(overrides["appIndex"])]
                 notes = []
-                if card.get("power") and overrides.get("power", True):
-                    result = self.power.apply(card["power"]); notes.append(f"{result['plan']} power plan on")
+                if work.get("power") and overrides.get("power", True):
+                    result = self.power.apply(work["power"]); notes.append(f"{result['plan']} power plan on")
                 self.launcher(app)
-                card.update(status="done", app=app, summary=f"Launching {app['name']}" + (f" · {', '.join(notes)}" if notes else "") + ".",
-                            spoken=f"Launching {app['name']}. Have fun!" if card.get("gaming") else f"Opening {app['name']}.")
-            elif card["kind"] == "power":
-                result = self.power.apply(card["power"])
-                card.update(status="done", summary=f"{result['plan']} power plan is on" + (" · Game Mode on." if result.get("gameMode") else "."),
+                work.update(status="done", app=app, summary=f"Launching {app['name']}" + (f" · {', '.join(notes)}" if notes else "") + ".",
+                            spoken=f"Launching {app['name']}. Have fun!" if work.get("gaming") else f"Opening {app['name']}.")
+            elif work["kind"] == "power":
+                result = self.power.apply(work["power"])
+                work.update(status="done", summary=f"{result['plan']} power plan is on" + (" · Game Mode on." if result.get("gameMode") else "."),
                             spoken=f"Done. {result['plan']} is on.")
-            elif card["kind"] == "whatsapp":
+            elif work["kind"] == "whatsapp":
                 for key in ("to", "phone", "text"):
                     if key in overrides:
-                        card[key] = str(overrides[key]).strip()
+                        work[key] = str(overrides[key]).strip()
                 if "sendAt" in overrides:
-                    card["sendAt"] = overrides["sendAt"]
-                if not str(card.get("text") or "").strip():
+                    work["sendAt"] = overrides["sendAt"]
+                if not str(work.get("text") or "").strip():
                     raise ValueError("Write the message first.")
-                if card.get("phone") and not aa.phone_digits(card["phone"]):
+                if work.get("phone") and not aa.phone_digits(work["phone"]):
                     raise ValueError("The phone number needs the country code, like +91 98765 43210.")
-                self.contacts.remember(card.get("to", ""), card.get("phone", ""))
-                who = card.get("to") or ("+" + aa.phone_digits(card.get("phone", "")))
-                if card.get("sendAt") and float(card["sendAt"]) > time.time() + 30:
-                    item = self.outbox.add(card.get("phone", ""), who, card["text"], float(card["sendAt"]), via="whatsapp")
+                self.contacts.remember(work.get("to", ""), work.get("phone", ""))
+                who = work.get("to") or ("+" + aa.phone_digits(work.get("phone", "")))
+                if work.get("sendAt") and float(work["sendAt"]) > time.time() + 30:
+                    item = self.outbox.add(work.get("phone", ""), who, work["text"], float(work["sendAt"]), via="whatsapp")
                     when = time.strftime("%a %d %b, %I:%M %p", time.localtime(item["sendAt"]))
-                    card.update(status="scheduled", outboxId=item["id"],
+                    work.update(status="scheduled", outboxId=item["id"],
                                 summary=f"At {when} Offline Studio opens WhatsApp with this message to {who} for you to send (keep the app running).",
                                 spoken=f"Okay. At {when} I'll open it in WhatsApp for you to send.")
                 else:
-                    where = self.messenger(card.get("phone", ""), card["text"])
-                    pick = "" if card.get("phone") else " Pick the chat,"
-                    card.update(status="done", summary=f"Opened in {where} with your message to {who}.{pick} press Send.".replace(". press", ". Press"),
+                    where = self.messenger(work.get("phone", ""), work["text"])
+                    pick = "" if work.get("phone") else " Pick the chat,"
+                    work.update(status="done", summary=f"Opened in {where} with your message to {who}.{pick} press Send.".replace(". press", ". Press"),
                                 spoken=f"It's ready in WhatsApp.{pick} press send.".replace(". press", ". Press"))
-            elif card["kind"] == "email":
+            elif work["kind"] == "email":
                 for key in ("to", "subject", "body"):
                     if key in overrides:
-                        card[key] = str(overrides[key])
+                        work[key] = str(overrides[key])
                 if "sendAt" in overrides:
-                    card["sendAt"] = overrides["sendAt"]
+                    work["sendAt"] = overrides["sendAt"]
                 cfg = self.cfg()
                 via = overrides.get("via") or ("smtp" if cfg.get("assistant_smtp_host") and self.mail_password() else "gmail")
-                later = bool(card.get("sendAt") and float(card["sendAt"]) > time.time() + 30)
+                later = bool(work.get("sendAt") and float(work["sendAt"]) > time.time() + 30)
                 if via == "gmail":
                     # No mail password needed: Gmail opens in Chrome with the draft; the user presses Send there.
-                    if card["to"] and not all(aa.valid_email(a.strip()) for a in str(card["to"]).split(",") if a.strip()):
+                    if work["to"] and not all(aa.valid_email(a.strip()) for a in str(work["to"]).split(",") if a.strip()):
                         raise ValueError("The recipient email address is not valid.")
-                    if not str(card["body"]).strip():
+                    if not str(work["body"]).strip():
                         raise ValueError("Write the message first.")
                     if later:
-                        item = self.outbox.add(card["to"], card["subject"], card["body"], float(card["sendAt"]), via="gmail")
+                        item = self.outbox.add(work["to"], work["subject"], work["body"], float(work["sendAt"]), via="gmail")
                         when = time.strftime("%a %d %b, %I:%M %p", time.localtime(item["sendAt"]))
-                        card.update(status="scheduled", outboxId=item["id"], via="gmail",
+                        work.update(status="scheduled", outboxId=item["id"], via="gmail",
                                     summary=f"At {when} Offline Studio opens this draft in Gmail for you to send (keep the app running).",
                                     spoken=f"Okay. At {when} I'll open it in Gmail for you to send.")
                     else:
-                        where = self.browser(aa.gmail_compose_url(card["to"], card["subject"], card["body"]))
-                        card.update(status="done", via="gmail", summary=f"Opened in Gmail in {where}. Check it and press Send.",
+                        where = self.browser(aa.gmail_compose_url(work["to"], work["subject"], work["body"]))
+                        work.update(status="done", via="gmail", summary=f"Opened in Gmail in {where}. Check it and press Send.",
                                     spoken=f"It's open in Gmail. Check it and press send.")
-                    out = dict(card)
+                    out = self._publish_card(card, work)
                     self.emit({"type": "assistantAction", "card": out})
                     return {"ok": True, "card": out, "error": ""}
-                message = aa.build_message(cfg.get("assistant_email", ""), card["to"], card["subject"], card["body"])
+                message = aa.build_message(cfg.get("assistant_email", ""), work["to"], work["subject"], work["body"])
                 if later:
-                    item = self.outbox.add(card["to"], card["subject"], card["body"], float(card["sendAt"]))
+                    item = self.outbox.add(work["to"], work["subject"], work["body"], float(work["sendAt"]))
                     when = time.strftime("%a %d %b, %I:%M %p", time.localtime(item["sendAt"]))
-                    card.update(status="scheduled", outboxId=item["id"], summary=f"Scheduled for {when}. Offline Studio sends it then (keep the app running).",
+                    work.update(status="scheduled", outboxId=item["id"], summary=f"Scheduled for {when}. Offline Studio sends it then (keep the app running).",
                                 spoken=f"Scheduled for {when}.")
                 else:
                     self.sender(cfg, self.mail_password(), message)
-                    card.update(status="done", summary=f"Sent to {message['To']}.", spoken="Sent.")
+                    work.update(status="done", summary=f"Sent to {message['To']}.", spoken="Sent.")
             else:
                 raise RuntimeError("Unknown action.")
         except Exception as exc:
-            card.update(status="awaiting" if card["kind"] in {"email", "whatsapp"} else "error", error=str(exc)[:300],
+            work.update(status="awaiting" if work["kind"] in {"email", "whatsapp"} else "error", error=str(exc)[:300],
                         summary=str(exc)[:300], spoken="That didn't work. " + str(exc)[:160])
-        out = dict(card)
+        out = self._publish_card(card, work)
         self.emit({"type": "assistantAction", "card": out})
         return {"ok": out["status"] in {"done", "scheduled"}, "card": out, "error": out.get("error", "")}
+
+    def _publish_card(self, card, work):
+        with self.lock:
+            card.clear()
+            card.update(work)
+            return dict(card)
 
     # ------------------------------------------------------------- scheduled mail
     def poll_outbox(self):
