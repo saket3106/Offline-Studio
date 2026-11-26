@@ -1,10 +1,16 @@
 # Offline Studio — Front-end redesign (2026-11-26, Claude session)
 
 ## Mission / current phase
-Owner standing request (2026-11-26): keep the front end clean and minimal, add no shortcuts, keep auditing and fixing autonomously. Installed: `InPlace-Polish-20261126` (prior `InPlace-Minimal-20261126`; rollback `tools/release_inplace.py rollback --name InPlace-Polish-20261126`, backup tag `pre-InPlace-Polish-20261126`).
+Owner standing request (2026-11-26): keep the front end clean and minimal, add no shortcuts, keep auditing and fixing autonomously. Installed: `InPlace-Details-20261126` (prior `InPlace-Polish-20261126`; rollback `tools/release_inplace.py rollback --name InPlace-Details-20261126`, backup tag `pre-InPlace-Details-20261126`).
 
 ## Next step (exact)
 Continue auditing; no release in progress. Open candidates: dead `.home-quick-*` CSS in parity.css/redesign.css; `test_helper_with_live_parent_or_other_folder_is_kept` failed once (passes on rerun).
+
+## Details release
+- Installed InPlace-Details-20261126 (prior InPlace-Polish-20261126; backup tag pre-InPlace-Details-20261126) [VERIFIED-REAL: launch, add menu position, zero console errors].
+- Fixed: double arrow on the research line; Knowledge Add button white on white on hover; Image studio shape buttons spilling; Models status line spacing and names; Local tools dialog wording and Retry button; Agent desk command silent when unavailable [VERIFIED-MOCK or UNIT-TESTED per commit].
+- Checks: Python 2477/0, vitest 186, node 71, lint, design-lint, contrast 72/72, contract-calls 117; packaging PASS; exe SHA-256 `a815cfedc95a0d9260c97f9db03db85880447514a44613888e88e6762bf0574d`; 964 chats in backup, check ok.
+- Rollback: `tools/release_inplace.py rollback --name InPlace-Details-20261126`.
 
 ## Polish release
 - Home is greeting + one-line composer only (replaces the Workbench cards and recents) [VERIFIED-REAL].
