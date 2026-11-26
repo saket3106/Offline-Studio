@@ -182,8 +182,6 @@ body { background: var(--bg-canvas); color: var(--text-primary); }
 }
 .research-panel.research-line > summary { display: inline-flex; gap: 6px; align-items: center; padding: 3px 8px 3px 6px; border-radius: 999px; border: 1px solid var(--border-hairline); list-style: none; }
 .research-panel.research-line > summary::-webkit-details-marker { display: none; }
-.research-panel.research-line > summary::after { content: "▸"; font-size: 10px; color: var(--text-muted); }
-.research-panel.research-line[open] > summary::after { content: "▾"; }
 .research-panel.research-line[open] { padding-bottom: 6px; border-bottom: 1px solid var(--border-hairline); }
 .research-source-index { display: inline-grid; place-items: center; min-width: 18px; height: 18px; border-radius: 6px; font-size: 11px; background: var(--bg-surface-2); color: var(--text-secondary); }
 .assistant-markdown a[href^="http"] { color: var(--accent-solid); text-decoration: none; }
@@ -345,7 +343,7 @@ body { background: var(--bg-canvas); color: var(--text-primary); }
 
 /* ---------- Shape & motion ---------- */
 :is(.primary-button, .secondary-button, .knowledge-workspace button, .model-manager button) { border-radius: var(--radius-control); }
-:is(.knowledge-card, .model-manager-item, .research-source) { border-radius: var(--radius-card); }
+:is(.knowledge-card, .model-manager-item) { border-radius: var(--radius-card); }
 .settings-dialog, [role="dialog"].dialog-popup { border-radius: var(--radius-modal); }
 @media (prefers-reduced-motion: reduce) {
   .assistant-markdown.streaming-active > :last-child::after, .studio-spinner, .voice-bar-state::after { animation: none !important; }
