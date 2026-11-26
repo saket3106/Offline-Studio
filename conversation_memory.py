@@ -765,6 +765,7 @@ class ConversationMemory:
                     "CREATE TRIGGER IF NOT EXISTS history_messages_insert AFTER INSERT ON messages BEGIN INSERT OR IGNORE INTO history_dirty VALUES(new.chat_id); END",
                     "CREATE TRIGGER IF NOT EXISTS history_messages_update AFTER UPDATE OF content,attachment ON messages BEGIN INSERT OR IGNORE INTO history_dirty VALUES(new.chat_id); END",
                     "CREATE TRIGGER IF NOT EXISTS history_messages_delete AFTER DELETE ON messages BEGIN INSERT OR IGNORE INTO history_dirty VALUES(old.chat_id); END",
+                    'CREATE TABLE IF NOT EXISTS chat_trash(chat_id TEXT PRIMARY KEY,deleted REAL NOT NULL)',
                     "CREATE TRIGGER IF NOT EXISTS history_chat_restore AFTER DELETE ON chat_trash BEGIN INSERT OR IGNORE INTO history_dirty VALUES(old.chat_id); END",
                     "CREATE TRIGGER IF NOT EXISTS history_fts_insert AFTER INSERT ON history_entries BEGIN INSERT INTO history_fts(rowid,body) VALUES(new.message_id,new.body); END",
                     "CREATE TRIGGER IF NOT EXISTS history_fts_delete AFTER DELETE ON history_entries BEGIN INSERT INTO history_fts(history_fts,rowid,body) VALUES('delete',old.message_id,old.body); END",

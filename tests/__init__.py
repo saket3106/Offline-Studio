@@ -19,11 +19,39 @@ def _refuse(action):
     return stub
 
 
+_DANGEROUS = {
+    "user32": {"LockWorkStation": "lock the PC", "ExitWindowsEx": "sign out or shut down",
+               "keybd_event": "press a real key", "SendInput": "press a real key"},
+    "powrprof": {"SetSuspendState": "suspend the PC"},
+}
+
 if sys.platform == "win32":
     ctypes.windll.user32.LockWorkStation = _refuse("lock the PC")
     ctypes.windll.user32.ExitWindowsEx = _refuse("sign out or shut down")
     ctypes.windll.user32.keybd_event = _refuse("press a real key")
     ctypes.windll.powrprof.SetSuspendState = _refuse("suspend the PC")
+
+    class _GuardedWinDLL(ctypes.WinDLL):
+        """Private handles (ctypes.WinDLL("user32")) are guarded too: pc_control loads its own (2026-11-27,
+        a test locked the PC because only the shared ctypes.windll was patched)."""
+        def _guarded(self, name):
+            library = os.path.basename(str(self.__dict__.get("_name") or "")).lower().removesuffix(".dll")
+            action = _DANGEROUS.get(library, {}).get(name) if isinstance(name, str) else None
+            return _refuse(action) if action else None
+
+        def __getattr__(self, name):
+            if name.startswith("_"):
+                raise AttributeError(name)
+            stub = self._guarded(name)
+            if stub:
+                setattr(self, name, stub)
+                return stub
+            return super().__getattr__(name)
+
+        def __getitem__(self, name):
+            return self._guarded(name) or super().__getitem__(name)
+
+    ctypes.WinDLL = _GuardedWinDLL
 
 _popen_init = subprocess.Popen.__init__
 

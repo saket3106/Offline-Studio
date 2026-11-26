@@ -350,3 +350,11 @@ snapshot shape and never produces audio.
   llama.cpp otherwise also splits layers onto built-in graphics; the engine runs from its own folder and PATH so it never
   loads the bundled CUDA build's ggml DLLs. Before those two fixes: 3.9-4.3 tokens/s. After, through the app's own start
   path on the owner's RTX 4060 (with the app open): Qwen3-4B 76.8 tokens/s generation, 2861 prompt (llama-bench: 85 / 4372).
+
+## 2026-11-27 — External review (Antigravity, 62 findings) fixes
+- Every finding was checked in code before a change; each fix has a test (tests/test_review_*_20261127.py).
+- "Always allow" in Agent Mode covers one authorized folder only; it does not carry to another folder.
+- Temporary Chats and memory-off chats never save the home city; temporary chats have no count cap.
+- Kept on purpose: self-preface quarantine in streaming, busy-until-exit for image/vision/document jobs,
+  the evidence-only prompt for history questions (now with the date line), 2 s model-residency polling,
+  the MCP job CPU cap (needs a measured long task), window.confirm prompts (need a shared dialog).

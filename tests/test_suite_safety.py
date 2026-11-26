@@ -16,6 +16,13 @@ class SuiteSafety(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "Blocked in tests"):
                 call()
 
+    def test_private_user32_handles_are_blocked(self):
+        user32 = ctypes.WinDLL("user32")
+        for name in ("LockWorkStation", "keybd_event", "ExitWindowsEx", "SendInput"):
+            with self.assertRaisesRegex(RuntimeError, "Blocked in tests"):
+                getattr(user32, name)()
+        self.assertTrue(user32.GetForegroundWindow)
+
     def test_shutdown_commands_are_blocked(self):
         for command in (["shutdown", "/a"], [r"C:\Windows\System32\logoff.exe"]):
             with self.assertRaisesRegex(RuntimeError, "Blocked in tests"):
