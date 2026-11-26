@@ -1,11 +1,15 @@
 # Offline Studio — Front-end redesign (2026-11-26, Claude session)
 
 ## Mission / current phase
-Complete. `InPlace-Redesign-20261126` installed 2026-11-26 from prior `InPlace-AssistantPolish-20261124`. Installed exe SHA-256 `09e17e8bf6de1f8a23618a1bf4177f0c974f8da70271e10f5489a8a3e97e2ca1`; ui assets match. Backup `pre-InPlace-Redesign-20261126` (964 chats, dbBackupCheck ok). Rollback: `tools/release_inplace.py rollback --name InPlace-Redesign-20261126`.
+Releasing `InPlace-Makeover-20261126` (prior `InPlace-Redesign-20261126`, exe 09e17e8b…2ca1). Stage 3 (58fd843): one labelled sidebar (no logo mark; icon rail only when collapsed), shared page column, settings rows, documents/projects/images/command palette/assistant/phone fixes in redesign.css Part C.
 
 ## Next step (exact)
-None required. The app is running with CDP on 127.0.0.1:9333.
+prepare, build, CDP busy/draft check, close, install, launch with CDP 9333, read-only verify, commit SOURCE_MANIFEST.
 
+## Stage 3 checks [VERIFIED-MOCK]
+vitest 186/186; Python 2475 pass; lint, design-lint, contrast 72/72, contract-calls 117 PASS; no horizontal overflow at 375/1024/1440; Black and Paper.
+
+## Previous release (Redesign)
 ## Live verification (VERIFIED-REAL, CDP 9333, read-only)
 1420 px viewport, Black theme, canvas rgb(0,0,0), sidebar wordmark present, redesign tokens applied; Images, Library, Projects, Knowledge, Assistant and Home open without horizontal overflow; rail selection pill rendered; zero console errors or exceptions. Composer empty, nothing sent.
 
