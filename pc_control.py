@@ -440,6 +440,8 @@ Write-Output 'Unverified'
         q = re.sub(r"\s+(?:which|that)\s+is\s+open$", "", q).strip()
         q = re.sub(r"\s+opened(?:\s+in\s+taskbar)?$", "", q).strip()
         q = re.sub(r"\s+in\s+taskbar$", "", q).strip()
+        q = re.sub(r"\s+(?:(?:which|that)\s+(?:is|are)\s+)?(?:open(?:ed)?\s+|running\s+)?in\s+(?:the\s+)?background$", "", q).strip()
+        q = re.sub(r"\s+(?:(?:which|that)\s+(?:is|are)\s+)?running$", "", q).strip()
 
         # Active / current window
         if q in ("this", "this window", "current", "current window", "active", "active window"):
@@ -482,12 +484,12 @@ Write-Output 'Unverified'
                 return matched
 
         # App title or process matching (e.g. Lenovo Vantage)
-        squashed = q.replace(" ", "")
+        squashed = re.sub(r"[\s\-_.]", "", q)
         matched = []
         for w in windows:
-            p = w.get("process", "").lower().replace(" ", "")
+            p = re.sub(r"[\s\-_.]", "", w.get("process", "").lower().removesuffix(".exe"))
             t = w.get("title", "").lower()
-            if (p and (squashed == p or squashed in p)) or (t and (q in t or t in q)):
+            if (p and squashed and (squashed == p or squashed in p)) or (t and (q in t or t in q or (len(squashed) >= 4 and squashed in re.sub(r"[\s\-_.]", "", t)))):
                 matched.append(w)
         return matched
 
@@ -533,7 +535,7 @@ Write-Output 'Unverified'
         exe = re.sub(r"[^A-Za-z0-9 ._-]", "", raw).strip()
         if not exe:
             raise ValueError("Which app should I close?")
-        image = exe if exe.lower().endswith(".exe") else exe.replace(" ", "") + ".exe"
+        image = exe if exe.lower().endswith(".exe") else re.sub(r"[\s\-]", "", exe) + ".exe"
         if image.casefold().removesuffix(".exe") in protected:
             raise RuntimeError("I won't close a system process or Offline Studio itself.")
         # Graceful close request (no /F): the app may ask to save unsaved work.
@@ -1113,6 +1115,14 @@ def quick_command(text: str) -> list[dict] | None:
         t = cleaned.lower()
 
     # 17. Close App
+    # "Close all the windows/tabs" names no app; never turn "the"/"all" into an app name.
+    if re.fullmatch(r"close\s+(?:(?:all|every)\s+(?:of\s+)?)?(?:the\s+|my\s+)?(?:open\s+|other\s+)?(?:windows?|tabs?|apps?|programs?)(?:\s+(?:that\s+are|which\s+are)?\s*open(?:ed)?)?", t):
+        return None
+    # "Close all the Chrome tabs" / "close the Chrome tab": there is no per-tab control, so it closes the
+    # browser (close_app asks for confirmation first).
+    m = re.fullmatch(r"close\s+(?:all\s+(?:of\s+)?)?(?:the\s+|my\s+)?(?:open\s+)?(.+?)\s+tabs?(?:\s+(?:that\s+are|which\s+are|which\s+is|that\s+is)?\s*open(?:ed)?)?", cleaned, re.I)
+    if m and m.group(1).casefold() not in {"this", "current", "active", "all", "other"}:
+        return [{"tool": "close_app", "args": {"name": m.group(1)}}]
     m = re.fullmatch(r"close\s+(?:all\s+(?:of\s+)?)?(?:the\s+)?(.+?)\s+windows?"
                      r"(?:\s+(?:(?:that\s+are|which\s+are)\s+)?open(?:ed)?)?"
                      r"(?:\s+in\s+(?:the\s+)?(?:background|taskbar))?", cleaned, re.I)
@@ -1125,6 +1135,10 @@ def quick_command(text: str) -> list[dict] | None:
         app_name = (m.group(1) or m.group(2) or "").strip()
         if app_name and not re.search(r"\b(?:voice|live|chat|session|conversation|pc|computer|laptop|gaana|playback|audio|aawaz)\b", app_name, re.I):
             return [{"tool": "close_app", "args": {"name": app_name}}]
+
+    m = re.fullmatch(r"(?:open|launch|start|find)\s+(?:me\s+)?(.+\b(?:songs?|track|album|gaana|gana|playlist)\b.*?)", cleaned, re.I)
+    if m and not re.search(r"\b(?:file|folder|spotify|apple\s+music|vlc|groove)\b", m.group(1), re.I):
+        return [{"tool": "play_music", "args": {"query": m.group(1).strip(), "source": "youtube"}}]
 
     if t in {"open file explorer", "launch file explorer"}:
         return [{"tool": "open_app", "args": {"name": "File Explorer"}}]

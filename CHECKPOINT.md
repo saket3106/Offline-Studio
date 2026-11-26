@@ -1,11 +1,17 @@
 # Offline Studio — Front-end redesign (2026-11-26, Claude session)
 
 ## Mission / current phase
-Phase 1 of the owner's roadmap (2026-11-26, "Yes, start Phase 1"): wake word "Hey Studio" and an always-on Assistant. Installed: `InPlace-WakeVoice-20261126` (prior `InPlace-WakeWord-20261126`; rollback `tools/release_inplace.py rollback --name InPlace-WakeVoice-20261126`, backup tag `pre-InPlace-WakeVoice-20261126`). `InPlace-Wake-20261126` was built but superseded (matcher/prompt change), never installed.
+Phase 1 of the owner's roadmap (2026-11-26, "Yes, start Phase 1"): wake word "Hey Studio" and an always-on Assistant. Installed: `InPlace-VoiceVocab-20261126` (prior `InPlace-WakeVoice-20261126`; rollback `tools/release_inplace.py rollback --name InPlace-VoiceVocab-20261126`, backup tag `pre-InPlace-VoiceVocab-20261126`). `InPlace-Wake-20261126` was built but superseded (matcher/prompt change), never installed.
 Roadmap after Phase 1: (2) any PC: hardware detection and own models, (3) local OpenAI-style API, (4) automations, (5) editor completion and model comparison.
 
 ## Next step (exact)
-Owner to say "Hey Studio" in the installed app (wake word is on). QA over CDP 9333: `window.__offlineWake` (bursts, lastCheckMs, engine "small", wakes). Then Phase 2 (any PC: hardware detection, own models).
+Owner adds names in Settings > Voice Input > "Names and words" (e.g. Karan Aujla, Antigravity) and tries dictation/Live Voice. Candidate next accuracy work (not started): measure `--beam-size 5` vs 1 (app.py whisper-server command, greedy today) for accuracy and latency; automatic context terms (open window/app names) in the prompt.
+
+## Mic test and names-and-words (2026-11-26)
+- Owner read 4 sentences into the laptop mic (kept only in page memory and scratchpad, deleted after analysis). App path (EC+NS, no AGC): speech -23.5 dBFS, noise -53.2 dBFS, SNR 29.6 dB, no clipping. Raw: -19.1 / -38.3 dBFS, SNR 19.2 dB. The mic is clean; 3/4 sentences exact with large-v3-turbo.
+- Failure was an unfamiliar name ("the Noisla's" / "Karanajla's"); with the name in Whisper's prompt: "Karan Aujla's". New setting `voice_vocabulary` (Settings > Voice Input > "Names and words") sent as `prompt` by WhisperTranscriptionWorker (dictation and Live Voice); capped 40 terms / 400 chars; a transcript that only repeats 2+ listed words is dropped (`echoes_prompt`).
+- Commands from the owner's video: "Open <artist>'s most popular song" -> play_music (was open_app); "close the Chrome tab(s)" -> close Chrome (confirm); "anti-gravity ... opened in background" -> Antigravity window (hyphen/space-insensitive; taskkill fallback `antigravity.exe`); "close all the windows/tabs" no longer becomes close_app "the"/"all" (pre-existing).
+- Checks: Python 2511/0 (new tests 10); vitest 187, node 90, lint/design-lint/contrast/contract-calls ok; packaging PASS; exe SHA-256 `745b67abb274e71c6dcd02895b5a322c8e628ffcc02ef336771001614407f59a`; 966 chats in backup, ok; relaunch Ready, wake listener running, 0 console errors.
 
 ## Wake word fix from the owner's voice (2026-11-26)
 - Report: "Hey Studio" never woke. Live diagnostics: listener fine (134 bursts, engine small, ~0.38 s) but wakes 0.

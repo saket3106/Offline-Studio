@@ -31,6 +31,33 @@ def phantom_transcript(text,live_speech=True):
     return not live_speech and bool(_SHORT_FILLER.fullmatch(value))
 
 
+# Names and words (Settings > Voice Input). Measured 2026-11-26 on the owner's laptop mic: the
+# signal was clean (speech -23.5 dBFS, SNR 29.6 dB, no clipping) and plain sentences were exact,
+# but an unfamiliar name came out as "the Noisla's" / "Karanajla's". With the name in Whisper's
+# prompt it was written "Karan Aujla's". Whisper reads at most ~224 prompt tokens; keep it short.
+VOCABULARY_MAX_TERMS=40
+VOCABULARY_MAX_CHARS=400
+def vocabulary_terms(value):
+    """Comma- or line-separated words from the setting, trimmed, de-duplicated, capped."""
+    terms,seen,size=[],set(),0
+    for part in re.split(r"[,;\n]+",str(value or '')):
+        term=re.sub(r"\s+"," ",part).strip(" .\t\"'")[:60]
+        key=term.casefold()
+        if not term or key in seen:continue
+        if len(terms)>=VOCABULARY_MAX_TERMS or size+len(term)+2>VOCABULARY_MAX_CHARS:break
+        seen.add(key);terms.append(term);size+=len(term)+2
+    return terms
+def whisper_prompt(cfg):
+    """The prompt sent with dictation and Live Voice audio: the person's own names and words, or ''."""
+    terms=vocabulary_terms((cfg or {}).get('voice_vocabulary',''))
+    return (', '.join(terms)+'.') if terms else ''
+def echoes_prompt(text,prompt):
+    """True when Whisper only repeated its prompt (it can, on near-silence): two or more of the
+    listed words and nothing else. A single listed word ("Antigravity.") is a real answer."""
+    if not prompt:return False
+    terms={t.casefold() for t in vocabulary_terms(prompt.rstrip('.'))}
+    said=[w.strip(" .!?\"'").casefold() for w in re.split(r"[,;\n]+",str(text or '').strip()) if w.strip(" .!?\"'")]
+    return len(said)>=2 and all(w in terms for w in said)
 # Wake word ("Hey Studio"). Whisper checks short speech bursts; these rules decide what it heard.
 # Whisper writes the phrase many ways ("Hey, Studio!", "Hey studios", "Hi Studio", "A studio", "Hey stereo").
 WAKE_PHRASE='Hey Studio'

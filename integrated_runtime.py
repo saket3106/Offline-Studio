@@ -379,6 +379,7 @@ DEFAULT_CONFIG = {
 
 
     "voice_vad_sensitivity": "medium",
+    "voice_vocabulary": "",
 
 
 

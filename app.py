@@ -4886,7 +4886,11 @@ class WhisperTranscriptionWorker(QThread):
 
 
 
-            body=self._multipart({'response_format':'json','temperature':'0.0','temperature_inc':'0.0','language':language},wav_data,boundary)
+            from live_voice import whisper_prompt
+            fields={'response_format':'json','temperature':'0.0','temperature_inc':'0.0','language':language}
+            vocabulary=whisper_prompt(self.cfg)
+            if vocabulary:fields['prompt']=vocabulary  # the person's names and words; see live_voice.py
+            body=self._multipart(fields,wav_data,boundary)
 
 
 
@@ -4927,6 +4931,9 @@ class WhisperTranscriptionWorker(QThread):
 
 
 
+            if vocabulary:
+                from live_voice import echoes_prompt
+                if echoes_prompt(text,vocabulary):text=''
             if not text:raise RuntimeError('Whisper did not detect speech. Try speaking closer to the microphone.')
 
 
