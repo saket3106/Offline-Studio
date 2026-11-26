@@ -159,3 +159,5 @@
   .home-recent li button { font-size: 15px; }
   .main-panel .page-head p { font-size: 15.5px; }
 }
+.settings-dialog > .settings-layout > .settings-nav { background: transparent !important; }
+.settings-back:focus-visible { outline-offset: -2px !important; }

@@ -66,6 +66,13 @@ describe('recent chats on the home screen',()=>{
     expect(container.innerHTML).toBe('');
     cleanup();
   });
+  it('reads epoch seconds from the backend (not January 1970)',()=>{
+    const now=new Date(2026,10,26,12), seconds=Math.floor(now.getTime()/1000);
+    expect(chatDay(seconds,now)).toBe('Today');
+    expect(chatDay(String(seconds-86400)+'.5',now)).toBe('Yesterday');
+    render(<RecentChats chats={[{id:'x',title:'Old',updated:seconds-999999},{id:'y',title:'New',updated:seconds}]} onOpen={()=>{}}/>);
+    expect(screen.getAllByRole('listitem')[0].textContent).toContain('New');
+  });
   it('names today and yesterday',()=>{
     const now=new Date(2026,10,26,12);
     expect(chatDay('2026-11-26T01:00:00',now)).toBe('Today');

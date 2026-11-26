@@ -169,10 +169,18 @@ function flyChip(chip) {
   } catch { /* decorative only */ }
 }
 
+/** Chat timestamps arrive as epoch seconds from the backend, as milliseconds or as date text. */
+export function chatTime(value) {
+  const number = typeof value === "number" ? value : /^\d+(\.\d+)?$/.test(String(value || "")) ? Number(value) : NaN;
+  if (Number.isFinite(number)) return number < 1e10 ? number * 1000 : number;
+  return Date.parse(value || "") || 0;
+}
+
 /** "Today", "Yesterday", a weekday within the week, otherwise a short date. */
 export function chatDay(value, now = new Date()) {
-  const date = new Date(value || "");
-  if (Number.isNaN(date.getTime())) return "";
+  const time = chatTime(value);
+  if (!time) return "";
+  const date = new Date(time);
   const day = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
   const age = Math.round((day(now) - day(date)) / 86400000);
   if (age <= 0) return "Today";
@@ -183,7 +191,7 @@ export function chatDay(value, now = new Date()) {
 /** The newest real conversations, one click from the home screen. */
 export function RecentChats({ chats = [], onOpen, onSearch, disabled = false }) {
   const recent = chats.filter((chat) => chat?.id && !chat.isDraftGroup && chat.title && chat.title !== "New chat")
-    .slice().sort((a, b) => String(b.updated || "").localeCompare(String(a.updated || ""))).slice(0, 3);
+    .slice().sort((a, b) => chatTime(b.updated) - chatTime(a.updated)).slice(0, 3);
   if (!recent.length) return null;
   return <section className="home-recent" aria-labelledby="home-recent-title">
     <div className="home-recent-head"><h2 id="home-recent-title">Pick up where you left off</h2>{onSearch && <button type="button" onClick={onSearch}>Search all</button>}</div>
