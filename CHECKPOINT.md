@@ -1,10 +1,13 @@
 # Offline Studio — Front-end redesign (2026-11-26, Claude session)
 
 ## Mission / current phase
-Releasing `InPlace-Makeover-20261126` (prior `InPlace-Redesign-20261126`, exe 09e17e8b…2ca1). Stage 3 (58fd843): one labelled sidebar (no logo mark; icon rail only when collapsed), shared page column, settings rows, documents/projects/images/command palette/assistant/phone fixes in redesign.css Part C.
+Complete. `InPlace-Makeover-20261126` installed 2026-11-26 from prior `InPlace-Redesign-20261126`. Installed exe SHA-256 `b909d55a03245a4d5a225d14898cef27d921679915353959c077aef79505a0d7`; ui assets match. Backup `pre-InPlace-Makeover-20261126` (964 chats, dbBackupCheck ok). Rollback: `tools/release_inplace.py rollback --name InPlace-Makeover-20261126`.
 
 ## Next step (exact)
-prepare, build, CDP busy/draft check, close, install, launch with CDP 9333, read-only verify, commit SOURCE_MANIFEST.
+None required. The app is running with CDP on 127.0.0.1:9333.
+
+## Live verification (VERIFIED-REAL, CDP 9333, read-only)
+1420 px, Black: sidebar starts at x=0 with name only (no logo), 6 nav rows and profile footer, no rail while open, rail when collapsed; Images/Library/Projects/Knowledge/Assistant open without overflow or error card; Settings sections render without overflow; composer empty, chip "Ready", zero console errors. Paper theme and phone width checked in the mock only.
 
 ## Stage 3 checks [VERIFIED-MOCK]
 vitest 186/186; Python 2475 pass; lint, design-lint, contrast 72/72, contract-calls 117 PASS; no horizontal overflow at 375/1024/1440; Black and Paper.
