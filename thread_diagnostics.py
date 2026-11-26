@@ -55,7 +55,13 @@ class ThreadDiagnostics:
         import atexit
         import faulthandler
         if self.closed:return
-        if self.sampler and self.sampler.thread:self.sampler.__exit__(None,None,None)
+        try:
+            if self.sampler and self.sampler.thread:self.sampler.__exit__(None,None,None)
+        except BaseException:
+            # A sampler that will not stop keeps its stream, but the process-wide
+            # fatal handler must still be released if this object owns it.
+            if self.owns_fatal:faulthandler.disable();self.owns_fatal=False
+            raise
         if self.owns_fatal:faulthandler.disable();self.owns_fatal=False
         if self.stream:self.stream.close()
         atexit.unregister(self.close);self.closed=True

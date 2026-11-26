@@ -42,7 +42,8 @@ def read_agent_lock(path):
 def verify_agent_environment(pins, distributions=None):
     installed = {}
     for dist in importlib.metadata.distributions() if distributions is None else distributions:
-        name = normalized_name(dist.metadata.get("Name", ""))
+        metadata = dist.metadata
+        name = normalized_name(metadata.get("Name", "") if metadata is not None else "")
         if name in pins:
             installed.setdefault(name, []).append(dist.version)
     findings = []

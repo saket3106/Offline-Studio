@@ -1,6 +1,6 @@
 """Read-only readiness audit; never invokes PyInstaller Analysis/build or models."""
 from pathlib import Path
-import ast,datetime,hashlib,json,marshal,sqlite3,sys,types,zipfile
+import ast,contextlib,datetime,hashlib,json,marshal,sqlite3,sys,types,zipfile
 
 def sha(path):
     with Path(path).open('rb') as stream:return hashlib.file_digest(stream,'sha256').hexdigest()
@@ -23,10 +23,10 @@ def audit():
     source=Path(__file__).resolve().parent;root=source.parent;v=root/'Documentation/VoiceRepair20261026';r=root/'Recovery/VoiceRepair20261026';installation=root/'Application'
     baseline=json.loads((v/'BEFORE.json').read_text());checkpoint=json.loads((v/'FINAL_SOURCE_CHECKPOINT.json').read_text())
     expected=json.loads((v/'SOURCE_MANIFEST_AFTER.json').read_text());drift=[n for n,h in expected.items() if not (source/n).is_file() or sha(source/n)!=h]
-    with sqlite3.connect((installation/'offline_gpt.sqlite3').as_uri()+'?mode=ro',uri=True) as db:
+    with contextlib.closing(sqlite3.connect((installation/'offline_gpt.sqlite3').as_uri()+'?mode=ro',uri=True)) as db:
         db.execute('BEGIN');integrity=db.execute('PRAGMA quick_check').fetchall()==[('ok',)];current=table_digests(db)
         row=db.execute('SELECT * FROM operation_journal WHERE id=?',('56cf110e-9106-4cf9-b4c0-183c99e1281e',)).fetchone();db.rollback()
-    with sqlite3.connect((r/'data-before.sqlite3').as_uri()+'?mode=ro',uri=True) as db:
+    with contextlib.closing(sqlite3.connect((r/'data-before.sqlite3').as_uri()+'?mode=ro',uri=True)) as db:
         oldrow=db.execute('SELECT * FROM operation_journal WHERE id=?',('56cf110e-9106-4cf9-b4c0-183c99e1281e',)).fetchone()
     archive=CArchiveReader(str(installation/'Offline GPT.exe'));installed_code=marshal.loads(archive.extract('app'))
     with zipfile.ZipFile(r/'source-before.zip') as z:oldcode=compile(z.read('app.py'),'prior-source/app.py','exec',dont_inherit=True,optimize=0)
@@ -56,6 +56,16 @@ def audit():
     print(json.dumps({k:v for k,v in report.items() if k not in {'resourcePaths','selectedDependencyChecks'}},indent=2))
     return report
 
+def _is_reparse(path):
+    try:return bool(getattr(Path(path).lstat(),'st_file_attributes',0) & 0x400)
+    except OSError:return False
+
+def _extended_path(path):
+    text=str(path);bs=chr(92)
+    if text.startswith(bs*2+'?'+bs):return text
+    if text.startswith(bs*2):return bs*2+'?'+bs+'UNC'+bs+text[2:]
+    return bs*2+'?'+bs+text
+
 def storage_inventory(root):
     """Allocated bytes inside one project only; never follow directory aliases."""
     import ctypes,os,time
@@ -73,7 +83,7 @@ def storage_inventory(root):
         retained=[]
         for name in dirs:
             p=Path(directory)/name
-            if p.is_symlink() or p.is_junction():links+=1
+            if p.is_symlink() or p.is_junction() or _is_reparse(p):links+=1
             else:retained.append(name)
         dirs[:]=retained
         for name in files:
@@ -81,10 +91,11 @@ def storage_inventory(root):
             try:
                 st=p.lstat()
                 if st.st_file_attributes & 0x400:links+=1;continue
-                identity=(st.st_dev,st.st_ino)
-                if identity in seen:continue
-                seen.add(identity)
-                long_path=chr(92)*2+'?'+chr(92)+str(p)
+                if st.st_ino and st.st_nlink>1:
+                    identity=(st.st_dev,st.st_ino)
+                    if identity in seen:continue
+                    seen.add(identity)
+                long_path=_extended_path(p)
                 handle=kernel.CreateFileW(long_path,0x80,7,None,3,0x00200000,None)
                 if handle==ctypes.c_void_p(-1).value:raise OSError(ctypes.get_last_error(),'attribute handle',str(p))
                 try:

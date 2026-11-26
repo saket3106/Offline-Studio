@@ -40,6 +40,7 @@ def native_image_digest(data):
     import pefile,struct
     pe=pefile.PE(data=data,fast_load=True)
     checksum=pe.OPTIONAL_HEADER.get_field_absolute_offset('CheckSum')
+    if len(pe.OPTIONAL_HEADER.DATA_DIRECTORY)<=4:raise ValueError('Truncated PE data directory table')
     certificate=pe.OPTIONAL_HEADER.DATA_DIRECTORY[4]
     directory=certificate.get_file_offset();offset,size=certificate.VirtualAddress,certificate.Size
     section_end=max([pe.OPTIONAL_HEADER.SizeOfHeaders]+[s.PointerToRawData+s.SizeOfRawData for s in pe.sections])
@@ -93,10 +94,10 @@ def native_pin_inputs(approved,installation,compiled):
         if (relocation.get('purpose')!='OWNER_APPROVED_EXACT_ORIGINAL_RELOCATION' or relocation.get('installedExeSha256')!=compiled['exeSha256'] or
             not relocation.get('ownerApproval') or relocation.get('historicalProofSha256')!=approved.get('nativeInputPins',{}).get('sha256')):raise ValueError('Original relocation approval mismatch')
         for item in relocation.get('entries',[]):
-            key=item['destination'].casefold()
+            key=item['destination'].replace('\\','/').casefold()
             if key in relocations:raise ValueError('Duplicate original relocation')
             relocations[key]=item
-        if set(relocations)!={p['destination'].casefold() for p in pairs}:raise ValueError('Original relocation scope differs')
+        if set(relocations)!={p['destination'].replace('\\','/').casefold() for p in pairs}:raise ValueError('Original relocation scope differs')
     prior={};seen=set();result=[]
     for row in approved['entries']:
         name=row['name'].replace('\\','/').casefold()
@@ -212,7 +213,7 @@ def native_pin_inputs(approved,installation,compiled):
                 raise ValueError('Native repeat-pin lineage historical relocation is not authorized')
             mapping={}
             for entry in approval.get('entries',[]):
-                key=entry['destination'].casefold()
+                key=entry['destination'].replace('\\','/').casefold()
                 if key in mapping:raise ValueError('Native repeat-pin lineage historical relocation collision')
                 mapping[key]=entry
             if set(mapping)!=set(previous):raise ValueError('Native repeat-pin lineage historical relocation scope differs')
@@ -276,7 +277,7 @@ def pin_analysis_native_inputs(analysis,installation,environment_receipt):
     compiled=json.loads(Path(record['priorCompiledReceipt']).read_text(encoding='utf-8')) if record.get('priorCompiledReceipt') else None
     pins=native_pin_inputs(approved,installation,compiled)
     if not pins:return []
-    by_name={p['destination'].casefold():p for p in pins};observed=set();rebound=[]
+    by_name={p['destination'].replace('\\','/').casefold():p for p in pins};observed=set();rebound=[]
     binaries=[]
     for name,source,kind in analysis.binaries:
         key=name.replace('\\','/').casefold();pair=by_name.get(key)
@@ -316,7 +317,7 @@ def controlled_build_environment(approved,installation,interpreter,base,system_r
                   and 'app' in compiled.get('compiledScripts',[]))
     if approved.get('status')!='PASS' or not (approved.get('installedExeSha256')==current or bound_output):
         raise ValueError('A matching prior PASS dependency receipt is required')
-    native_pins={p['destination'].casefold():p for p in native_pin_inputs(approved,installation,compiled)}
+    native_pins={p['destination'].replace('\\','/').casefold():p for p in native_pin_inputs(approved,installation,compiled)}
     selected={};crt_dirs=set()
     for row in approved['entries']:
         name=row['name'].replace('\\','/').casefold()
@@ -359,15 +360,17 @@ def _authenticode_signatures(paths):
     payload=base64.b64encode(json.dumps(paths).encode('utf-8')).decode('ascii')
     command=("$ErrorActionPreference='Stop';[Console]::OutputEncoding=[Text.UTF8Encoding]::new($false);"
              "$paths=ConvertFrom-Json ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('"+payload+"')));"
-             "@($paths | ForEach-Object {$s=Get-AuthenticodeSignature -FilePath $_;"
-             "[pscustomobject]@{Path=$_;Status=[string]$s.Status;Subject=$s.SignerCertificate.Subject;Thumbprint=$s.SignerCertificate.Thumbprint}}) | ConvertTo-Json -Depth 4")
+             "$rows=@(@($paths) | ForEach-Object {$s=Get-AuthenticodeSignature -FilePath $_;"
+             "[pscustomobject]@{Path=$_;Status=[string]$s.Status;Subject=$s.SignerCertificate.Subject;Thumbprint=$s.SignerCertificate.Thumbprint}});"
+             "ConvertTo-Json -InputObject @($rows) -Depth 4")
     root=Path(os.environ.get('SystemRoot',r'C:\Windows'))
     shell=root/'System32/WindowsPowerShell/v1.0/powershell.exe'
     env=dict(os.environ,PSModulePath=str(root/'System32/WindowsPowerShell/v1.0/Modules'))
     result=subprocess.run([str(shell),'-NoProfile','-NonInteractive','-Command',command],
                           env=env,capture_output=True,text=True,encoding='utf-8',timeout=90,
                           creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0),check=True)
-    return json.loads(result.stdout)
+    rows=json.loads(result.stdout)
+    return [rows] if isinstance(rows,dict) else rows
 
 
 def verify_native_signatures(pairs,reader=None):
@@ -511,7 +514,7 @@ def validate_analysis(analysis,installation,canonical,receipt):
             if key in destinations:raise ValueError('Colliding packaging destination: '+str(name))
             destinations.add(key);source=Path(source)
             if not source.is_file():raise ValueError('Missing packaging input: '+str(source))
-            changed_ui=key.startswith('ui/') and source.resolve().is_relative_to(canonical/'ui')
+            changed_ui=key.startswith('ui/')
             row={'name':str(name),'input':str(source.resolve()),'inputSha256':digest(source),'installedSha256':digest(target) if target.is_file() else None,'kind':kind}
             if key=='base_library.zip':row['semanticModules']=compare_base_zip(target,source)
             elif changed_ui or key in {'assistant_system_prompt.md','codex-rejected-cas.pem'}:
