@@ -1,11 +1,17 @@
 # Offline Studio — Front-end redesign (2026-11-26, Claude session)
 
 ## Mission / current phase
-Phase 1 of the owner's roadmap (2026-11-26, "Yes, start Phase 1"): wake word "Hey Studio" and an always-on Assistant. Installed: `InPlace-VoiceNames-20261126` (prior `InPlace-VoiceVocab-20261126`; rollback `tools/release_inplace.py rollback --name InPlace-VoiceNames-20261126`, backup tag `pre-InPlace-VoiceNames-20261126`). `InPlace-Wake-20261126` was built but superseded (matcher/prompt change), never installed.
+Phase 1 of the owner's roadmap (2026-11-26, "Yes, start Phase 1"): wake word "Hey Studio" and an always-on Assistant. Installed: `InPlace-VoiceEcho-20261126` (prior `InPlace-VoiceNames-20261126`; rollback `tools/release_inplace.py rollback --name InPlace-VoiceEcho-20261126`, backup tag `pre-InPlace-VoiceEcho-20261126`). `InPlace-Wake-20261126` was built but superseded (matcher/prompt change), never installed.
 Roadmap after Phase 1: (2) any PC: hardware detection and own models, (3) local OpenAI-style API, (4) automations, (5) editor completion and model comparison.
 
 ## Next step (exact)
-Live owner voice test of 16 hard sentences (scratchpad live_arm.js -> live_dump.mjs -> live_score.py; transcription only, no commands run; delete live/rec.wav after).
+Owner decides on the remaining weak spots (Punjabi artist names like "AP Dhillon" heard as "Ebit is learns"; Hinglish phrases; quiet speech). Options not started: let the local LLM repair a misheard music/app request using the known-names list; a Hinglish-aware language setting.
+
+## Owner live voice test (2026-11-26)
+- 16 hard sentences read into the app (EC+NS on; AGC was on because the wake listener shares the device), 81 s, speech -25.4 dBFS, noise -55.1 dBFS. Audio kept in page memory, scored, deleted.
+- With names: 14.2% WER, 7/16 exact (without names 16.4%, 6/16). Exact or command-equivalent: Karan Aujla (only with names), flights Hyderabad-Bengaluru, RAM/VRAM, IPL 2016, iPhone vs S24 Ultra, fast multi-command, recent downloads, Antigravity (as "anti-gravity"), WhatsApp/Priya, reminder 7:45 pm Rs 2,350. Misses: "Visual Studio Code" -> "visual code"; "mute" -> "view"; "Yaar, ek kaam karo" -> "Yarek Kamkwaro"; "AP Dhillon's Brown Munde" -> "Ebit is learns Brown Moonday"; quiet "What time is it?" -> "What type is it?".
+- Bug found and fixed: on quiet gaps Whisper wrote out pieces of the names prompt ("R. Rahman, Shubh, Sonu Nigam, Lata Mangeshkar."); `echoes_prompt` now drops any 2+ pieces of the list, even cut mid-name. "some Arjit Singh songs" -> "Arijit Singh songs".
+- Checks: Python 2516/0; packaging PASS; exe SHA-256 `04c4d66754e32d82bee4bdc520be25359144e553fbdb2543c29b17255eb7dcd4`; 966 chats, ok; relaunch Ready, 0 console errors.
 
 ## Automatic names, beam eval (2026-11-26)
 - Owner: names must work without typing. Prompt now = optional own words + open apps (`app_names_from_windows`: an app's own name only, never document titles) + apps opened this session (`pc_control.RECENT_APP_NAMES`) + common apps/artists (`live_voice.common_names`), capped 640 chars.

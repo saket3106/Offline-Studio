@@ -88,12 +88,13 @@ def whisper_prompt(cfg,extra=(),common=None):
     terms=vocabulary_terms(own+'\n'+'\n'.join(str(t) for t in [*(extra or ()),*names]))
     return (', '.join(terms)+'.') if terms else ''
 def echoes_prompt(text,prompt):
-    """True when Whisper only repeated its prompt (it can, on near-silence): two or more of the
-    listed words and nothing else. A single listed word ("Antigravity.") is a real answer."""
+    """True when Whisper only repeated its prompt (it can, on a breath or near-silence): two or more
+    pieces of the list and nothing else, even cut mid-name. Owner test 2026-11-26: quiet gaps came back
+    as "R. Rahman, Shubh, Sonu Nigam, Lata Mangeshkar." A single listed word ("Antigravity.") is a real answer."""
     if not prompt:return False
-    terms={t.casefold() for t in vocabulary_terms(prompt.rstrip('.'))}
+    listed=re.sub(r"\s+"," ",prompt.casefold())
     said=[w.strip(" .!?\"'").casefold() for w in re.split(r"[,;\n]+",str(text or '').strip()) if w.strip(" .!?\"'")]
-    return len(said)>=2 and all(w in terms for w in said)
+    return len(said)>=2 and all(re.sub(r"\s+"," ",w) in listed for w in said)
 # Wake word ("Hey Studio"). Whisper checks short speech bursts; these rules decide what it heard.
 # Whisper writes the phrase many ways ("Hey, Studio!", "Hey studios", "Hi Studio", "A studio", "Hey stereo").
 WAKE_PHRASE='Hey Studio'

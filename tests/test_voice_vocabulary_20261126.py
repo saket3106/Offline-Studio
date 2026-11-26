@@ -32,6 +32,12 @@ class VocabularyPromptTests(unittest.TestCase):
         self.assertFalse(echoes_prompt('Antigravity.', prompt))
         self.assertFalse(echoes_prompt("Play Karan Aujla's most popular song.", prompt))
         self.assertFalse(echoes_prompt('Karan Aujla, Antigravity.', ''))
+        # Owner test: quiet gaps came back as cut-off pieces of the built-in list.
+        built_in = whisper_prompt({})
+        self.assertTrue(echoes_prompt('R. Rahman, Shubh, Sonu Nigam, Lata Mangeshkar.', built_in))
+        self.assertTrue(echoes_prompt('R. Rahman, Shubh, Sonu Nigam,', built_in))
+        self.assertFalse(echoes_prompt('Play Karan Aujla, Spotify.', built_in))
+        self.assertFalse(echoes_prompt('Spotify.', built_in))
 
     def test_transcription_sends_the_prompt(self):
         source = Path(app.__file__).read_text(encoding='utf-8')
@@ -76,6 +82,7 @@ class AutomaticNamesTests(unittest.TestCase):
         self.assertEqual(aa.normalize_music_query('Diljit Dasanj songs'), 'Diljit Dosanjh songs')
         self.assertEqual(aa.normalize_music_query('A. P. Dillon'), 'AP Dhillon')
         self.assertEqual(aa.normalize_music_query('diljit songs'), 'Diljit Dosanjh songs')
+        self.assertEqual(aa.normalize_music_query('some Arjit Singh songs'), 'Arijit Singh songs')
 
     def test_misheard_open_app_is_found(self):
         hits = pc.PCControl.resolve_windows_to_close(self.WINDOWS, 'antigravitty')

@@ -1026,6 +1026,7 @@ def normalize_music_query(query: str) -> str:
         return ""
     q = re.sub(r"^(?:play|search\s+(?:for|on\s+youtube\s+for)?)\s+", "", q, flags=re.I).strip()
     q = re.sub(r"\s+(?:on|in)\s+(?:youtube|yt)$", "", q, flags=re.I).strip()
+    q = re.sub(r"^(?:some|me|a\s+few|few)\s+", "", q, flags=re.I).strip()
 
     for alias, canon in sorted(ARTIST_ALIASES.items(), key=lambda x: len(x[0]), reverse=True):
         pattern = r"^(?:the\s+)?" + re.escape(alias) + r"(?:['’]s)?\b\s*(.*)$"
