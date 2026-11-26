@@ -21373,7 +21373,7 @@ class DesktopBridge(QObject):
 
 
             # Registry reads inspect metadata only; no native load or ownership change.
-            model_read=(action=='modelLibrary' and args.get('operation')=='list') or (action=='intelligence' and args.get('operation') in {'health','list','runs','search','references','savedReferences','memories'})
+            model_read=(action=='modelLibrary' and args.get('operation') in {'list','hardware'}) or (action=='intelligence' and args.get('operation') in {'health','list','runs','search','references','savedReferences','memories'})
             # Permission grants are consumed only after concurrency checks pass.
             if not model_read and any(i not in self.workspace_finished_ids for i in self.workspace_jobs):raise ValueError('A workspace task is already running. Stop it or wait.')
             if self.backend.busy and not model_read and action not in {'backup','libraryCheck','diagnostics','documents','codeCheck','memoryStatus','memorySearch','memoryEpisodes','projectsList','projectDetails','remindersList'}:raise ValueError('Finish or stop the active model task first.')
@@ -21477,6 +21477,7 @@ class DesktopBridge(QObject):
 
 
                 args.pop('reviewedHeader',None)
+                args.pop('downloadApproved',None)
 
 
 
@@ -21505,6 +21506,12 @@ class DesktopBridge(QObject):
 
 
                     args['reviewedHeader']=reference['headerMetadataSha256']
+                if args.get('operation')=='download':
+                    # Phase 2: the owner approves each file (name, source, size) before anything goes online.
+                    from model_library import catalog_entry,download_prompt
+                    entry=catalog_entry(args.get('id',''))
+                    if QMessageBox.question(self.window,'Download model',download_prompt(entry),QMessageBox.Yes|QMessageBox.No,QMessageBox.No)!=QMessageBox.Yes:raise ValueError('Download cancelled; nothing was downloaded.')
+                    args['downloadApproved']=entry['sha256']
 
 
 

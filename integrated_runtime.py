@@ -246,9 +246,8 @@ DEFAULT_CONFIG = {
 
 
     "chat_gpu": "auto",
-
-
-
+    # auto: the bundled CUDA/CPU engine, or the downloaded Vulkan engine on AMD/Intel graphics. vulkan forces it.
+    "chat_engine": "auto",
     "chat_gpu_layers": -1,
 
 
@@ -549,6 +548,7 @@ def load_config():
 
 
     result["chat_gpu"] = "cpu" if cpu_requested else "auto"
+    result["chat_engine"] = str(result.get("chat_engine", "auto")).strip().lower() if str(result.get("chat_engine", "auto")).strip().lower() in {"auto", "bundled", "vulkan"} else "auto"
 
 
 
@@ -3589,14 +3589,16 @@ class _LocalLlamaServer:
 
 
         self.stop()
-
-
-
         server = self._server_binary()
-
-
-
         self._check_runtime_files()
+        # Phase 2: AMD/Intel graphics run the approved Vulkan build of llama.cpp (Model Manager download).
+        try:
+            from model_library import chosen_chat_engine
+            alternate = None if projector else chosen_chat_engine(load_config().get("chat_engine", "auto"), layers)
+        except Exception:
+            alternate = None
+        if alternate:
+            server = Path(alternate)
 
 
 
@@ -3771,10 +3773,8 @@ class _LocalLlamaServer:
 
 
                 "--flash-attn", "on",
-
-
-
             ]
+            self.engine_path = str(server)
 
 
 
@@ -3819,10 +3819,16 @@ class _LocalLlamaServer:
 
 
             command.extend(["--no-ui", "--api-key", self.api_key,
-
-
-
                             "--host", "127.0.0.1", "--port", str(self.port)])
+            if alternate:
+                # The Vulkan build loads its own ggml backends; never the bundled CUDA ones from APP_DIR.
+                env["PATH"] = str(server.parent) + os.pathsep + env.get("PATH", "").replace(str(APP_DIR) + os.pathsep, "", 1)
+                from model_library import adapt_server_command, server_flags
+                command = adapt_server_command(command, server_flags(server))
+                from model_library import vulkan_device
+                device = vulkan_device(server) if "--device" in server_flags(server) else None
+                if device:
+                    command[1:1] = ["--device", device]
 
 
 
@@ -3834,7 +3840,7 @@ class _LocalLlamaServer:
 
 
 
-                command, cwd=str(APP_DIR), env=env, stdin=subprocess.DEVNULL,
+                command, cwd=str(server.parent if alternate else APP_DIR), env=env, stdin=subprocess.DEVNULL,
 
 
 
@@ -8000,7 +8006,7 @@ class EngineManager:
 
 
 
-        previous_gpu=(self.cfg.get('chat_gpu','auto'),self.cfg.get('chat_gpu_layers',-1))
+        previous_gpu=(self.cfg.get('chat_gpu','auto'),self.cfg.get('chat_gpu_layers',-1),self.cfg.get('chat_engine','auto'))
 
 
 
@@ -8040,7 +8046,7 @@ class EngineManager:
 
 
 
-        selection_changed = previous != current or previous_backend != current_backend or previous_context != self.cfg.get("chat_context") or previous_gpu!=(self.cfg.get('chat_gpu','auto'),self.cfg.get('chat_gpu_layers',-1)) or external_changed
+        selection_changed = previous != current or previous_backend != current_backend or previous_context != self.cfg.get("chat_context") or previous_gpu!=(self.cfg.get('chat_gpu','auto'),self.cfg.get('chat_gpu_layers',-1),self.cfg.get('chat_engine','auto')) or external_changed
 
 
 

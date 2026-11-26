@@ -14,6 +14,42 @@ export function modelBlurb(m={}){const t=(String(m.name||'')+' '+String(m.archit
  return 'Local chat model';}
 export function modelCapabilities(m={}){const t=(String(m.name||'')+' '+String(m.architecture||'')).toLowerCase();
  return [['chat','Chat',MessageSquare],/vl\b|vision|llava/.test(t)&&['vision','Reads images',Eye],/gpt[-_ ]?oss|qwen3|r1|think/.test(t)&&['reasoning','Thinks before answering',Brain]].filter(Boolean);}
+// Phase 2: this PC's hardware and the models that suit it. Downloads ask in a native dialog first.
+const base=p=>String(p||'').split(/[\\/]/).pop().toLowerCase();
+export function gpuSummary(gpus=[]){return gpus.length?gpus.map(g=>g.integrated?`${g.name} (built-in)`:`${g.name} · ${gib(g.vramBytes)}`).join(', '):'None found';}
+export function recommendationAction(m,{models=[],status={},voice=''}={}){
+ if(!m.installed)return m.enoughDisk?{op:'download',label:'Download'}:{label:'Not enough disk space'};
+ if(m.kind==='voice')return base(voice)===m.file.toLowerCase()?{label:'In use'}:{op:'useVoice',label:'Use for voice'};
+ if(m.kind==='engine')return {label:'Installed'};
+ if(base(status.modelPath)===m.file.toLowerCase())return {label:'Default'};
+ const ref=models.find(r=>String(r.path||'').toLowerCase()===String(m.path||'').toLowerCase());
+ return ref?{op:'select',id:ref.id,label:'Use as default'}:{op:'import',path:m.path,label:'Add to models'};
+}
+export function HardwarePanel({info,models,status,voice,disabled,onRun}){
+ const [all,setAll]=useState(false);
+ if(!info)return null;
+ const {hardware:hw,tier}=info,ram=hw.ram||{},rows=info.models.filter(m=>all||m.recommended);
+ return <>
+  <section className="model-pc" aria-label="This PC">
+   <div className="model-pc-head"><strong>This PC</strong><span>{tier.label}</span></div>
+   <dl className="model-manager-details model-pc-specs">
+    <dt>Processor</dt><dd>{hw.cpu?.name} · {hw.cpu?.cores} cores</dd>
+    <dt>Memory</dt><dd>{ram.total?`${gib(ram.total)} RAM${ram.available?` · ${gib(ram.available)} free`:''}`:'Unknown'}</dd>
+    <dt>Graphics</dt><dd>{gpuSummary(hw.gpus)}</dd>
+    <dt>Chat runs on</dt><dd>{tier.engine}</dd>
+    <dt>Free disk</dt><dd>{hw.disk?.free!=null?gib(hw.disk.free):'Unknown'}</dd>
+   </dl>
+   <p className="model-manager-guidance">{tier.image.reason}</p>
+  </section>
+  <section className="model-recommended" aria-label="Recommended for this PC">
+   <div className="model-pc-head"><strong>{all?'All models':'Recommended for this PC'}</strong><button type="button" className="secondary-button" onClick={()=>setAll(v=>!v)}>{all?'Show recommended':'Show all'}</button></div>
+   {rows.map(m=>{const a=recommendationAction(m,{models,status,voice});return <div className="model-rec-row" key={m.id}>
+    <div className="model-name-group"><strong>{m.name}</strong><small className="model-blurb">{m.blurb}</small><small className="model-manager-meta">{gib(m.bytes)} · {m.installed?'on this PC':`from ${m.source}`}{m.fits?'':' · may be too large for this PC'}</small></div>
+    {a.op?<button type="button" className={a.op==='download'?'primary-button':'secondary-button'} disabled={disabled} onClick={()=>onRun({operation:a.op,id:a.id||m.id,...(a.path?{path:a.path}:{})})}>{a.label}</button>:<span className="model-state-label is-ready"><span className="model-state-dot" aria-hidden="true"/>{a.label}</span>}
+   </div>})}
+  </section>
+ </>;
+}
 // A failed refresh must retain the last successful registry for this bridge.
 const registryCache=new WeakMap();
 
@@ -22,6 +58,8 @@ export function ModelManager({bridge,busy,onSelection,onHealth}){
  const active=useRef(true),pending=useRef('');
  const [loaded,setLoaded]=useState(false);
  const [discovered,setDiscovered]=useState([]);
+ const [pc,setPc]=useState(null),[voice,setVoice]=useState('');
+ const readPc=async()=>{try{const r=await request({operation:'hardware'});const settings=parse(await call(bridge,'getSettings'));if(active.current){setPc(r.value);setVoice(settings.voice_model_path||'')}}catch{}};
  useEffect(()=>{active.current=true;return()=>{active.current=false}},[]);
  // One source of truth: live modelHealth pushes (load/unload/memory guard) update this page too.
  useEffect(()=>{const receive=raw=>{const e=parse(raw);if(e.type==='workspaceProgress' && e.requestId===pending.current)setNotice(e.message);if(e.type==='modelHealth'&&e.status&&typeof e.status==='object')setStatus(s=>({...s,...e.status}))};bridge?.event?.connect(receive);return()=>{try{bridge?.event?.disconnect(receive)}catch{}}},[bridge]);
@@ -32,16 +70,18 @@ export function ModelManager({bridge,busy,onSelection,onHealth}){
   setRunning('starting');setError('');setNotice('');
   try{if(args.operation==='list'){await refresh();return;}const r=await request(args);if(args.operation==='discover'){setDiscovered(r.value.paths);setNotice(r.value.truncated?'Discovery bounded; narrow the folder to see more files.':'Found local GGUF filenames. Import individually to inspect compatibility.')}
    else if(args.operation==='estimate')setFit(old=>({...old,[args.id]:r.value}));
+   else if(args.operation==='download'||args.operation==='useVoice'){await refresh();await readPc();setNotice(args.operation==='download'?`Downloaded and verified ${r.value.name}.`:'Voice input now uses this model.')}
    else{if(args.operation==='select'){const settings=parse(await call(bridge,'getSettings'));onSelection?.(settings)}await refresh();setNotice(args.operation==='remove'?'Reference removed. Model files are preserved.':args.operation==='import'?'Model reference imported. Native compatibility is not yet verified.':args.operation==='load'?'Model loaded. This does not certify tool reliability.':args.operation==='unload'?'Model unloaded.':args.operation==='select'?'Default model selected. Conversations preserved.':'')}
   }catch(e){if(active.current)setError(e.message)}finally{pending.current='';if(active.current)setRunning('')}
  };
- useEffect(()=>{if(!bridge?.getModelLibraryVersion)return;const cached=registryCache.get(bridge);if(cached){setModels(cached.models);setStatus(cached.status);setLoaded(true)}setRunning('starting');refresh().catch(e=>active.current&&setError(e.message)).finally(()=>{pending.current='';if(active.current)setRunning('')})},[bridge]);
+ useEffect(()=>{if(!bridge?.getModelLibraryVersion)return;const cached=registryCache.get(bridge);if(cached){setModels(cached.models);setStatus(cached.status);setLoaded(true)}setRunning('starting');refresh().then(readPc).catch(e=>active.current&&setError(e.message)).finally(()=>{pending.current='';if(active.current)setRunning('')})},[bridge]);
  const browse=async()=>{const selected=parse(await call(bridge,'choosePath','file'));if(selected?.path)run({operation:'import',path:selected.path})};
  const visible=models.filter(m=>(m.name+' '+m.path+' '+m.architecture).toLowerCase().includes(query.toLowerCase()));
  if(!bridge?.getModelLibraryVersion)return <section className="model-manager"><p>This application backend does not provide Model Manager. Keep using the existing Models &amp; chat settings until a matching backend update is installed.</p></section>;
  return <section className="model-manager" aria-label="Model Manager" aria-busy={!!running}>
   <div className="model-manager-toolbar"><button type="button" className="primary-button" disabled={!!running||busy} onClick={browse}>Add a model file</button><button type="button" className="secondary-button" disabled={!!running||busy} onClick={async()=>{const result=parse(await call(bridge,'choosePath','directory'));if(result?.path)run({operation:'discover',directory:result.path})}}>Find in folder</button><button type="button" className="secondary-button" disabled={!!running} onClick={()=>run({operation:'list'})}>Refresh</button>{(status.runtimeLoaded??status.loaded)?<button type="button" className="secondary-button" disabled={!!running||busy} title="Free the memory used by the loaded model" onClick={()=>run({operation:'unload'})}>Unload model</button>:<button type="button" className="secondary-button" disabled={!!running||busy||!status.modelExists||!status.runtimePresent} title="Load the default model now so the first answer starts faster" onClick={()=>run({operation:'load'})}>Load default</button>}</div>
   <p className="model-manager-guidance" role="status">Default: {status.modelName?formatModelName(status.modelName).name:(loaded?'No model selected':'Reading registry…')}{' · '}Loaded: {(status.runtimeLoaded??status.loaded)?formatModelName(status.runtimeModelName||status.modelName||'').name:'None'}</p>
+  <HardwarePanel info={pc} models={models} status={status} voice={voice} disabled={!!running||busy} onRun={run}/>
   <details className="model-compatibility-note"><summary>Compatibility & file safety</summary><p>Import references existing files; weights are never copied or deleted here. Metadata does not verify native, vision or Agent capabilities.</p></details>
   <input className="model-manager-search" aria-label="Search installed models" placeholder="Search models or paths…" value={query} onChange={e=>setQuery(e.target.value)}/>
   {(running||notice)&&<div className="model-manager-feedback" role="status"><span>{notice||'Reading local models…'}</span>{running&&<button type="button" onClick={()=>bridge?.cancelWorkspace?.(pending.current)}>Cancel</button>}</div>}

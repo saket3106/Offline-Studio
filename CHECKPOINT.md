@@ -1,11 +1,20 @@
 # Offline Studio — Front-end redesign (2026-11-26, Claude session)
 
 ## Mission / current phase
-Phase 1 of the owner's roadmap (2026-11-26, "Yes, start Phase 1"): wake word "Hey Studio" and an always-on Assistant. Installed: `InPlace-VoiceRepair-20261126` (prior `InPlace-VoiceEcho-20261126`; rollback `tools/release_inplace.py rollback --name InPlace-VoiceRepair-20261126`, backup tag `pre-InPlace-VoiceRepair-20261126`). `InPlace-Wake-20261126` was built but superseded (matcher/prompt change), never installed.
-Roadmap after Phase 1: (2) any PC: hardware detection and own models, (3) local OpenAI-style API, (4) automations, (5) editor completion and model comparison.
+Phase 2 of the owner's roadmap ("do everything", 2026-11-26): any PC. Installed: `InPlace-AnyPC-20261127` (prior `InPlace-VoiceRepair-20261126`; rollback `tools/release_inplace.py rollback --name InPlace-AnyPC-20261127`, backup tag `pre-InPlace-AnyPC-20261127`).
+Roadmap: (1) wake word + Assistant, done; (2) any PC, done; (3) local OpenAI-style API, (4) automations, (5) editor completion and model comparison.
 
 ## Next step (exact)
-Phase 2 (owner: "then we have to move to phase 2"): any PC — hardware detection and choosing/getting the right models. Start by surveying what already exists (model_library.py, model_runtime.py, integrated_runtime.py hardware/VRAM code, Model Manager UI) before proposing the plan.
+Phase 3 (local OpenAI-style API) once the owner says to start: survey the existing llama-server/engine ownership in integrated_runtime.py (EngineManager, _LocalLlamaServer) and propose a loopback-only API with its own key before writing code.
+
+## Phase 2: any PC (2026-11-26/27)
+- model_library.py: `detect_hardware` (DXGI GPUs of any vendor + VRAM, CPU name/cores, RAM, disk, CUDA/Vulkan drivers), `hardware_tier` (minimal / cpu-low / cpu / gpu-small / gpu-mid / gpu-high -> chat model, voice model, image support), `CATALOG` pinned by publisher size + SHA-256, `download_entry` (HTTPS, allow-listed redirects, .part resume, verify then move; never overwrites), `_install_engine` (llama-server.exe + top-level DLLs only), `chosen_chat_engine` / `server_flags` / `adapt_server_command` / `vulkan_device`.
+- Operations: `hardware` (a model read), `download` (bridge shows a native dialog with name, source host and size, then sets `downloadApproved` = sha256), `useVoice`. Setting `chat_engine` auto/bundled/vulkan (Settings > Chat). Model Manager shows "This PC" and "Recommended for this PC".
+- Owner approved and the app's own downloader fetched llama-b12780-bin-win-vulkan-x64.zip (github.com, 39.2 MB, SHA-256 113ab081...) into Models/Engines/llama-vulkan-b12780 (that first install also kept the other llama-*.exe tools; later installs keep only llama-server.exe).
+- Vulkan on the owner's RTX 4060 via the app's start path, Qwen3-4B: 76.8 tok/s generation, 2861 prompt tok/s, correct answer. Two bugs found and fixed: it split layers onto Intel built-in graphics (--device now pins the main card) and loaded the bundled build's DLLs from APP_DIR (now runs from its own folder and PATH); before: ~4 tok/s.
+- Reviewer findings fixed: API key starting with '-', dropped connection deleting the .part, incomplete engine folder, engine change not restarting the model, `hardware` blocked while chat is busy.
+- Checks: Python 2542/0 (new 19); vitest 190, node tests, lint/design-lint/contrast/contract-calls ok, vite build ok; packaging PASS; exe SHA-256 `ecc39754667a87be86b7ba54ae5fc4e4de8dc1a13d7e4e97124f062147835b79`; 966 chats in backup, ok; relaunch Ready, 0 console errors; live panel shows i7-14650HX 16 cores, 15.7 GB, RTX 4060 7.8 GB + UHD (built-in), tier mid-range.
+- Not verified on real AMD/Intel hardware (simulated tiers + Vulkan on NVIDIA only). Whisper/image on AMD/Intel stay on the processor.
 
 ## Model repair of misheard names (2026-11-26)
 - `AssistantAgent.repair_name(kind, heard, candidates)` (local model, reasoning low, JSON schema) wired as `PCControl.name_repair`; used only when nothing matched: open_app with no installed match (answer must be one of the 40 closest installed names), close_app with no window match (must be an open app), play_music with no known artist (answer at most 4 words longer, then re-normalized).

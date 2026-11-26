@@ -5446,6 +5446,7 @@ const SettingsDialog = memo(function SettingsDialog({ bridge, open, setOpen, the
               {field("Context window", "chat_context", { type: "number", hint: "How much of the conversation the model reads at once." })}
 
               {field("Chat compute placement", "chat_gpu", {options:[["auto","Automatic GPU placement"],["cpu","Processor only"]],hint:"Processor only is slower but works without a graphics card."})}
+              {field("Chat engine", "chat_engine", {options:[["auto","Automatic"],["bundled","Built-in (NVIDIA or processor)"],["vulkan","Vulkan (AMD or Intel graphics)"]],hint:"Automatic uses Vulkan only on AMD or Intel graphics, after its download in Model Manager."})}
 
               {field("System prompt file", "chat_system_prompt_path", { browseKind: "file", hint: "A Markdown file that sets how the assistant behaves." })}
 

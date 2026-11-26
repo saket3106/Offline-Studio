@@ -3,8 +3,9 @@
 Metadata is untrusted and cannot grant native capabilities. Inspection is bounded
 and import/selection happen in the existing asynchronous workspace worker.
 """
-import json,time,uuid,os,stat,contextlib
+import json,time,uuid,os,re,stat,contextlib
 from pathlib import Path
+from urllib.parse import urlsplit
 from model_inspection import inspect_gguf,ordinary_file,identity
 from model_runtime import ModelInfo,Family,estimate_memory,gguf_quantization_label,model_display_name
 
@@ -130,6 +131,24 @@ class ModelLibrary:
             from integrated_runtime import physical_memory_status,available_cuda_memory
             memory=physical_memory_status()
             return estimate_memory(model,int(args.get('context',2048)),available_ram=memory['available'],total_ram=memory['total'],available_vram=available_cuda_memory() or 0,profile=args.get('profile','balanced'))
+        if op=='hardware':return recommendations(detect_hardware(refresh=bool(args.get('refresh'))))
+        if op=='download':
+            entry=catalog_entry(args.get('id',''))
+            # The bridge sets this only after the owner approved this exact file (name, source, size).
+            if args.get('downloadApproved')!=entry['sha256']:raise ValueError('Approve the download first; nothing was downloaded.')
+            result=download_entry(entry,cancel,progress)
+            if entry['kind']=='chat':result['reference']=self.import_file(result['path'],cancel)
+            if entry['kind']=='engine':
+                # The next chat starts on the new engine; a running generation keeps the current one.
+                try:engine.text_runtime.unload()
+                except Exception:pass
+            return {**result,'id':entry['id'],'name':entry['name'],'committed':True}
+        if op=='useVoice':
+            entry=catalog_entry(args.get('id',''))
+            if entry['kind']!='voice' or not installed_path(entry):raise ValueError('Download this voice model first.')
+            if not callable(save_settings):raise RuntimeError('Settings persistence unavailable.')
+            save_settings({'voice_model_path':entry['file']})
+            return {'voiceModel':entry['file'],'committed':True}
         raise ValueError('Unsupported model library operation.')
 
 
@@ -162,3 +181,382 @@ def discover_models(directory,cancel=None):
                     elif stat.S_ISREG(st.st_mode) and entry.name.lower().endswith('.gguf'):paths.append(entry.path)
     finally:access.close()
     return {'paths':paths,'examined':examined,'truncated':truncated,'nativeCompatible':False,'scope':'Filename discovery only. Import individually for metadata inspection.'}
+
+
+# Phase 2 (owner, 2026-11-26: "any PC"): what this PC has, which tier it is, which models suit it,
+# and verified downloads that happen only after the owner approves each file.
+GIB=1024**3
+GPU_VENDORS={0x10DE:'NVIDIA',0x1002:'AMD',0x1022:'AMD',0x8086:'Intel',0x5143:'Qualcomm',0x4D4F4351:'Qualcomm'}
+HF='https://huggingface.co/'
+# Sizes and SHA-256 are the publishers' own (Hugging Face LFS / GitHub release digests, read 2026-11-26).
+CATALOG=(
+    {'id':'qwen3-1.7b','kind':'chat','name':'Qwen3 1.7B','file':'Qwen3-1.7B-Q8_0.gguf','url':HF+'Qwen/Qwen3-1.7B-GGUF/resolve/main/Qwen3-1.7B-Q8_0.gguf',
+     'bytes':1834426016,'sha256':'061b54daade076b5d3362dac252678d17da8c68f07560be70818cace6590cb1a','ram':4,'vram':0,'blurb':'Small and quick, for PCs with little memory'},
+    {'id':'qwen3-4b-2507','kind':'chat','name':'Qwen3 4B Instruct','file':'Qwen3-4B-Instruct-2507-Q4_K_M.gguf','url':HF+'unsloth/Qwen3-4B-Instruct-2507-GGUF/resolve/main/Qwen3-4B-Instruct-2507-Q4_K_M.gguf',
+     'bytes':2497281120,'sha256':'3605803b982cb64aead44f6c1b2ae36e3acdb41d8e46c8a94c6533bc4c67e597','ram':6,'vram':0,'blurb':'Everyday chat and writing; runs well without a graphics card'},
+    {'id':'qwen3-8b','kind':'chat','name':'Qwen3 8B','file':'Qwen3-8B-Q4_K_M.gguf','url':HF+'Qwen/Qwen3-8B-GGUF/resolve/main/Qwen3-8B-Q4_K_M.gguf',
+     'bytes':5027783488,'sha256':'d98cdcbd03e17ce47681435b5150e34c1417f50b5c0019dd560e4882c5745785','ram':8,'vram':6,'blurb':'Stronger reasoning; best with a 6 GB graphics card'},
+    {'id':'gpt-oss-20b','kind':'chat','name':'gpt-oss 20B','file':'gpt-oss-20b-MXFP4.gguf','url':HF+'ggml-org/gpt-oss-20b-GGUF/resolve/main/gpt-oss-20b-MXFP4.gguf',
+     'bytes':12109566624,'sha256':'27cd6c432c7672cb812a92f611cf3ba7bbc35928262bb1e1253ff4ee6ae35901','ram':16,'vram':0,'blurb':'Strongest; needs 16 GB of RAM, faster with a graphics card'},
+    {'id':'whisper-large-v3-turbo','kind':'voice','name':'Whisper large-v3 turbo','file':'ggml-large-v3-turbo-q5_0.bin','url':HF+'ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo-q5_0.bin',
+     'bytes':574041195,'sha256':'394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2','ram':2,'vram':2,'blurb':'Most accurate voice input; needs an NVIDIA graphics card to be quick'},
+    {'id':'whisper-small-en','kind':'voice','name':'Whisper small (English)','file':'ggml-small.en-q5_1.bin','url':HF+'ggerganov/whisper.cpp/resolve/main/ggml-small.en-q5_1.bin',
+     'bytes':190098681,'sha256':'bfdff4894dcb76bbf647d56263ea2a96645423f1669176f4844a1bf8e478ad30','ram':1,'vram':0,'blurb':'Accurate English voice input on the processor alone'},
+    {'id':'whisper-base-en','kind':'voice','name':'Whisper base (English)','file':'ggml-base.en-q5_1.bin','url':HF+'ggerganov/whisper.cpp/resolve/main/ggml-base.en-q5_1.bin',
+     'bytes':59721011,'sha256':'4baf70dd0d7c4247ba2b81fafd9c01005ac77c2f9ef064e00dcf195d0e2fdd2f','ram':1,'vram':0,'blurb':'Fastest voice input, for slower processors'},
+    {'id':'llama-vulkan','kind':'engine','name':'AMD and Intel graphics support','file':'llama-b12780-bin-win-vulkan-x64.zip','folder':'llama-vulkan-b12780',
+     'url':'https://github.com/ggml-org/llama.cpp/releases/download/b12780/llama-b12780-bin-win-vulkan-x64.zip',
+     'bytes':39192861,'sha256':'113ab081025931f43f63e5adee78eccdecb2019dbe874a34a6a3e85e468db647','ram':0,'vram':0,'blurb':'Runs chat on AMD or Intel graphics cards (llama.cpp Vulkan build b12780)'},
+)
+KIND_FOLDER={'chat':'Chat','voice':'Whisper','engine':'Engines'}
+DOWNLOAD_HOSTS=('huggingface.co','.huggingface.co','.hf.co','github.com','.githubusercontent.com')
+
+
+def models_root():
+    from integrated_runtime import APP_DIR
+    return Path(APP_DIR).parent/'Models'
+
+
+def catalog_entry(entry_id):
+    for entry in CATALOG:
+        if entry['id']==entry_id:return entry
+    raise ValueError('Unknown recommended model.')
+
+
+def _gpus():
+    """Graphics adapters from DXGI (any vendor). Software adapters are left out."""
+    if os.name!='nt':return []
+    import ctypes
+    class GUID(ctypes.Structure):
+        _fields_=[('a',ctypes.c_ulong),('b',ctypes.c_ushort),('c',ctypes.c_ushort),('d',ctypes.c_ubyte*8)]
+    class DESC1(ctypes.Structure):
+        _fields_=[('Description',ctypes.c_wchar*128),('VendorId',ctypes.c_uint),('DeviceId',ctypes.c_uint),('SubSysId',ctypes.c_uint),('Revision',ctypes.c_uint),
+                  ('DedicatedVideoMemory',ctypes.c_size_t),('DedicatedSystemMemory',ctypes.c_size_t),('SharedSystemMemory',ctypes.c_size_t),
+                  ('LuidLow',ctypes.c_ulong),('LuidHigh',ctypes.c_long),('Flags',ctypes.c_uint)]
+    def method(obj,index,*types):
+        table=ctypes.cast(ctypes.cast(obj,ctypes.POINTER(ctypes.c_void_p))[0],ctypes.POINTER(ctypes.c_void_p))
+        return ctypes.WINFUNCTYPE(ctypes.c_long,ctypes.c_void_p,*types)(table[index])
+    iid=GUID(0x770aae78,0xf26f,0x4dba,(ctypes.c_ubyte*8)(0xa8,0x29,0x25,0x3c,0x83,0xd1,0xb3,0x87))  # IDXGIFactory1
+    factory=ctypes.c_void_p()
+    try:
+        if ctypes.WinDLL('dxgi').CreateDXGIFactory1(ctypes.byref(iid),ctypes.byref(factory))!=0 or not factory:return []
+    except OSError:return []
+    found=[]
+    try:
+        for index in range(16):
+            adapter=ctypes.c_void_p()
+            if method(factory,12,ctypes.c_uint,ctypes.POINTER(ctypes.c_void_p))(factory,index,ctypes.byref(adapter))!=0:break  # EnumAdapters1
+            try:
+                desc=DESC1()
+                if method(adapter,10,ctypes.POINTER(DESC1))(adapter,ctypes.byref(desc))!=0:continue  # GetDesc1
+                if desc.Flags&2 or desc.VendorId==0x1414:continue
+                found.append({'name':desc.Description.strip()[:120],'vendor':GPU_VENDORS.get(desc.VendorId,'Other'),
+                              'vramBytes':int(desc.DedicatedVideoMemory),'sharedBytes':int(desc.SharedSystemMemory)})
+            finally:method(adapter,2)(adapter)
+    finally:method(factory,2)(factory)
+    for gpu in found:gpu['integrated']=gpu['vramBytes']<2*GIB
+    return found
+
+
+def _cpu():
+    name='';cores=None;threads=os.cpu_count() or 1
+    if os.name=='nt':
+        try:
+            import winreg
+            with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE,r'HARDWARE\DESCRIPTION\System\CentralProcessor\0') as key:
+                name=' '.join(str(winreg.QueryValueEx(key,'ProcessorNameString')[0]).split())[:120]
+        except OSError:pass
+        try:
+            import ctypes
+            length=ctypes.c_ulong(0);kernel=ctypes.windll.kernel32
+            kernel.GetLogicalProcessorInformation(None,ctypes.byref(length))
+            buffer=(ctypes.c_ubyte*length.value)()
+            if length.value and kernel.GetLogicalProcessorInformation(buffer,ctypes.byref(length)):
+                size=8+4+4+16 if ctypes.sizeof(ctypes.c_void_p)==8 else 4+4+16
+                offset=ctypes.sizeof(ctypes.c_void_p)
+                # SYSTEM_LOGICAL_PROCESSOR_INFORMATION.Relationship 0 = RelationProcessorCore
+                cores=sum(1 for start in range(0,length.value-size+1,size) if int.from_bytes(bytes(buffer[start+offset:start+offset+4]),'little')==0) or None
+        except (OSError,AttributeError,ValueError):pass
+    return {'name':name or 'Unknown processor','cores':cores or max(1,threads//2),'threads':threads}
+
+
+_HARDWARE_CACHE={}
+
+
+def detect_hardware(*,gpus_fn=None,cpu_fn=None,memory_fn=None,cuda_free_fn=None,disk_fn=None,refresh=False):
+    """CPU, RAM, every graphics card with its video memory, CUDA/Vulkan drivers and free disk space.
+    Uses Windows' own interfaces only; nothing is installed and nothing leaves the PC."""
+    import shutil
+    from integrated_runtime import physical_memory_status,available_cuda_memory
+    if refresh or gpus_fn or cpu_fn or 'fixed' not in _HARDWARE_CACHE:
+        system=Path(os.environ.get('SystemRoot',r'C:\Windows'))/'System32'
+        fixed={'cpu':(cpu_fn or _cpu)(),'gpus':(gpus_fn or _gpus)(),
+               'cudaDriver':(system/'nvcuda.dll').is_file(),'vulkanDriver':(system/'vulkan-1.dll').is_file()}
+        if gpus_fn or cpu_fn:return _hardware_now(fixed,memory_fn or physical_memory_status,cuda_free_fn or available_cuda_memory,disk_fn or shutil.disk_usage)
+        _HARDWARE_CACHE['fixed']=fixed
+    return _hardware_now(_HARDWARE_CACHE['fixed'],memory_fn or physical_memory_status,cuda_free_fn or available_cuda_memory,disk_fn or shutil.disk_usage)
+
+
+def _hardware_now(fixed,memory_fn,cuda_free_fn,disk_fn):
+    memory=memory_fn() or {}
+    root=models_root()
+    try:free=int(disk_fn(str(root if root.exists() else root.parent)).free)
+    except OSError:free=None
+    nvidia=any(g['vendor']=='NVIDIA' for g in fixed['gpus'])
+    try:cuda_free=cuda_free_fn() if nvidia and fixed['cudaDriver'] else None
+    except Exception:cuda_free=None
+    return {**fixed,'gpus':[dict(g) for g in fixed['gpus']],'ram':{'total':memory.get('total'),'available':memory.get('available')},
+            'cuda':nvidia and fixed['cudaDriver'],'cudaFreeVram':cuda_free,'disk':{'path':str(root),'free':free}}
+
+
+def vulkan_engine_path():
+    """llama-server.exe from the approved Vulkan download, when it was installed."""
+    entry=catalog_entry('llama-vulkan')
+    server=models_root()/'Engines'/entry['folder']/'llama-server.exe'
+    return server if server.is_file() else None
+
+
+def installed_path(entry,root=None):
+    root=root or models_root()
+    if entry['kind']=='engine':
+        server=root/'Engines'/entry['folder']/'llama-server.exe'
+        return str(server) if server.is_file() else ''
+    folder=root/KIND_FOLDER[entry['kind']]
+    try:
+        names={p.name.casefold():p for p in folder.iterdir() if p.is_file()}
+    except OSError:return ''
+    found=names.get(entry['file'].casefold())
+    return str(found) if found else ''
+
+
+def hardware_tier(hw):
+    """Sort a PC into a tier and pick the chat engine, chat model, voice model and image support for it."""
+    ram=(hw.get('ram') or {}).get('total') or 0;ram_gb=ram/GIB
+    gpus=hw.get('gpus') or []
+    nvidia=max((g['vramBytes'] for g in gpus if g['vendor']=='NVIDIA'),default=0) if hw.get('cuda') else 0
+    other=max((g['vramBytes'] for g in gpus if g['vendor'] in {'AMD','Intel'} and not g.get('integrated')),default=0) if hw.get('vulkanDriver') else 0
+    if nvidia>=2*GIB:accelerator,vram='cuda',nvidia
+    elif other>=2*GIB:accelerator,vram='vulkan',other
+    else:accelerator,vram='cpu',0
+    vram_gb=vram/GIB
+    if ram_gb and ram_gb<7:tier,label='minimal','Low memory'
+    elif accelerator=='cpu':tier,label=('cpu-low','Processor only') if ram_gb<12 else ('cpu','Processor only, plenty of RAM')
+    elif vram_gb<5.5:tier,label='gpu-small','Small graphics card'
+    elif vram_gb<11.5:tier,label='gpu-mid','Mid-range graphics card'
+    else:tier,label='gpu-high','Strong graphics card'
+    if tier=='minimal':chat='qwen3-1.7b'
+    elif ram_gb>=(15 if accelerator!='cpu' else 23):chat='gpt-oss-20b'
+    elif accelerator!='cpu' and vram_gb>=5.5:chat='qwen3-8b'
+    else:chat='qwen3-4b-2507'
+    cores=(hw.get('cpu') or {}).get('cores') or 2
+    voice='whisper-large-v3-turbo' if accelerator=='cuda' else ('whisper-small-en' if cores>=6 else 'whisper-base-en')
+    if accelerator=='cuda' and vram_gb>=5.5:image={'ok':True,'reason':'Your NVIDIA graphics card can make images.'}
+    elif accelerator=='cuda':image={'ok':False,'reason':'Image generation needs an NVIDIA graphics card with about 6 GB of video memory.'}
+    else:image={'ok':False,'reason':'Image generation needs an NVIDIA graphics card; on this PC it is very slow.'}
+    gpu_name=next((g['name'] for g in gpus if g['vramBytes']==vram),'') if vram else ''
+    engine={'cuda':'NVIDIA graphics card (CUDA)','vulkan':'AMD or Intel graphics card (Vulkan)','cpu':'Processor'}[accelerator]
+    return {'tier':tier,'label':label,'accelerator':accelerator,'engine':engine,'gpu':gpu_name,'vramBytes':vram,'ramBytes':ram,
+            'chat':chat,'voice':voice,'image':image,'needsVulkanEngine':accelerator=='vulkan'}
+
+
+def recommendations(hw=None,root=None):
+    hw=hw or detect_hardware();tier=hardware_tier(hw);root=root or models_root()
+    free=(hw.get('disk') or {}).get('free')
+    ram=tier['ramBytes'];vram=tier['vramBytes']
+    rows=[]
+    for entry in CATALOG:
+        if entry['kind']=='engine' and not tier['needsVulkanEngine']:continue
+        path=installed_path(entry,root)
+        fits=(not ram or entry['ram']*GIB<=ram*1.05) and (not entry['vram'] or vram>=entry['vram']*GIB*.9 or entry['kind']=='chat')
+        rows.append({**{k:entry[k] for k in ('id','kind','name','file','bytes','sha256','blurb')},'source':urlsplit(entry['url']).hostname,
+                     'installed':bool(path),'path':path,'fits':bool(fits),
+                     'recommended':entry['id'] in {tier['chat'],tier['voice']} or entry['kind']=='engine',
+                     'enoughDisk':free is None or free>=entry['bytes']+512*1024**2})
+    return {'hardware':hw,'tier':tier,'models':rows}
+
+
+def _allowed_host(host):
+    host=(host or '').lower().rstrip('.')
+    return any(host==h or (h.startswith('.') and host.endswith(h)) for h in DOWNLOAD_HOSTS)
+
+
+def _open_download(url,start,connect=None):
+    """HTTPS GET following up to 6 redirects, each to an allowed host only. Returns (response, connection)."""
+    import http.client,ssl
+    from urllib.parse import urljoin
+    for _ in range(7):
+        parts=urlsplit(url)
+        if parts.scheme!='https' or not _allowed_host(parts.hostname) or parts.username or parts.password:
+            raise ValueError('The download was redirected to an unexpected address, so it was stopped.')
+        conn=(connect or (lambda host:http.client.HTTPSConnection(host,timeout=60,context=ssl.create_default_context())))(parts.hostname)
+        headers={'User-Agent':'OfflineStudio-ModelDownload','Accept-Encoding':'identity'}
+        if start:headers['Range']=f'bytes={start}-'
+        conn.request('GET',(parts.path or '/')+('?'+parts.query if parts.query else ''),headers=headers)
+        response=conn.getresponse()
+        if response.status in (301,302,303,307,308):
+            location=response.getheader('Location','');response.read();conn.close()
+            url=urljoin(url,location);continue
+        if response.status not in (200,206):
+            conn.close();raise RuntimeError(f'The download server answered {response.status}. Nothing was changed; try again later.')
+        return response,conn
+    raise RuntimeError('Too many redirects; the download was stopped.')
+
+
+def download_entry(entry,cancel=None,progress=None,*,root=None,connect=None,disk_fn=None):
+    """Download one catalog file into Models, verify its size and SHA-256, and only then move it into place.
+    A cancelled download keeps its .part file and resumes from there next time."""
+    import hashlib,shutil
+    root=root or models_root();folder=root/KIND_FOLDER[entry['kind']]
+    folder.mkdir(parents=True,exist_ok=True)
+    final=folder/entry['file'];part=folder/(entry['file']+'.part')
+    if installed_path(entry,root):raise ValueError(f"{entry['name']} is already installed.")
+    if final.exists():raise ValueError(f"{final.name} already exists in {folder}; it was left untouched.")
+    digest=hashlib.sha256();done=0
+    if part.is_file() and part.stat().st_size<=entry['bytes']:
+        with open(part,'rb') as handle:
+            for block in iter(lambda:handle.read(4*1024**2),b''):digest.update(block);done+=len(block)
+    elif part.exists():part.unlink()
+    free=(disk_fn or shutil.disk_usage)(str(folder)).free
+    if free<entry['bytes']-done+512*1024**2:
+        raise RuntimeError(f"Not enough disk space: {entry['name']} needs {(entry['bytes']-done)/GIB:.1f} GB plus 0.5 GB spare; {free/GIB:.1f} GB is free.")
+    if done<entry['bytes']:
+        response,conn=_open_download(entry['url'],done,connect)
+        try:
+            if done and response.status!=206:digest=hashlib.sha256();done=0;mode='wb'
+            else:mode='ab' if done else 'wb'
+            last=0.0
+            with open(part,mode) as handle:
+                while True:
+                    if cancel and cancel.is_set():
+                        raise RuntimeError(f"Download paused at {done*100//entry['bytes']}%. Start it again to continue from there.")
+                    block=response.read(1024**2)
+                    if not block:break
+                    done+=len(block)
+                    if done>entry['bytes']:raise RuntimeError('The server sent more data than expected; the download was stopped.')
+                    handle.write(block);digest.update(block)
+                    now=time.monotonic()
+                    if progress and now-last>=0.5:
+                        last=now;progress(f"Downloading {entry['name']}… {done*100//entry['bytes']}% ({_size(done)} of {_size(entry['bytes'])})")
+        finally:conn.close()
+    if done<entry['bytes']:
+        raise RuntimeError(f"The download was interrupted at {done*100//entry['bytes']}%. Start it again to continue from there.")
+    if done!=entry['bytes'] or digest.hexdigest()!=entry['sha256']:
+        part.unlink(missing_ok=True)
+        raise RuntimeError(f"{entry['name']} did not match its published checksum, so it was deleted. Nothing else was changed.")
+    if progress:progress(f"Verified {entry['name']}.")
+    if entry['kind']=='engine':
+        return {'path':_install_engine(entry,part,folder),'verified':True}
+    os.replace(part,final)
+    return {'path':str(final),'verified':True}
+
+
+ENGINE_FILES=re.compile(r'^(?:llama-server\.exe|[A-Za-z0-9_.+-]+\.dll)$')
+
+
+def _install_engine(entry,archive,folder):
+    """Unpack only llama-server.exe and the top-level .dll files of the verified engine zip into its own folder."""
+    import shutil,zipfile
+    target=folder/entry['folder'];staging=folder/(entry['folder']+'.staging')
+    if staging.exists():
+        for old in staging.iterdir():old.unlink()
+        staging.rmdir()
+    staging.mkdir()
+    with zipfile.ZipFile(archive) as bundle:
+        for item in bundle.infolist():
+            name=item.filename.replace('\\','/')
+            if item.is_dir() or '/' in name.strip('/') or not ENGINE_FILES.match(name) or item.file_size>512*1024**2:continue
+            with bundle.open(item) as source,open(staging/name,'wb') as out:shutil.copyfileobj(source,out,1024**2)
+    if not (staging/'llama-server.exe').is_file():
+        for old in staging.iterdir():old.unlink()
+        staging.rmdir();archive.unlink(missing_ok=True)
+        raise RuntimeError('The graphics support package had no llama-server.exe; nothing was installed.')
+    if target.exists() and not (target/'llama-server.exe').is_file():
+        # An incomplete earlier folder is moved aside (never deleted) so the verified engine can be installed.
+        target.rename(target.with_name(f"{target.name}.incomplete-{int(time.time())}"))
+    if target.exists():raise ValueError(f'{target} already exists; it was left untouched.')
+    os.replace(staging,target);archive.unlink(missing_ok=True)
+    return str(target/'llama-server.exe')
+
+
+
+def chosen_chat_engine(choice='auto',gpu_layers='auto',hw=None):
+    """The approved Vulkan llama-server to run instead of the bundled CUDA one, or None.
+    Automatic: only when this PC's usable graphics card is AMD or Intel (no NVIDIA)."""
+    choice=str(choice or 'auto').strip().lower()
+    if choice in {'bundled','cuda'} or gpu_layers in (0,'0'):return None
+    server=vulkan_engine_path()
+    if not server:return None
+    if choice=='vulkan':return str(server)
+    hw=hw or detect_hardware(cuda_free_fn=lambda:None)
+    return str(server) if hardware_tier(hw)['accelerator']=='vulkan' else None
+
+
+_FLAG_CACHE={}
+
+
+def server_flags(server):
+    """Options this llama-server build accepts, read from its --help (cached per file)."""
+    import subprocess
+    key=str(server)
+    try:stamp=(key,Path(key).stat().st_mtime_ns)
+    except OSError:return set()
+    if stamp not in _FLAG_CACHE:
+        try:
+            out=subprocess.run([key,'--help'],capture_output=True,text=True,errors='replace',timeout=30,
+                               creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0),cwd=str(Path(key).parent))
+            _FLAG_CACHE[stamp]=set(re.findall(r'(?<![\w-])(--?[A-Za-z][\w-]*)',(out.stdout or '')+(out.stderr or '')))
+        except (OSError,subprocess.SubprocessError):_FLAG_CACHE[stamp]=set()
+    return _FLAG_CACHE[stamp]
+
+
+def adapt_server_command(command,flags):
+    """Drop options another llama.cpp build does not know (with their value), renaming known equivalents."""
+    if not flags:return list(command)
+    renamed={'--no-ui':'--no-webui'}
+    # Options the app passes with a value: their value is never read as an option (an API key can start with '-').
+    valued={'-m','-c','-b','-ub','-np','-ngl','--fit','--fit-target','--load-mode','--flash-attn','-t','-tb','--cache-ram',
+            '--mmproj','--reasoning-effort','--api-key','--host','--port','--device','--n-cpu-moe','-ncmoe'}
+    def option(a):return a.startswith('-') and not re.match(r'^-\d',a)
+    out=[command[0]];i=1
+    while i<len(command):
+        arg=command[i];value=i+1<len(command) and (arg in valued or not option(command[i+1]))
+        if not option(arg):out.append(arg);i+=1;continue
+        name=arg if arg in flags else renamed.get(arg) if renamed.get(arg) in flags else None
+        if name:out.append(name);out.extend(command[i+1:i+2] if value else [])
+        i+=2 if value else 1
+    return out
+
+
+def _size(n):
+    return f"{n/GIB:.1f} GB" if n>=GIB else f"{n/1024**2:.0f} MB"
+
+
+def download_prompt(entry):
+    """The approval text: what is downloaded, from where, and how big it is."""
+    size=_size(entry['bytes'])
+    return (f"Download {entry['name']}?\n\nFile: {entry['file']}\nSource: {urlsplit(entry['url']).hostname}\nSize: {size}\n\n"
+            "Offline Studio goes online only for this file. It is checked against its published SHA-256 before it is used, "
+            "and everything else stays on this PC.")
+
+
+_DEVICE_CACHE={}
+
+
+def vulkan_device(server,hw=None):
+    """The Vulkan device of this PC's main graphics card (e.g. 'Vulkan0'). Without it llama.cpp also splits
+    layers onto built-in graphics: measured 2026-11-26 on the owner's RTX 4060 + Intel UHD, 4.3 tokens/s."""
+    import difflib,subprocess
+    key=str(server)
+    if key not in _DEVICE_CACHE:
+        try:
+            out=subprocess.run([key,'--list-devices'],capture_output=True,text=True,errors='replace',timeout=60,
+                               creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0),cwd=str(Path(key).parent))
+            _DEVICE_CACHE[key]=re.findall(r'^\s*(Vulkan\d+):\s*(.+?)\s*\(',(out.stdout or '')+(out.stderr or ''),re.M)
+        except (OSError,subprocess.SubprocessError):_DEVICE_CACHE[key]=[]
+    devices=_DEVICE_CACHE[key]
+    if not devices:return None
+    hw=hw or detect_hardware(cuda_free_fn=lambda:None)
+    main=[g for g in hw.get('gpus') or [] if not g.get('integrated')]
+    if not main:return None
+    target=max(main,key=lambda g:g['vramBytes'])['name'].casefold()
+    return max(devices,key=lambda d:difflib.SequenceMatcher(None,target,d[1].casefold()).ratio())[0]

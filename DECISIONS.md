@@ -331,3 +331,22 @@ snapshot shape and never produces audio.
 - One named product is searched by its name: specification pages, news and its encyclopedia article; sibling models'
   pages are dropped when three or more own pages exist. Labelled figures are passed to the model as that model's own.
 - Earlier evidence of a chat is reused only when no new search runs and it is about the same subject.
+
+## 2026-11-26 — Phase 2: any PC (hardware detection, recommended models, approved downloads, Vulkan)
+- Hardware is read with Windows' own interfaces only (DXGI for every graphics card and its video memory, the registry
+  for the processor name, GetLogicalProcessorInformation for cores, GlobalMemoryStatusEx, disk free). No new packages.
+- Tiers: minimal (<7 GB RAM), processor only, small (<5.5 GB), mid (<11.5 GB) and strong graphics card. Chat model:
+  Qwen3 1.7B / Qwen3 4B Instruct / Qwen3 8B / gpt-oss-20b (gpt-oss needs 15 GB RAM with a graphics card, 23 GB without).
+  Voice: large-v3 turbo with NVIDIA (the bundled whisper-server is the CUDA build), otherwise small.en (6+ cores) or base.en.
+  Image generation is only offered on NVIDIA with ~6 GB. `chat_context` is never changed.
+- Downloads are the one exception to "never goes online", and only on request: each file is approved by the owner in a
+  native dialog showing its name, source host and size; the catalog pins publisher size + SHA-256 (Hugging Face LFS,
+  GitHub release digest, read 2026-11-26); HTTPS only, redirects only to huggingface.co / *.hf.co / github.com /
+  *.githubusercontent.com; a .part file resumes after Cancel; mismatches are deleted; existing files are never overwritten.
+  The app works fully offline without any of them.
+- AMD/Intel graphics: the official llama.cpp Vulkan build b12780 (approved by the owner, 39.2 MB) unpacks only
+  llama-server.exe and top-level DLLs into Models/Engines. `chat_engine` auto uses it only when the main graphics card is
+  AMD or Intel; `vulkan` forces it. Options the build does not know are dropped; `--device` pins the main card because
+  llama.cpp otherwise also splits layers onto built-in graphics; the engine runs from its own folder and PATH so it never
+  loads the bundled CUDA build's ggml DLLs. Before those two fixes: 3.9-4.3 tokens/s. After, through the app's own start
+  path on the owner's RTX 4060 (with the app open): Qwen3-4B 76.8 tokens/s generation, 2861 prompt (llama-bench: 85 / 4372).
