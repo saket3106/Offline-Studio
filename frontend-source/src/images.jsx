@@ -159,6 +159,7 @@ export function imageBriefOptions({ style = null, aspect = "", aspectChanged = f
   if (level) out.tier = level;
   if (headline && String(headline).trim()) out.headline = String(headline).trim();
   if (style) out.template = { id: style.id, title: style.title, style: style.style || style.prompt, aspect: style.aspect, negative: style.negative || "",
+    photo_strength: Number(style.reference_strength) || 0,
     preview_subject: style.preview_subject || "", text_layer: !!style.text_layer, text_place: style.text_place || "", text_face: style.text_face || "" };
   return out;
 }
@@ -495,7 +496,7 @@ export function ImagesPage({ images = [], busy = false, detail = null, onGenerat
   useEdgeFade(body, [tab]);
   const changeTier = id => { setTier(id); setTierTouched(true); if (detail?.ready && TIER_TO_LEVEL[id] && !busy) detail.change?.(TIER_TO_LEVEL[id]); };
   const exploreItems = [
-    ...(tab === "explore" ? [<button key="upload" type="button" role="listitem" className="image-card image-upload-tile" onClick={() => onUploadPhoto?.(style ? fillTemplate(style, { subject: "the photo", text: headline }) : "")}>
+    ...(tab === "explore" ? [<button key="upload" type="button" role="listitem" className="image-card image-upload-tile" onClick={() => onUploadPhoto?.(style ? fillTemplate(style, { subject: "the photo", text: headline }) : "", style)}>
       <span className="image-card-art" aria-hidden="true"><Upload size={28} strokeWidth={1.4} /></span>
       <span className="image-card-title">Upload a photo</span>
       <span className="image-card-note">{style ? "Apply " + style.title + " to your photo" : "Edit or restyle your own picture"}</span>

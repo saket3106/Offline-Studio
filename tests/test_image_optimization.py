@@ -123,11 +123,14 @@ class ImageOptimizationTests(unittest.TestCase):
         App.route(backend,'Resize this image to 4K','test.png')
         self.assertEqual(calls[0][1][0],'resize_image');self.assertEqual(len(calls),1)
 
-    def test_creative_edit_still_uses_vision(self):
+    def test_creative_edit_goes_straight_to_flux(self):
+        # Owner report 2026-11-27: the vision model rarely fits next to the chat and speech models, so attached-photo
+        # edits are FLUX reference edits (as follow-up edits already were), never a vision load first.
         from types import SimpleNamespace
         from app import App
-        calls=[];backend=SimpleNamespace(image=lambda *args,**kwargs:calls.append('image'),analyze=lambda *args:calls.append('vision'))
+        calls=[];backend=SimpleNamespace(image=lambda *args,**kwargs:calls.append('image'),analyze=lambda *args:calls.append('vision'),
+                                         _flux_photo_edit=lambda text,att,prompt,strength:calls.append(('flux',att,strength)))
         App.route(backend,'Put this car on a mountain road','test.png')
-        self.assertEqual(calls,['vision'])
+        self.assertEqual(calls,[('flux','test.png',0.72)])
 
 if __name__=='__main__':unittest.main()

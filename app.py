@@ -10899,6 +10899,9 @@ def image_brief_request(raw):
     if isinstance(t,dict) and re.fullmatch(r'[a-z0-9-]{1,48}',str(t.get('id') or '')):
         keep={'id':48,'title':60,'style':600,'negative':300,'preview_subject':120,'text_place':12,'text_face':12}
         tpl={k:' '.join(str(t.get(k) or '').split())[:n] for k,n in keep.items() if t.get(k)}
+        try:strength=float(t.get('photo_strength') or 0)
+        except (TypeError,ValueError):strength=0.0
+        if 0<strength<=1:tpl['photo_strength']=round(strength,2)
         if str(t.get('aspect') or '') in ASPECTS:tpl['aspect']=str(t['aspect'])
         tpl['text_layer']=bool(t.get('text_layer'))
         out['template']=tpl
@@ -15916,6 +15919,23 @@ class App(QMainWindow):
 
 
 
+    def _flux_photo_edit(self,text,att,edit_prompt,strength):
+        """FLUX reference edit of a picture on its own canvas: it starts from the picture (img2img at `strength`, the
+        share that is redrawn) and the reference input keeps the subject. Library images keep their seed."""
+        overrides={'flux_init_strength':float(strength)};source=None
+        try:
+            with self.store.lock:
+                source=next((r for r in self.store.con.execute('SELECT id,path,seed FROM library_images') if str(r[1]).casefold()==str(Path(att).resolve()).casefold() or Path(str(r[1])).name==Path(att).name),None)
+        except Exception:source=None
+        if source and str(source[2] or '').isdigit():overrides['flux_seed']=int(source[2])
+        self.variation_overrides=overrides;self.variation_parent=source[0] if source else None
+        # Same canvas as the source: a different size or shape makes FLUX compose a new picture.
+        picture=QImage(str(att))
+        if not picture.isNull():
+            scale=min(1.0,1024/max(picture.width(),picture.height()))
+            w,h=max(256,int(picture.width()*scale)//16*16),max(256,int(picture.height()*scale)//16*16)
+            self.variation_resolution=parse_image_resolution_intent(f'{w}x{h} image',self.engines.cfg)
+        self.image('edit_image',edit_prompt,att,prompt_prepared=True,source_prompt=text,planned_prompt=edit_prompt)
     def _classify_image_turn(self,text,att,replacement,has_img,context_image):
         """Start the resident-model decision for an ambiguous image turn. False when no chat model is resident."""
         runtime=getattr(self.engines,'runtime',None)
@@ -15980,6 +16000,14 @@ class App(QMainWindow):
 
 
         has_img = bool(att and Path(att).suffix.lower() in {'.png','.jpg','.jpeg','.webp','.bmp'})
+        brief_request=(getattr(self,'variation_overrides',None) or {}).get('image_brief') or {}
+        if has_img and isinstance(brief_request,dict) and brief_request.get('template'):
+            # Photo + style template (owner request 2026-11-27): FLUX redraws the photo in that style. No vision model.
+            from imaging.compose import photo_restyle_prompt,photo_restyle_strength
+            template=brief_request['template'];self._forced_image_action=None
+            logger.info('Photo restyle: template=%s',template.get('id',''))
+            self._flux_photo_edit(text,att,photo_restyle_prompt(template,text),photo_restyle_strength(template))
+            return
         if image_intent is None and not att and (getattr(self,'variation_overrides',None) or {}).get('image_brief') is not None:image_intent='generate'
         if image_intent is None:
             from router import image_turn_intent,image_turn_fallback
@@ -16003,21 +16031,7 @@ class App(QMainWindow):
             # Follow-up edit of the app's own latest image: FLUX reference edit directly (as Image Studio does);
             # no 6 GiB vision load is needed to understand a picture the app just made.
             self._forced_image_action=None
-            edit_prompt=text.strip().rstrip('.')+'. Keep everything else in the image the same.'
-            overrides={'flux_init_strength':0.72};source=None
-            try:
-                with self.store.lock:
-                    source=next((r for r in self.store.con.execute('SELECT id,path,seed FROM library_images') if str(r[1]).casefold()==str(Path(att).resolve()).casefold() or Path(str(r[1])).name==Path(att).name),None)
-            except Exception:source=None
-            if source and str(source[2] or '').isdigit():overrides['flux_seed']=int(source[2])
-            self.variation_overrides=overrides;self.variation_parent=source[0] if source else None
-            # Same canvas as the source: a different size or shape makes FLUX compose a new picture.
-            picture=QImage(str(att))
-            if not picture.isNull():
-                scale=min(1.0,1024/max(picture.width(),picture.height()))
-                w,h=max(256,int(picture.width()*scale)//16*16),max(256,int(picture.height()*scale)//16*16)
-                self.variation_resolution=parse_image_resolution_intent(f'{w}x{h} image',self.engines.cfg)
-            self.image('edit_image', edit_prompt, att, prompt_prepared=True, source_prompt=text, planned_prompt=edit_prompt)
+            self._flux_photo_edit(text,att,text.strip().rstrip('.')+'. Keep everything else in the image the same.',0.72)
             return
         self._forced_image_action=None
 
@@ -16030,6 +16044,13 @@ class App(QMainWindow):
         elif image_intent=='edit':
             img_op,op_options=select_image_operation(text, has_image=True)
             if img_op not in (ImageOperation.FAST_RECOLOR,ImageOperation.GENERATIVE_IMAGE_EDIT):img_op,op_options=ImageOperation.GENERATIVE_IMAGE_EDIT,{}
+            if img_op==ImageOperation.GENERATIVE_IMAGE_EDIT and has_img:
+                # Attached photos go straight to FLUX as well (owner report 2026-11-27): the vision model needs about
+                # 6 GB of free RAM next to the chat and speech models, which this PC rarely has, so the edit failed.
+                from imaging.compose import photo_restyle_text,photo_restyle_prompt,photo_restyle_strength
+                if photo_restyle_text(text):self._flux_photo_edit(text,att,photo_restyle_prompt(None,text),photo_restyle_strength())
+                else:self._flux_photo_edit(text,att,text.strip().rstrip('.')+'. Keep everything else in the image the same.',0.72)
+                return
             if img_op==ImageOperation.GENERATIVE_IMAGE_EDIT:self._forced_image_action='edit_image'  # consumed by analyze()
         else:
             img_op, op_options = select_image_operation(text, has_image=has_img)
@@ -23811,8 +23832,10 @@ class DesktopBridge(QObject):
         try:options=json.loads(options_json or '{}')
         except Exception:options={}
         overrides=studio_overrides(options)
+        # A style template applied to an attached photo (owner request 2026-11-27): one image rides along.
+        paths=[str(p) for p in options.get('attachments') if isinstance(p,str) and p.strip()][:1] if isinstance(options.get('attachments'),list) else []
         self.backend.studio_overrides=overrides
-        self.backend.send(text,'[]')
+        self.backend.send(text,json.dumps(paths))
         return json.dumps({'ok':True,'overrides':overrides})
 
 

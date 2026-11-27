@@ -113,3 +113,52 @@ def brief_chips(brief):
     if brief.get('intent') and brief['intent'] != 'generate':
         chips.append({'key': 'intent', 'label': brief['intent'].capitalize(), 'value': brief['intent'], 'source': 'text'})
     return chips
+
+
+# Photo restyle (owner request 2026-11-27): a style template, or words like "make this anime", applied to the user's
+# own photo. FLUX.2 Klein redraws the photo: it starts from the picture (img2img at the strength below) and the
+# reference input keeps the subject. No vision model is needed.
+PHOTO_SUBJECT = 'the main subject of the reference photo'
+RESTYLE_DEFAULT_STRENGTH = 0.85
+_RESTYLE_TEXT = re.compile(
+    r"\b(?:turn|convert|transform|restyle|redraw|make|change)\s+(?:this|it|me|us|the\s+(?:photo|image|picture|pic))\s+(?:in)?to\b"
+    r"|\b(?:restyle|redraw|re-?imagine)\b|\bin\s+(?:an?\s+|the\s+)?(?:[\w-]+\s+){0,3}style\b|\bstyle\s+of\b"
+    r"|\bas\s+an?\s+(?:[\w-]+\s+){0,2}(?:painting|sketch|drawing|illustration|cartoon|figure|statue|avatar|caricature|sticker|anime)\b"
+    r"|\b(?:cartoon|anime|pixel\s+art|watercolou?r|claymation|ghibli|3d\s+avatar|caricature|oil\s+painting|pencil\s+sketch|low[\s-]poly)\b",
+    re.I)
+
+
+def photo_restyle_text(text):
+    """True when words about an attached photo ask for a new style rather than a change of content."""
+    return bool(_RESTYLE_TEXT.search(str(text or '')))
+
+
+def photo_restyle_strength(template=None):
+    """How much of the photo FLUX redraws: the template's photo_strength (0.5-0.95), else the default."""
+    try:
+        value = float((template or {}).get('photo_strength') or 0)
+    except (TypeError, ValueError):
+        value = 0.0
+    return round(min(0.95, max(0.5, value)), 2) if value > 0 else RESTYLE_DEFAULT_STRENGTH
+
+
+def photo_restyle_prompt(template=None, text=''):
+    """The FLUX prompt that redraws the reference photo in a template's style (or in the style the words ask for)."""
+    template = template or {}
+    style = ' '.join(str(template.get('style') or '').split())
+    words = ' '.join(str(text or '').split())[:300]
+    title = ' '.join(str(template.get('title') or '').split())
+    if style:
+        body = style.replace('{subject}', PHOTO_SUBJECT) if '{subject}' in style else PHOTO_SUBJECT + ', ' + style
+        # The photo decides who and what is in the picture: "one character" made FLUX add a clay driver to a car.
+        body = re.sub(r'\bone\s+(?:character|person)(?:\s+with)?,?\s*', '', body)
+        parts = [_sentence('Restyle the reference photo: ' + body[0].lower() + body[1:])]
+        default = ('restyle this photo as' in words.lower()) or (title and words.casefold() == title.casefold())
+        if words and not default:
+            parts.append(_sentence('The user adds: ' + words))
+    else:
+        parts = [_sentence('Restyle the reference photo as asked: ' + (words or 'a fresh artistic style'))]
+    parts.append('Keep the same subject, its shape, pose, proportions and identifying details, and the same framing '
+                 'as the photo; if there is a person, keep their face, hairstyle and expression recognisable. '
+                 'Change only the style. No lettering.')
+    return ' '.join(parts)

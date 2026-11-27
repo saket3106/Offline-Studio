@@ -18,7 +18,7 @@
   "steps": null,
   "guidance": null,
   "requires_photo": false,
-  "reference_strength": 0,
+  "reference_strength": 0.75,
   "tags": [
     "landscape"
   ],

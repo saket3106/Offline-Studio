@@ -127,7 +127,7 @@ export interface BridgeMethods {
   saveTextFile(name: string, text: string, done?: (result: string) => void): void;
   searchConversations(query: string, done?: (result: string) => void): void;
   sendMessage(text: string, paths_json: string, client_t0?: number, done?: () => void): void;
-  /** Image Studio Generate: the prompt goes through chat as before, with an optional locked seed and negative promp */
+  /** Image Studio Generate: the prompt goes through chat with an optional seed, negative prompt and brief; options.attachments (one photo) restyles that photo with the brief template. */
   sendStudioPrompt(text: string, options_json: string, done?: (result: string) => void): void;
   /** Agent permission level, saved at once: 'risky_only' (default) or 'full_access'. */
   setAgentAutonomy(mode: string, done?: (result: string) => void): void;

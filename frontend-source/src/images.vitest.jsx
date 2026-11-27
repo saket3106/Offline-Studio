@@ -125,7 +125,9 @@ describe("Images page", () => {
     expect(tiles[0].textContent).toContain("Upload a photo");
     fireEvent.click(screen.getByTitle(/^Pencil sketch/));
     fireEvent.click(screen.getByText("Upload a photo"));
-    expect(onUploadPhoto).toHaveBeenCalledWith(expect.stringContaining("graphite pencil sketch of the photo"));
+    // The template itself rides along so the photo is restyled with it (FLUX photo restyle, 2026-11-27).
+    expect(onUploadPhoto).toHaveBeenCalledWith(expect.stringContaining("graphite pencil sketch of the photo"), expect.objectContaining({ id: "pencil-sketch" }));
+    expect(imageBriefOptions({ style: onUploadPhoto.mock.calls[0][1] }).template.photo_strength).toBe(0.85);
   });
 });
 

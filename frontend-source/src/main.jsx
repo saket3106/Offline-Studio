@@ -4459,8 +4459,10 @@ function Composer({ autoRead = false, onAutoReadChange, bridge, chatId, busy, on
     if (uploads.length) { showToast("Wait for the attachment to finish."); return; }
     // Image requests keep the user's words; the chips and template travel as a structured brief (B2).
     const imageTurn = tool === "image" && !attachment.length;
-    const value = imageTurn ? text.trim() : applyComposerTool(tool, text.trim());
-    const studio = imageTurn ? { brief: imageBriefOptions({ style: imageStyle, level: imageLevel }) } : null;
+    // A style template with one attached photo restyles that photo (FLUX edit, no vision model).
+    const photoStyle = tool === "image" && !!imageStyle && attachment.length === 1 && /\.(png|jpe?g|webp|bmp)$/i.test(attachment[0]?.path || "");
+    const value = imageTurn ? text.trim() : photoStyle ? (text.trim() || `Restyle this photo as ${imageStyle.title}`) : applyComposerTool(tool, text.trim());
+    const studio = imageTurn ? { brief: imageBriefOptions({ style: imageStyle, level: imageLevel }) } : photoStyle ? { brief: imageBriefOptions({ style: imageStyle }), photo: true } : null;
 
     if (!value) return;
 
@@ -4636,7 +4638,7 @@ function Composer({ autoRead = false, onAutoReadChange, bridge, chatId, busy, on
 
       {(attachment.length > 0 || uploads.length > 0) && <div className="attachment-strip">{attachment.map((file) => <FilePill key={file.path} file={file} onRemove={() => setAttachment((files) => files.filter((old) => old.path !== file.path))} />)}{uploads.map((file) => <FilePill key={file.id} file={file} onRemove={() => { cancelledUploads.current.add(file.id); setUploads(items => items.filter(item => item.id !== file.id)); }} />)}</div>}
 
-      <textarea ref={input} value={text} onChange={(e) => { clearVoiceError?.(); if (!voiceActive) voiceRange.current = null; setTranscriptOptions([]); draftDirty.current=true;setText(e.target.value); }} onPaste={handlePaste} onKeyDown={(e) => { if (e.key === "Escape" && tool === "image" && showImageStrip && !stripHidden) { e.preventDefault(); setStripHidden(true); return; } if (e.key === "Backspace" && tool && !text && !e.ctrlKey) { e.preventDefault(); setTool(null); return; } if (e.key === "ArrowUp" && !text && !attachment.length && !uploads.length && !e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey && !e.nativeEvent.isComposing && onEditLast?.()) { e.preventDefault(); return; } const action = composerKeyAction(e); if (action === "send") { e.preventDefault(); if (!busy) send(); } else if (action === "indent") { e.preventDefault(); const textarea = input.current; if (textarea) { const start = textarea.selectionStart ?? 0; const end = textarea.selectionEnd ?? 0; const nextVal = text.substring(0, start) + "    " + text.substring(end); setText(nextVal); requestAnimationFrame(() => { textarea.selectionStart = textarea.selectionEnd = start + 4; }); } } }} placeholder={(tool === "image" && imageStyle ? "Subject…" : "") || COMPOSER_TOOLS[tool]?.placeholder || (attachment.length ? "Tell Offline Studio what to do with this file…" : "Ask anything")} rows={1} aria-label="Message input" aria-describedby="composer-shortcuts" />
+      <textarea ref={input} value={text} onChange={(e) => { clearVoiceError?.(); if (!voiceActive) voiceRange.current = null; setTranscriptOptions([]); draftDirty.current=true;setText(e.target.value); }} onPaste={handlePaste} onKeyDown={(e) => { if (e.key === "Escape" && tool === "image" && showImageStrip && !stripHidden) { e.preventDefault(); setStripHidden(true); return; } if (e.key === "Backspace" && tool && !text && !e.ctrlKey) { e.preventDefault(); setTool(null); return; } if (e.key === "ArrowUp" && !text && !attachment.length && !uploads.length && !e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey && !e.nativeEvent.isComposing && onEditLast?.()) { e.preventDefault(); return; } const action = composerKeyAction(e); if (action === "send") { e.preventDefault(); if (!busy) send(); } else if (action === "indent") { e.preventDefault(); const textarea = input.current; if (textarea) { const start = textarea.selectionStart ?? 0; const end = textarea.selectionEnd ?? 0; const nextVal = text.substring(0, start) + "    " + text.substring(end); setText(nextVal); requestAnimationFrame(() => { textarea.selectionStart = textarea.selectionEnd = start + 4; }); } } }} placeholder={(tool === "image" && imageStyle ? (attachment.length ? "Add a note for the restyle (optional)…" : "Subject…") : "") || COMPOSER_TOOLS[tool]?.placeholder || (attachment.length ? "Tell Offline Studio what to do with this file…" : "Ask anything")} rows={1} aria-label="Message input" aria-describedby="composer-shortcuts" />
 
       <div className="composer-toolbar">
 
@@ -7228,7 +7230,7 @@ function App() {
       return false;
     }
     if (studio?.brief) studioOptionsRef.current = { ...(studioOptionsRef.current || {}), ...studio };
-    const imageBrief = !!studioOptionsRef.current?.brief && !(file || []).length;
+    const imageBrief = !!studioOptionsRef.current?.brief && (!(file || []).length || !!studioOptionsRef.current?.photo);
     let useAgent = agentMode && !imageBrief;
     // A short go-ahead ("yes", "go ahead", "do it") continues the Agent job that just answered; anything else is routed afresh.
     const continuesAgent = /^(?:yes|yeah|yep|ok(?:ay)?|sure|go\s+ahead|do\s+it|proceed|continue|carry\s+on|please\s+do|sounds\s+good|confirm(?:ed)?)\b[\s\w,.!]{0,40}$/i.test(String(text || "").trim());
@@ -7297,7 +7299,7 @@ function App() {
 
     // Image Studio seed lock / negative prompt ride along with the next prompt it prefilled.
     const studioOptions = studioOptionsRef.current; studioOptionsRef.current = null;
-    if (studioOptions && !file.length && bridge?.sendStudioPrompt) bridge.sendStudioPrompt(text, JSON.stringify(studioOptions), () => {});
+    if (studioOptions && (!file.length || studioOptions.photo) && bridge?.sendStudioPrompt) bridge.sendStudioPrompt(text, JSON.stringify(file.length ? { ...studioOptions, attachments: file.map((item) => item.path) } : studioOptions), () => {});
     else bridge?.sendMessage?.(text, JSON.stringify(file.map((item) => item.path)), taskStartedAt.current);
 
   };
@@ -7518,7 +7520,7 @@ function App() {
     if (at == null || messages[at]?.role !== "user" || messages[at].branch) return messages;
     return messages.map((m, i) => i === at ? { ...m, branch: branchHint.branch } : m);
   }, [messages, branchHint]);
-  const uploadPhotoToChat = async (stylePrompt) => { const files = parse(await call(bridge, "pickAttachment", "image"), []); if (!Array.isArray(files) || !files.length) return; await newChat(); setAttachment(files.slice(0, 1)); setComposerPrefill(stylePrompt ? "Restyle this photo as " + stylePrompt : "Edit this photo: "); };
+  const uploadPhotoToChat = async (stylePrompt, style = null) => { const files = parse(await call(bridge, "pickAttachment", "image"), []); if (!Array.isArray(files) || !files.length) return; await newChat(); setAttachment(files.slice(0, 1)); if (style?.id) studioOptionsRef.current = { brief: imageBriefOptions({ style }), photo: true }; setComposerPrefill(stylePrompt ? "Restyle this photo as " + (style?.title || stylePrompt) : "Edit this photo: "); };
   useEffect(() => {
     if (activeView !== "images") return;
     if (typeof window !== "undefined" && typeof window.requestIdleCallback === "function") {

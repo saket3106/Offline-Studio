@@ -127,7 +127,7 @@ METHODS = (
     M('exportChat', (P('cid', 'str'),), returns='json'),
     M('exportChats', (P('raw_ids', 'str', json=True),), returns='json'),
     M('sendMessage', (P('text', 'str'), P('paths_json', 'str', json=True), P('client_t0', 'float')), returns='none', min_args=2),
-    M('sendStudioPrompt', (P('text', 'str'), P('options_json', 'str', json=True)), returns='json', doc='Image Studio Generate: the prompt goes through chat as before, with an optional locked seed and negative promp'),
+    M('sendStudioPrompt', (P('text', 'str'), P('options_json', 'str', json=True)), returns='json', doc='Image Studio Generate: the prompt goes through chat with an optional seed, negative prompt and brief; options.attachments (one photo) restyles that photo with the brief template.'),
     M('stop', (), returns='none'),
     M('unloadModels', (), returns='json'),
     M('unloadModel', (P('kind', 'str'),), returns='json', doc='A5: per-model Unload in the status popover (chat, vision or speech)'),

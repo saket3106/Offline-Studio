@@ -148,7 +148,7 @@ Detailed notes per area live in `docs/` (MAIN_APPLICATION.md, MODEL_RUNTIME.md, 
 | `saveTextFile` | name: str, text: str | json | Save a code block or table from an answer: the user picks where (Downloads by default). |
 | `searchConversations` | query: str | json |  |
 | `sendMessage` | text: str, paths_json: str (JSON), client_t0: float? | none |  |
-| `sendStudioPrompt` | text: str, options_json: str (JSON) | json | Image Studio Generate: the prompt goes through chat as before, with an optional locked seed and negative promp |
+| `sendStudioPrompt` | text: str, options_json: str (JSON) | json | Image Studio Generate: the prompt goes through chat with an optional seed, negative prompt and brief; options.attachments (one photo) restyles that photo with the brief template. |
 | `setAgentAutonomy` | mode: str | json | Agent permission level, saved at once: 'risky_only' (default) or 'full_access'. |
 | `setAssistantVoiceMode` | enabled: bool | json |  |
 | `setChatEffort` | cid: str, level: str | json | Effort chip / Ctrl+Shift+M. Without a chat yet, the level is kept for the chat the next message creates. |
