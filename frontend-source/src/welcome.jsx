@@ -33,7 +33,7 @@ export function WelcomeDialog({ open, onClose, bridge, modelHealth = {}, theme =
   const [step, setStep] = useState(0);
   const [draftName, setDraftName] = useState(name);
   const nameRef = useRef(null);
-  useEffect(() => { if (open) { setStep(0); setDraftName(name || ""); } }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (open) { setStep(0); setDraftName(name || ""); } }, [open]);
   useEffect(() => { if (open && step === 0) requestAnimationFrame(() => nameRef.current?.focus()); }, [open, step]);
 
   const finish = () => {

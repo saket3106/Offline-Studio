@@ -24,8 +24,9 @@ export const RAIL_DESTINATIONS = [
   { view: "assistant", label: "Assistant", hint: "Control this PC", Icon: Bot },
 ];
 
-export function Rail({ activeView, onNavigate, onHome, sidebarOpen, onExpandSidebar, profile, expanded = false, lead = null }) {
-  const current = activeView === "documents" ? "library" : activeView === "studio" ? "images" : activeView;
+export function Rail({ activeView, onNavigate, onHome, sidebarOpen, onExpandSidebar, profile, expanded = false, lead = null, inConversation = false }) {
+  // Home means "a fresh chat": while an existing conversation is open, no destination claims it.
+  const current = activeView === "chat" && inConversation ? null : activeView === "documents" ? "library" : activeView === "studio" ? "images" : activeView;
   // One edge indicator slides between destinations (A2); focus-visible keeps its own ring.
   const top = useRef(null);
   const [mark, setMark] = useState(null);
@@ -121,8 +122,8 @@ export function StatusChip({ modelHealth = {}, busy, status, elapsedSeconds, mes
     <Popover.Portal><Popover.Positioner side="bottom" align="end" sideOffset={8} collisionPadding={10} className="action-menu-positioner"><Popover.Popup className="status-popover" aria-label="Local runtime">
       <div className="status-popover-head"><strong>{model || "No model selected"}</strong><span>{loaded ? "Loaded on this computer" : "Not loaded"}</span></div>
       <dl className="status-popover-grid">
-        <div><dt>Speed</dt><dd>{Number.isFinite(speed) && speed > 0 ? `${speed.toFixed(1)} tok/s` : "—"}</dd></div>
-        <div><dt>Conversation length</dt><dd>{share !== null ? `${Math.round(share * 100)}%` : "—"}</dd></div>
+        {Number.isFinite(speed) && speed > 0 && <div><dt>Speed</dt><dd>{`${speed.toFixed(1)} tok/s`}</dd></div>}
+        {share !== null && <div><dt>Conversation length</dt><dd>{`${Math.round(share * 100)}% of the limit`}</dd></div>}
         <div><dt>Memory free</dt><dd>{ram || "—"}</dd></div>
         <div><dt>Graphics memory free</dt><dd>{gpu || "—"}</dd></div>
       </dl>

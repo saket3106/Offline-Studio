@@ -70,3 +70,25 @@
 @media (max-width: 480px) { .welcome-themes, .welcome-capabilities { grid-template-columns: 1fr; } }
 @media (prefers-reduced-motion: reduce) { .welcome-body { animation: none; } .welcome-dialog, .welcome-dots li { transition: none; } }
 :root[data-motion="reduced"] .welcome-body { animation: none; }
+
+/* In-app confirm / prompt dialogs (appDialogs.jsx), same raised card as the welcome. */
+.app-confirm-dialog {
+  position: fixed; left: 50%; top: 50%; z-index: 1300; transform: translate(-50%, -50%);
+  width: min(420px, calc(100vw - 32px)); padding: 20px; border-radius: 20px;
+  background: var(--popover-bg, var(--bg-panel)); border: 1px solid var(--popover-border, var(--border-subtle));
+  box-shadow: 0 24px 64px -24px rgba(0, 0, 0, .6); color: var(--text-primary);
+  transition: opacity var(--motion-overlay, 160ms) var(--ease-out), transform var(--motion-overlay, 160ms) var(--ease-out);
+}
+.app-confirm-dialog[data-starting-style], .app-confirm-dialog[data-ending-style] { opacity: 0; transform: translate(-50%, -48%) scale(.98); }
+.app-confirm-title { margin: 0 0 8px; font: 600 16px/1.3 var(--font-sans); }
+.app-confirm-text { margin: 0; color: var(--text-secondary); font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; }
+.app-confirm-input { width: 100%; height: 36px; margin-top: 14px; padding: 0 12px; border: 1px solid var(--border-subtle); border-radius: 8px; background: transparent; color: var(--text-primary); font: 400 14px/1 var(--font-sans); }
+.app-confirm-input:focus { border-color: var(--border-focus); outline: none; }
+.app-confirm-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 20px; }
+.app-confirm-cancel, .app-confirm-ok { height: 36px; padding: 0 16px; border-radius: 999px; font: 500 14px/1 var(--font-sans); cursor: pointer; }
+.app-confirm-cancel { border: 1px solid var(--border-subtle); background: transparent; color: var(--text-primary); }
+.app-confirm-cancel:hover { background: var(--accent-soft); }
+.app-confirm-ok { border: 0; background: var(--btn-primary-bg); color: var(--btn-primary-fg); }
+.app-confirm-ok:hover { background: var(--accent-primary-hover); }
+.app-confirm-ok.is-danger { background: var(--danger-text, #C46A62); color: #FFFFFF; }
+.app-confirm-ok:disabled { opacity: .45; cursor: default; }

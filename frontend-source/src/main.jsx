@@ -74,7 +74,9 @@ import "./pages.css";
 import "./redesign.css";
 import "./workbench.css";
 import "./welcome.css";
+import "./polish-final.css";
 import {WelcomeDialog,shouldWelcome} from "./welcome.jsx";
+import {AppDialogHost,confirmDialog,promptDialog} from "./appDialogs.jsx";
 
 // E1: the first home of a session shows the time-of-day greeting; each later new chat rotates to the next variant.
 const greetingTurns = { chat: undefined, n: -1 };
@@ -587,9 +589,9 @@ function ModelSelector({ modelHealth, currentChat, bridge, busy = false, onRefre
 
 
       {selectionError && <p className="settings-feedback is-error" role="alert">{selectionError}</p>}
-      {availableModels.length > 0 && <div className="model-selector-list" style={{margin: '8px 0', borderTop: '1px solid var(--border-subtle, rgba(255,255,255,0.08))', paddingTop: '8px'}}>
+      {availableModels.length > 0 && <div className="model-selector-list">
 
-        <div style={{fontSize: "12px", color: 'var(--text-muted, #888)', marginBottom: '4px'}}>Switch model for this chat</div>
+        <div className="model-selector-heading">{currentChat ? "Model for this chat" : "Model for the next chat"}</div>
 
         <button
 
@@ -597,7 +599,7 @@ function ModelSelector({ modelHealth, currentChat, bridge, busy = false, onRefre
 
           className={`model-option-btn ${!chatModel ? 'is-active' : ''}`}
 
-          style={{display: 'flex', width: '100%', alignItems: 'center', justifyContent: 'space-between', padding: '6px 8px', borderRadius: '4px', border: 'none', background: !chatModel ? 'rgb(var(--bg-active))' : 'transparent', color: 'inherit', cursor: 'pointer', textAlign: 'left', marginBottom: '2px'}}
+          aria-pressed={!chatModel}
 
           onClick={() => currentChat ? handleSelectModel("") : handleNewChatWithModel("")}
 
@@ -605,7 +607,7 @@ function ModelSelector({ modelHealth, currentChat, bridge, busy = false, onRefre
 
         >
 
-          <span className="truncate">Use default ({modelHealth.modelName ? modelDisplayName(modelHealth) : "none chosen"})</span>
+          <span className="model-option-text"><span className="truncate">Follow Settings</span><small>{modelHealth.modelName ? `Currently ${modelDisplayName(modelHealth)}` : "No default chosen yet"}</small></span>
 
           {!chatModel && <Check size={13} />}
 
@@ -615,7 +617,8 @@ function ModelSelector({ modelHealth, currentChat, bridge, busy = false, onRefre
 
           const isSelected = chatModel === m.id || chatModel === m.path;
 
-          return <div key={m.id} style={{display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '4px 0'}}>
+          const isDefault = !!modelHealth.modelName && formatModelName(m.name || m.path || "").name === modelDisplayName(modelHealth);
+          return <div key={m.id} className="model-option-row">
 
             <button
 
@@ -623,7 +626,7 @@ function ModelSelector({ modelHealth, currentChat, bridge, busy = false, onRefre
 
               className={`model-option-btn ${isSelected ? 'is-active' : ''}`}
 
-              style={{display: 'flex', flex: 1, flexDirection: 'column', padding: '4px 8px', borderRadius: '4px', border: 'none', background: isSelected ? 'rgb(var(--bg-active))' : 'transparent', color: 'inherit', cursor: 'pointer', textAlign: 'left'}}
+              aria-pressed={isSelected}
 
               onClick={() => currentChat ? handleSelectModel(m.path || m.id) : handleNewChatWithModel(m.path || m.id)}
 
@@ -632,9 +635,9 @@ function ModelSelector({ modelHealth, currentChat, bridge, busy = false, onRefre
 
             >
 
-              <span style={{fontWeight: isSelected ? '600' : '400'}}>{formatModelName(m.name || m.path || "").name || m.name}</span>
+              <span className="model-option-text"><span className="truncate">{formatModelName(m.name || m.path || "").name || m.name}{isDefault && <span className="model-default-badge">Default</span>}</span>
 
-              <small style={{fontSize: "12px", color: 'var(--text-muted, #888)'}}>{[m.architecture, m.quantizationLabel, Number(m.fileBytes) > 0 ? `${(Number(m.fileBytes) / 1024 ** 3).toFixed(1)} GB` : ""].filter(Boolean).join(" · ")}</small>
+              <small>{[m.architecture, m.quantizationLabel, Number(m.fileBytes) > 0 ? `${(Number(m.fileBytes) / 1024 ** 3).toFixed(1)} GB` : ""].filter(Boolean).join(" · ")}</small></span>{isSelected && <Check size={13} aria-hidden="true" />}
 
             </button>
 
@@ -645,7 +648,7 @@ function ModelSelector({ modelHealth, currentChat, bridge, busy = false, onRefre
               title="New chat with this model"
               disabled={switching || busy || !m.selectable || m.fileState !== "present"}
 
-              style={{background: 'none', border: 'none', color: 'var(--text-muted, #888)', cursor: 'pointer', padding: '4px 6px'}}
+              aria-label={`New chat with ${formatModelName(m.name || m.path || "").name || m.name}`} className="icon-button model-option-new"
 
               onClick={() => handleNewChatWithModel(m.path || m.id)}
 
@@ -663,9 +666,9 @@ function ModelSelector({ modelHealth, currentChat, bridge, busy = false, onRefre
 
 
 
-      <div style={{display: 'flex', gap: '8px', marginTop: '8px'}}>
+      <div className="model-popover-actions">
 
-        <button type="button" className="popover-action" style={{flex: 1}} onClick={() => { setOpen(false); onOpenSettings?.(); }}>Open model settings <ArrowUpRight size={14} /></button>
+        <button type="button" className="popover-action" onClick={() => { setOpen(false); onOpenSettings?.(); }}>Open model settings <ArrowUpRight size={14} /></button>
 
       </div>
 
@@ -1880,7 +1883,7 @@ function ImageDetailsViewer({ image, onClose, bridge, onSelectChat, onPrefillPro
 
       : "Move this image to Library Trash? Original files and version metadata will remain recoverable.";
 
-    if (!window.confirm(promptMsg)) return;
+    if (!(await confirmDialog(promptMsg, { title: deleteFile ? "Move to Recycle Bin?" : "Move to Trash?", confirmLabel: deleteFile ? "Move to Recycle Bin" : "Move to Trash", danger: true }))) return;
 
     setDeleting(true);
 
@@ -1896,7 +1899,7 @@ function ImageDetailsViewer({ image, onClose, bridge, onSelectChat, onPrefillPro
 
     } catch (e) {
 
-      window.alert(e.message);
+      showToast(e.message || "The image could not be moved.");
 
     } finally {
 
@@ -2337,7 +2340,7 @@ function ImageLibrary({ images = [], loading = false, onRefresh, bridge, onSelec
 
     if(!ids.length||bulkJob)return;
 
-    if(action==='hide'&&!window.confirm(`Move ${ids.length} selected images to Library Trash? Files, conversations and version metadata remain recoverable.`))return;
+    if(action==='hide'&&!(await confirmDialog(`Move ${ids.length} selected image${ids.length===1?'':'s'} to Library Trash? Files, conversations and version metadata remain recoverable.`,{title:'Move to Trash?',confirmLabel:'Move to Trash',danger:true})))return;
 
     setBulkMessage("");setBulkJob("starting");
 
@@ -2387,7 +2390,7 @@ function ImageLibrary({ images = [], loading = false, onRefresh, bridge, onSelec
 
     if(action==='Rename'){
 
-      const name=window.prompt('Display name (the original filename and references are preserved)',image.displayName||image.path.split(/[\\/]/).pop());
+      const name=await promptDialog('The original filename and references are preserved.',image.displayName||image.path.split(/[\\/]/).pop(),{title:'Rename image'});
 
       if(name==null)return;setBulkJob('starting');
 
@@ -2425,7 +2428,7 @@ function ImageLibrary({ images = [], loading = false, onRefresh, bridge, onSelec
 
       : 'Hide this Library reference and close this review with the recycle outcome UNKNOWN? No file will be moved, deleted or restored.';
 
-    if(bulkJob||!window.confirm(question))return;
+    if(bulkJob||!(await confirmDialog(question,{title:'Close this review?',confirmLabel:decision==='keep'?'Keep file':decision==='leave'?'Leave unchanged':'Hide reference'})))return;
 
     setBulkJob('starting');setBulkMessage('');
 
@@ -4264,7 +4267,9 @@ function Composer({ autoRead = false, onAutoReadChange, bridge, chatId, busy, on
 
       if (!panel || !trigger) return;
 
-      const r = trigger.getBoundingClientRect(), gap = 8;
+      // Measure from the composer box, not the + button, so the menu never touches the composer edge.
+      const t = trigger.getBoundingClientRect(), box = trigger.closest(".composer-shell")?.getBoundingClientRect() || t, gap = 8;
+      const r = {left: t.left, top: box.top, bottom: box.bottom};
 
       // Keep the whole menu inside the window and below the app header: open on the side where it fits,
       // otherwise on the roomier side with a scrolling body (full radius and padding are kept).
@@ -5225,7 +5230,7 @@ const SettingsDialog = memo(function SettingsDialog({ bridge, open, setOpen, the
 
   const clearAllMemoryItems = async () => {
 
-    if (window.confirm("Clear all stored memories? Offline Studio will no longer use past instructions across chats.")) {
+    if (await confirmDialog("Offline Studio will no longer use past instructions across chats.", { title: "Clear all memories?", confirmLabel: "Clear memories", danger: true })) {
 
       await call(bridge, "clearAllMemories");
 
@@ -5902,7 +5907,7 @@ function App() {
 
       session.stopping = true;
 
-      session.releasedEpochMs=Date.now();session.timings.MIC_RELEASED_MS=performance.now()-session.activated; console.log(`[Mic Capture] Stopped. Frames: ${session.framesCaptured || 0}, duration: ${((performance.now() - session.activated)/1000).toFixed(2)}s, peak RMS: ${(session.peakRms || 0).toFixed(6)}`);
+      session.releasedEpochMs=Date.now();session.timings.MIC_RELEASED_MS=performance.now()-session.activated; console.debug(`[Mic Capture] Stopped. Frames: ${session.framesCaptured || 0}, duration: ${((performance.now() - session.activated)/1000).toFixed(2)}s, peak RMS: ${(session.peakRms || 0).toFixed(6)}`);
 
       bridge?.recordVoiceTiming?.(JSON.stringify({stages:session.timings,releasedEpochMs:session.releasedEpochMs}));
 
@@ -6217,7 +6222,7 @@ function App() {
     if (session) {
       const duration = performance.now() - session.activated;
       if (duration < 150) {
-        console.log("Ignoring accidental toggle under 150ms:", duration);
+        console.debug("Ignoring accidental toggle under 150ms:", duration);
         return;
       }
       stopVoiceCapture(true);
@@ -7039,7 +7044,7 @@ function App() {
 
     event.stopPropagation();
 
-    if (busy || !window.confirm(`Delete “${chat.title || "New chat"}”? It will move to Recently deleted; attachments are preserved.`)) return;
+    if (busy || !(await confirmDialog(`“${chat.title || "New chat"}” will move to Recently deleted; attachments are preserved.`, { title: "Delete conversation?", confirmLabel: "Delete", danger: true }))) return;
 
     if (!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) { setRemovingChatId(chat.id); await new Promise(r => setTimeout(r, 160)); }
     const raw = await call(bridge, "deleteChat", chat.id);
@@ -7073,7 +7078,7 @@ function App() {
 
     if (!ids.length || busy) return;
 
-    if (!trashMode && !window.confirm(`Move exactly ${ids.length} selected conversation${ids.length === 1 ? "" : "s"} to Recently deleted? Attachment files will be preserved.`)) return;
+    if (!trashMode && !(await confirmDialog(`Move ${ids.length} selected conversation${ids.length === 1 ? "" : "s"} to Recently deleted? Attachment files will be preserved.`, { title: "Delete conversations?", confirmLabel: "Delete", danger: true }))) return;
 
     const result=parse(await call(bridge,"manageChats",JSON.stringify(ids),trashMode),{});
 
@@ -7542,7 +7547,7 @@ function App() {
 
   return <PresentationContext.Provider value={presentation}><MotionConfig reducedMotion={presentation.ui_motion==="reduced"?"always":"user"}><div className={"app-shell"+(sidebarOpen?" sidebar-open":"")+(statusBarHidden?" status-bar-hidden":"")}><AppMenuBar commands={appCommands} theme={theme}/>{dragActive && <div className="window-drop-overlay" role="status" aria-live="polite"><div><span className="window-drop-icon"><Plus size={22} aria-hidden="true" /></span><strong>Add anything</strong><span>Drop files here to add them to the conversation</span></div></div>}<a className="skip-link" href="#main-content" onClick={e=>{e.preventDefault();document.getElementById("main-content")?.focus();}}>Skip to content</a>
       <HoverTooltips/>
-      {!sidebarOpen && <Rail activeView={activeView} onNavigate={navigateTo} onHome={newChat} sidebarOpen={false} onExpandSidebar={()=>setSidebarOpen(true)} profile={renderProfile(false)}/>}
+      {!sidebarOpen && <Rail activeView={activeView} inConversation={messages.length>0} onNavigate={navigateTo} onHome={newChat} sidebarOpen={false} onExpandSidebar={()=>setSidebarOpen(true)} profile={renderProfile(false)}/>}
 
       <aside id="workspace-sidebar" aria-label="Workspace navigation" className={"sidebar " + (!sidebarOpen ? "sidebar-collapsed" : "")}><PanelResizeHandle variable="--sidebar-width" storageKey="sidebarWidth" min={220} initial={260} max={360} side="right"/>
 
@@ -7723,11 +7728,13 @@ function App() {
       {label:"Bookmarked responses",keywords:"saved bookmarks",run:openBookmarks},
       {label:"Keyboard shortcuts",hint:"Ctrl /",keywords:"keys hotkeys",run:()=>setShortcutsOpen(true)},
       {label:"Welcome tour",keywords:"first run setup getting started theme name",run:()=>setWelcomeOpen(true)},
+      {label:"About Offline Studio",keywords:"version licences licenses credits",run:()=>setAboutOpen(true)},
        ...navigationChats.filter(chat=>!chat.isDraftGroup).map(chat=>({id:"chat-"+chat.id,label:"Open chat: "+(chat.title||"New chat"),keywords:"conversation history",run:()=>loadChat(chat.id)}))
     ]}/>
     <AboutDialog open={aboutOpen} onClose={()=>setAboutOpen(false)}/>
     <HelpDialog topic={helpTopic} onClose={()=>setHelpTopic("")} onAction={name=>appCommands[name]?.()}/>
     <ShortcutsDialog open={shortcutsOpen} onClose={()=>setShortcutsOpen(false)}/>
+    <AppDialogHost/>
     <WelcomeDialog open={welcomeOpen} onClose={()=>setWelcomeOpen(false)} bridge={bridge} modelHealth={modelHealth} theme={theme} onTheme={setThemeTo} name={userName||""}/>
     <SettingsDialog bridge={bridge} open={settingsOpen} setOpen={setSettingsOpen} theme={theme} setTheme={setTheme} busy={busy} modelHealth={modelHealth} setModelHealth={setModelHealth} initialSection={settingsSection} />
 

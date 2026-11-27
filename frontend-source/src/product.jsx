@@ -27,7 +27,21 @@ import {
   Sparkles,
   PowerOff,
   Check,
-  Image as ImageIcon
+  Image as ImageIcon,
+  MessageSquare,
+  SquarePen,
+  FolderOpen,
+  BookOpen,
+  Library,
+  Palette,
+  Settings as SettingsIcon,
+  Bot,
+  Bookmark,
+  Keyboard,
+  Wrench,
+  Layers,
+  CornerDownLeft,
+  Info
 } from 'lucide-react';
 
 export function WorkspaceMenu({ label, items, className = "icon-button" }) {
@@ -319,18 +333,39 @@ export const KEYBOARD_SHORTCUTS = [
   ['Close a menu or dialog', 'Esc'],
 ];
 
+// Sections for the shortcuts sheet; every KEYBOARD_SHORTCUTS row belongs to exactly one.
+export const SHORTCUT_GROUPS = [
+  ['Chats', ['New chat', 'Temporary chat', 'Previous / next chat', 'Close this chat', 'Export conversation', 'Filter chats']],
+  ['Writing', ['Send message', 'New line', 'Go to the message box', 'Edit your last message (empty message box)', 'Dictate', 'Copy the last response', 'Stop the answer being written', 'Thinking effort', 'Model menu']],
+  ['Navigation', ['Search commands and chats', 'Settings', 'Images', 'New project', 'Back / forward', 'Show or hide the sidebar', 'Show or hide the side panel', 'Keyboard shortcuts']],
+  ['Window', ['Switch theme (Black / Paper)', 'Zoom in / out / actual size', 'Full screen', 'Menu bar (File, Edit, View, Help)', 'Close a menu or dialog', 'Quit']],
+];
+
 export function ShortcutsDialog({ open, onClose }) {
+  const sheet = useRef(null);
+  const keysFor = new Map(KEYBOARD_SHORTCUTS);
   return <Dialog.Root open={open} onOpenChange={(v) => !v && onClose()}>
     <Dialog.Portal>
       <Dialog.Backdrop className="dialog-overlay" />
-      <Dialog.Popup className="command-dialog shortcuts-dialog">
+      <Dialog.Popup className="command-dialog shortcuts-dialog" initialFocus={sheet}>
         <header><Dialog.Title>Keyboard shortcuts</Dialog.Title><Dialog.Close className="icon-button" aria-label="Close keyboard shortcuts"><X size={17} /></Dialog.Close></header>
         <Dialog.Description className="sr-only">Keys that work anywhere in Offline Studio.</Dialog.Description>
-        <dl className="shortcut-list">{KEYBOARD_SHORTCUTS.map(([label, keys]) => <div key={label}><dt>{label}</dt><dd>{keys.split(' ').map((key, index) => <kbd key={index}>{key}</kbd>)}</dd></div>)}</dl>
+        <div className="shortcut-sections" ref={sheet} tabIndex={-1}>{SHORTCUT_GROUPS.map(([group, labels]) => <section key={group} aria-label={group}><h3 className="shortcut-group">{group}</h3>
+          <dl className="shortcut-list">{labels.filter(label => keysFor.has(label)).map(label => <div key={label}><dt>{label}</dt><dd>{keysFor.get(label).split(' ').map((key, index) => <kbd key={index}>{key}</kbd>)}</dd></div>)}</dl></section>)}</div>
       </Dialog.Popup>
     </Dialog.Portal>
   </Dialog.Root>;
 }
+
+// Leading icon for a palette row; chats share one icon, anything unknown gets a neutral arrow.
+const COMMAND_ICONS = {
+  'New conversation': SquarePen, 'Search conversations': Search, 'Projects': FolderOpen, 'Knowledge & research': BookOpen,
+  'Documents': FileText, 'Library': Library, 'Images': ImageIcon, 'Image studio': Sparkles, 'Models': Cpu,
+  'Appearance': Palette, 'Settings': SettingsIcon, 'Agent desk': Bot, 'Workspace context': Layers,
+  'Local tools & permissions': Wrench, 'Bookmarked responses': Bookmark, 'Keyboard shortcuts': Keyboard, 'Welcome tour': ShieldCheck, 'About Offline Studio': Info,
+};
+const isChatCommand = a => String(a.id || '').startsWith('chat-');
+export function commandIcon(a) { return isChatCommand(a) ? MessageSquare : (COMMAND_ICONS[a.label] || CornerDownLeft); }
 
 export function CommandPalette({ open, onOpenChange, actions }) {
   const [query, setQuery] = useState('');
@@ -355,7 +390,7 @@ export function CommandPalette({ open, onOpenChange, actions }) {
         }}>
           <Dialog.Title className="sr-only">Go to a workspace</Dialog.Title>
           <div className="command-search"><Search size={18}/><input ref={input} aria-label="Search commands" placeholder="Where would you like to go?" value={query} onChange={e => setQuery(e.target.value)} /><Dialog.Close aria-label="Close commands" className="icon-button"><X size={16}/></Dialog.Close></div>
-          <div className="command-results" ref={list}>{results.map((a, i) => (<button key={commandActionKey(a)} data-highlighted={i === index} className={i === index ? 'command-selected' : ''} onFocus={() => setIndex(i)} onClick={() => choose(a)}><span>{a.label}</span>{a.hint ? <small>{a.hint}</small> : null}</button>))}{!results.length && <p>No matching actions.</p>}</div>
+          <div className="command-results" ref={list}>{results.map((a, i) => { const Icon = commandIcon(a); const chat = isChatCommand(a); const heading = i === 0 ? (chat ? 'Chats' : 'Go to') : (chat && !isChatCommand(results[i - 1]) ? 'Chats' : ''); return <React.Fragment key={commandActionKey(a)}>{heading && <div className="command-section" aria-hidden="true">{heading}</div>}<button data-highlighted={i === index} className={i === index ? 'command-selected' : ''} onFocus={() => setIndex(i)} onClick={() => choose(a)}><span className="command-label"><Icon size={15} aria-hidden="true" /><span className="truncate">{chat ? a.label.replace(/^Open chat: /, '') : a.label}</span></span>{a.hint ? <small>{a.hint}</small> : null}</button></React.Fragment>; })}{!results.length && <p className="command-empty">Nothing matches “{query}”.</p>}</div>
           <footer><span>↑ ↓ Navigate · Enter Open</span><kbd>Esc</kbd></footer>
         </Dialog.Popup>
       </Dialog.Portal>

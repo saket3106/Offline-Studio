@@ -29,7 +29,7 @@ export function useUIState(key, fallback) {
   const set = useCallback((next) => setState((s) => {
     const base = s.key === key ? s.v : readUI(key, fallback);
     return { key, v: typeof next === "function" ? next(base) : next };
-  }), [key]); // eslint-disable-line react-hooks/exhaustive-deps
+  }), [key]);
   return [current.v, set];
 }
 export function applyLocalDisplay() {

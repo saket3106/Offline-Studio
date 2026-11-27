@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from "react";
 import { Dialog } from "@base-ui/react/dialog";
-import { X, Copy, Check, ChevronDown } from "lucide-react";
+import { X, Copy, Check, ChevronDown, ShieldCheck } from "lucide-react";
 import { SelectField } from "./controls.jsx";
 import {
   readUI,
@@ -330,22 +330,27 @@ export function VirtualChatList({ groups, chats, filter, renderRow, empty }) {
   );
 }
 export function AboutDialog({ open, onClose }) {
+  const intro = useRef(null);
   return (
     <Dialog.Root open={open} onOpenChange={(v) => !v && onClose()}>
       <Dialog.Portal>
         <Dialog.Backdrop className="dialog-overlay" />
-        <Dialog.Popup className="command-dialog about-dialog">
+        <Dialog.Popup className="command-dialog about-dialog" initialFocus={intro}>
           <header>
             <Dialog.Title>Offline Studio</Dialog.Title>
             <Dialog.Close className="icon-button" aria-label="Close about">
               <X size={18} />
             </Dialog.Close>
           </header>
-          <Dialog.Description>
-            A private, local desktop workspace for thinking, writing and
-            creating.
-          </Dialog.Description>
-          <h3>Frontend licences</h3>
+          <div className="about-hero" ref={intro} tabIndex={-1}>
+            <span className="about-mark" aria-hidden="true"><ShieldCheck size={22} /></span>
+            <Dialog.Description>
+              A private desktop workspace for chatting, writing and creating
+              images. Everything runs on this PC; nothing leaves it unless you
+              turn on a connection.
+            </Dialog.Description>
+          </div>
+          <h3 className="about-section-title">Open-source licences</h3>
           <div className="frontend-notices">
             {notices.map((n) => (
               <details key={n.name}>
@@ -356,14 +361,16 @@ export function AboutDialog({ open, onClose }) {
               </details>
             ))}
           </div>
-          <p>
+          <p className="about-footnote">
             These are direct frontend dependency notices. Transitive components,
             Python, Qt/PySide6, native engines and models remain subject to
             their separate retained notices and distribution review.
           </p>
-          <button className="secondary-button" onClick={onClose}>
-            Done
-          </button>
+          <div className="about-actions">
+            <button className="secondary-button" onClick={onClose}>
+              Done
+            </button>
+          </div>
         </Dialog.Popup>
       </Dialog.Portal>
     </Dialog.Root>

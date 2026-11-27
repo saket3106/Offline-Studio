@@ -27,6 +27,15 @@ describe('rail',()=>{
   });
 });
 
+describe('home highlight',()=>{
+  it('marks Home current only for a fresh chat, not while a conversation is open',()=>{
+    const {rerender}=render(<Rail activeView="chat" onNavigate={()=>{}} onHome={()=>{}} sidebarOpen={false} onExpandSidebar={()=>{}} profile={null}/>);
+    expect(screen.getByRole('button',{name:'Home'}).getAttribute('aria-current')).toBe('page');
+    rerender(<Rail activeView="chat" inConversation onNavigate={()=>{}} onHome={()=>{}} sidebarOpen={false} onExpandSidebar={()=>{}} profile={null}/>);
+    expect(screen.getByRole('button',{name:'Home'}).getAttribute('aria-current')).toBe(null);
+  });
+});
+
 describe('open sidebar navigation',()=>{
   it('lists labelled destinations without the rail, indicator or a second New chat entry',()=>{
     const seen=[];
