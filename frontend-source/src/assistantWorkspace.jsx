@@ -5,7 +5,7 @@ import "./assistantWorkspace.css";
 import {
   ShieldAlert, Play, SkipBack, SkipForward, Volume1, Volume2, VolumeX,
   SunDim, Sun, Camera, FolderDown, Settings, BatteryCharging, Mic,
-  Square, AppWindow, ClipboardList, Clock, Trash2, ChevronDown, ArrowUp, ArrowDown, SlidersHorizontal, AudioLines
+  Square, AppWindow, ClipboardList, Clock, Trash2, ChevronDown, ArrowUp, ArrowDown, SlidersHorizontal, AudioLines, ScreenShare
 } from "lucide-react";
 
 // Assistant workspace ("Jarvis"): one command box that controls this PC through allowlisted
@@ -14,7 +14,7 @@ import {
 
 export const TOOL_LABELS = {
   weather_forecast: "Use online weather", set_radio: "Change wireless radio", open_app: "Open app", close_app: "Close app", media: "Media", pause_named_media: "Pause playback", volume: "Volume", brightness: "Brightness",
-  open_folder: "Open folder", open_settings: "Settings", screenshot: "Screenshot", timer: "Timer", system_status: "System status",
+  open_folder: "Open folder", open_settings: "Settings", screenshot: "Screenshot", look_at_screen: "Look at screen", live_screen: "Live Screen", timer: "Timer", system_status: "System status",
   find_files: "Find files", open_file: "Open file", lock_pc: "Lock PC", sleep_pc: "Sleep", list_windows: "Open windows", switch_window: "Switch window",
   read_clipboard: "Read clipboard", copy_to_clipboard: "Copy to clipboard", power_mode: "Power mode", email: "Email",
   play_music: "Play music", get_time: "Time", get_date: "Date", open_recent_downloads: "Recent download",
@@ -179,7 +179,7 @@ export function RunCard({ run, onDecide, onCancel, onOpenFile, onChoiceSelect })
 export function AssistantWorkspace({
   runs = [], onCommand, onQuick, onDecide, onCancel, onOpenFile,
   settings, onSettings, voiceActive, liveSession, voiceError, onLiveControl, onToggleVoice, cards, cardHandlers,
-  onClearHistory, isSpeaking
+  onClearHistory, isSpeaking, liveScreenOn = false, onToggleLiveScreen
 }) {
   const [text, setText] = useState("");
   const [notice, setNotice] = useState("");
@@ -331,6 +331,11 @@ export function AssistantWorkspace({
           </div>
         </div>
         <div className="assistant-hero-actions">
+          {onToggleLiveScreen && <button type="button" className={`assistant-header-button live-screen-toggle${liveScreenOn ? " is-on" : ""}`}
+            aria-pressed={liveScreenOn} onClick={onToggleLiveScreen}
+            title={liveScreenOn ? "Stop Live Screen: the Assistant can no longer see your screen" : "Live Screen: let the Assistant look at your screen when you ask. Nothing is saved."}>
+            <ScreenShare size={15} aria-hidden="true"/><span>{liveScreenOn ? "Live Screen on" : "Live Screen"}</span>
+          </button>}
           {hasConversation && <button type="button" className="assistant-header-button" onClick={clearConversation}
             title="Clear conversation" aria-label="Clear conversation"><Trash2 size={15} aria-hidden="true"/></button>}
           <button ref={toolsButton} type="button" className="assistant-header-button" aria-expanded={showControls}

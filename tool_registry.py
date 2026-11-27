@@ -862,7 +862,9 @@ def _assistant_specs(control=None):
                           "additionalProperties": False},
             output_schema={"type": "object"}, backend="pc_control.PCControl" if name in control.tools else "assistant_agent host",
             permission="external" if confirm else "read" if reads else "mutate", risk="medium" if confirm else "low",
-            approval="exact_arguments" if confirm else "none" if reads else "user_request", timeout_seconds=30,
+            approval="exact_arguments" if confirm else "none" if reads else "user_request",
+            # Looking at the screen swaps in the local vision model (it cannot share 8 GB with the chat model).
+            timeout_seconds=180 if name == "look_at_screen" else 30,
             verification="action result reported by Windows; external effects are not independently verified"))
     return specs
 

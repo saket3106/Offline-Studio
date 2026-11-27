@@ -138,6 +138,8 @@ export interface BridgeMethods {
   /** Detail picker: saved at once; the next new image uses it. */
   setImageDetail(level: string, done?: (result: string) => void): void;
   setIntelligenceSettings(raw: string, done?: (result: string) => void): void;
+  /** Live Screen on or off: the Assistant may look at the screen when asked (memory only, never saved; tray icon while on; off at launch). */
+  setLiveScreen(enabled: boolean, done?: (result: string) => void): void;
   setLiveVoiceMode(enabled: boolean, done?: (result: string) => void): void;
   setMessageFeedback(message_id: string, value: string, done?: (result: string) => void): void;
   setResearchApiKey(raw: string, done?: (result: string) => void): void;
@@ -183,6 +185,7 @@ export interface Event_intelligenceResult { type: "intelligenceResult"; chatId?:
 export interface Event_intelligenceSettings { type: "intelligenceSettings"; value: Record<string, unknown>; }
 export interface Event_job { type: "job"; job_id: string; kind: string; state: string; seq: number; message?: string; fraction?: number; error?: string; }
 export interface Event_libraryUpdated { type: "libraryUpdated"; }
+export interface Event_liveScreen { type: "liveScreen"; enabled: boolean; }
 export interface Event_liveVoiceMode { type: "liveVoiceMode"; active: boolean; }
 export interface Event_liveVoiceSession { type: "liveVoiceSession"; }
 export interface Event_localReminder { type: "localReminder"; reminder: Record<string, unknown>; }
@@ -203,7 +206,7 @@ export interface Event_wakeResult { type: "wakeResult"; id: string; wake: boolea
 export interface Event_wakeWord { type: "wakeWord"; enabled: boolean; }
 export interface Event_workspaceProgress { type: "workspaceProgress"; requestId: string | number; message: string; }
 export interface Event_workspaceResult { type: "workspaceResult"; requestId: string | number; action: string; ok: boolean; value?: unknown; cancelled?: boolean; error?: unknown; }
-export type BridgeEvent = Event_activity | Event_agentStatus | Event_appearancePreferences | Event_append | Event_assistantAction | Event_assistantNotice | Event_assistantRun | Event_busy | Event_chat | Event_chatChanged | Event_intelligenceNotice | Event_intelligenceProgress | Event_intelligenceResult | Event_intelligenceSettings | Event_job | Event_libraryUpdated | Event_liveVoiceMode | Event_liveVoiceSession | Event_localReminder | Event_messageUpdate | Event_messages | Event_modelHealth | Event_navigateChat | Event_recolorRequested | Event_reminderDismissed | Event_speechAudio | Event_speechPlayback | Event_status | Event_voiceError | Event_voiceLiveState | Event_voiceState | Event_voiceText | Event_wakeResult | Event_wakeWord | Event_workspaceProgress | Event_workspaceResult;
+export type BridgeEvent = Event_activity | Event_agentStatus | Event_appearancePreferences | Event_append | Event_assistantAction | Event_assistantNotice | Event_assistantRun | Event_busy | Event_chat | Event_chatChanged | Event_intelligenceNotice | Event_intelligenceProgress | Event_intelligenceResult | Event_intelligenceSettings | Event_job | Event_libraryUpdated | Event_liveScreen | Event_liveVoiceMode | Event_liveVoiceSession | Event_localReminder | Event_messageUpdate | Event_messages | Event_modelHealth | Event_navigateChat | Event_recolorRequested | Event_reminderDismissed | Event_speechAudio | Event_speechPlayback | Event_status | Event_voiceError | Event_voiceLiveState | Event_voiceState | Event_voiceText | Event_wakeResult | Event_wakeWord | Event_workspaceProgress | Event_workspaceResult;
 export declare const METHODS: Record<keyof BridgeMethods, { params: [string, string, boolean][]; required: number; returns: "json" | "none" }>;
 export declare const EVENTS: Record<BridgeEvent["type"], Record<string, string>>;
 export declare function checkCall(name: string, args: unknown[]): string | null;

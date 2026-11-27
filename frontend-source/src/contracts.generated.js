@@ -1314,6 +1314,17 @@ export const METHODS = {
   "required": 1,
   "returns": "json"
  },
+ "setLiveScreen": {
+  "params": [
+   [
+    "enabled",
+    "bool",
+    false
+   ]
+  ],
+  "required": 1,
+  "returns": "json"
+ },
  "setLiveVoiceMode": {
   "params": [
    [
@@ -1666,6 +1677,9 @@ export const EVENTS = {
   "state": "str"
  },
  "libraryUpdated": {},
+ "liveScreen": {
+  "enabled": "bool"
+ },
  "liveVoiceMode": {
   "active": "bool"
  },

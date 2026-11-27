@@ -558,13 +558,64 @@ class Tool:
 RECENT_APP_NAMES: "deque[str]" = deque(maxlen=12)
 
 
+def foreground_pid() -> int:
+    """Process id of the window in front (0 when unknown)."""
+    from ctypes import wintypes as w
+    try:
+        u, _ = _win32()
+        hwnd = u.GetForegroundWindow()
+        if not hwnd:
+            return 0
+        pid = w.DWORD(); u.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+        return int(pid.value)
+    except Exception:
+        return 0
+
+
+class LiveScreen:
+    """Live Screen (owner request 2026-11-27): while switched on, the newest picture of the screen is kept in memory
+    so the Assistant can look when asked. One frame only, never written to disk, dropped when switched off.
+    Frames are taken only while another app is in front (the last thing the user was looking at)."""
+
+    MAX_AGE = 300.0
+
+    def __init__(self, clock=time.monotonic):
+        self.clock = clock
+        self.enabled = False
+        self._frame = None
+        self._at = 0.0
+        self._lock = threading.Lock()
+
+    def start(self):
+        with self._lock:
+            self.enabled = True
+
+    def stop(self):
+        with self._lock:
+            self.enabled, self._frame, self._at = False, None, 0.0
+
+    def offer(self, data: bytes) -> bool:
+        with self._lock:
+            if not self.enabled or not data:
+                return False
+            self._frame, self._at = bytes(data), self.clock()
+            return True
+
+    def latest(self):
+        """(jpeg bytes, seconds old) or (None, None)."""
+        with self._lock:
+            if not self.enabled or self._frame is None or self.clock() - self._at > self.MAX_AGE:
+                return None, None
+            return self._frame, self.clock() - self._at
+
+
 class PCControl:
     """Holds the tool implementations. OS access is injectable for tests."""
 
     def __init__(self, keypress=None, starter=None, runner=None, screenshot=None, notify=None, app_index=None,
                  windows=None, focus=None, clipboard_get=None, clipboard_set=None, intelligence_mode="hybrid",
                  known_folders=None, now_fn=None, power_status_fn=None, reminder_engine=None,
-                 close_window=None, is_window=None, player=None):
+                 close_window=None, is_window=None, player=None, screen_look=None, screen_switch=None):
         self.windows_fn, self.focus_fn = windows or win_list_windows, focus or win_focus_window
         self.close_window_fn = close_window or win_close_window
         self.is_window_fn = is_window or win_is_window
@@ -577,6 +628,8 @@ class PCControl:
         self.announce = None
         self.runner = runner or (lambda cmd: subprocess.run(cmd, capture_output=True, text=True, timeout=20, creationflags=CREATE_NO_WINDOW))
         self.screenshot_fn = screenshot
+        # Live Screen: screen_look(question) -> answer from the local vision model; screen_switch(on) -> message.
+        self.screen_look_fn, self.screen_switch_fn = screen_look, screen_switch
         self.notify = notify or (lambda message: None)
         self.app_index = app_index
         self.intelligence_mode = intelligence_mode or "hybrid"
@@ -960,6 +1013,20 @@ Write-Output 'Unverified'
         self.screenshot_fn(str(path))
         return {"ok": True, "message": f"Screenshot saved to {path}.", "path": str(path)}
 
+    def look_at_screen(self, question: str):
+        if not self.screen_look_fn:
+            raise RuntimeError("Live Screen isn't available here.")
+        answer = str(self.screen_look_fn(str(question or "What is on my screen?")) or "").strip()
+        if not answer:
+            raise RuntimeError("I couldn't make out the screen. Try again.")
+        return {"ok": True, "message": answer}
+
+    def live_screen(self, state: str):
+        if not self.screen_switch_fn:
+            raise RuntimeError("Live Screen isn't available here.")
+        on = str(state or "on").strip().lower() not in {"off", "false", "0", "stop", "disable"}
+        return {"ok": True, "message": str(self.screen_switch_fn(on))}
+
     def timer(self, minutes: float, label: str = ""):
         minutes = float(minutes)
         if not 0 < minutes <= 24 * 60:
@@ -1222,6 +1289,10 @@ Write-Output 'Unverified'
             Tool("open_folder", "low", "Open a user folder", {"name": "downloads | documents | desktop | pictures | music | videos"}, lambda a: self.open_folder(a["name"])),
             Tool("open_settings", "low", "Open a Windows Settings page", {"page": "wifi | bluetooth | display | sound | battery | update | ..."}, lambda a: self.open_settings(a.get("page", "settings"))),
             Tool("screenshot", "low", "Save a screenshot to Pictures\\Offline Studio", {}, lambda a: self.screenshot()),
+            Tool("look_at_screen", "low", "Look at the user's screen (Live Screen) and answer a question about it: read text, explain an error, describe a page or say which button to press",
+                 {"question": "the user's question about the screen"}, lambda a: self.look_at_screen(a.get("question", ""))),
+            Tool("live_screen", "low", "Turn Live Screen (the Assistant can see the screen when asked) on or off", {"state": "on | off"},
+                 lambda a: self.live_screen(a.get("state", "on"))),
             Tool("timer", "low", "Start a timer", {"minutes": "number", "label": "optional"}, lambda a: self.timer(float(a["minutes"]), a.get("label", ""))),
             Tool("system_status", "low", "Battery level and whether it is charging, memory use, date and time", {}, lambda a: self.system_status()),
             Tool("show_desktop", "low", "Minimize all windows / show the desktop", {}, lambda a: self.show_desktop()),
@@ -1315,6 +1386,24 @@ def clean_utterance(text: str) -> str:
     return re.sub(r"\s+", " ", t)
 
 
+_SCREEN_ASK = re.compile(
+    r"\b(?:what(?:'s|s| is| am i| do you)?|which|where|read|explain|describe|summari[sz]e|translate|tell\s+me|help\s+me\s+with|"
+    r"look\s+at|can\s+you\s+see|do\s+you\s+see|check|see)\b.*?(?:\b(?:my|the|this)\s+screen\b|\bon\s+(?:my\s+|the\s+)?screen\b|"
+    r"\bthis\s+(?:page|window|error|message|popup|pop-up|dialog|tab|code|text|email|mail|chart|graph|image|picture|form|website|site|document|notification)\b|"
+    r"\b(?:i'?m|i\s+am|am\s+i)\s+looking\s+at\b|\bin\s+front\s+of\s+me\b)", re.I)
+_SCREEN_HINGLISH = re.compile(r"\b(?:screen|screen\s*pe|screen\s+par)\b.*\b(?:kya|dekho|dekh|padho|padh|batao|bata|samjhao|samjha)\b|"
+                              r"\b(?:ye|yeh|is)\s+(?:error|page|message)\b.*\b(?:kya|batao|samjhao)\b|स्क्रीन", re.I)
+_NOT_SCREEN = re.compile(r"\b(?:lock|brightness|bright|dim|dimmer|screenshot|screen\s?shot|record|recording|share|sharing|saver|resolution|wallpaper|rotate|off)\b", re.I)
+
+
+def screen_question(text: str) -> bool:
+    """A question about what is on the screen ("what's on my screen", "explain this error", "स्क्रीन पर क्या है")."""
+    t = str(text or "").strip()
+    if not t or len(t) > 300 or _NOT_SCREEN.search(t):
+        return False
+    return bool(_SCREEN_ASK.search(t) or _SCREEN_HINGLISH.search(t) or re.fullmatch(r"what\s+do\s+you\s+see\??", t, re.I))
+
+
 def quick_command(text: str) -> list[dict] | None:
     """Instant, model-free parsing of common single commands. Returns a list of steps or None."""
     raw = (text or "").strip()
@@ -1326,6 +1415,17 @@ def quick_command(text: str) -> list[dict] | None:
     # Exclude voice/chat session control commands from PC control
     if re.search(r"\b(?:close|exit|quit|stop|end)\s+(?:this\s+)?(?:live\s+)?(?:voice|chat|session|conversation)\b", raw, re.I):
         return None
+
+    # Live Screen: switch it, or ask about what is on the screen (before the "what is X" conversation rule).
+    folded = raw.casefold()
+    m = re.fullmatch(r"(?:(?:please\s+)?(?:start|turn\s+on|enable|open|switch\s+on)\s+(?:the\s+)?live\s+screen(?:\s+mode)?|live\s+screen\s+(?:on|chalu\s+karo|shuru\s+karo|on\s+karo))[.!]?", folded)
+    if m:
+        return [{"tool": "live_screen", "args": {"state": "on"}}]
+    m = re.fullmatch(r"(?:(?:please\s+)?(?:stop|turn\s+off|disable|close|end|switch\s+off)\s+(?:the\s+)?live\s+screen(?:\s+mode)?|live\s+screen\s+(?:off|band\s+karo|off\s+karo))[.!]?", folded)
+    if m:
+        return [{"tool": "live_screen", "args": {"state": "off"}}]
+    if screen_question(raw):
+        return [{"tool": "look_at_screen", "args": {"question": raw}}]
 
     # Exclude general conversation and conceptual questions ("what is X", "how do I X")
     if re.match(r"^(?:how|why|who|what\s+is|what\s+are|what\s+was|what\s+were|explain|tell\s+me\s+about)\b", raw, re.I):

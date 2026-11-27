@@ -33,7 +33,7 @@ Detailed notes per area live in `docs/` (MAIN_APPLICATION.md, MODEL_RUNTIME.md, 
   disagree, or when a method or event is missing here.
 
 <!-- BEGIN GENERATED BRIDGE CONTRACT -->
-### Methods (142)
+### Methods (143)
 
 | Method | Arguments | Returns | Notes |
 |---|---|---|---|
@@ -155,6 +155,7 @@ Detailed notes per area live in `docs/` (MAIN_APPLICATION.md, MODEL_RUNTIME.md, 
 | `setChatModel` | cid: str, model: str | json |  |
 | `setImageDetail` | level: str | json | Detail picker: saved at once; the next new image uses it. |
 | `setIntelligenceSettings` | raw: str (JSON) | json |  |
+| `setLiveScreen` | enabled: bool | json | Live Screen on or off: the Assistant may look at the screen when asked (memory only, never saved; tray icon while on; off at launch). |
 | `setLiveVoiceMode` | enabled: bool | json |  |
 | `setMessageFeedback` | message_id: str, value: str | json |  |
 | `setResearchApiKey` | raw: str | json |  |
@@ -180,7 +181,7 @@ Detailed notes per area live in `docs/` (MAIN_APPLICATION.md, MODEL_RUNTIME.md, 
 | `windowCommand` | command: str | json | Window menu commands: full screen (F11) and page zoom (Ctrl =, Ctrl -, Ctrl 0). Zoom lasts for this session. |
 | `workspaceRequest` | action: str, raw: str (JSON) | json |  |
 
-### Events (36)
+### Events (37)
 
 | Event | Fields | Notes |
 |---|---|---|
@@ -201,6 +202,7 @@ send raised the "internal mismatch" toast (recording 2026-11-18, frames 03 and 0
 | `intelligenceSettings` | value: object |  |
 | `job` | job_id: str, kind: str, state: str, seq: int, message: str?, fraction: number?, error: str? | Long-job lifecycle (contracts.jobs): queued, started, progress*, then one of succeeded, failed, cancelled. |
 | `libraryUpdated` | - |  |
+| `liveScreen` | enabled: bool |  |
 | `liveVoiceMode` | active: bool |  |
 | `liveVoiceSession` | - | Live voice session snapshot (fields vary by state). |
 | `localReminder` | reminder: object |  |

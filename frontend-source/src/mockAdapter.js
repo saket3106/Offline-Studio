@@ -371,6 +371,7 @@ export function createMockAdapter({
     // ?voice=thinking|speaking|transcribing|error picks the starting state.
     setAssistantVoiceMode: (next, cb) => bridge.setLiveVoiceMode(next, cb),
     startWakeVoice: (cb) => bridge.setLiveVoiceMode(true, (raw) => { voice = { ...voice, wake: true }; reply(cb, { ...JSON.parse(raw), session: voice }); }),
+    setLiveScreen: (next, cb) => { reply(cb, { ok: true, enabled: !!next }); event.emit(encode({ type: "liveScreen", enabled: !!next })); },
     setWakeWord: (next, cb) => { settings.wake_word = next ? "on" : "off"; reply(cb, { ok: true, enabled: !!next, wakeEngine: "main", wakeModel: "" }); event.emit(encode({ type: "wakeWord", enabled: !!next })); },
     // ?wake=1 answers every burst as "Hey Studio"; otherwise nothing wakes.
     checkWakeWord: (id, data, rate, cb) => { reply(cb, { ok: true }); const wake = new URLSearchParams(location.search).get("wake") === "1"; setTimeout(() => event.emit(encode({ type: "wakeResult", id, wake, command: "", ready: true, engine: "main", ms: 120 })), 120); },

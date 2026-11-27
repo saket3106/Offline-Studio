@@ -5810,6 +5810,9 @@ function App() {
   const voiceModeTransition = useRef(false);
   // "Hey Studio": a background listener while Live Voice is off; see wakeWord.js.
   const [wakeEnabled,setWakeEnabled]=useState(false);
+  // Live Screen: the Assistant may look at the screen when asked (memory only; off at every launch).
+  const [liveScreenOn,setLiveScreenOn]=useState(false);
+  const toggleLiveScreen=async()=>{ const r=parse(await call(bridge,"setLiveScreen",!liveScreenOn),{}); if (r && typeof r.enabled==="boolean") setLiveScreenOn(r.enabled); };
   const wakeRef=useRef({listener:null,starting:false,inFlight:null,pending:null,carry:null,seq:0,inSession:false,followTimer:null,flightTimer:null});
   const wakeResultRef=useRef(null);
 
@@ -6754,6 +6757,7 @@ function App() {
       if (event.type === "speechPlayback") setGlobalSpeech(event.playback || {});
       if (event.type === "wakeResult") { wakeResultRef.current?.(event); return; }
       if (event.type === "wakeWord") { setWakeEnabled(!!event.enabled); return; }
+      if (event.type === "liveScreen") { setLiveScreenOn(!!event.enabled); return; }
       if (event.type === "liveVoiceSession") { applyLiveSession(event); return; }
       if (event.type === "liveVoiceMode" && !event.active) {
         voiceOptions.current.enabled=false;setVoiceMode(false);
@@ -7610,6 +7614,10 @@ function App() {
 
       {!ramReminderDismissed && Number(modelHealth.freeRamBytes)>0 && Number(modelHealth.freeRamBytes)<512*1024*1024 && <aside className="local-reminder" role="status"><span>Low available RAM ({(modelHealth.freeRamBytes/(1024**3)).toFixed(1)} GB). Close unused apps before loading a larger model. <button type="button" onClick={()=>setRamReminderDismissed(true)}>Dismiss</button></span></aside>}
 
+      {liveScreenOn && <aside className="live-screen-indicator" role="status" aria-live="polite">
+        <span className="live-screen-dot" aria-hidden="true"/><span>Live Screen on</span>
+        <button type="button" onClick={toggleLiveScreen}>Stop</button>
+      </aside>}
       {localReminders.length>0 && <aside className="local-reminder" role="status">{localReminders.map(r=><span key={r.id}>{r.title} <button onClick={async()=>{await workspaceCall(bridge,'reminderDismiss',{id:r.id});setLocalReminders(v=>v.filter(x=>x.id!==r.id))}}>Dismiss</button></span>)}</aside>}
 
       <ViewBoundary key={activeView} onHome={()=>setActiveView("chat")}>{activeView === "assistant" ? <AssistantWorkspace runs={assistantRuns.filter(run => run.source === "assistant" || run.source === "assistant-voice")}
@@ -7623,6 +7631,7 @@ function App() {
           settings={assistantSettings}
           onSettings={async patch => { setAssistantSettings(s => ({...s, ...patch})); await call(bridge, "saveAssistantSettings", JSON.stringify(patch)); }}
           voiceActive={voiceMode} liveSession={liveSession} voiceError={voiceError} onLiveControl={liveControl} onToggleVoice={toggleLiveVoiceMode}
+          liveScreenOn={liveScreenOn} onToggleLiveScreen={toggleLiveScreen}
           cards={assistantCards}
           cardHandlers={{
             onExecute: (id, overrides) => { setAssistantCards(cards => mergeAssistantCard(cards, {id, status: "running", error: ""})); call(bridge, "assistantExecute", id, JSON.stringify(overrides || {})); },

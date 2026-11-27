@@ -648,3 +648,53 @@
   font-size: 12px;
   line-height: 1.4;
 }
+
+/* Live Screen: the switch shows its state; a pill on every page says the screen can be seen. */
+.live-screen-toggle.is-on {
+  color: var(--text-primary);
+  border-color: var(--text-primary);
+}
+
+.live-screen-indicator {
+  position: fixed;
+  top: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 60;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 6px 4px 10px;
+  font-size: 12px;
+  color: var(--text-primary);
+  background: var(--bg-surface-2);
+  border: 1px solid var(--border-control);
+  border-radius: 999px;
+}
+
+.live-screen-indicator button {
+  font: inherit;
+  font-size: 12px;
+  color: var(--text-primary);
+  background: var(--bg-surface-1);
+  border: 1px solid var(--border-hairline);
+  border-radius: 999px;
+  padding: 2px 10px;
+  cursor: pointer;
+}
+
+.live-screen-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--text-primary);
+  animation: live-screen-pulse 1.6s ease-in-out infinite;
+}
+
+@keyframes live-screen-pulse {
+  50% { opacity: 0.35; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .live-screen-dot { animation: none; }
+}
