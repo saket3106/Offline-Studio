@@ -5835,6 +5835,8 @@ class _LocalLlamaServer:
 
 
             "temperature": 0.0,
+            # Hybrid thinking models (Qwen3.5) answer image questions directly; templates without the switch ignore it.
+            "chat_template_kwargs": {"enable_thinking": False},
 
 
 
@@ -9183,6 +9185,32 @@ class EngineManager:
 
 
 
+    def _chat_own_vision(self):
+        """(chat model, its own projector) when the bundled chat model is natively multimodal and a projector made
+        for it is installed; else None (the separate vision model is used). Setting vision_use_chat_model=false opts out."""
+        if self.cfg.get('chat_backend','bundled')!='bundled' or self.cfg.get('vision_use_chat_model') is False:return None
+        chosen=str(self.cfg.get('chat_model') or '').strip()
+        if not chosen:return None
+        try:model=Path(self.resolve_model_path(chosen))
+        except Exception:return None
+        if not model.is_file():return None
+        configured=resolve_path(str(self.cfg.get('vision_projector') or 'mmproj.gguf'))
+        folders={model.parent,configured.parent,model.parent.parent/'Vision'}
+        stem=re.sub(r'[^a-z0-9]','',model.stem.lower().split('-q')[0])
+        try:
+            found=sorted({c for folder in folders if folder.is_dir() for c in folder.glob('mmproj*.gguf') if c.is_file()},
+                         key=lambda c:(stem not in re.sub(r'[^a-z0-9]','',c.stem.lower()),c.name.lower()))
+        except OSError:return None
+        from model_inspection import inspect_gguf
+        for candidate in found:
+            # A projector is only used with the model it declares it was made for (Qwen3.5-9B <-> qwen3.5-9b...gguf);
+            # a family check alone let GPT-OSS pair with the Qwen3.5 projector, which llama-server rejects.
+            try:declared=re.sub(r'[^a-z0-9]','',str(inspect_gguf(candidate)['metadata'].get('general.name','')).lower())
+            except Exception:continue
+            if not declared or declared not in stem:continue
+            review=self._vision_pair_review(model,candidate)
+            if not review.get('conflict') and not review.get('error'):return str(model),str(candidate)
+        return None
     def _resolve_vision_model(self, refresh=True):
 
 
@@ -9239,7 +9267,11 @@ class EngineManager:
 
 
 
-            model, projector = self._resolve_vision_model(refresh=True)
+            # The chat model sees for itself when it is natively multimodal and its own projector is installed
+            # (Qwen3.5-9B + mmproj, measured 2026-11-28: +0.83 GB VRAM, no extra host RAM, answers in 1-6 s).
+            own = self._chat_own_vision()
+            model, projector = own or self._resolve_vision_model(refresh=True)
+            vision_name = Path(model).stem.split('-Q')[0] if own else 'Qwen3-VL'
 
 
 
@@ -9292,6 +9324,10 @@ class EngineManager:
 
 
             required_ram=model_bytes+projector_bytes+512*1024**2
+            if own:
+                # The chat model is memory-mapped from the OS file cache exactly as for text chat; only the projector
+                # is new. Measured: free RAM was the same with and without the projector (about 1 GB on 16 GB).
+                required_ram=projector_bytes+512*1024**2
 
 
 
@@ -9359,7 +9395,7 @@ class EngineManager:
 
 
 
-                progress("Loading Qwen3-VL locally for image understanding and OCR…")
+                progress(f"Loading {vision_name} with vision for image understanding and OCR…")
 
 
 
@@ -9419,7 +9455,7 @@ class EngineManager:
 
 
 
-                    progress(f"Qwen3-VL analyzing attachment{f' · page {index}' if index > 1 else ''}…")
+                    progress(f"{vision_name} analyzing attachment{f' · page {index}' if index > 1 else ''}…")
 
 
 
@@ -9463,7 +9499,7 @@ class EngineManager:
 
 
 
-                            progress("Releasing Qwen3-VL before GPT-OSS or image generation…")
+                            progress(f"Releasing {vision_name} vision so voice and images keep their GPU memory…")
 
 
 

@@ -11151,7 +11151,7 @@ class VisionWorker(CancelableWorker):
 
 
 
-            self.progress.emit('Analyzing the image and visible text with local Qwen3-VL…')
+            self.progress.emit('Analyzing the image and visible text locally…')
 
 
 
@@ -19360,7 +19360,7 @@ class App(QMainWindow):
 
 
 
-        initial={'id':self.operation_event_id,'role':'assistant','status':'Understanding the attached image with local Qwen3-VL…'}
+        initial={'id':self.operation_event_id,'role':'assistant','status':'Understanding the attached image locally…'}
 
 
 
@@ -19372,7 +19372,7 @@ class App(QMainWindow):
 
 
 
-        b=self.bubble('assistant','Checking local Qwen3-VL…');self.operation_bubble=b
+        b=self.bubble('assistant','Checking local vision…');self.operation_bubble=b
 
 
 
