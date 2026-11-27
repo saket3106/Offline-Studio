@@ -2,11 +2,11 @@
 
 ## Mission / current phase
 Owner video review 2026-11-27 (voice like Alexa / Google talk mode). Owner decisions: music = wake word + duck; TTS = fix Kokoro Hindi now, research IndicF5-class voices later and ASK before any download; WhatsApp = confirm then send; Live Screen mode = its own phase after these fixes (on/off switch, visible indicator, local only, saves nothing). Owner added: reply in the language spoken (English / Hindi / Marathi / Hinglish), for recognition and speech.
-Installed: `InPlace-AnyPC-20261127d` (db056e6; rollback `tools/release_inplace.py rollback --name InPlace-AnyPC-20261127d`, backup tag `pre-InPlace-AnyPC-20261127d`). Live check: Ready, 0 console errors.
+Installed: `InPlace-AnyPC-20261127e` (7161c54; rollback `tools/release_inplace.py rollback --name InPlace-AnyPC-20261127e`, backup tag `pre-InPlace-AnyPC-20261127e`). Live check: Ready, 0 console errors, no dialog open.
 Older history (review fixes 0315b9b and earlier) lives in git history of this file.
 
 ## Next step (exact)
-Phases A-C committed (db056e6, suite 2806/0) and installed as 20261127d. Phase D done: svara-TTS measured, owner kept Kokoro (DECISIONS 2026-11-27). Next: Phase E (Live Screen) when the owner starts it.
+Phases A-C committed (db056e6, suite 2806/0) and installed as 20261127d. Phase D done: svara-TTS measured, owner kept Kokoro (DECISIONS 2026-11-27). Phase E (Live Screen) committed (7161c54) and installed as 20261127e: header switch, top pill, tray icon, voice on/off, look_at_screen via local vision (frames in memory only, never of Offline Studio). Not yet verified for real: a spoken turn, a vision answer in the installed app, a WhatsApp send. Next: owner feedback; acting on the screen (clicks) is not built.
 
 ## Done 2026-11-27 (db056e6)
 - Phase A music-aware listening: pc_control MediaWatcher (Core Audio ctypes COM, ducks only sessions loud in the last 2.5 s, restores only its own value), app.py `_music_gate`/`_media_watcher`; while music plays, only "Hey Studio …" is heard. tests/test_music_aware_voice_20261127.py.
