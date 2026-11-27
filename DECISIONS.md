@@ -366,3 +366,9 @@ snapshot shape and never produces audio.
 - Rejected (measured, no gain): beam search 5, spectral noise reduction. Wake-word path keeps its tuned unlevelled input.
 - large-v3 needs +1.67 GB VRAM (turbo +0.90). `choose_whisper` runs large-v3 on the GPU when 1.9 GB is free, else the turbo file beside it on the GPU, else turbo on the processor.
 - Limits stated to the owner: no system is 100%; Alexa/Google use multi-mic arrays with beamforming and cloud models. Non-Whisper engines (Parakeet/Canary) need a new runtime, not added.
+
+## 2026-11-27 — Voice talk mode and Hindi/Marathi voice (owner video review)
+- Owner choices: music = wake word + duck; WhatsApp = confirm, then send; Live Screen = own phase (switch, indicator, local, saves nothing).
+- Whisper "auto" detects English/Hindi/Marathi by summing Indic language probabilities (a Marathi clip was heard as Persian 0.24); replies follow the spoken language.
+- WhatsApp Enter is pressed only when WhatsApp Desktop is the foreground window before and after a 1.5 s settle; otherwise the user presses Send.
+- svara-TTS v1 (Q5_K_M GGUF on llama-server + SNAC ONNX) measured against Kokoro on 6 EN/HI/MR/Hinglish sentences, scored by large-v3 CER: svara 0.227, Kokoro 0.211; svara ~80 tok/s (real time needs ~84) and 7.5/8 GB VRAM with the chat model loaded. Owner listened and chose **keep Kokoro**; svara files moved to the Recycle Bin. IndicF5 / Indic Parler not tried (gated, need PyTorch).

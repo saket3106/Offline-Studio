@@ -6,7 +6,7 @@ Installed: `InPlace-AnyPC-20261127d` (db056e6; rollback `tools/release_inplace.p
 Older history (review fixes 0315b9b and earlier) lives in git history of this file.
 
 ## Next step (exact)
-Phases A-C committed (db056e6, suite 2806/0) and installed as 20261127d. Next: Phase D (offline Hindi/Marathi TTS research; ASK before any download), then Phase E (Live Screen).
+Phases A-C committed (db056e6, suite 2806/0) and installed as 20261127d. Phase D done: svara-TTS measured, owner kept Kokoro (DECISIONS 2026-11-27). Next: Phase E (Live Screen) when the owner starts it.
 
 ## Done 2026-11-27 (db056e6)
 - Phase A music-aware listening: pc_control MediaWatcher (Core Audio ctypes COM, ducks only sessions loud in the last 2.5 s, restores only its own value), app.py `_music_gate`/`_media_watcher`; while music plays, only "Hey Studio …" is heard. tests/test_music_aware_voice_20261127.py.
