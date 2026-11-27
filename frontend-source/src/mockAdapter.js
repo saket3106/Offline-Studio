@@ -73,6 +73,7 @@ export function createMockAdapter({
     ui_motion: "system",
     ui_message_details: "minimal",
     ui_code_wrap: false,
+    ui_welcome: "pending",
   };
   if (chats[2]) messages.set(chats[2].id, [
     { id: 11, role: "user", content: "Generate an image of a red fox sitting in snow at sunset, photorealistic" },

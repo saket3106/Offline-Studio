@@ -8,7 +8,7 @@
 /* ---------- Frame: the work sits on a raised panel inside the window. ------------------------------------------- */
 .app-shell > .main-panel, .app-shell > .settings-dialog { --bg-panel-local: var(--bg-panel); }
 .app-shell > .main-panel {
-  --bg-canvas: var(--bg-panel); --canvas: 17 17 17; --bg-app: 17 17 17;
+  --bg-canvas: var(--bg-panel); --canvas: 0 0 0; --bg-app: 0 0 0;
   margin: 8px 8px 8px 0; height: calc(100% - 16px) !important; min-height: 0;
   border: 1px solid var(--border-hairline); border-radius: 14px; overflow: hidden;
 }

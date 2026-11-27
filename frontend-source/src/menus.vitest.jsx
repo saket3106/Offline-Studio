@@ -11,7 +11,7 @@ test("window menus carry every item the brief lists, in order", () => {
   assert.deepEqual(labels.File, ["New chat", "New temporary chat", "New project…", "New image", "Open folder…", "Import…", "Export conversation", "Close", "Quit"]);
   assert.deepEqual(labels.Edit, ["Undo", "Redo", "Cut", "Copy", "Paste", "Delete", "Select all", "Find…", "Settings…"]);
   for (const item of ["Toggle sidebar", "Toggle side panel", "Toggle status bar", "Command palette", "Back", "Forward", "Previous chat", "Next chat", "Zoom in", "Zoom out", "Actual size", "Toggle full screen", "Theme"]) assert.ok(labels.View.includes(item), item);
-  assert.deepEqual(labels.Help, ["Documentation", "Keyboard shortcuts", "What’s new", "Troubleshooting", "System status", "Send feedback", "Check for updates", "About Offline Studio"]);
+  assert.deepEqual(labels.Help, ["Documentation", "Keyboard shortcuts", "Welcome tour", "What’s new", "Troubleshooting", "System status", "Send feedback", "Check for updates", "About Offline Studio"]);
 });
 
 test("theme submenu marks the current theme and offers Ctrl+Shift+T", () => {

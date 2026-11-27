@@ -36,7 +36,7 @@
   --code-bg: 12 12 12 !important; --code-header-bg: 28 28 28 !important;
   --shadow-composer: 0 1px 2px rgba(0, 0, 0, .6), 0 12px 32px -20px rgba(0, 0, 0, .9);
   --send-bg: #ECECEC; --send-fg: #111111; --send-off-bg: #2C2C2C; --send-off-fg: #7A7A7A;
-  --bg-panel: #111111;
+  --bg-panel: #000000; /* AMOLED: the work panel is true black too (owner 2026-11-28); only surfaces are raised */
 }
 
 /* ---------- Light: soft, unbleached paper (never bright white) */

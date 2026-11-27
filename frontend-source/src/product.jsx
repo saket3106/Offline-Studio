@@ -72,7 +72,8 @@ export const PRESENTATION_DEFAULTS = {
   ui_message_details: 'minimal',
   ui_code_wrap: false,
   ui_reasoning_summary: 'collapsed',
-  ui_user_name: ''
+  ui_user_name: '',
+  ui_welcome: 'unknown' // until the saved value is read; only "pending" opens the welcome
 };
 
 export function applyPresentationToDOM(preferences = PRESENTATION_DEFAULTS) {

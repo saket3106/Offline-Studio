@@ -62,6 +62,7 @@ export function menuModel({ theme = "dark" } = {}) {
     ["Help", [
       ["Documentation", "helpDocs"],
       ["Keyboard shortcuts", "shortcuts", "Ctrl+/"],
+      ["Welcome tour", "welcome"],
       ["What’s new", "helpNew"],
       ["Troubleshooting", "helpTroubleshoot"],
       ["System status", "systemStatus"],

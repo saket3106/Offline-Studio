@@ -73,6 +73,8 @@ import "./shell.css";
 import "./pages.css";
 import "./redesign.css";
 import "./workbench.css";
+import "./welcome.css";
+import {WelcomeDialog,shouldWelcome} from "./welcome.jsx";
 
 // E1: the first home of a session shows the time-of-day greeting; each later new chat rotates to the next variant.
 const greetingTurns = { chat: undefined, n: -1 };
@@ -5734,6 +5736,9 @@ function App() {
   const [sidebarOpen, setSidebarOpen] = useUIState("sidebarOpen",innerWidth>=1100);
   const [aboutOpen,setAboutOpen]=useState(false);
   const [helpTopic,setHelpTopic]=useState("");
+  // First-run welcome: opens once by itself on a fresh install (no conversations yet); Help > Welcome tour reopens it.
+  const [welcomeOpen,setWelcomeOpen]=useState(false);const welcomeShown=useRef(false);
+  useEffect(()=>{if(!welcomeShown.current&&shouldWelcome(presentation,chats,chatsLoaded)){welcomeShown.current=true;setWelcomeOpen(true);}},[presentation,chats,chatsLoaded]);
   const [statusBarHidden,setStatusBarHidden]=useState(()=>presentation.ui_status_bar==="hidden");
   useEffect(()=>{setStatusBarHidden(presentation.ui_status_bar==="hidden");},[presentation.ui_status_bar]);
   const [temporary,setTemporary]=useState(false);
@@ -7383,7 +7388,7 @@ function App() {
     back: () => goHistory(-1), forward: () => goHistory(1), previousChat: () => stepChat(-1), nextChat: () => stepChat(1),
     zoomIn: () => windowCommand("zoomIn"), zoomOut: () => windowCommand("zoomOut"), zoomReset: () => windowCommand("zoomReset"), fullScreen: () => windowCommand("fullscreen"),
     themeDark: () => setThemeTo("dark"), themeLight: () => setThemeTo("light"), toggleTheme: () => setThemeTo(theme === "dark" ? "light" : "dark"),
-    helpDocs: () => setHelpTopic("docs"), shortcuts: () => setShortcutsOpen(true), helpNew: () => setHelpTopic("new"), helpTroubleshoot: () => setHelpTopic("troubleshoot"),
+    helpDocs: () => setHelpTopic("docs"), shortcuts: () => setShortcutsOpen(true), welcome: () => setWelcomeOpen(true), helpNew: () => setHelpTopic("new"), helpTroubleshoot: () => setHelpTopic("troubleshoot"),
     systemStatus: () => openSettings("Model Status"), helpFeedback: () => setHelpTopic("feedback"), helpUpdates: () => setHelpTopic("updates"), about: () => setAboutOpen(true),
   };
   const appCommandsRef = useRef(appCommands); appCommandsRef.current = appCommands;
@@ -7717,11 +7722,13 @@ function App() {
       {label:"Local tools & permissions",run:()=>setMcpManagerOpen(true)},
       {label:"Bookmarked responses",keywords:"saved bookmarks",run:openBookmarks},
       {label:"Keyboard shortcuts",hint:"Ctrl /",keywords:"keys hotkeys",run:()=>setShortcutsOpen(true)},
+      {label:"Welcome tour",keywords:"first run setup getting started theme name",run:()=>setWelcomeOpen(true)},
        ...navigationChats.filter(chat=>!chat.isDraftGroup).map(chat=>({id:"chat-"+chat.id,label:"Open chat: "+(chat.title||"New chat"),keywords:"conversation history",run:()=>loadChat(chat.id)}))
     ]}/>
     <AboutDialog open={aboutOpen} onClose={()=>setAboutOpen(false)}/>
     <HelpDialog topic={helpTopic} onClose={()=>setHelpTopic("")} onAction={name=>appCommands[name]?.()}/>
     <ShortcutsDialog open={shortcutsOpen} onClose={()=>setShortcutsOpen(false)}/>
+    <WelcomeDialog open={welcomeOpen} onClose={()=>setWelcomeOpen(false)} bridge={bridge} modelHealth={modelHealth} theme={theme} onTheme={setThemeTo} name={userName||""}/>
     <SettingsDialog bridge={bridge} open={settingsOpen} setOpen={setSettingsOpen} theme={theme} setTheme={setTheme} busy={busy} modelHealth={modelHealth} setModelHealth={setModelHealth} initialSection={settingsSection} />
 
     {lightboxData && (

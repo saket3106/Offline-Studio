@@ -24466,7 +24466,8 @@ class DesktopBridge(QObject):
     @checked
     def resetAppearancePreferences(self):
         from ui_preferences import DEFAULTS
-        return self.saveAppearancePreferences(json.dumps(DEFAULTS))
+        # Resetting the look never brings the first-run welcome back.
+        return self.saveAppearancePreferences(json.dumps({k:v for k,v in DEFAULTS.items() if k!='ui_welcome'}))
 
 
 

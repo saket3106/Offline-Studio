@@ -10,9 +10,9 @@
 
 /* ---------- Midnight Black */
 :root:not([data-theme="light"]):not([data-theme="high-contrast"]):not([data-contrast="true"]) {
-  --bg-canvas: #000000 !important; --bg-sidebar: #0B0B0B !important;
+  --bg-canvas: #000000 !important; --bg-sidebar: #000000 !important; /* AMOLED: sidebar and Settings frame are true black (owner 2026-11-28) */
   --bg-surface-1: #0B0B0B !important; --bg-surface-2: #141414 !important; --bg-surface-3: #1C1C1C !important;
-  --canvas: 0 0 0 !important; --sidebar: 11 11 11 !important; --panel: 20 20 20 !important; --panel-raised: 28 28 28 !important;
+  --canvas: 0 0 0 !important; --sidebar: 0 0 0 !important; --panel: 20 20 20 !important; --panel-raised: 28 28 28 !important;
   --composer: 20 20 20 !important;
   --text-primary: #F2F2F2 !important; --foreground: 242 242 242 !important; --text-body: #E6E6E6;
   --text-secondary: #A6A6A6 !important; --text-muted: #999999 !important; --muted: 153 153 153 !important; --text-tertiary: #999999 !important;
