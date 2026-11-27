@@ -2,13 +2,13 @@
 
 ## Mission / current phase
 Owner video review 2026-11-27 (voice like Alexa / Google talk mode). Owner decisions: music = wake word + duck; TTS = fix Kokoro Hindi now, research IndicF5-class voices later and ASK before any download; WhatsApp = confirm then send; Live Screen mode = its own phase after these fixes (on/off switch, visible indicator, local only, saves nothing). Owner added: reply in the language spoken (English / Hindi / Marathi / Hinglish), for recognition and speech.
-Installed: `InPlace-AnyPC-20261127c` (rollback `tools/release_inplace.py rollback --name InPlace-AnyPC-20261127c`). Next release name: `InPlace-AnyPC-20261127d`.
+Installed: `InPlace-AnyPC-20261127d` (db056e6; rollback `tools/release_inplace.py rollback --name InPlace-AnyPC-20261127d`, backup tag `pre-InPlace-AnyPC-20261127d`). Live check: Ready, 0 console errors.
 Older history (review fixes 0315b9b and earlier) lives in git history of this file.
 
 ## Next step (exact)
-Phases A-C coded and focused-tested, NOT committed yet: full suite -> commit (explicit paths, no attribution) -> release 20261127d -> busy check over CDP 9333 -> install -> bundlecheck -> report to owner. Then Phase D (TTS research, ask before download), Phase E (Live Screen).
+Phases A-C committed (db056e6, suite 2806/0) and installed as 20261127d. Next: Phase D (offline Hindi/Marathi TTS research; ASK before any download), then Phase E (Live Screen).
 
-## Uncommitted work (2026-11-27)
+## Done 2026-11-27 (db056e6)
 - Phase A music-aware listening: pc_control MediaWatcher (Core Audio ctypes COM, ducks only sessions loud in the last 2.5 s, restores only its own value), app.py `_music_gate`/`_media_watcher`; while music plays, only "Hey Studio …" is heard. tests/test_music_aware_voice_20261127.py.
 - Announce before playing: assistant_agent `_announce` gate, YouTube title parsing (videoRenderer + lockupViewModel), PlayerWindow reuses one --app window. Steam close = steam://exit.
 - Phase B languages: whisper "auto" now really auto (verbose_json + live_voice.choose_language: English vs sum of Indic probs; Marathi was heard as Persian), Devanagari wake phrase, romanize_devanagari for command rules, voice_runtime.hinglish_for_speech, reply_language_instruction, localized_announcement. tests/test_voice_languages_20261127.py.
