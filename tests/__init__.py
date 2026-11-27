@@ -23,6 +23,8 @@ _DANGEROUS = {
     "user32": {"LockWorkStation": "lock the PC", "ExitWindowsEx": "sign out or shut down",
                "keybd_event": "press a real key", "SendInput": "press a real key"},
     "powrprof": {"SetSuspendState": "suspend the PC"},
+    # The mixer: a test must never lower or restore a real app's volume (pc_control.MediaWatcher).
+    "ole32": {"CoCreateInstance": "change another app's volume"},
 }
 
 if sys.platform == "win32":

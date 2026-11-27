@@ -19,6 +19,89 @@ _FILLER=r"(?:thank you(?: very much| so much)?|thanks|okay|ok|i'?m sorry|sorry|y
 _SHORT_FILLER=re.compile(_FILLER+r"(?:(?: and)? "+_FILLER+r")*",re.I)
 
 
+_WHISPER_NAMES={'english':'en','hindi':'hi','marathi':'mr','urdu':'ur','punjabi':'pa','gujarati':'gu','nepali':'ne',
+                'bengali':'bn','persian':'fa','sanskrit':'sa'}
+# Languages Whisper confuses with spoken Hindi or Marathi (measured 2026-11-27: Marathi came back "persian", 0.24).
+_INDIC_SPEECH={'hi','mr','ur','pa','gu','ne','bn','fa','sa'}
+_MARATHI_WORDS=re.compile(r'(?:ळ|आहे|आहेत|नाही|मला|तुला|तुम्ही|आम्ही|काय|आणि|किंवा|आपण|च्या|ची|चे|होते|करतो|करते|झाले|लावा|लावाल|सांग|सांगा|माझ्या|माझा|माझी)(?=$|[\s,.?!।])')
+
+
+def whisper_language_code(name):
+    value=str(name or '').strip().lower()
+    return _WHISPER_NAMES.get(value,value if len(value)<=3 else '')
+
+
+def choose_language(result):
+    """'en', 'hi' or 'mr' from a verbose_json result: English against every language Whisper mixes up
+    with Hindi and Marathi. None when the server gave no probabilities."""
+    probs=result.get('language_probabilities') if isinstance(result,dict) else None
+    if not isinstance(probs,dict) or not probs:return None
+    try:
+        english=float(probs.get('en',0));indic=sum(float(probs.get(k,0)) for k in _INDIC_SPEECH)
+        if english>=indic:return 'en'
+        return 'mr' if float(probs.get('mr',0))>float(probs.get('hi',0)) else 'hi'
+    except (TypeError,ValueError):return None
+
+
+def spoken_language(text):
+    """The language a transcript is in, for the reply: 'mr', 'hi' or 'en' (romanized Hinglish counts as Hindi)."""
+    value=str(text or '')
+    devanagari=len(re.findall(r'[\u0900-\u097F]',value));letters=sum(1 for ch in value if ch.isalpha())
+    if letters and devanagari>=max(2,letters*0.3):
+        return 'mr' if len(_MARATHI_WORDS.findall(value))>=1 and 'है' not in value else 'hi'
+    words=re.findall(r'[a-z]+',value.casefold())
+    hinglish={'hai','hain','kya','nahi','nahin','haan','accha','acha','theek','mera','meri','mujhe','aap','tum','kaise',
+              'bajao','chalao','lagao','sunao','karo','kar','raha','rahi','yaar','bhai','gaana','kuch','bahut','abhi','aaj','kyun','kaun'}
+    if words and sum(w in hinglish for w in words)>=max(2,len(words)*0.3):return 'hi'
+    return 'en'
+
+
+_DV_VOWELS={'अ':'a','आ':'aa','इ':'i','ई':'ee','उ':'u','ऊ':'oo','ऋ':'ri','ए':'e','ऐ':'ai','ओ':'o','औ':'au','ऑ':'o','ऍ':'e'}
+_DV_SIGNS={'ा':'aa','ि':'i','ी':'ee','ु':'u','ू':'oo','ृ':'ri','े':'e','ै':'ai','ो':'o','ौ':'au','ॉ':'o','ॅ':'e'}
+_DV_CONSONANTS={'क':'k','ख':'kh','ग':'g','घ':'gh','ङ':'n','च':'ch','छ':'chh','ज':'j','झ':'jh','ञ':'n','ट':'t','ठ':'th',
+                'ड':'d','ढ':'dh','ण':'n','त':'t','थ':'th','द':'d','ध':'dh','न':'n','प':'p','फ':'ph','ब':'b','भ':'bh',
+                'म':'m','य':'y','र':'r','ल':'l','ळ':'l','व':'v','श':'sh','ष':'sh','स':'s','ह':'h','क़':'q','ख़':'kh',
+                'ग़':'gh','ज़':'z','ड़':'d','ढ़':'dh','फ़':'f'}
+
+
+def romanize_devanagari(text):
+    """'केसरिया गाना बजाओ' -> 'kesariya gaana bajao': Hindi/Marathi commands for the English-pattern command rules.
+    Rough on purpose (schwa dropped at word ends); used only for matching, never shown."""
+    out=[];value=str(text or '');i=0
+    while i<len(value):
+        ch=value[i];nxt=value[i+1] if i+1<len(value) else ''
+        if ch+nxt in _DV_CONSONANTS:ch,i=ch+nxt,i+1;nxt=value[i+1] if i+1<len(value) else ''
+        if ch in _DV_CONSONANTS:
+            out.append(_DV_CONSONANTS[ch])
+            if nxt=='्':i+=1
+            elif nxt in _DV_SIGNS:out.append(_DV_SIGNS[nxt]);i+=1
+            elif not (nxt=='' or not ('ऀ'<=nxt<='ॿ') or nxt in 'ंँः'):out.append('a')
+        elif ch in _DV_VOWELS:out.append(_DV_VOWELS[ch])
+        elif ch in 'ंँ':
+            if out and out[-1] in _DV_CONSONANTS.values() and not (i>0 and value[i-1] in _DV_SIGNS):out.append('a')
+            out.append('n')
+        elif ch=='ः':out.append('h')
+        elif ch=='।':out.append('.')
+        elif ch in _DV_SIGNS or ch in '़्':pass
+        else:out.append(ch)
+        i+=1
+    def common(word):
+        # Spelled the way people type Hinglish ("gaana bajao", "awaaz kam karo"), as the command rules expect.
+        word=word.replace('v','w').replace('chchh','cch').replace('ph','f')
+        word=re.sub(r'aa$','a',re.sub(r'aao$','ao',re.sub(r'ee$','i',word)))
+        return {'aawaaz':'awaaz','aawaz':'awaaz','gana':'gaana','gane':'gaane','sinh':'singh','agala':'agla',
+                'pichhala':'pichhla','spotifai':'spotify','yutyub':'youtube','yootyoob':'youtube'}.get(word,word)
+    text=re.sub(r'\s+',' ',''.join(out)).strip()
+    return re.sub(r'[a-z]+',lambda m:common(m.group(0)),text)
+
+
+def reply_language_instruction(text):
+    """Answer in the language the user spoke, like a phone assistant's talk mode."""
+    return {'hi':'The user spoke Hindi. Reply in natural, simple Hindi written in Devanagari script (English names and app names may stay in English).',
+            'mr':'The user spoke Marathi. Reply in natural, simple Marathi written in Devanagari script (English names and app names may stay in English).',
+            }.get(spoken_language(text),'Reply in English.')
+
+
 def phantom_transcript(text,live_speech=True):
     """True when a Live Voice transcript is not something the person said.
     Measured 2026-11-26: with nobody speaking, the read-aloud tail reached Whisper as "Thank you.",
@@ -118,9 +201,15 @@ def _wake_words(text):
     return re.sub(r"[^a-z0-9' ]+"," ",value).split()
 
 
+_WAKE_DEVANAGARI=re.compile(r"\s*(?:(?:हे|हेय|है|हाय|हैलो|हॅलो|ओके)\s*[,،]?\s*)?(?:स्टूडियो|स्टुडियो|स्टूडिओ|स्टुडिओ|स्टूडियों|स्टुडीओ)(?=$|[\s,.!?।])[\s,.!?।]*")
+
+
 def wake_match(text):
     """(heard, command): heard is True when the burst starts with the wake phrase (or is only "Studio");
     command is what followed it in the same breath ("Hey Studio, what time is it?" -> "what time is it")."""
+    # Decoded as Hindi or Marathi, the phrase comes back in Devanagari ("हे स्टूडियो, अगला गाना").
+    m=_WAKE_DEVANAGARI.match(str(text or ''))
+    if m:return True,str(text)[m.end():].strip(' ,.!?।')
     words=_wake_words(text)
     joined=' '.join(words)
     m=_WAKE.match(joined)
@@ -358,7 +447,7 @@ def voice_response_policy(text, available_tokens, constraints=None):
     else:
         budget = min(int(available_tokens), min(512, max(140, words * 3 + 64)) if words else 192)
         instruction = ('This is a spoken conversation. Answer conversationally in 1 to 4 short sentences unless the user asks for detail or a length. '
-                       'No markdown, lists, headings, code or citation IDs; no preamble. Answer the actual request.')
+                       'No markdown, lists, headings, code or citation IDs; no preamble. Answer the actual request. ' + reply_language_instruction(text))
     return {'max_tokens': max(1, budget), 'long_response': long_response, 'instruction': instruction}
 
 
@@ -484,7 +573,7 @@ class LiveVoiceSession:
         self.session_id=uuid.uuid4().hex;self.chat_id=chat;self.generation+=1
         self.active=True;self.paused=False;self.prepared=False;self.capture_requested=False;self.capture_ready=False
         self.turn_id='';self.error='';self.awaiting_model=False;self.busy_seen=False;self.wake=False
-        self.response_id='';self.started=self.clock();self.timeline.clear();self.turn_timelines.clear();self.quiet_until=0
+        self.response_id='';self.warming_since=None;self.was_prepared=False;self.started=self.clock();self.timeline.clear();self.turn_timelines.clear();self.quiet_until=0
         return self.publish('starting')
 
     @_session_locked
@@ -574,9 +663,14 @@ class LiveVoiceSession:
             self.fail('Microphone permission or device startup was not confirmed. Retry or end Live Voice.');return
         if speech_state=='error':self.fail(speech.get('error') or 'Local speech playback failed. Retry or end voice.');return
         if warming:
-            if self.clock()-self.started>60:self.fail('Local speech preparation timed out. Retry or end voice.')
+            # Measured from when this warm-up began: speech can re-warm mid-session (after a memory handoff);
+            # timing it from the session start failed every later warm-up at once (seen 2026-11-27).
+            since=getattr(self,'warming_since',None)
+            if since is None:since=self.warming_since=self.clock() if getattr(self,'was_prepared',False) else self.started
+            if self.clock()-since>60:self.warming_since=None;self.fail('Local speech preparation timed out. Retry or end voice.')
             return
-        self.prepared=True
+        self.warming_since=None
+        self.prepared=True;self.was_prepared=True
         # A former playback token is not evidence about the current answer.
         # This is the current controller snapshot, not an asynchronous old event.
         # Any actual playback owns the output device, including older read-aloud.

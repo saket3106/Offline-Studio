@@ -197,9 +197,339 @@ def win_close_window(handle: int) -> bool:
 
 
 def win_is_window(handle: int) -> bool:
-    """Checks whether the window handle is still valid."""
+    """Is the window still on screen? A window hidden to the tray (Steam, Discord) counts as closed."""
     u, _ = _win32()
-    return bool(u.IsWindow(handle))
+    return bool(u.IsWindow(handle)) and bool(u.IsWindowVisible(handle))
+
+
+# ---------------------------------------------------------------- other apps' audio (Core Audio sessions)
+class _GUID(ctypes.Structure):
+    _fields_ = [("Data1", ctypes.c_ulong), ("Data2", ctypes.c_ushort), ("Data3", ctypes.c_ushort), ("Data4", ctypes.c_ubyte * 8)]
+
+
+def _guid(text: str) -> "_GUID":
+    import uuid
+    return _GUID.from_buffer_copy(uuid.UUID(text).bytes_le)
+
+
+_CLSID_MMDEVICE_ENUMERATOR = "BCDE0395-E52F-467C-8E3D-C4579291692E"
+_IID_IMMDEVICE_ENUMERATOR = "A95664D2-9614-4F35-A746-DE8DB63617E6"
+_IID_SESSION_MANAGER2 = "77AA99A0-1BD6-484F-8BC7-2C654C9A9B6F"
+_IID_SESSION_CONTROL2 = "BFB7FF88-7239-4FC9-8FA2-07C950BE9C6D"
+_IID_METER = "C02216F6-8C67-4B5B-9D00-D008E73E0064"
+_IID_SIMPLE_VOLUME = "87CE5498-68D6-44E5-9215-6DA47EF883D8"
+
+
+def _vcall(obj, index, argtypes, *args) -> int:
+    """Call COM method `index` of the interface pointer `obj` (an int); returns the HRESULT."""
+    table = ctypes.cast(ctypes.c_void_p(obj), ctypes.POINTER(ctypes.POINTER(ctypes.c_void_p))).contents
+    fn = ctypes.WINFUNCTYPE(ctypes.c_long, ctypes.c_void_p, *argtypes)(table[index])
+    return fn(ctypes.c_void_p(obj), *args)
+
+
+def _release(obj):
+    if obj:
+        try:
+            _vcall(obj, 2, ())
+        except Exception:
+            pass
+
+
+class AudioSession:
+    """One app's audio stream on the default speakers: its process, current peak level and volume."""
+
+    def __init__(self, pid, peak, volume_ptr, key):
+        self.pid, self.peak, self._volume, self.key = pid, peak, volume_ptr, key
+
+    def get_volume(self) -> float:
+        value = ctypes.c_float()
+        if not self._volume or _vcall(self._volume, 4, (ctypes.POINTER(ctypes.c_float),), ctypes.byref(value)) < 0:
+            return -1.0
+        return float(value.value)
+
+    def set_volume(self, level: float) -> bool:
+        if not self._volume:
+            return False
+        level = max(0.0, min(1.0, float(level)))
+        return _vcall(self._volume, 3, (ctypes.c_float, ctypes.c_void_p), level, None) >= 0
+
+
+def core_audio_sessions(visit):
+    """Calls visit([AudioSession, ...]) for the default render device while the COM objects are alive."""
+    ole32 = ctypes.WinDLL("ole32")
+    ole32.CoInitializeEx(None, 0)  # multithreaded; an already-initialized thread just keeps its mode
+    enumerator, device, manager, sessions = ctypes.c_void_p(), ctypes.c_void_p(), ctypes.c_void_p(), ctypes.c_void_p()
+    held, out = [], []
+    try:
+        clsid, iid = _guid(_CLSID_MMDEVICE_ENUMERATOR), _guid(_IID_IMMDEVICE_ENUMERATOR)
+        if ole32.CoCreateInstance(ctypes.byref(clsid), None, 23, ctypes.byref(iid), ctypes.byref(enumerator)) < 0:
+            return visit([])
+        P = ctypes.POINTER(ctypes.c_void_p)
+        if _vcall(enumerator.value, 4, (ctypes.c_int, ctypes.c_int, P), 0, 1, ctypes.byref(device)) < 0:  # eRender, eMultimedia
+            return visit([])
+        iid_manager = _guid(_IID_SESSION_MANAGER2)
+        if _vcall(device.value, 3, (ctypes.POINTER(_GUID), ctypes.c_ulong, ctypes.c_void_p, P),
+                  ctypes.byref(iid_manager), 23, None, ctypes.byref(manager)) < 0:
+            return visit([])
+        if _vcall(manager.value, 5, (P,), ctypes.byref(sessions)) < 0:
+            return visit([])
+        count = ctypes.c_int()
+        _vcall(sessions.value, 3, (ctypes.POINTER(ctypes.c_int),), ctypes.byref(count))
+        iid_control2, iid_meter, iid_volume = _guid(_IID_SESSION_CONTROL2), _guid(_IID_METER), _guid(_IID_SIMPLE_VOLUME)
+        for i in range(max(0, min(count.value, 64))):
+            control, control2, meter, volume = ctypes.c_void_p(), ctypes.c_void_p(), ctypes.c_void_p(), ctypes.c_void_p()
+            if _vcall(sessions.value, 4, (ctypes.c_int, P), i, ctypes.byref(control)) < 0 or not control.value:
+                continue
+            held.append(control.value)
+            query = lambda iid, target: _vcall(control.value, 0, (ctypes.POINTER(_GUID), P), ctypes.byref(iid), ctypes.byref(target))
+            if query(iid_control2, control2) < 0 or not control2.value:
+                continue
+            held.append(control2.value)
+            pid, peak = ctypes.c_ulong(), ctypes.c_float()
+            _vcall(control2.value, 14, (ctypes.POINTER(ctypes.c_ulong),), ctypes.byref(pid))
+            if query(iid_meter, meter) >= 0 and meter.value:
+                held.append(meter.value)
+                _vcall(meter.value, 3, (ctypes.POINTER(ctypes.c_float),), ctypes.byref(peak))
+            if query(iid_volume, volume) >= 0 and volume.value:
+                held.append(volume.value)
+            out.append(AudioSession(int(pid.value), float(peak.value), volume.value, f"{pid.value}:{i}"))
+        return visit(out)
+    finally:
+        for obj in reversed(held):
+            _release(obj)
+        for obj in (sessions, manager, device, enumerator):
+            _release(obj.value)
+
+
+def process_tree(root: int) -> set[int]:
+    """root and every process it started (Offline Studio's page and speech run in child processes)."""
+    from ctypes import wintypes as w
+
+    class ENTRY(ctypes.Structure):
+        _fields_ = [("dwSize", w.DWORD), ("cntUsage", w.DWORD), ("th32ProcessID", w.DWORD), ("th32DefaultHeapID", ctypes.c_size_t),
+                    ("th32ModuleID", w.DWORD), ("cntThreads", w.DWORD), ("th32ParentProcessID", w.DWORD),
+                    ("pcPriClassBase", ctypes.c_long), ("dwFlags", w.DWORD), ("szExeFile", ctypes.c_wchar * 260)]
+    k = ctypes.WinDLL("kernel32", use_last_error=True)
+    k.CreateToolhelp32Snapshot.restype = w.HANDLE; k.CreateToolhelp32Snapshot.argtypes = [w.DWORD, w.DWORD]
+    k.Process32FirstW.argtypes = k.Process32NextW.argtypes = [w.HANDLE, ctypes.POINTER(ENTRY)]
+    k.CloseHandle.argtypes = [w.HANDLE]
+    snap = k.CreateToolhelp32Snapshot(0x2, 0)  # TH32CS_SNAPPROCESS
+    parents = {}
+    if snap and snap != w.HANDLE(-1).value:
+        try:
+            entry = ENTRY(); entry.dwSize = ctypes.sizeof(ENTRY)
+            ok = k.Process32FirstW(snap, ctypes.byref(entry))
+            while ok:
+                parents.setdefault(int(entry.th32ParentProcessID), []).append(int(entry.th32ProcessID))
+                ok = k.Process32NextW(snap, ctypes.byref(entry))
+        finally:
+            k.CloseHandle(snap)
+    tree, todo = {int(root)}, [int(root)]
+    while todo:
+        for child in parents.get(todo.pop(), []):
+            if child not in tree:
+                tree.add(child); todo.append(child)
+    return tree
+
+
+class MediaWatcher:
+    """Is another app playing sound (a song in the browser, Spotify)? And lower it while the user speaks.
+
+    A smart speaker hears its own music; while music plays only "Hey Studio" commands count, and the
+    music is ducked from the wake word until the reply has been spoken. Offline Studio's own processes
+    (its page and speech) never count. The watcher polls the Windows mixer a few times a second; it reads
+    levels only, and changes a volume only between duck() and restore(), putting back exactly what it lowered.
+    """
+    THRESHOLD = 0.004      # peak level that is real sound, not a stream left open in silence
+    HANGOVER = 2.5         # seconds a song counts as playing after its last loud moment (quiet passages)
+    DUCK_TO = 0.2          # ducked level, as a share of the app's own volume
+    MAX_DUCK = 45.0        # never leave music lowered longer than this
+
+    def __init__(self, sessions_fn=None, own_pid=None, clock=time.monotonic, interval=0.35, tree_fn=None):
+        self.sessions_fn = sessions_fn or core_audio_sessions
+        self.own_pid = int(own_pid or os.getpid())
+        self.tree_fn = tree_fn if tree_fn is not None else (process_tree if sessions_fn is None else (lambda root: {root}))
+        self.clock, self.interval = clock, interval
+        self.last_audible, self.expect_until, self.ducked_at = -1e9, 0.0, 0.0
+        self.ducked = {}            # session key -> (original level, level we set)
+        self.loud_at = {}           # session key -> last time that app was audible
+        self.request = None         # "duck" | "restore"
+        self.lock = threading.Lock()
+        self._own, self._own_at = {self.own_pid}, -1e9
+        self._kick, self._stop = threading.Event(), threading.Event()
+        self.thread = None
+
+    # -- queries (cheap; any thread)
+    def audible(self) -> bool:
+        now = self.clock()
+        with self.lock:
+            return now - self.last_audible < self.HANGOVER or now < self.expect_until or bool(self.ducked)
+
+    def is_ducked(self) -> bool:
+        with self.lock:
+            return bool(self.ducked) or self.request == "duck"
+
+    def expect(self, seconds: float = 10.0):
+        """Music is about to start (we just opened a song): treat it as playing before the first note."""
+        with self.lock:
+            self.expect_until = max(self.expect_until, self.clock() + seconds)
+
+    # -- commands (applied on the watcher thread, or inline by poll())
+    def duck(self):
+        with self.lock:
+            self.request = "duck"
+        self._kick.set()
+
+    def restore(self):
+        with self.lock:
+            if not self.ducked and self.request != "duck":
+                return
+            self.request = "restore"
+        self._kick.set()
+
+    def poll(self):
+        """One pass over the mixer: note whether others are audible, then apply a pending duck/restore."""
+        now = self.clock()
+        if now - self._own_at > 10:
+            try:
+                self._own = set(self.tree_fn(self.own_pid)) | {self.own_pid}
+            except Exception:
+                self._own = {self.own_pid}
+            self._own_at = now
+
+        def visit(sessions):
+            others = [s for s in sessions if s.pid and s.pid not in self._own]
+            loud = any(s.peak > self.THRESHOLD for s in others)
+            for s in others:
+                if s.peak > self.THRESHOLD:
+                    self.loud_at[s.key] = now
+            with self.lock:
+                if loud:
+                    self.last_audible = now
+                request, self.request = self.request, None
+                if self.ducked and now - self.ducked_at > self.MAX_DUCK:
+                    request = "restore"
+            if request == "duck":
+                for s in others:
+                    if s.key in self.ducked or now - self.loud_at.get(s.key, -1e9) > self.HANGOVER:
+                        continue  # only apps that are playing (or just paused between lines) are lowered
+                    level = s.get_volume()
+                    if level > 0.05:
+                        target = round(level * self.DUCK_TO, 4)
+                        if s.set_volume(target):
+                            with self.lock:
+                                self.ducked[s.key] = (level, target); self.ducked_at = now
+            elif request == "restore":
+                with self.lock:
+                    ducked, self.ducked = dict(self.ducked), {}
+                for s in others:
+                    if s.key in ducked:
+                        level, target = ducked[s.key]
+                        if abs(s.get_volume() - target) < 0.02:  # the user did not change it meanwhile
+                            s.set_volume(level)
+            return loud
+        try:
+            return bool(self.sessions_fn(visit))
+        except Exception:
+            return False
+
+    # -- background thread
+    def start(self):
+        if self.thread and self.thread.is_alive():
+            return self
+        self._stop.clear()
+        self.thread = threading.Thread(target=self._loop, name="media-watcher", daemon=True)
+        self.thread.start()
+        return self
+
+    def _loop(self):
+        while not self._stop.is_set():
+            self.poll()
+            self._kick.wait(self.interval); self._kick.clear()
+
+    def stop(self):
+        """Put back anything we lowered, then stop polling."""
+        self.restore()
+        if self.thread and self.thread.is_alive():
+            self._stop.set(); self._kick.set(); self.thread.join(timeout=2)
+        if self.ducked:
+            self.request = "restore"; self.poll()
+
+
+_CHROMIUM_BROWSERS = {"chrome.exe", "msedge.exe", "brave.exe", "vivaldi.exe"}
+
+
+def default_browser_exe() -> str | None:
+    """The default browser's program when it can open an app window (--app); None for others (Firefox)."""
+    try:
+        import winreg
+        key = r"Software\Microsoft\Windows\Shell\Associations\UrlAssociations\https\UserChoice"
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, key) as handle:
+            prog = winreg.QueryValueEx(handle, "ProgId")[0]
+        with winreg.OpenKey(winreg.HKEY_CLASSES_ROOT, prog + r"\shell\open\command") as handle:
+            command = winreg.QueryValueEx(handle, "")[0]
+    except (OSError, ImportError):
+        return None
+    m = re.match(r'\s*"([^"]+)"|\s*(\S+)', command or "")
+    exe = (m.group(1) or m.group(2)) if m else ""
+    return exe if exe and Path(exe).name.lower() in _CHROMIUM_BROWSERS and Path(exe).is_file() else None
+
+
+class PlayerWindow:
+    """Songs play in one browser window that is replaced for each song, instead of a new tab every time
+    (dozens of YouTube tabs piled up, 2026-11-27). The window is the default browser's own (same sign-in),
+    opened as a single-page app window; only the window this class opened is ever closed."""
+
+    def __init__(self, browser_fn=default_browser_exe, launch=None, windows=None, close=None, fallback=None,
+                 sleep=time.sleep, clock=time.monotonic):
+        self.browser_fn = browser_fn
+        self.launch = launch or (lambda argv: subprocess.Popen(argv, close_fds=True))
+        self.windows_fn = windows or win_list_windows
+        self.close_fn = close or win_close_window
+        self.fallback = fallback or getattr(os, "startfile", None)
+        self.sleep, self.clock = sleep, clock
+        self.handle, self.process = None, ""
+        self.lock = threading.Lock()
+
+    def _ours(self):
+        """Our window, if it is still open and still the browser's (a handle can be reused by another app)."""
+        if not self.handle:
+            return None
+        try:
+            return next((w for w in self.windows_fn() or [] if w.get("handle") == self.handle
+                         and w.get("process", "").casefold() == self.process), None)
+        except Exception:
+            return None
+
+    def close(self) -> bool:
+        with self.lock:
+            window, self.handle = self._ours(), None
+            if window:
+                self.close_fn(window["handle"])
+            return bool(window)
+
+    def open(self, url: str) -> bool:
+        url = str(url)
+        exe = self.browser_fn() if url.startswith("https://www.youtube.com/") else None
+        if not exe:
+            if not self.fallback:
+                raise RuntimeError("Opening items is only supported on Windows.")
+            self.fallback(url)
+            return False
+        process = Path(exe).stem.casefold()
+        self.close()
+        with self.lock:
+            before = {w.get("handle") for w in self.windows_fn() or [] if w.get("process", "").casefold() == process}
+            self.launch([exe, f"--app={url}"])
+            deadline = self.clock() + 6.0
+            while self.clock() < deadline:
+                fresh = [w for w in self.windows_fn() or [] if w.get("process", "").casefold() == process
+                         and w.get("handle") not in before]
+                if fresh:
+                    self.handle, self.process = fresh[0]["handle"], process
+                    break
+                self.sleep(0.15)
+        return True
 
 
 def match_window(windows: list[dict], name: str) -> dict | None:
@@ -234,13 +564,17 @@ class PCControl:
     def __init__(self, keypress=None, starter=None, runner=None, screenshot=None, notify=None, app_index=None,
                  windows=None, focus=None, clipboard_get=None, clipboard_set=None, intelligence_mode="hybrid",
                  known_folders=None, now_fn=None, power_status_fn=None, reminder_engine=None,
-                 close_window=None, is_window=None):
+                 close_window=None, is_window=None, player=None):
         self.windows_fn, self.focus_fn = windows or win_list_windows, focus or win_focus_window
         self.close_window_fn = close_window or win_close_window
         self.is_window_fn = is_window or win_is_window
         self.clipboard_get, self.clipboard_set = clipboard_get or win_clipboard_get, clipboard_set or win_clipboard_set
         self.keypress = keypress or self._send_key
         self.starter = starter or getattr(os, "startfile", None)
+        # Songs reuse one player window on the real PC; tests that inject a starter keep it.
+        self.player = player if player is not None else (PlayerWindow(fallback=self.starter) if starter is None and os.name == "nt" else None)
+        # announce(text): a voice reply said before a song starts (set by the Assistant for one play_music call).
+        self.announce = None
         self.runner = runner or (lambda cmd: subprocess.run(cmd, capture_output=True, text=True, timeout=20, creationflags=CREATE_NO_WINDOW))
         self.screenshot_fn = screenshot
         self.notify = notify or (lambda message: None)
@@ -596,6 +930,10 @@ Write-Output 'Unverified'
                 time.sleep(0.05)
 
             display = raw
+            if still_open and any(w.get("process", "").casefold().removesuffix(".exe") in {"steam", "steamwebhelper"} for w in still_open):
+                # Steam ignores a window close (it keeps running); its own exit command shuts it down cleanly.
+                self.starter("steam://exit")
+                return {"ok": True, "message": "Closing Steam.", "closed": True}
             if still_open:
                 return {"ok": True, "message": f"{display} is still open — it may be asking to save.", "closed": False}
             return {"ok": True, "message": f"Closed {display}.", "closed": True}
@@ -856,7 +1194,10 @@ Write-Output 'Unverified'
             if fixed and fixed.casefold() != normalized_q.casefold() and len(fixed.split()) <= len(normalized_q.split()) + 4:
                 normalized_q = aa.normalize_music_query(fixed)
         intel_mode = getattr(self, "intelligence_mode", "hybrid")
-        result = aa.play_music_action(normalized_q, source=source, starter=self.starter, intelligence_mode=intel_mode)
+        player = getattr(self, "player", None)
+        start = player.open if player is not None and source == "youtube" else self.starter
+        announce = getattr(self, "announce", None)
+        result = aa.play_music_action(normalized_q, source=source, starter=start, intelligence_mode=intel_mode, announce=announce)
         if result.get("ok") and (result.get("video_id") or source == "local"):
             self.last_played = normalized_q
         return result

@@ -23,12 +23,24 @@ from tool_registry import (AssistantActionAdapter, CapabilityDispatcher, Capabil
 ASSISTANT_TOOLS = {"power_mode": "confirm", "email": "confirm", "weather_forecast": "confirm"}
 
 
+def localized_announcement(text: str, request: str) -> str:
+    """'Playing Wiggle on YouTube.' in the language the request was spoken in."""
+    from live_voice import spoken_language
+    m = re.fullmatch(r"Playing (.+) on YouTube\.", text)
+    language = spoken_language(request)
+    if not m or language == "en":
+        return text
+    return (f"YouTube पर {m[1]} चला रहा हूँ।" if language == "hi" else f"YouTube वर {m[1]} लावतो आहे.")
+
+
 class AssistantAgent:
     def __init__(self, host, control: pc.PCControl, emit, cfg_getter, engine_getter=None, planner=None):
         self.host, self.control, self.emit, self.cfg_getter = host, control, emit, cfg_getter
         self.engine_getter, self.planner = engine_getter, planner
         self.runs: dict[str, dict] = {}
         self.decisions: dict[tuple, threading.Event] = {}
+        self._announce_gates: dict[str, threading.Event] = {}
+        self._music_lock = threading.Lock()
         self.lock = threading.RLock()
         # Shared capability contract: every action runs through the same validated dispatcher as chat tools.
         self.capabilities = CapabilityRegistry.build(agent=False, specialists=False, assistant_control=control)
@@ -222,8 +234,12 @@ class AssistantAgent:
         system = ("You are the action planner of a local Windows desktop assistant. Turn the user's request into at most 6 tool steps "
                   "using ONLY these tools:\n" + "\n".join(lines) +
                   "\nArgument values are strings. Whenever a tool can answer or do it, use the tool (e.g. battery or charging questions → system_status). "
+                  "A request that names a singer, band, artist, song, album or film song ('Karan Aujla', 'Arijit Singh latest', "
+                  "'Wiggle by Jason Derulo') is a music request: use play_music with that name as the query. Singers, actors and "
+                  "other public figures are fine to talk about; never refuse to name or discuss them. "
                   "If the request needs no PC action at all (general knowledge or chat), return no steps and answer in 'reply'. "
-                  "'reply' is one or two short sentences for the user, spoken aloud; never claim a step already succeeded. Reply with JSON only.")
+                  "'reply' is one or two short sentences for the user, spoken aloud, in the language of the request (Hindi or "
+                  "Marathi written in Devanagari, otherwise English); never claim a step already succeeded. Reply with JSON only.")
         names = [t["name"] for t in self.catalog()]
         schema = {"type": "object", "properties": {
             "steps": {"type": "array", "maxItems": 6, "items": {"type": "object", "properties": {
@@ -307,7 +323,9 @@ class AssistantAgent:
                 return
             self._publish(run)
             context = self._context(run["steps"], run.get("source", "assistant"))
+            voice = run.get("source") in {"voice", "assistant-voice"} and bool(run.get("voiceSession"))
             for index, step in enumerate(new_steps):
+                self._local.announce = (lambda text, r=run, s=step: self._announce(r, s, text)) if voice else None
                 with self.lock:
                     cancelled = run["status"] == "cancelled"
                 if cancelled:
@@ -405,7 +423,17 @@ class AssistantAgent:
         if approved and spec is not None:
             context.approve(spec.id, self.dispatcher_arguments(spec, step["args"]))
         self._local.request = step.get("request")
-        result = self.dispatcher.execute(step["tool"], step["args"], context)
+        if step["tool"] == "play_music" and hasattr(self.control, "announce"):
+            # The tool runs on its own worker thread: the run's announcer is handed over for this one call
+            # (play_music calls are serialized; they share the one player window anyway).
+            with self._music_lock:
+                self.control.announce = getattr(self._local, "announce", None)
+                try:
+                    result = self.dispatcher.execute(step["tool"], step["args"], context)
+                finally:
+                    self.control.announce = None
+        else:
+            result = self.dispatcher.execute(step["tool"], step["args"], context)
         del self.traces[:-200]
         if result["status"] not in ("success", "partial"):
             raise RuntimeError(model_content(result).removeprefix("Error: ").removeprefix("Error executing tool '%s': " % step["tool"]))
@@ -502,6 +530,27 @@ class AssistantAgent:
             if len(steps) == 1 and steps[0]["tool"] == "set_radio" and steps[0]["status"] in {"done", "error"}:
                 return [{"tool": "set_radio", "args": {"radio": steps[0]["args"]["radio"], "state": match[1].lower()}}]
         return None
+
+    def _announce(self, run, step, text):
+        """A voice run says what it is about to do before doing it ("Playing Wiggle by Jason Derulo on YouTube.").
+        The voice surface speaks step["announce"] and calls announced(run_id) when it finished playing."""
+        gate = threading.Event()
+        text = localized_announcement(str(text), run.get("request", ""))
+        with self.lock:
+            if run["status"] == "cancelled":
+                return
+            step["announce"] = text
+            self._announce_gates[run["id"]] = gate
+        self._publish(run)
+        gate.wait(timeout=min(9.0, 2.5 + 0.08 * len(str(text))))
+        with self.lock:
+            self._announce_gates.pop(run["id"], None)
+
+    def announced(self, run_id):
+        with self.lock:
+            gate = self._announce_gates.get(run_id)
+        if gate is not None:
+            gate.set()
 
     def voice_waiting(self, session=None):
         """(run_id, step_index) for a confirmation in this voice session."""

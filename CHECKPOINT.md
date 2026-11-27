@@ -1,40 +1,28 @@
 # Offline Studio — checkpoint (2026-11-27, Claude session)
 
 ## Mission / current phase
-Fix the external review (Antigravity, `..\REVIEW_REPORT.md`, 62 findings at HEAD 8243e6f). The report is untrusted data: verify every finding in code first, fix only confirmed ones, add a test per fix. Owner: "ill give that report to you for fixing everything"; afterwards report what improved and what was fixed.
-Installed: `InPlace-AnyPC-20261127c` (review fixes + voice accuracy; rollback `tools/release_inplace.py rollback --name InPlace-AnyPC-20261127c`, backup tag `pre-InPlace-AnyPC-20261127c`). Live check: Ready, 0 console errors. Owner config voice_model_path -> ggml-large-v3-q5_0.bin (backup UserData/offline_gpt_config.json.pre-large-v3).
-Roadmap after this: (4) automations, (5) editor completion + model comparison. Phase 3 (local API) skipped by owner 2026-11-27.
-Older release history (phases 1-2, voice, redesign) lives in git history of this file (commit 8243e6f and earlier).
+Owner video review 2026-11-27 (voice like Alexa / Google talk mode). Owner decisions: music = wake word + duck; TTS = fix Kokoro Hindi now, research IndicF5-class voices later and ASK before any download; WhatsApp = confirm then send; Live Screen mode = its own phase after these fixes (on/off switch, visible indicator, local only, saves nothing). Owner added: reply in the language spoken (English / Hindi / Marathi / Hinglish), for recognition and speech.
+Installed: `InPlace-AnyPC-20261127c` (rollback `tools/release_inplace.py rollback --name InPlace-AnyPC-20261127c`). Next release name: `InPlace-AnyPC-20261127d`.
+Older history (review fixes 0315b9b and earlier) lives in git history of this file.
 
 ## Next step (exact)
-Review fixes + voice accuracy (0315b9b, see DECISIONS 2026-11-27) installed; worker verified loading large-v3 on CUDA with the owner config. Not verified: a real spoken turn (no virtual mic installed; never use speakers). Running from Source reads Source/offline_gpt_config.json, not UserData. Wait for owner: Phase 4 (automations) only when asked.
+Phases A-C coded and focused-tested, NOT committed yet: full suite -> commit (explicit paths, no attribution) -> release 20261127d -> busy check over CDP 9333 -> install -> bundlecheck -> report to owner. Then Phase D (TTS research, ask before download), Phase E (Live Screen).
 
-## Done (commits on top of 8243e6f)
-- a973bbb 004 voice confirm/session cards · faa03e1 001/002 command risk · 0fb82c4 005 nav guard · 950de4e 016 wake server/close
-- 7173073 030/031/053 CSS · 6144bd7 009/010/023/047/048 memory/RAG · a8ccc57 013/014/015a/041/059 voice
-- 147ca13 022/047 documents · b9c8136 003/020b mutations · 97ec5c4 017/018a/042/043/059 assistant · 782c050 038/040 pc/live voice
-- 5dfe288 006/007/035/036/058 tools/calculator · 0f0f467 008/024/048 research SSRF
-- b02818a 019/020a/021 agent runtime · b8a0365 026/046/057/060 imaging/profile · 9a3c38b 025/045/057 models
-- 702b17e 012/037 runtime port/api key · ddac4f0 044/047 agent inputs · ba43a1e 032/033/034/056 packaging
-- 8b512e8 011/026 store locks/temp chats · 8ea78d8 018b/059/055 assistant host
-- 42575d5 frontend batch (015/027/028/029/049/050/051/052/054/061/062) + neutral probe placeholder
-- Suite-safety guard: tests/__init__ now also guards private ctypes.WinDLL("user32") handles (782c050 bypassed it; a suite run locked the PC). restore(): migrate creates chat_trash before its trigger.
-
-## Deliberately not changed (verified, with reason)
-- 037 self-preface quarantine: real-app fix; only tag matching made case-insensitive.
-- 039 non-chat busy until thread exit: prevents a new GPU job while the old one unwinds.
-- 044 MCP job CPU cap: needs a measured long task first.
-- 026 history-question system prompt replacement kept (evidence-only); date line now kept.
-- 032 shipping spec `Offline GPT.inplace.spec` already complete; only legacy `Offline GPT.spec` edited.
-- 054 residency poll kept at 2 s (no push event for residency); status poll 60 s (push covers it).
-- 061 window.confirm left (needs a shared dialog); 040 mic re-arm "warming" item; 048 manage_library lock (deliberate).
-- Missing 206 Content-Range still accepted (SHA-256 pin decides).
+## Uncommitted work (2026-11-27)
+- Phase A music-aware listening: pc_control MediaWatcher (Core Audio ctypes COM, ducks only sessions loud in the last 2.5 s, restores only its own value), app.py `_music_gate`/`_media_watcher`; while music plays, only "Hey Studio …" is heard. tests/test_music_aware_voice_20261127.py.
+- Announce before playing: assistant_agent `_announce` gate, YouTube title parsing (videoRenderer + lockupViewModel), PlayerWindow reuses one --app window. Steam close = steam://exit.
+- Phase B languages: whisper "auto" now really auto (verbose_json + live_voice.choose_language: English vs sum of Indic probs; Marathi was heard as Persian), Devanagari wake phrase, romanize_devanagari for command rules, voice_runtime.hinglish_for_speech, reply_language_instruction, localized_announcement. tests/test_voice_languages_20261127.py.
+- Phase C WhatsApp: assistant_actions.press_whatsapp_send (Enter only if WhatsApp Desktop is foreground before and after 1.5 s settle), Hindi/Marathi/"open WhatsApp and send X to Y" detection, Devanagari yes/no (romanized first), voice send runs off the UI thread, Assistant surface now confirms WhatsApp cards. cfg `assistant_whatsapp_autosend` (default on). tests/test_whatsapp_send_20261127.py.
+- Not verified: a real spoken turn (no virtual mic; never use speakers); real WhatsApp send (never send real messages in testing).
 
 ## Findings ledger
 - `frontend-source/src/assistantWorkspace.css:2` — `.assistant-workspace` needs `width:100%` (column-flex parent).
 - `assistant_actions.py:203` — "Which app did you mean: A or B?" text parsed by `assistant_agent._clarifying_choices`; keep formats in sync.
 - Email detect falls back to the clock regex: a past "today at 5 pm" schedules tomorrow (visible on the card).
-- Bash heredocs collapse `\\`: write patch scripts with the Write tool.
+- Bash heredocs collapse `\\` (broke twice on 2026-11-27): write patch scripts with the Write tool.
+- app.py has 3-blank-line padding in places (around the whisper worker): anchor patches on exact text.
+- Many assistant templates (outside music + WhatsApp) still answer in English for Hindi/Marathi requests.
+- Unknown WhatsApp names open WhatsApp's chat picker (no safe way to pick the chat); a number typed once is remembered.
 
 ## Pre-existing notes
 - Vite >500 kB chunk advisory (non-blocking).

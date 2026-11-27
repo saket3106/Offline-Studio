@@ -20,10 +20,22 @@ CONFIRM_WORDS = {"yes", "yeah", "yep", "sure", "ok", "okay", "do it", "go ahead"
 CANCEL_WORDS = {"no", "nope", "cancel", "stop", "don't", "do not", "never mind", "nevermind", "no thanks", "forget it"}
 
 
-_AFFIRM = r"(?:yes|yeah|yep|yup|sure|ok|okay|alright|all right|confirm|perfect|sounds good|ha|haan)"
+# Hindi and Marathi answers arrive in Devanagari and are romanized first ("हाँ, भेज दो" -> "haan, bhej do").
+_AFFIRM = (r"(?:yes|yeah|yep|yup|sure|ok|okay|alright|all right|confirm|perfect|sounds good|ha|haan|haan ji|ji haan|ji|ho|"
+           r"theek hai|thik hai|chalega|chalel|kar do|bhej do|bhejo|bhej|pathaw|pathawa|paathaw|paathawa|laaw|lawa)")
 _CONFIRM_RE = re.compile(rf"(?:{_AFFIRM} )*(?:{_AFFIRM}|do it|go ahead|go|send it|launch it|please do|open it)(?: (?:do it|go ahead|send it|launch it|please|now|thanks|thank you))*")
-_CANCEL_RE = re.compile(r"\b(?:no|nope|nah|cancel|stop|don't|dont|do not|not|never|never mind|nevermind|forget it|abort)\b")
-_HOLD_RE = re.compile(r"\b(?:wait|hold|hang on|change|edit|instead|but|actually|later|first)\b")
+_CANCEL_RE = re.compile(r"\b(?:no|nope|nah|cancel|stop|don't|dont|do not|not|never|never mind|nevermind|forget it|abort|"
+                        r"nahi|nahin|naheen|nai|naahi|nako|mat|rehne do|rahne do|jaane do|band karo|radd)\b")
+_HOLD_RE = re.compile(r"\b(?:wait|hold|hang on|change|edit|instead|but|actually|later|first|ruko|ruk|thamb|thamba|thambaa|lekin|par)\b")
+
+
+def _answer_words(text: str) -> str:
+    t = str(text or "")
+    if re.search("[\u0900-\u097F]", t):
+        from live_voice import romanize_devanagari
+        t = romanize_devanagari(t)
+    t = t.strip().lower().replace("\u2019", "'")
+    return re.sub(r"\s+", " ", re.sub(r"[^\w' ]+", " ", t)).strip()
 VOICE_CARD_TTL = 300.0
 MAX_CARDS = 200
 
@@ -34,9 +46,7 @@ def spoken_answer(text: str):
     A reply that mixes a yes with a refusal or a change ("Okay, cancel it", "Yes, wait,
     change the recipient") must never confirm an action.
     """
-    t = (text or "").strip().lower().replace("\u2019", "'")
-    t = re.sub(r"[^\w' ]+", " ", t)
-    t = re.sub(r"\s+", " ", t).strip()
+    t = _answer_words(text)
     if not t:
         return None
     if _CANCEL_RE.search(t):
@@ -48,9 +58,28 @@ def spoken_answer(text: str):
     return None
 
 
+def step_answer(text: str):
+    """A spoken answer to "Should I close Chrome? Say yes or no.": 'confirm', 'cancel' or None.
+
+    "Yes, close the Chrome tabs" repeats the request while answering it: that is the yes, not a new
+    request (it used to queue a second Allow/Skip card, 2026-11-27). Any refusal word cancels.
+    """
+    t = _answer_words(text)
+    if not t:
+        return None
+    if _CANCEL_RE.search(t):
+        return "cancel"
+    if _HOLD_RE.search(t):
+        return None
+    if re.match(r"(?:yes|yeah|yep|yup|sure|ok|okay|confirm|ha+n?|haan ji|ji haan|do it|please do|go ahead|allow|ho|theek hai|thik hai|chalega|kar do)\b", t):
+        return "confirm"
+    return None
+
+
 class AssistantHost:
     def __init__(self, data_dir, cfg_getter, emit, engine_getter=None, secret_store=None, app_index=None, power=None,
-                 sender=aa.send_email, launcher=aa.launch_app, draft_fn=None, classify_fn=None, browser=aa.open_in_browser, messenger=aa.open_whatsapp):
+                 sender=aa.send_email, launcher=aa.launch_app, draft_fn=None, classify_fn=None, browser=aa.open_in_browser, messenger=aa.open_whatsapp,
+                 whatsapp_send=None):
         self.data_dir = Path(data_dir)
         self.cfg_getter, self.emit, self.engine_getter = cfg_getter, emit, engine_getter
         self.secret = secret_store
@@ -66,6 +95,9 @@ class AssistantHost:
             self.reminders.start()
         self.sender, self.launcher, self.draft_fn, self.classify_fn = sender, launcher, draft_fn, classify_fn
         self.browser, self.messenger = browser, messenger
+        # Confirmed messages are sent, not just typed in: only with the real WhatsApp opener (a test's fake opener
+        # never leads to a real key press) and only into WhatsApp Desktop when it is the window in front.
+        self.whatsapp_send = whatsapp_send or (aa.press_whatsapp_send if messenger is aa.open_whatsapp else None)
         self.contacts = aa.Contacts(self.data_dir / "assistant_contacts.json")
         self.cards: dict[str, dict] = {}
         self.lock = threading.RLock()
@@ -159,9 +191,19 @@ class AssistantHost:
                 phone = aa.phone_digits(intent["to"]) or self.contacts.lookup(intent["to"])
                 card.update(to=intent["to"], phone=phone, text=intent["text"], sendAt=intent["sendAt"])
                 who = intent["to"] if not aa.phone_digits(intent["to"]) else "+" + phone
+                from live_voice import spoken_language
+                lang = card["lang"] = spoken_language(text)
                 card["summary"] = f"WhatsApp to {who}" + (f": “{intent['text'][:80]}”" if intent["text"] else ". Type the message below.")
-                card["spoken"] = (f"Message {who} on WhatsApp: {intent['text'][:160]}. Say yes to open it in WhatsApp, or no to cancel."
-                                  if intent["text"] else f"What should the WhatsApp message to {who} say? Type it on screen.")
+                body = intent["text"][:160]
+                if not intent["text"]:
+                    card["spoken"] = {"hi": f"{who} को WhatsApp पर क्या लिखना है? स्क्रीन पर लिखिए।",
+                                      "mr": f"{who} ला WhatsApp वर काय लिहायचं? स्क्रीनवर लिहा."}.get(lang, f"What should the WhatsApp message to {who} say? Type it on screen.")
+                elif lang == "hi":
+                    card["spoken"] = f"{who} को WhatsApp पर: {body}। " + ("भेज दूँ? हाँ या ना बोलिए।" if phone else "WhatsApp में खोल दूँ? हाँ या ना बोलिए।")
+                elif lang == "mr":
+                    card["spoken"] = f"{who} ला WhatsApp वर: {body}. " + ("पाठवू का? हो किंवा नाही सांगा." if phone else "WhatsApp मध्ये उघडू का? हो किंवा नाही सांगा.")
+                else:
+                    card["spoken"] = f"Message {who} on WhatsApp: {body}. Say yes to {'send it' if phone else 'open it in WhatsApp'}, or no to cancel."
             elif intent["kind"] == "email":
                 cfg = self.cfg()
                 card.update(status="drafting", to=intent["to"], subject="", body="", sendAt=intent["sendAt"], topic=intent["topic"],
@@ -343,8 +385,23 @@ class AssistantHost:
                 else:
                     where = self.messenger(work.get("phone", ""), work["text"])
                     pick = "" if work.get("phone") else " Pick the chat,"
-                    work.update(status="done", summary=f"Opened in {where} with your message to {who}.{pick} press Send.".replace(". press", ". Press"),
-                                spoken=f"It's ready in WhatsApp.{pick} press send.".replace(". press", ". Press"))
+                    sent = False
+                    if (work.get("phone") and where == "WhatsApp" and self.whatsapp_send
+                            and self.cfg().get("assistant_whatsapp_autosend", True) is not False):
+                        try:
+                            sent = bool(self.whatsapp_send())
+                        except Exception:
+                            sent = False
+                    lang = work.get("lang")
+                    if sent:
+                        work.update(status="done", sent=True, summary=f"Sent your WhatsApp message to {who}.",
+                                    spoken={"hi": f"{who} को WhatsApp पर भेज दिया।", "mr": f"{who} ला WhatsApp वर पाठवला."}.get(lang, f"Sent to {who} on WhatsApp."))
+                    else:
+                        later = "" if work.get("phone") else " Add their number on this card once and next time I'll send it for you."
+                        ready = {"hi": "WhatsApp में तैयार है।" + (" चैट चुनिए," if pick else "") + " और Send दबाइए।",
+                                 "mr": "WhatsApp मध्ये तयार आहे." + (" चॅट निवडा," if pick else "") + " आणि Send दाबा."}
+                        work.update(status="done", summary=f"Opened in {where} with your message to {who}.{pick} press Send.".replace(". press", ". Press") + later,
+                                    spoken=ready.get(lang) or f"It's ready in WhatsApp.{pick} press send.".replace(". press", ". Press"))
             elif work["kind"] == "email":
                 for key in ("to", "subject", "body"):
                     if key in overrides:

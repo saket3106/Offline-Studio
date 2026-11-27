@@ -4894,7 +4894,10 @@ class WhisperTranscriptionWorker(QThread):
 
 
             language=str(self.cfg.get('voice_language','auto')).strip().lower()
-            language='auto' if language=='detect' else language if language not in {'','auto'} else 'en'
+            # "auto": English, Hindi, Marathi or Hinglish, whichever was spoken (it used to mean English only, so
+            # Hindi and Marathi speech came out as English guesses). choose_language() narrows Whisper's pick.
+            auto_language=language in {'','auto','detect'}
+            language='auto' if auto_language else language
 
 
 
@@ -4904,7 +4907,7 @@ class WhisperTranscriptionWorker(QThread):
 
             from live_voice import whisper_prompt
             # Fallback re-decodes only when the first pass looks unreliable (it looped "R. R. R." on far speech).
-            fields={'response_format':'json','temperature':'0.0','temperature_inc':'0.2' if self.metrics.get('selectedBackend')=='cuda' else '0.0','language':language}
+            fields={'response_format':'verbose_json' if auto_language else 'json','temperature':'0.0','temperature_inc':'0.2' if self.metrics.get('selectedBackend')=='cuda' else '0.0','language':language}
             try:
                 import pc_control
                 from live_voice import app_names_from_windows
@@ -4939,13 +4942,23 @@ class WhisperTranscriptionWorker(QThread):
 
 
             try:result=json.loads(raw)
-
-
-
             except Exception:result={'text':raw}
-
-
-
+            if auto_language and isinstance(result,dict):
+                from live_voice import choose_language,whisper_language_code
+                heard=whisper_language_code(result.get('language') or result.get('detected_language'))
+                chosen=choose_language(result) or heard or 'en'
+                self.metrics['language']=chosen
+                if chosen!=heard:
+                    # Whisper's first guess was another language (Marathi heard as Persian, short English as Welsh):
+                    # decode once more in the language that was most likely among English, Hindi and Marathi.
+                    fields.update(language=chosen,response_format='json')
+                    raw=transcribe_request(port,self._multipart(fields,wav_data,boundary),f'multipart/form-data; boundary={boundary}',
+                                           self.cancel_event,timeout=min(180,max(30,duration*8)))
+                    if self.cancel_event.is_set():return
+                    try:result=json.loads(raw)
+                    except Exception:result={'text':raw}
+                    stages['STT_LANGUAGE_RETRY_MS']=round((time.perf_counter()-post_started)*1000,2)
+            if not isinstance(result,dict):result={'text':str(result)}
             text=str(result.get('text','')).strip()
 
 
@@ -14973,6 +14986,9 @@ class App(QMainWindow):
             stop_wake_whisper()
             if not getattr(self,'voice_mode_active',False):schedule_warm_whisper_stop(60)
         elif not small:self.prewarm_whisper(make_room=True)
+        if enabled:
+            try:App._media_watcher(self)
+            except Exception:pass
     def wake_check(self,request_id,pcm,rate,done=None):
         """One short speech burst -> did it start with "Hey Studio", and what followed in the same breath.
         Runs off the GUI thread. The audio and any words that are not the wake phrase are discarded, never logged."""
@@ -18627,6 +18643,9 @@ class App(QMainWindow):
             if not isinstance(heard,(int,float)):heard=stages.get('USER_SPEECH_END_MS') if isinstance(stages.get('USER_SPEECH_END_MS'),(int,float)) and stages.get('USER_SPEECH_END_MS')>300 else 0
             if phantom_transcript(text,live_speech=heard>=250):
                 record['phantomTranscript']=True;self._save_voice_profile(turn);live.retry();return
+            gated=App._music_gate(self,live,record,turn,text)
+            if gated is None:return
+            text=gated
             if getattr(live,'wake',False):
                 # A session the wake word opened: "Hey Studio" again is not a request, and "stop" / "that's all"
                 # / "thank you" end it like a smart speaker (back to waiting for the wake word).
@@ -18662,6 +18681,36 @@ class App(QMainWindow):
                 worker.finished.connect(lambda w=worker:self._voice_intent_finished(w));worker.start();return
         App._deliver_voice_transcript(self,turn,chat,sid,text)
 
+    def _media_watcher(self,start=True):
+        """The mixer watcher (pc_control.MediaWatcher): is another app playing sound, and duck it while the user speaks."""
+        import pc_control
+        watcher=getattr(self,'media_watcher',None)
+        if not isinstance(watcher,pc_control.MediaWatcher):
+            if not start or sys.platform!='win32':return None
+            watcher=self.media_watcher=pc_control.MediaWatcher()
+            import atexit;atexit.register(watcher.stop)
+        return watcher.start() if start else watcher
+    def _music_gate(self,live,record,turn,text):
+        """While another app plays sound, only "Hey Studio ..." is a request (a smart speaker hears its own songs).
+        Returns the text to handle (wake phrase removed), or None when the turn was dropped."""
+        watcher=App._media_watcher(self,start=False)
+        if watcher is None or not watcher.audible():return text
+        from live_voice import wake_match
+        heard,command=wake_match(text)
+        follow=getattr(live,'wake_followup_until',0)>time.monotonic()
+        if not heard and not follow:
+            # Lyrics, a video's speech or a ringing phone: not addressed to us. Never answered, never logged as text.
+            record['ignoredWhileMedia']=True;self._save_voice_profile(turn);live.retry();return None
+        watcher.duck();live.wake_followup_until=0
+        text=command if heard else str(text or '').strip()
+        if not text.strip():
+            # "Hey Studio" alone: the music stays low while the request follows.
+            live.wake_followup_until=time.monotonic()+8;live.retry();return None
+        # "Hey Studio, stop" with music on means the music, not the conversation.
+        if re.fullmatch(r"(?:please\s+)?(?:stop|pause|stop it|pause it|stop (?:the )?(?:music|song|video|playback)|"
+                        r"pause (?:the )?(?:music|song|video|playback)|band karo|rok do|ruko)[.!]?(?: please)?",text.strip(),re.I):
+            text='pause the music'
+        return text
     def _voice_intent_finished(self,worker):
         if worker is getattr(self,'voice_intent_worker',None):self.voice_intent_worker=None
         worker.deleteLater()
@@ -18702,9 +18751,18 @@ class App(QMainWindow):
         if assistant_surface:
             live=getattr(self,'live_voice_session',None)
             if not live or not live.claim_submission(sid,turn):return True
-        pending=None if assistant_surface else host.pending_voice_card(sid)
+        pending=host.pending_voice_card(sid)
+        if assistant_surface and pending and pending.get('kind')!='whatsapp':pending=None
         answer=spoken_answer(text) if pending else None
         if pending and answer=='confirm':
+            if pending['kind']=='whatsapp':
+                # Sending waits (up to ~9 s) for WhatsApp to come to the front: never on the UI thread.
+                def send_whatsapp(card_id=pending['id']):
+                    try:result=host.execute(card_id)
+                    except Exception as exc:result={'ok':False,'card':{'spoken':'That did not work: '+str(exc)[:120]}}
+                    said=result['card'].get('spoken') or ('Done.' if result.get('ok') else 'That did not work.')
+                    self.frontend_bridge.assistantMainCall.emit(lambda:App._speak_voice_assistant(self,turn,chat,sid,said))
+                threading.Thread(target=send_whatsapp,name='assistant-whatsapp',daemon=True).start();return True
             if pending['status']=='drafting':
                 App._speak_voice_assistant(self,turn,chat,sid,'Still writing it. One moment, then say send it.');return True
             if pending['kind']=='email':
@@ -18727,10 +18785,8 @@ class App(QMainWindow):
             phrase=re.sub(r'[.!?]+$','',text.casefold().strip())
             answer=None
             if waiting:
-                if re.fullmatch(r"(?:yes|yeah|yep|sure|ok|okay|confirm|ha|haan|do it|please do)(?: please)?",phrase):
-                    answer='confirm'
-                elif re.fullmatch(r"(?:no|nope|cancel|stop|don['’]?t)(?: thanks| please)?",phrase):
-                    answer='cancel'
+                from assistant_host import step_answer
+                answer=step_answer(phrase)
             if waiting and answer:
                 decision=agent.decide(waiting[0],waiting[1],answer=='confirm')
                 if decision.get('ok'):
@@ -18739,8 +18795,19 @@ class App(QMainWindow):
                     App._speak_voice_assistant(self,turn,chat,sid,'That confirmation is no longer pending.')
                 return True
             import pc_control
+            import assistant_actions
+            if (assistant_actions.detect(text) or {}).get('kind')=='whatsapp':
+                # "Open WhatsApp and send hi to Riya" / "मम्मी को व्हाट्सएप पर मैसेज भेजो कि …": a confirm-then-send card,
+                # not an app launch (the command rules used to just open WhatsApp).
+                card=host.plan(text,'voice',sid)
+                if card:
+                    self.emit_frontend({'type':'assistantAction','card':card,'chatId':chat})
+                    App._speak_voice_assistant(self,turn,chat,sid,card.get('spoken') or card.get('summary') or 'Okay.');return True
             source='assistant-voice' if assistant_surface else 'voice'
-            steps=(pc_control.quick_command(text) or agent.contextual_media(text,source,sid)
+            # Hindi and Marathi arrive in Devanagari; the command rules read Hinglish ("gaana bajao").
+            from live_voice import romanize_devanagari
+            command_text=romanize_devanagari(text) if re.search('[ऀ-ॿ]',text) else text
+            steps=(pc_control.quick_command(command_text) or agent.contextual_media(text,source,sid)
                    or agent.contextual_radio(text,source,sid))
             if steps:
                 run=agent.start(text,source,planned=(steps,'','rules'),voice_session=sid)
@@ -18749,7 +18816,7 @@ class App(QMainWindow):
                 run=agent.start(text,'assistant-voice',voice_session=sid)
                 App._voice_assistant_follow(self,turn,chat,sid,agent,run['id'])
                 return True
-            if pc_control.action_candidate(text):
+            if pc_control.action_candidate(command_text):
                 # The rules missed it (e.g. Whisper misheard a word): let the local model plan it.
                 # A plan with steps runs; no steps means it was conversation, so it goes to chat.
                 def planned(steps,reply,route,spoken=text):
@@ -18779,7 +18846,16 @@ class App(QMainWindow):
         if not live or not live.matches(sid,turn=turn) or self.current!=chat:return
         run=agent.runs.get(run_id) or {}
         status=run.get('status')
-        if status in {'planning','running'} and waited<4000:
+        ann=next((s for s in run.get('steps',[]) if s.get('announce') and not s.get('announceSpoken')),None)
+        if ann is not None:
+            # Say what is about to play, then let it start (the reply comes before the music, not after it).
+            ann['announceSpoken']=True
+            watcher=App._media_watcher(self,start=False)
+            if watcher is not None:watcher.expect(15)
+            App._speak_voice_assistant(self,turn,chat,sid,ann['announce'])
+            App._release_announce(self,sid,agent,run_id,time.monotonic(),False);return
+        music=any(s.get('tool')=='play_music' for s in run.get('steps',[]))
+        if status in {'planning','running'} and waited<(9000 if music else 4000):
             QTimer.singleShot(40,lambda:App._voice_assistant_follow(self,turn,chat,sid,agent,run_id,waited+40));return
         if status=='awaiting':
             step=next((s for s in run.get('steps',[]) if s.get('status')=='awaiting'),{})
@@ -18800,6 +18876,15 @@ class App(QMainWindow):
                else run.get('reply') or 'This task has no confirmed result.')
         App._speak_voice_assistant(self,turn,chat,sid,reply)
 
+    def _release_announce(self,sid,agent,run_id,started,spoke):
+        """The song starts once its announcement has been spoken (or at once if the session ended)."""
+        live=getattr(self,'live_voice_session',None);elapsed=time.monotonic()-started
+        state=getattr(live,'state','') if live is not None else ''
+        spoke=spoke or state=='speaking'
+        done=(live is None or not live.matches(sid) or elapsed>9
+              or (spoke and state not in {'thinking','speaking'}) or (elapsed>2.5 and state not in {'thinking','speaking'}))
+        if done:agent.announced(run_id);return
+        QTimer.singleShot(50,lambda:App._release_announce(self,sid,agent,run_id,started,spoke))
     def _speak_voice_assistant(self,turn,chat,sid,text,attempt=0):
         live=getattr(self,'live_voice_session',None);record=self.voice_profiles.get(turn)
         if not record or not live or not live.matches(sid,turn=turn) or self.current!=chat:return
@@ -18812,8 +18897,16 @@ class App(QMainWindow):
         if not claimed and not live.claim_submission(sid,turn):return
         record['liveSubmitted']=True;self._save_voice_profile(turn)
         mid='voice-assistant-'+turn;live.bind_response(mid);live.dispatched(False)
+        App._play_voice_reply(self,live,sid,turn,mid,text)
+    def _play_voice_reply(self,live,sid,turn,mid,text,attempt=0):
         receipt=json.loads(self.frontend_bridge.speakResponse(mid,text))
-        if not receipt.get('ok'):live.fail('The assistant reply could not play: '+str(receipt.get('error','Playback unavailable.')))
+        if receipt.get('ok'):return
+        error=str(receipt.get('error','Playback unavailable.'))
+        # The previous reply's memory handoff is still unwinding (a fraction of a second): wait for it
+        # instead of failing the turn ("The previous voice handoff is stopping", seen 2026-11-27).
+        if 'handoff is stopping' in error and attempt<40 and live.matches(sid,turn=turn) and live.response_id==mid:
+            QTimer.singleShot(150,lambda:App._play_voice_reply(self,live,sid,turn,mid,text,attempt+1));return
+        live.fail('The assistant reply could not play: '+error)
 
     def _deliver_voice_transcript(self,turn,chat,sid,text):
         record=self.voice_profiles.get(turn)
@@ -23835,6 +23928,12 @@ class DesktopBridge(QObject):
         live.tick(chat=self.backend.current,busy=self.backend.busy,
             stt_running=previous_capture or bool(worker and worker.isRunning()),
             warming=bool(warm and warm.isRunning()) or snapshot.get('state')=='warming' or bool(getattr(self.speech,'warmup_id','')),speech=snapshot)
+        watcher=App._media_watcher(self.backend,start=False)
+        if watcher is not None and watcher.is_ducked():
+            # Music comes back once the request is answered (not while the user is still speaking or the reply plays).
+            hold=(getattr(live,'wake_followup_until',0)>time.monotonic() or live.awaiting_model
+                  or live.state in {'speech_detected','transcribing','thinking','speaking'})
+            if not hold:watcher.restore()
 
     @Slot(str,int,result=str)
     @checked
@@ -23923,6 +24022,11 @@ class DesktopBridge(QObject):
         live=DesktopBridge._live_voice_session(self)
         if result.get('active'):
             live.wake=True;result['session']=live.publish()
+            # Like a smart speaker: the music drops the moment the wake word is heard, and the request that
+            # follows counts even though the song is still playing.
+            watcher=App._media_watcher(self.backend,start=False)
+            if watcher is not None and watcher.audible():
+                watcher.duck();live.wake_followup_until=time.monotonic()+10
         return json.dumps(result)
     @Slot(bool,result=str)
     @checked
@@ -23995,13 +24099,18 @@ class DesktopBridge(QObject):
                 except Exception as exc:errors.append(str(exc))
             timer=getattr(self,'live_voice_timer',None)
             if timer is not None:timer.stop()
+            watcher=App._media_watcher(self.backend,start=False)
+            if watcher is not None:watcher.restore()
             self.event.emit(json.dumps({'type':'liveVoiceMode','active':False}))
             return json.dumps({'ok':not errors,'active':False,'session':live.snapshot(),**({'error':'; '.join(errors)} if errors else {})})
         if live.active:return json.dumps({'ok':True,'active':True,'session':live.snapshot()})
         try:
             live.surface=surface
             live.start(getattr(self.backend,'current',''),bool(getattr(self.backend,'busy',False)))
+            live.wake_followup_until=0
             self.backend.voice_mode_active=True
+            try:App._media_watcher(self.backend)
+            except Exception:pass
             self._ensure_speech()
             if self.speech is None:raise RuntimeError('Local speech playback is unavailable.')
             self.speech.warmup()

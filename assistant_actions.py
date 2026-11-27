@@ -376,6 +376,53 @@ def open_whatsapp(phone: str, text: str) -> str:
         return "WhatsApp Web in " + open_in_browser("https://web.whatsapp.com/send?" + urlencode(query, quote_via=quote))
 
 
+_WHATSAPP_PROCESSES = {"whatsapp", "whatsapp.root"}
+
+
+def _foreground_process() -> str:
+    """Lower-case exe stem of the window in front ('whatsapp.root'), '' when unknown."""
+    import ctypes
+    from ctypes import wintypes as w
+    u, k = ctypes.windll.user32, ctypes.windll.kernel32
+    u.GetForegroundWindow.restype = w.HWND
+    hwnd = u.GetForegroundWindow()
+    if not hwnd:
+        return ""
+    pid = w.DWORD(); u.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+    handle = k.OpenProcess(0x1000, False, pid.value)  # PROCESS_QUERY_LIMITED_INFORMATION
+    if not handle:
+        return ""
+    try:
+        buf = ctypes.create_unicode_buffer(1024); size = w.DWORD(1024)
+        return Path(buf.value).stem.casefold() if k.QueryFullProcessImageNameW(handle, 0, buf, ctypes.byref(size)) else ""
+    finally:
+        k.CloseHandle(handle)
+
+
+def _press_enter() -> None:
+    import ctypes
+    u = ctypes.windll.user32
+    u.keybd_event(0x0D, 0, 0, 0); u.keybd_event(0x0D, 0, 2, 0)
+
+
+def press_whatsapp_send(foreground=_foreground_process, press=_press_enter, sleep=time.sleep, clock=time.monotonic,
+                        wait: float = 8.0, settle: float = 1.5) -> bool:
+    """After a confirmed WhatsApp Desktop message opened with its text typed in: press Send (Enter) once.
+
+    Only when WhatsApp itself is the window in front, both before and after the chat has had time to load the
+    draft; Enter is never sent to any other window. False means nothing was pressed (the user presses Send)."""
+    deadline = clock() + wait
+    while foreground() not in _WHATSAPP_PROCESSES:
+        if clock() >= deadline:
+            return False
+        sleep(0.2)
+    sleep(settle)
+    if foreground() not in _WHATSAPP_PROCESSES:
+        return False
+    press()
+    return True
+
+
 def read_json_file(path: Path, kind: type):
     """Parsed JSON of type `kind`, or None when the file does not exist yet.
 
@@ -957,7 +1004,48 @@ _WHATSAPP = [
 ]
 
 
+# "Open WhatsApp and send hi to Riya", "open WhatsApp, message Riya saying hi".
+_WA_OPEN = re.compile(_REQUEST_PREFIX + r"open\s+" + _WA + r"\s*(?:,|and\s+then|and|then)\s+(?P<rest>.+)$", re.I)
+_WA_SEND_TO = re.compile(r"(?:send|write|type)\s+(?P<text>.+?)\s+to\s+(?P<to>[^,]{1,40}?)[.!]?$", re.I)
+_WA_TELL = re.compile(r"(?:message|text|tell|ping)\s+(?P<to>.+?)" + _WA_SAY + r"(?P<text>.+)$", re.I)
+# Hindi and Marathi, in Devanagari as Whisper writes them; "व्हाट्सएप", "वॉट्सऐप", "व्हॉट्सअ‍ॅपवर" or "WhatsApp".
+_DV_WA = r"(?:\S*ट्स\S*|whats\s?app\S*)"
+_DV_WHATSAPP = [
+    # "मम्मी को व्हाट्सएप पर मैसेज भेजो कि मैं लेट हो जाऊंगा", "राहुल को व्हाट्सएप करो कि मीटिंग पाँच बजे है"
+    re.compile(r"^(?P<to>.{1,40}?)\s+को\s+" + _DV_WA + r"(?:\s+(?:पर|पे))?\s+(?:(?:मैसेज|मेसेज|संदेश|मेसेज़)\s+)?(?:भेजो|भेज\s+दो|भेजिए|भेजना|करो|कर\s+दो|कीजिए)\s*(?:कि|की|के)?\s*[:,]?\s*(?P<text>.+)$", re.I),
+    # "व्हाट्सएप पर मम्मी को मैसेज भेजो कि …"
+    re.compile(r"^" + _DV_WA + r"(?:\s+(?:पर|पे))?\s+(?P<to>.{1,40}?)\s+को\s+(?:(?:मैसेज|मेसेज|संदेश)\s+)?(?:भेजो|भेज\s+दो|भेजिए|करो|कर\s+दो)\s*(?:कि|की)?\s*[:,]?\s*(?P<text>.+)$", re.I),
+    # Marathi: "आईला व्हॉट्सअ‍ॅपवर मेसेज पाठव की मी उशिरा येईन", "राहुलला व्हॉट्सअ‍ॅप वर सांग की …"
+    re.compile(r"^(?P<to>.{1,40}?)ला\s+" + _DV_WA + r"(?:\s+वर)?\s+(?:(?:मेसेज|मेसेज़|संदेश|मॅसेज)\s+)?(?:पाठव|पाठवा|पाठवून\s+दे|सांग|सांगा|कर|करा)\s*(?:की|कि)?\s*[:,]?\s*(?P<text>.+)$", re.I),
+]
+
+
+def _devanagari_whatsapp(t: str) -> dict | None:
+    for rx in _DV_WHATSAPP:
+        m = rx.match(t.strip())
+        if m and m.group("text").strip(" ।.,"):
+            to = m.group("to").strip(" ,")
+            to = re.sub(r"^(?:मेरी|मेरे|मेरा|माझ्या|माझी|माझा)\s+", "", to)
+            return {"kind": "whatsapp", "to": to, "text": m.group("text").strip()[:1000], "sendAt": None, "request": t}
+    return None
+
+
 def detect_whatsapp(t: str) -> dict | None:
+    if re.search("[\u0900-\u097F]", t):
+        found = _devanagari_whatsapp(t)
+        if found:
+            return found
+    opened = _WA_OPEN.match(t)
+    if opened:
+        rest = opened.group("rest").strip()
+        for rx in (_WA_SEND_TO, _WA_TELL):
+            m = rx.match(rest)
+            if m and m.group("text").strip() and len(m.group("to").split()) <= 4:
+                to = re.sub(r"^(?:my\s+)", "", m.group("to").strip(" ,:'\"")).strip()
+                return {"kind": "whatsapp", "to": to, "text": m.group("text").strip().strip("\"'“”")[:1000], "sendAt": None, "request": t}
+        found = detect_whatsapp(rest)
+        if found:
+            return dict(found, request=t)
     for rx in _WHATSAPP:
         m = rx.match(t)
         if not m:
@@ -983,7 +1071,7 @@ def detect(text: str) -> dict | None:
     t = (text or "").strip()
     if not t or len(t) > 600 or _QUESTION.match(t):
         return None
-    if re.search(r"\b" + _WA + r"\b", t, re.I):
+    if re.search(r"\b" + _WA + r"\b", t, re.I) or ("\u091f\u094d\u0938" in t and re.search("[\u0900-\u097F]", t)):
         wa = detect_whatsapp(t)
         if wa:
             return wa
@@ -1047,7 +1135,93 @@ def extract_youtube_video_id(html: str) -> str | None:
     return None
 
 
+def _json_text(raw: str) -> str:
+    import json
+    try:
+        return json.loads('"' + raw + '"')
+    except Exception:
+        return raw
+
+
+def youtube_top_result(html: str) -> dict | None:
+    """The first search result as {"id", "title", "channel"}; YouTube serves two layouts (videoRenderer, lockupViewModel)."""
+    if not html:
+        return None
+    pattern = re.compile(r'"videoRenderer":\{"videoId":"([\w-]{11})"|"lockupViewModel":\{"contentImage"')
+    for m in pattern.finditer(html):
+        seg = html[m.start():m.start() + 20000]
+        if m.group(1):
+            vid = m.group(1)
+            title = re.search(r'"title":\{"runs":\[\{"text":"((?:[^"\\]|\\.)*)"', seg)
+            channel = re.search(r'"(?:longBylineText|ownerText)":\{"runs":\[\{"text":"((?:[^"\\]|\\.)*)"', seg)
+        else:
+            found = re.search(r'/vi/([\w-]{11})/', seg) or re.search(r'"videoId":"([\w-]{11})"', seg)
+            if not found:
+                continue
+            vid = found.group(1)
+            title = re.search(r'"lockupMetadataViewModel":\{"title":\{"content":"((?:[^"\\]|\\.)*)"', seg)
+            channel = re.search(r'"metadataParts":\[\{"text":\{"content":"((?:[^"\\]|\\.)*)"', seg)
+        name = _json_text(channel.group(1)).strip() if channel else ""
+        return {"id": vid, "title": _json_text(title.group(1)).strip() if title else "",
+                "channel": name if len(name) <= 40 else ""}  # a long "channel" is the description line
+    vid = extract_youtube_video_id(html)
+    return {"id": vid, "title": "", "channel": ""} if vid else None
+
+
+_TITLE_NOISE = re.compile(r"\b(?:official|music|lyrics?|lyrical|video|audio|full\s+song|full\s+video|hd|4k|visuali[sz]er|"
+                          r"latest|new|punjabi|hindi|songs?|20\d\d|mv)\b", re.I)
+
+
+def spoken_song_title(title: str, channel: str = "", query: str = "") -> str:
+    """'Jason Derulo - Wiggle feat. Snoop Dogg [Official Music Video]' -> 'Wiggle by Jason Derulo'."""
+    t = re.sub(r"[\[(【{][^\])】}]*[\])】}]", " ", title or "")
+    t = re.split(r"\s*[|｜•]\s*", t)[0]
+    t = re.sub(r"\s+(?:feat\.?|ft\.?|featuring)\s+.*$", "", t, flags=re.I)
+    t = re.sub(r"\s+", " ", t).strip(" -–—:,")
+    if not t:
+        return (query or "").strip()
+    if t.isupper():
+        t = t.title()
+    song, artist = t, ""
+    parts = re.split(r"\s+[-–—:]\s+|:\s+", t, maxsplit=1)
+    if len(parts) == 2 and parts[0] and parts[1]:
+        artists = {a.casefold() for a in ARTIST_ALIASES.values()} | ({channel.casefold()} if channel else set())
+        words = lambda text: set(re.findall(r"\w+", text.casefold()))
+        heard = words(query)
+        if parts[1].casefold() in artists:
+            song, artist = parts[0], parts[1]            # "Tum Hi Ho - Arijit Singh"
+        elif (parts[0].casefold() not in artists and len(words(parts[0]) & heard) > len(words(parts[1]) & heard)
+              and not words(parts[0]) <= words(query.casefold().split(" by ", 1)[1] if " by " in query.casefold() else "")):
+            song = parts[0]                              # "Kesariya - Brahmastra": song, then the film
+        else:
+            artist, song = parts[0], parts[1]            # "Jason Derulo - Wiggle"
+    else:
+        known = sorted(set(ARTIST_ALIASES.values()) | ({channel} if channel else set()), key=len, reverse=True)
+        for name in known:
+            if name and re.search(r"(?:^|\s)" + re.escape(name) + r"(?:$|\s)", t, re.I) and t.casefold() != name.casefold():
+                artist = name
+                song = re.sub(r"\s+", " ", re.sub(re.escape(name), " ", t, flags=re.I)).strip(" -–—:,")
+                break
+    song = re.sub(r"\s+", " ", _TITLE_NOISE.sub(" ", song)).strip(" -–—:,") or song
+    words = song.split()
+    if len(words) > 8:
+        song = " ".join(words[:8])
+    return f"{song} by {artist}" if artist and artist.casefold() not in song.casefold() else song
+
+
+def resolve_youtube(query: str, timeout: float = 3.0, html_fetcher=None) -> dict | None:
+    """Search YouTube once: the top result's id, title and channel. YouTube's own search also fixes
+    misheard spellings ("vigal by jason derulo" -> "Jason Derulo - Wiggle")."""
+    html = _youtube_search_html(query, timeout, html_fetcher)
+    return youtube_top_result(html) if html else None
+
+
 def resolve_youtube_video(query: str, timeout: float = 3.0, html_fetcher=None) -> str | None:
+    found = resolve_youtube(query, timeout=timeout, html_fetcher=html_fetcher)
+    return found["id"] if found else None
+
+
+def _youtube_search_html(query: str, timeout: float = 3.0, html_fetcher=None) -> str | None:
     from urllib.parse import quote_plus
     q = (query or "").strip()
     if not q:
@@ -1071,7 +1245,7 @@ def resolve_youtube_video(query: str, timeout: float = 3.0, html_fetcher=None) -
                         break
                     data.extend(part)
                 html = data.decode("utf-8", errors="replace")
-        return extract_youtube_video_id(html)
+        return html
     except Exception:
         return None
 
@@ -1189,7 +1363,9 @@ def normalize_music_query(query: str) -> str:
 
 
 def play_music_action(query: str, source: str = "youtube", starter=None, intelligence_mode: str = "hybrid",
-                      html_fetcher=None, music_dir: Path | None = None) -> dict:
+                      html_fetcher=None, music_dir: Path | None = None, announce=None) -> dict:
+    """announce(text), when given, is called with what will play before it starts (the voice reply comes
+    first, like a smart speaker: "Playing Wiggle by Jason Derulo on YouTube."), and returns once it was said."""
     from urllib.parse import quote_plus
     starter = starter or getattr(os, "startfile", None)
     if not starter:
@@ -1212,14 +1388,23 @@ def play_music_action(query: str, source: str = "youtube", starter=None, intelli
         starter("https://www.youtube.com")
         return {"ok": True, "message": "Opening YouTube.", "url": "https://www.youtube.com", "video_id": None}
 
-    vid = resolve_youtube_video(q, timeout=3.0, html_fetcher=html_fetcher)
-    if vid:
+    found = resolve_youtube(q, timeout=3.0, html_fetcher=html_fetcher)
+    if found and found.get("id"):
+        vid = found["id"]
         direct_url = f"https://www.youtube.com/watch?v={vid}"
+        name = spoken_song_title(found.get("title", ""), found.get("channel", ""), q)
+        message = f"Playing {name} on YouTube."
+        if announce:
+            try:
+                announce(message)
+            except Exception:
+                pass
         starter(direct_url)
-        return {"ok": True, "message": f"Opened the YouTube video for {q}.", "url": direct_url, "video_id": vid}
-    else:
-        search_url = f"https://www.youtube.com/results?search_query={quote_plus(q)}"
-        starter(search_url)
-        return {"ok": True, "message": f"Opened YouTube search for '{q}' (could not resolve direct video).", "url": search_url, "video_id": None}
+        return {"ok": True, "message": message, "url": direct_url, "video_id": vid, "title": found.get("title", ""),
+                "announced": bool(announce)}
+    search_url = f"https://www.youtube.com/results?search_query={quote_plus(q)}"
+    starter(search_url)
+    return {"ok": True, "message": f"I couldn't read YouTube's results, so I opened the search for {q}.",
+            "url": search_url, "video_id": None}
 
 
