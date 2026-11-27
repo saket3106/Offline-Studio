@@ -4195,62 +4195,53 @@ class CancelableWorker(QObject):
 
 
 
-def pcm_to_wav_16k(pcm, sample_rate):
+def _resample_16k(samples, sample_rate):
+    """Windowed-sinc low-pass then decimate. The old linear interpolation folded 8-24 kHz mic content
+    (fans, hiss, sibilance) into the speech band at 48 kHz capture."""
+    import numpy as np
 
-
-
+    x = np.asarray(samples, dtype=np.float64)
+    target = max(1, round(len(x) * 16000 / sample_rate))
+    if sample_rate == 16000 or not len(x): return x
+    ratio = sample_rate / 16000
+    if ratio > 1:  # low-pass at the source rate to 0.45 of the output rate; then sample (exact for 48 kHz)
+        taps = 2 * int(16 * ratio) + 1; n = np.arange(taps) - taps // 2; cutoff = 0.45 / ratio
+        h = 2 * cutoff * np.sinc(2 * cutoff * n) * np.blackman(taps); h /= h.sum()
+        half = taps // 2
+        x = np.convolve(np.pad(x, half, mode='edge'), h, mode='valid')  # edge padding keeps the last samples at level
+    position = np.minimum(np.arange(target) * ratio, len(x) - 1)
+    return np.interp(position, np.arange(len(x)), x)
+def _enhance_speech(x):
+    """DC and 80 Hz rumble removal, then quiet (distant) speech raised to about -6 dBFS, at most +30 dB.
+    Eval 2026-11-27 (140 clips, 48 kHz capture, room echo, 6-10 dB noise): sentences fully right at a
+    distance 28 -> 38 of 70 with large-v3; close to the mic 58 -> 61 of 70."""
+    import numpy as np
+    if not len(x): return x
+    x = x - x.mean()
+    a = float(np.exp(-2 * np.pi * 80 / 16000)); y = np.empty_like(x); po = pi = 0.0
+    for i, v in enumerate(x.tolist()): po = a * (po + v - pi); pi = v; y[i] = po
+    peak = float(np.percentile(np.abs(y), 99.9))
+    if 200 <= peak < 16000: y = y * min(31.6, 16000.0 / peak)  # below 200 is silence: never boost noise
+    return y
+def pcm_to_wav_16k(pcm, sample_rate, enhance=False):
     if sample_rate < 8000 or sample_rate > 192000:raise RuntimeError('The microphone supplied an unsupported audio sample rate.')
-
-
-
     samples=array.array('h');samples.frombytes(pcm[:len(pcm)-(len(pcm)%2)])
-
-
-
     if sys.byteorder!='little':samples.byteswap()
-
-
-
-    if sample_rate!=16000 and samples:
-
-
-
-        target_count=max(1,round(len(samples)*16000/sample_rate));resampled=array.array('h')
-
-
-
-        for index in range(target_count):
-
-
-
-            source=index*sample_rate/16000;left=min(int(source),len(samples)-1);right=min(left+1,len(samples)-1);fraction=source-left
-
-
-
-            resampled.append(max(-32768,min(32767,round(samples[left]*(1-fraction)+samples[right]*fraction))))
-
-
-
-        samples=resampled
-
-
-
+    try:
+        import numpy as np
+        x = _resample_16k(samples, sample_rate)
+        if enhance: x = _enhance_speech(x)
+        samples = array.array('h', np.clip(np.round(x), -32768, 32767).astype('<i2').tobytes())
+    except ImportError:
+        if sample_rate!=16000 and samples:
+            target_count=max(1,round(len(samples)*16000/sample_rate));resampled=array.array('h')
+            for index in range(target_count):
+                source=index*sample_rate/16000;left=min(int(source),len(samples)-1);right=min(left+1,len(samples)-1);fraction=source-left
+                resampled.append(max(-32768,min(32767,round(samples[left]*(1-fraction)+samples[right]*fraction))))
+            samples=resampled
     out=io.BytesIO()
-
-
-
     with wave.open(out,'wb') as wav:wav.setnchannels(1);wav.setsampwidth(2);wav.setframerate(16000);wav.writeframes(samples.tobytes())
-
-
-
     return out.getvalue()
-
-
-
-
-
-
-
 def make_whisper_loopback_opener():
 
     opener = urllib.request.OpenerDirector()
@@ -4276,8 +4267,30 @@ def make_whisper_loopback_opener():
 # large-v3-turbo q5 peaked at +0.90 GB and transcribed 8 s in 0.8 s, while the old 1.4 GB rule sent dictation
 # to the CPU at 1.1 GB free (7-13 s per utterance).
 WHISPER_CUDA_MIN_VRAM=1100*1024*1024
-
-
+# large-v3 (not turbo) peaked at +1.67 GB in the same setting (2026-11-27). When that much is not free,
+# the turbo file beside it runs on the GPU instead of large-v3 on the processor (several seconds a turn).
+WHISPER_LARGE_MIN_VRAM=1900*1024*1024
+WHISPER_LIGHTER={'ggml-large-v3-q5_0.bin':'ggml-large-v3-turbo-q5_0.bin','ggml-large-v3.bin':'ggml-large-v3-turbo-q5_0.bin'}
+def _whisper_name(model):
+    return str(model.name if isinstance(model,Path) else Path(str(model)).name).casefold()
+def whisper_min_vram(model):
+    return WHISPER_LARGE_MIN_VRAM if _whisper_name(model) in WHISPER_LIGHTER else WHISPER_CUDA_MIN_VRAM
+def lighter_whisper_model(model):
+    name=WHISPER_LIGHTER.get(_whisper_name(model))
+    return Path(str(model)).parent/name if name and (Path(str(model)).parent/name).is_file() else None
+def choose_whisper(model, requested, free_vram):
+    """(model, backend, reason): the configured model on the GPU when it fits, else its lighter sibling
+    (on the GPU when that fits), else the configured rules unchanged."""
+    lighter=lighter_whisper_model(model)
+    try:
+        backend,reason=select_whisper_backend(requested,free_vram,min_vram_bytes=whisper_min_vram(model),allow_cuda_fallback=False)
+    except RuntimeError:
+        if lighter is None:raise
+        backend,reason='cpu','cuda_short_for_large'
+    if backend=='cpu' and lighter is not None:
+        backend,reason=select_whisper_backend(requested,free_vram,min_vram_bytes=WHISPER_CUDA_MIN_VRAM,allow_cuda_fallback=False)
+        return lighter,backend,reason+'_lighter_model'
+    return model,backend,reason
 def select_whisper_backend(requested=None, free_vram=None, min_vram_bytes=WHISPER_CUDA_MIN_VRAM, allow_cuda_fallback=False):
     """Deterministic, centralized Whisper backend selection policy.
 
@@ -4542,10 +4555,7 @@ class WhisperTranscriptionWorker(QThread):
 
 
 
-            wav_data=pcm_to_wav_16k(self.pcm,self.sample_rate)
-
-
-
+            wav_data=pcm_to_wav_16k(self.pcm,self.sample_rate,enhance=True)
             stages['AUDIO_RESAMPLING_MS']=round((time.perf_counter()-pre)*1000,2)
 
 
@@ -4598,18 +4608,22 @@ class WhisperTranscriptionWorker(QThread):
             # 1. System RAM pressure: available RAM is below (model size + 700MB headroom).
             #    Safety rule: Always unload chat regardless of voice backend to prevent host OOM.
             model_size = model.stat().st_size if model.is_file() else 0
+            need_vram = whisper_min_vram(model)
             warm_backend, warm_reason, warm_threads = reuse_warm_cuda_whisper(server, model, cfg_backend)
+            if warm_backend is None and lighter_whisper_model(model) is not None:
+                warm_backend, warm_reason, warm_threads = reuse_warm_cuda_whisper(server, lighter_whisper_model(model), cfg_backend)
+                if warm_backend is not None:model = lighter_whisper_model(model)
             # Reusing a warm server needs no new memory, so it never unloads the chat model (that unload
             # forced a full chat reload in the middle of a Live Voice turn).
             ram_pressure = bool(warm_backend is None and available is not None and available < model_size + 700 * 1024**2)
 
             # 2. VRAM pressure: User explicitly requested CUDA, but VRAM is insufficient.
             #    We attempt to unload the chat model to free up VRAM for CUDA Whisper.
-            vram_pressure = bool(warm_backend is None and cfg_backend == 'cuda' and (gpu_free is None or gpu_free < WHISPER_CUDA_MIN_VRAM))
+            vram_pressure = bool(warm_backend is None and cfg_backend == 'cuda' and (gpu_free is None or gpu_free < need_vram))
             # Live Voice start (make_room): Whisper loads on the GPU first and the chat model is fitted
             # around it afterwards, instead of Whisper falling back to the CPU (10-12 s per turn).
             vram_pressure = vram_pressure or bool(warm_backend is None and getattr(self, 'make_room', False) and cfg_backend == 'auto'
-                and gpu_free is not None and gpu_free < WHISPER_CUDA_MIN_VRAM and getattr(getattr(self.engine, 'runtime', None), 'ready', False))
+                and gpu_free is not None and gpu_free < need_vram and getattr(getattr(self.engine, 'runtime', None), 'ready', False))
 
             if self.engine and (ram_pressure or vram_pressure):
                 self.state.emit('loading')
@@ -4617,7 +4631,7 @@ class WhisperTranscriptionWorker(QThread):
                 self.unloaded_chat = True
                 gpu_free = available_cuda_memory()
                 for _ in range(15):  # the driver can report the freed memory a moment late
-                    if gpu_free is None or gpu_free >= WHISPER_CUDA_MIN_VRAM:break
+                    if gpu_free is None or gpu_free >= need_vram:break
                     time.sleep(0.2);gpu_free = available_cuda_memory()
                 available = physical_memory_status().get('available')
 
@@ -4625,15 +4639,11 @@ class WhisperTranscriptionWorker(QThread):
             if warm_backend is not None:
                 backend, backend_reason, threads = warm_backend, warm_reason, warm_threads
             else:
-                backend, backend_reason = select_whisper_backend(
-                    cfg_backend,
-                    gpu_free,
-                    min_vram_bytes=WHISPER_CUDA_MIN_VRAM,
-                    allow_cuda_fallback=False
-                )
+                model, backend, backend_reason = choose_whisper(model, cfg_backend, gpu_free)
                 if backend == 'cpu':
                     threads = whisper_cpu_threads(threads)
             self.metrics['selectedBackend'] = backend
+            self.metrics['model'] = str(model)
             self.metrics['backendReason'] = backend_reason
 
             # Set only when this call launches the server; a reused warm process has nothing to relaunch.
@@ -4709,7 +4719,7 @@ class WhisperTranscriptionWorker(QThread):
 
 
                         gpu_free = available_cuda_memory()
-                        backend, _ = select_whisper_backend(cfg_backend, gpu_free, min_vram_bytes=WHISPER_CUDA_MIN_VRAM, allow_cuda_fallback=False)
+                        model, backend, _ = choose_whisper(self._path('voice_model_path'), cfg_backend, gpu_free)
                         if backend == 'cpu':threads = whisper_cpu_threads(threads)
                         key = (str(server), str(model), threads, backend)
 
@@ -4747,10 +4757,7 @@ class WhisperTranscriptionWorker(QThread):
                     # beam search made short CPU dictations unnecessarily expensive.
                     command=[str(server),'--model',str(model),'--host','127.0.0.1','--port',str(port),'--threads',str(threads),'--best-of','1','--beam-size','1','--no-timestamps']
                     if backend=='cpu':command.append('--no-gpu')
-                    else:command.extend(['--flash-attn','--no-fallback'])
-
-
-
+                    else:command.append('--flash-attn')
                     logs=DATA_DIR/'logs';logs.mkdir(exist_ok=True)
 
 
@@ -4896,7 +4903,8 @@ class WhisperTranscriptionWorker(QThread):
 
 
             from live_voice import whisper_prompt
-            fields={'response_format':'json','temperature':'0.0','temperature_inc':'0.0','language':language}
+            # Fallback re-decodes only when the first pass looks unreliable (it looped "R. R. R." on far speech).
+            fields={'response_format':'json','temperature':'0.0','temperature_inc':'0.2' if self.metrics.get('selectedBackend')=='cuda' else '0.0','language':language}
             try:
                 import pc_control
                 from live_voice import app_names_from_windows

@@ -358,3 +358,11 @@ snapshot shape and never produces audio.
 - Kept on purpose: self-preface quarantine in streaming, busy-until-exit for image/vision/document jobs,
   the evidence-only prompt for history questions (now with the date line), 2 s model-residency polling,
   the MCP job CPU cap (needs a measured long task), window.confirm prompts (need a shared dialog).
+
+## 2026-11-27 — Voice recognition accuracy (owner: "accuracy and precision is our major goal")
+- Measured on 140 synthetic accented clips (Kokoro Hindi/US voices, 48 kHz capture), near (20 dB SNR) and far (room echo RT60 0.4-0.8 s, -28 dBFS, 6-10 dB pink noise). Sentences fully right, near / far:
+  turbo + old path 58/70 / 28/70 (one "R. R. R." loop); turbo + new path 59 / 29-30; **large-v3 q5_0 + new path 60-61 / 38-39** (median 0.24 s on the RTX 4060).
+- New path: windowed-sinc low-pass before 16 kHz resampling (linear interpolation aliased mic hiss into speech), DC + 80 Hz high-pass, levelling of quiet speech to about -6 dBFS (max +30 dB, nothing below peak 200), temperature fallback on CUDA (`temperature_inc` 0.2, no `--no-fallback`).
+- Rejected (measured, no gain): beam search 5, spectral noise reduction. Wake-word path keeps its tuned unlevelled input.
+- large-v3 needs +1.67 GB VRAM (turbo +0.90). `choose_whisper` runs large-v3 on the GPU when 1.9 GB is free, else the turbo file beside it on the GPU, else turbo on the processor.
+- Limits stated to the owner: no system is 100%; Alexa/Google use multi-mic arrays with beamforming and cloud models. Non-Whisper engines (Parakeet/Canary) need a new runtime, not added.

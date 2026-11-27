@@ -216,8 +216,10 @@ CATALOG=(
      'bytes':5027783488,'sha256':'d98cdcbd03e17ce47681435b5150e34c1417f50b5c0019dd560e4882c5745785','ram':8,'vram':6,'blurb':'Stronger reasoning; best with a 6 GB graphics card'},
     {'id':'gpt-oss-20b','kind':'chat','name':'gpt-oss 20B','file':'gpt-oss-20b-MXFP4.gguf','url':HF+'ggml-org/gpt-oss-20b-GGUF/resolve/main/gpt-oss-20b-MXFP4.gguf',
      'bytes':12109566624,'sha256':'27cd6c432c7672cb812a92f611cf3ba7bbc35928262bb1e1253ff4ee6ae35901','ram':16,'vram':0,'blurb':'Strongest; needs 16 GB of RAM, faster with a graphics card'},
+    {'id':'whisper-large-v3','kind':'voice','name':'Whisper large-v3','file':'ggml-large-v3-q5_0.bin','url':HF+'ggerganov/whisper.cpp/resolve/main/ggml-large-v3-q5_0.bin',
+     'bytes':1081140203,'sha256':'d75795ecff3f83b5faa89d1900604ad8c780abd5739fae406de19f23ecd98ad1','ram':3,'vram':2,'blurb':'Most accurate voice input, also across the room; needs an NVIDIA graphics card'},
     {'id':'whisper-large-v3-turbo','kind':'voice','name':'Whisper large-v3 turbo','file':'ggml-large-v3-turbo-q5_0.bin','url':HF+'ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo-q5_0.bin',
-     'bytes':574041195,'sha256':'394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2','ram':2,'vram':2,'blurb':'Most accurate voice input; needs an NVIDIA graphics card to be quick'},
+     'bytes':574041195,'sha256':'394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2','ram':2,'vram':2,'blurb':'Fast, accurate voice input; needs an NVIDIA graphics card to be quick'},
     {'id':'whisper-small-en','kind':'voice','name':'Whisper small (English)','file':'ggml-small.en-q5_1.bin','url':HF+'ggerganov/whisper.cpp/resolve/main/ggml-small.en-q5_1.bin',
      'bytes':190098681,'sha256':'bfdff4894dcb76bbf647d56263ea2a96645423f1669176f4844a1bf8e478ad30','ram':1,'vram':0,'blurb':'Accurate English voice input on the processor alone'},
     {'id':'whisper-base-en','kind':'voice','name':'Whisper base (English)','file':'ggml-base.en-q5_1.bin','url':HF+'ggerganov/whisper.cpp/resolve/main/ggml-base.en-q5_1.bin',
@@ -367,7 +369,7 @@ def hardware_tier(hw):
     elif accelerator!='cpu' and vram_gb>=5.5:chat='qwen3-8b'
     else:chat='qwen3-4b-2507'
     cores=(hw.get('cpu') or {}).get('cores') or 2
-    voice='whisper-large-v3-turbo' if accelerator=='cuda' else ('whisper-small-en' if cores>=6 else 'whisper-base-en')
+    voice=('whisper-large-v3' if vram_gb>=7.5 else 'whisper-large-v3-turbo') if accelerator=='cuda' else ('whisper-small-en' if cores>=6 else 'whisper-base-en')
     if accelerator=='cuda' and vram_gb>=5.5:image={'ok':True,'reason':'Your NVIDIA graphics card can make images.'}
     elif accelerator=='cuda':image={'ok':False,'reason':'Image generation needs an NVIDIA graphics card with about 6 GB of video memory.'}
     else:image={'ok':False,'reason':'Image generation needs an NVIDIA graphics card; on this PC it is very slow.'}

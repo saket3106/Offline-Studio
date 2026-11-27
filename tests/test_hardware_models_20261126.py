@@ -23,7 +23,7 @@ def pc(ram, gpus=(), cores=8, cuda=None, vulkan=True):
 class TierTests(unittest.TestCase):
     def test_simulated_pcs(self):
         cases = [
-            ('owner RTX 4060 laptop', pc(15.7, [('RTX 4060', 'NVIDIA', 7.77), ('UHD', 'Intel', 0.125)], 16), 'gpu-mid', 'cuda', 'gpt-oss-20b', 'whisper-large-v3-turbo', True),
+            ('owner RTX 4060 laptop', pc(15.7, [('RTX 4060', 'NVIDIA', 7.77), ('UHD', 'Intel', 0.125)], 16), 'gpu-mid', 'cuda', 'gpt-oss-20b', 'whisper-large-v3', True),
             ('no graphics card, 8 GB', pc(8, [('UHD', 'Intel', 0.125)], 4), 'cpu-low', 'cpu', 'qwen3-4b-2507', 'whisper-base-en', False),
             ('no graphics card, 32 GB', pc(32, [], 8), 'cpu', 'cpu', 'gpt-oss-20b', 'whisper-small-en', False),
             ('no graphics card, 16 GB', pc(16, [], 8), 'cpu', 'cpu', 'qwen3-4b-2507', 'whisper-small-en', False),
