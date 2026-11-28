@@ -99,6 +99,6 @@ Line numbers are `main.jsx` unless another file is named.
 | Start at login / minimized | — | ❌ | — |
 | Single instance | — | ❌ | A second launch shares the DB and ports (data risk) |
 | Command palette | Ctrl+K, chats by title (`product.jsx:435`) | ✅ | Rebuilt every render; titles only |
-| Keyboard shortcuts | 30+ with a sheet (Ctrl+/) | ✅ | Ctrl+Q quits without confirming, even mid-answer (:7482) |
+| Keyboard shortcuts | 30+ with a sheet (Ctrl+/) | ✅ | Ctrl+Q mid-answer asks first (Qt close prompt, app.py `closeEvent`); drafts are saved per chat (corrected 2026-11-29) |
 | Deep links / file "Open with" | — | ❌ | — |
 | Toasts with undo | single-slot `ToastHost` (`product.jsx:795`) | 🟡 | A second toast drops the first one's Undo |

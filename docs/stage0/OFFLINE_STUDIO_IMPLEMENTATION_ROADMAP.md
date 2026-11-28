@@ -64,3 +64,21 @@ pass, packaging, rollback rehearsal.
 - Silero VAD or WebRTC APM: needs a new runtime dependency (onnxruntime is already present for the optional encoder; to be checked).
 - Larger context than 4,096: it is a fixed constraint.
 - Any additional model download.
+
+## Progress 2026-11-29 (second pass)
+
+| Step | State | Evidence |
+|---|---|---|
+| 2.1 Shared cached prompt opening + warm-up prefill | committed d7cec52 | Plain and coding/writing prompts opened differently (cachedTokens 0 on every type switch and after every load). Unit tests pin one opening. Real reuse to be read from turn_trace after install. |
+| 2.3 Name every slow start | committed d7cec52 | turn_trace now has model, leaseWaitMs, ensureMs, sinceWorkerMs. |
+| 2.2 Narrow the lock | deferred, needs evidence | The chat worker leases the lock per model call, not per reply. One server slot (`-np 1`) serialises requests anyway. Decide from leaseWaitMs after install. |
+| 2.4 Streaming deltas | declined for now | Only numbered multi-part answers stream cumulatively, and their merged view rewrites earlier sections, so a plain delta would be wrong. |
+| 1.4 Skip the Hindi retry when Gemma hears audio | declined | The retry fixes the saved transcript and the PC-command text. Skipping it trades accuracy for speed. |
+| 4 Attachment-only send | committed 065b6ff | checked in the mock UI |
+| 4 Navigation while answering | needs its own design | The reply flow uses `self.current` in 71 places, and callbacks drop events for another chat. Switching mid-reply would lose the reply. |
+| 5 Single instance | committed 2e70b37 | two-process test. A second launch used to kill the first copy's model servers through `stop_orphaned_helpers`. |
+| 5 Window geometry | committed bb1f6fe | |
+| Tier 2 stacked toasts | committed abf2a0a | |
+| Tier 3 sidebar right-click, F2 | committed 95529d1 | checked in the mock UI |
+| Tier 3 starter chips | not done | The owner chose a minimal home (23e0900; test "no shortcut cards or chips"). |
+| Tray menu | owner decision | A permanent tray icon is new behaviour. |

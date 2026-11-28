@@ -15,7 +15,7 @@ Hardware: RTX 4060 Laptop GPU (8 GiB). Scripts: `scratchpad/perf_baseline.py`, `
 
 - Prompt size: typed p50 1,382 tokens (p95 2,989); voice p50 1,273 tokens. Context limit is 4,096 (a fixed constraint).
 - **Prefill dominates first token.** 2026-11-28 voice turns: prefill 427–1,881 ms against first token 497–1,941 ms.
-  **`cacheReused` (llama-server `cache_n`) is 0 on every logged turn**, even though `cache_prompt: true` is sent
+  **Correction 2026-11-29:** `cacheReused` (llama-server `cache_n`) is not 0 on every turn; it is cache reused on only part of the turns (930 tokens when it works; 0 after a model load or when a chat switched between plain and coding/writing questions; corrected 2026-11-29, fixed d7cec52). The original line read: `cacheReused` is 0 on every logged turn, even though `cache_prompt: true` is sent
   (`integrated_runtime.py:5037`). Each turn re-processes the whole prompt. The likely cause (to verify in Stage 4) is
   a system prefix that changes per turn. Reusing a stable prefix is the cheapest first-token win available.
 - **Tail stalls (p99 29–37 s)** are not inference. Four turns on 2026-11-26 had 37–39 s first-token times with only

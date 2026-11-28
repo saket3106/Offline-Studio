@@ -45,7 +45,7 @@ Offline Studio.exe (PyInstaller, PySide6)
 ## 3. Top architectural risks (ranked)
 
 1. **Global `resource_lock`** (`integrated_runtime.py:8010`): every model user queues behind every other. This is the root cause of the voice lock waits and of the 30 s+ tail stalls. A narrower lock is the foundation for the planned two loops.
-2. **The prompt prefix is never cached** (`cache_n = 0` on every turn): about 0.4–1.9 s of first-token time is spent each turn re-reading an unchanged prefix.
+2. **The prompt prefix was often not cached**: cache reused on only part of the turns (930 tokens when it works; 0 after a model load or when a chat switched between plain and coding/writing questions; corrected 2026-11-29, fixed d7cec52): about 0.4–1.9 s of first-token time is spent each turn re-reading an unchanged prefix.
 3. **Keyword tool gating** (`router.py:607`): intelligence is capped by regex coverage, not by the model.
 4. **Voice and typed context diverge** (`intelligence_host.py:164`): voice answers know less than typed ones.
 5. **Global memory without embeddings** (`app.py:3952`): project leakage and weak recall.
