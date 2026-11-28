@@ -22,7 +22,7 @@ export function fadeTheme(apply) {
   clearTimeout(fadeTheme.timer); fadeTheme.timer = setTimeout(() => root.classList.remove("theme-fading"), 220);
 }
 
-export function ThemeSegment({ onTheme, bare = false }) {
+export function ThemeSegment({ onTheme, bare = false, tiles = false }) {
   const [mode, setMode] = useState(() => readUI("themeMode", document.documentElement.dataset.theme || "dark"));
   useEffect(() => {
     const sync = () => setMode(readUI("themeMode", document.documentElement.dataset.theme || "dark"));
@@ -37,9 +37,9 @@ export function ThemeSegment({ onTheme, bare = false }) {
     onTheme?.(document.documentElement.dataset.theme === "light" ? "light" : "dark");
   });
   return (
-    <div className={bare ? "theme-segment-row is-bare" : "theme-segment-row"}>
+    <div className={tiles ? "theme-tiles-row" : bare ? "theme-segment-row is-bare" : "theme-segment-row"}>
         {!bare && <span id="theme-segment-label">Theme</span>}
-        <div className="theme-segment" role="radiogroup" aria-label="Theme"
+        <div className={tiles ? "theme-tiles" : "theme-segment"} role="radiogroup" aria-label="Theme"
           onKeyDown={(e) => {
             const order = ["dark", "light", "auto"], at = Math.max(0, order.indexOf(mode));
             const step = e.key === "ArrowRight" || e.key === "ArrowDown" ? 1 : e.key === "ArrowLeft" || e.key === "ArrowUp" ? -1 : 0;
@@ -49,7 +49,7 @@ export function ThemeSegment({ onTheme, bare = false }) {
           }}>
           {[["dark", "Black"], ["light", "Paper"], ["auto", "System"]].map(([v, t]) => (
             <button key={v} type="button" role="radio" data-value={v} aria-checked={mode === v} tabIndex={mode === v || (!["dark","light","auto"].includes(mode) && v === "dark") ? 0 : -1}
-              className={mode === v ? "is-active" : ""} onClick={() => chooseTheme(v)}>{t}</button>
+              className={mode === v ? "is-active" : ""} onClick={() => chooseTheme(v)}>{tiles ? <><span className="theme-tile-preview" data-preview={v} aria-hidden="true"><i /><b /><b /><em /></span><span className="theme-tile-label">{t}</span></> : t}</button>
           ))}
         </div>
       </div>

@@ -33,7 +33,7 @@ Detailed notes per area live in `docs/` (MAIN_APPLICATION.md, MODEL_RUNTIME.md, 
   disagree, or when a method or event is missing here.
 
 <!-- BEGIN GENERATED BRIDGE CONTRACT -->
-### Methods (143)
+### Methods (144)
 
 | Method | Arguments | Returns | Notes |
 |---|---|---|---|
@@ -106,6 +106,7 @@ Detailed notes per area live in `docs/` (MAIN_APPLICATION.md, MODEL_RUNTIME.md, 
 | `inspectModel` | path: str | json |  |
 | `interruptVoice` | - | json |  |
 | `listLocalModels` | - | json |  |
+| `listSystemFonts` | - | json |  |
 | `liveVoiceControl` | sid: str, action: str | json |  |
 | `loadChat` | cid: str | json |  |
 | `logFrontendError` | details: str | json | POLISH P0: a page that fails to render writes its error and component stack to the app log (no content). |

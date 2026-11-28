@@ -9,6 +9,7 @@ import { plainError } from './errorCard.jsx';
 import { AgentExecutionTraceView } from './agent.jsx';
 import { permissionFooter } from "./agentLogic.js";
 import { Menu } from '@base-ui/react/menu';
+import { ThemedSelect } from './controls.jsx';
 import {
   Lock,
   LockOpen,
@@ -87,8 +88,13 @@ export const PRESENTATION_DEFAULTS = {
   ui_code_wrap: false,
   ui_reasoning_summary: 'collapsed',
   ui_user_name: '',
+  ui_font: '',
+  ui_chat_font: '',
+  ui_code_font_size: 13,
   ui_welcome: 'unknown' // until the saved value is read; only "pending" opens the welcome
 };
+
+const fontFamily = name => `"${String(name).replace(/["\\;{}]/g, '')}"`;
 
 export function applyPresentationToDOM(preferences = PRESENTATION_DEFAULTS) {
   if (typeof document === 'undefined') return;
@@ -98,6 +104,13 @@ export function applyPresentationToDOM(preferences = PRESENTATION_DEFAULTS) {
   r.style.setProperty('--content-width', `${width}px`);
   r.style.setProperty('--composer-width', `${width}px`);
   r.style.setProperty('--reading-size', `${fontSize}px`);
+  r.style.setProperty('--code-size', `${boundedNumber(preferences.ui_code_font_size, 13, 11, 18)}px`);
+  // Fonts: empty means the bundled Inter. Names are validated by the backend; quotes are stripped again here.
+  const fallback = '"Inter Variable", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif';
+  if (preferences.ui_font) r.style.setProperty('--font-sans', `${fontFamily(preferences.ui_font)}, ${fallback}`, 'important');
+  else r.style.removeProperty('--font-sans');
+  if (preferences.ui_chat_font) r.style.setProperty('--font-chat', `${fontFamily(preferences.ui_chat_font)}, ${fallback}`);
+  else r.style.removeProperty('--font-chat');
   if (preferences.theme === 'light' || preferences.theme === 'dark') {
     r.dataset.theme = preferences.theme;
     try { localStorage.setItem('offline-gpt-theme', preferences.theme); } catch {}
@@ -150,8 +163,8 @@ export function usePresentation(bridge) {
 }
 
 // One row per setting: what it is on the left, a single control on the right.
-function PrefRow({ label, hint, children }) {
-  return <div className="pref-row"><div className="pref-text"><span className="pref-label">{label}</span>{hint && <small>{hint}</small>}</div><div className="pref-control">{children}</div></div>;
+function PrefRow({ label, hint, children, stacked = false }) {
+  return <div className={stacked ? 'pref-row is-stacked' : 'pref-row'}><div className="pref-text"><span className="pref-label">{label}</span>{hint && <small>{hint}</small>}</div><div className="pref-control">{children}</div></div>;
 }
 function PrefSegment({ label, value, options, onChange }) {
   return <div className="pref-segment" role="radiogroup" aria-label={label}>
@@ -165,10 +178,48 @@ function PrefSwitch({ label, checked, onChange }) {
   return <button type="button" role="switch" aria-label={label} aria-checked={!!checked} className={`pref-switch${checked ? ' is-on' : ''}`} onClick={() => onChange(!checked)}><span /></button>;
 }
 function PrefSlider({ label, value, min, max, step, unit, onChange }) {
-  return <span className="pref-slider"><input aria-label={label} type="range" min={min} max={max} step={step} value={value} onChange={e => onChange(Number(e.target.value))} /><output>{value}{unit}</output></span>;
+  const fill = `${Math.round(((value - min) / Math.max(1, max - min)) * 100)}%`;
+  return <span className="pref-slider"><input aria-label={label} type="range" min={min} max={max} step={step} value={value} style={{ '--fill': fill }} onChange={e => onChange(Number(e.target.value))} /><output>{value}{unit}</output></span>;
 }
 
+// Accent colour: a small swatch row. "neutral" keeps the monochrome look; "sage" (saved before 2026-11-28) shows as green.
+export const ACCENTS = [['neutral', 'Default'], ['blue', 'Blue'], ['green', 'Green'], ['yellow', 'Yellow'], ['orange', 'Orange'], ['pink', 'Pink'], ['purple', 'Purple'], ['red', 'Red']];
+export function AccentSwatches({ value, onChange }) {
+  const current = value === 'sage' ? 'green' : (value || 'neutral');
+  return <div className="accent-swatches" role="radiogroup" aria-label="Accent colour"
+    onKeyDown={e => {
+      const step = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : 0;
+      if (!step) return;
+      e.preventDefault();
+      const at = Math.max(0, ACCENTS.findIndex(([v]) => v === current)), next = ACCENTS[(at + step + ACCENTS.length) % ACCENTS.length][0];
+      onChange(next); e.currentTarget.querySelector(`[data-value="${next}"]`)?.focus();
+    }}>
+    {ACCENTS.map(([v, name]) => <button key={v} type="button" role="radio" aria-checked={current === v} aria-label={name} title={name} data-value={v} tabIndex={current === v ? 0 : -1}
+      className={current === v ? 'accent-swatch is-active' : 'accent-swatch'} onClick={() => onChange(v)}><span data-accent-swatch={v} /></button>)}
+  </div>;
+}
+
+// Installed fonts for the font menus; the bundled Inter is always the first choice.
+export function useSystemFonts(bridge) {
+  const [fonts, setFonts] = useState([]);
+  useEffect(() => {
+    let alive = true;
+    if (!bridge?.listSystemFonts) return undefined;
+    try {
+      bridge.listSystemFonts(raw => { try { const r = JSON.parse(raw); if (alive && Array.isArray(r.fonts)) setFonts(r.fonts.filter(f => typeof f === 'string' && f)); } catch {} });
+    } catch {}
+    return () => { alive = false; };
+  }, [bridge]);
+  return fonts;
+}
+export function fontOptions(fonts, current, firstLabel) {
+  const names = [...new Set([...fonts, ...(current ? [current] : [])])].filter(f => f !== 'Inter' && f !== 'Inter Variable');
+  return [['', firstLabel], ...names.map(f => [f, f])];
+}
+const fontPreview = key => (key ? { fontFamily: `${fontFamily(key)}, system-ui` } : undefined);
+
 export function AppearancePreferences({ bridge, onSaved, themeControl = null }) {
+  const fonts = useSystemFonts(bridge);
   const [draft, setDraft] = useState(PRESENTATION_DEFAULTS);
   const [saved, setSaved] = useState(null);
   const [status, setStatus] = useState('');
@@ -237,7 +288,10 @@ export function AppearancePreferences({ bridge, onSaved, themeControl = null }) 
     <section className="appearance-workbench" aria-label="Appearance">
       <fieldset disabled={!saved} className="pref-list">
         <h3 className="pref-group">Display</h3>
-        {themeControl && <PrefRow label="Theme">{themeControl}</PrefRow>}
+        {themeControl && <PrefRow label="Theme" stacked>{themeControl}</PrefRow>}
+        <PrefRow label="Accent colour" hint="Switches, sliders, links and the send button.">
+          <AccentSwatches value={draft.ui_accent} onChange={v => update('ui_accent', v)} />
+        </PrefRow>
         <PrefRow label="Zoom" hint="Size of the whole interface.">
           <PrefSlider label="Zoom" value={Math.round(zoom * 100)} min={80} max={150} step={5} unit="%" onChange={v => local('zoom', v / 100, setZoom)} />
         </PrefRow>
@@ -246,6 +300,17 @@ export function AppearancePreferences({ bridge, onSaved, themeControl = null }) 
         </PrefRow>
         <PrefRow label="Reduce motion" hint="Turn off nonessential animation.">
           <PrefSwitch label="Reduce motion" checked={draft.ui_motion === 'reduced'} onChange={on => update('ui_motion', on ? 'reduced' : 'system')} />
+        </PrefRow>
+
+        <h3 className="pref-group">Fonts</h3>
+        <PrefRow label="Interface font" hint="Menus, buttons and the sidebar.">
+          <ThemedSelect className="pref-select" label="Interface font" value={draft.ui_font || ''} options={fontOptions(fonts, draft.ui_font, 'Inter (default)')} itemStyle={fontPreview} onChange={v => update('ui_font', v)} />
+        </PrefRow>
+        <PrefRow label="Chat font" hint="Your messages and the answers.">
+          <ThemedSelect className="pref-select" label="Chat font" value={draft.ui_chat_font || ''} options={fontOptions(fonts, draft.ui_chat_font, 'Same as interface')} itemStyle={fontPreview} onChange={v => update('ui_chat_font', v)} />
+        </PrefRow>
+        <PrefRow label="Code text size" hint="Code blocks in answers.">
+          <PrefSlider label="Code text size" value={draft.ui_code_font_size || 13} min={11} max={18} step={1} unit=" px" onChange={v => update('ui_code_font_size', v)} />
         </PrefRow>
 
         <h3 className="pref-group">Chat</h3>

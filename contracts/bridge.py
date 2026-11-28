@@ -165,6 +165,7 @@ METHODS = (
     M('getAppearancePreferences', (), returns='json'),
     M('saveAppearancePreferences', (P('raw', 'str', json=True),), returns='json'),
     M('resetAppearancePreferences', (), returns='json'),
+    M('listSystemFonts', (), returns='json'),
     M('getModelStatus', (), returns='json'),
     M('getModelLibraryVersion', (), returns='int', doc='Model manager feature flag (always 1).'),
     M('inspectModel', (P('path', 'str'),), returns='json'),

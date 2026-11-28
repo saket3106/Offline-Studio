@@ -707,6 +707,11 @@ export const METHODS = {
   "required": 0,
   "returns": "json"
  },
+ "listSystemFonts": {
+  "params": [],
+  "required": 0,
+  "returns": "json"
+ },
  "liveVoiceControl": {
   "params": [
    [

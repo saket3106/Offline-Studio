@@ -24464,6 +24464,22 @@ class DesktopBridge(QObject):
 
     @Slot(result=str)
     @checked
+    def listSystemFonts(self):
+        # Installed font families for the Appearance font menus; vertical (@) and private (.) faces are skipped.
+        from ui_preferences import font_name
+        try:
+            from PySide6.QtGui import QFontDatabase
+            names=[]
+            for family in QFontDatabase.families():
+                if family[:1] in '@.': continue
+                try: names.append(font_name(family))
+                except ValueError: continue
+            return json.dumps({'ok':True,'fonts':sorted(set(n for n in names if n),key=str.casefold)[:800]})
+        except Exception as exc:
+            return json.dumps({'ok':False,'error':str(exc),'fonts':[]})
+
+    @Slot(result=str)
+    @checked
     def resetAppearancePreferences(self):
         from ui_preferences import DEFAULTS
         # Resetting the look never brings the first-run welcome back.

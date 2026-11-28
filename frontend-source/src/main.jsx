@@ -4831,7 +4831,6 @@ const LANGUAGE_OPTIONS = [
 
 ];
 
-const WAKE_WORD_OPTIONS = [["off", "Off"], ["on", "On · say “Hey Studio”"]];
 
 const VAD_OPTIONS = [
 
@@ -4889,10 +4888,15 @@ const SettingField = memo(function SettingField({
   inspection = null,
 
 placeholder = "",
-
-max = undefined
-
+max = undefined,
+toggle = null
 }) {
+  // Two-state settings ([onValue, offValue]) are a switch, not an On/Off menu.
+  if (toggle) {
+    // [onValue, offValue, valueWhenUnset]: an unset value shows what the backend will do.
+    const on = String(value === undefined || value === null || value === "" ? (toggle[2] ?? toggle[1]) : value) === String(toggle[0]);
+    return <div className="setting-field is-toggle"><span className="field-label">{label}</span>{hint && <small>{hint}</small>}<button type="button" role="switch" aria-label={label} aria-checked={on} disabled={disabled} className={`pref-switch${on ? " is-on" : ""}`} onClick={() => onChange?.(name, on ? toggle[1] : toggle[0])}><span /></button></div>;
+  }
 
   const currentValue = options ? (value !== undefined ? value : options[0]?.[0] ?? "") : (value ?? "");
   // POLISH 2: an empty field shows what it will use, never a blank box.
@@ -5446,7 +5450,7 @@ const SettingsDialog = memo(function SettingsDialog({ bridge, open, setOpen, the
               {field("Performance profile", "model_lifecycle_mode", { options: LIFECYCLE_OPTIONS, hint: "Balanced frees memory when you stop chatting. Fast keeps the model ready. Low memory frees it after every answer." })}
 
 
-              {settings.model_lifecycle_mode !== "low_ram" && field("Load model at startup", "model_warm_start", { options: [["on", "On"], ["off", "Off"]], hint: "Loads the chat model in the background so the first answer starts without a wait. When off, it loads with your first message." })}
+              {settings.model_lifecycle_mode !== "low_ram" && field("Load model at startup", "model_warm_start", { toggle: ["on", "off", "on"], hint: "Loads the chat model in the background so the first answer starts without a wait. When off, it loads with your first message." })}
               {(settings.model_lifecycle_mode || "balanced") === "balanced" && field("Unload after idle", "model_keepalive_seconds", { options: idleUnloadOptions(settings.model_keepalive_seconds), hint: "How long the chat model stays loaded after your last answer. Never keeps it ready but holds its memory." })}
 
               {field("Default thinking effort", "reasoning_mode", {options:[["auto","Auto · chosen per question"],["off","Off · answer straight away"],["low","Low"],["medium","Medium"],["high","High · thinks longer"]],hint:"New chats start here. Change one chat with the effort menu (Ctrl Shift M). Some models only think longer on High."})}
@@ -5482,7 +5486,7 @@ const SettingsDialog = memo(function SettingsDialog({ bridge, open, setOpen, the
 
               {field("Microphone", "voice_device", { options: [["", "Default system microphone"], ...voiceDevices.map((device) => [device.id, device.name])], hint: voiceDevices.length ? "Microphones are captured by the local app and never uploaded." : "The default input is used if Windows does not expose named devices yet." })}
 
-              {field("Wake word", "wake_word", { options: WAKE_WORD_OPTIONS, value: settings.wake_word === "on" ? "on" : "off", onChange: (name, next) => { update(name, next); bridge?.setWakeWord?.(next === "on", () => {}); }, hint: "Say “Hey Studio” to talk to the Assistant, and “stop” to end. Listening stays on this computer." })}
+              {field("Wake word", "wake_word", { toggle: ["on", "off"], value: settings.wake_word === "on" ? "on" : "off", onChange: (name, next) => { update(name, next); bridge?.setWakeWord?.(next === "on", () => {}); }, hint: "Say “Hey Studio” to talk to the Assistant, and “stop” to end. Listening stays on this computer." })}
 
               {field("Names and words", "voice_vocabulary", { placeholder: "e.g. Karan Aujla, Antigravity", hint: "Optional. Open apps and common names are recognized automatically; add any other names here, separated by commas." })}
 
@@ -5601,7 +5605,7 @@ const SettingsDialog = memo(function SettingsDialog({ bridge, open, setOpen, the
 
             {activeSection === "Backup & Diagnostics" && <RecoverySettings bridge={bridge} settings={settings} update={update} busy={busy}/>}
 
-            {activeSection === "Appearance" && <><AppearancePreferences bridge={bridge} themeControl={<ThemeSegment bare onTheme={r=>{setTheme(r);writeTheme(r);themeAtOpen.current=r;preferenceRequest(bridge,"saveAppearancePreferences",JSON.stringify({theme:r})).catch(()=>{});}}/>} onSaved={p=>{setSettings(v=>({...v,...p}));if(settingsSavedSnapshot.current!==null){try{settingsSavedSnapshot.current=JSON.stringify({...JSON.parse(settingsSavedSnapshot.current),...p});}catch{}}if(["dark","light"].includes(p.theme)&&readUI("themeMode",null)!=="auto"){writeUI("themeMode",p.theme);window.dispatchEvent(new Event("offline-studio-display"));}setTheme(p.theme);writeTheme(p.theme);themeAtOpen.current=p.theme;}}/></>}
+            {activeSection === "Appearance" && <><AppearancePreferences bridge={bridge} themeControl={<ThemeSegment bare tiles onTheme={r=>{setTheme(r);writeTheme(r);themeAtOpen.current=r;preferenceRequest(bridge,"saveAppearancePreferences",JSON.stringify({theme:r})).catch(()=>{});}}/>} onSaved={p=>{setSettings(v=>({...v,...p}));if(settingsSavedSnapshot.current!==null){try{settingsSavedSnapshot.current=JSON.stringify({...JSON.parse(settingsSavedSnapshot.current),...p});}catch{}}if(["dark","light"].includes(p.theme)&&readUI("themeMode",null)!=="auto"){writeUI("themeMode",p.theme);window.dispatchEvent(new Event("offline-studio-display"));}setTheme(p.theme);writeTheme(p.theme);themeAtOpen.current=p.theme;}}/></>}
 
             </fieldset>
 

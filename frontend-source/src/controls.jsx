@@ -62,6 +62,7 @@ export function ThemedSelect({
   onChange,
   disabled = false,
   className = "",
+  itemStyle = null,
 }) {
   const selected = options.find(([key]) => String(key) === String(value));
   return (
@@ -103,6 +104,7 @@ export function ThemedSelect({
                   key={String(key)}
                   value={key}
                   disabled={unavailable}
+                  style={itemStyle?.(key) || undefined}
                 >
                   <Select.ItemText>{text}</Select.ItemText>
                   <Select.ItemIndicator>

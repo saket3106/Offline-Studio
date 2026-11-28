@@ -79,6 +79,7 @@ export interface BridgeMethods {
   inspectModel(path: string, done?: (result: string) => void): void;
   interruptVoice(done?: (result: string) => void): void;
   listLocalModels(done?: (result: string) => void): void;
+  listSystemFonts(done?: (result: string) => void): void;
   liveVoiceControl(sid: string, action: string, done?: (result: string) => void): void;
   loadChat(cid: string, done?: (result: string) => void): void;
   /** POLISH P0: a page that fails to render writes its error and component stack to the app log (no content). */

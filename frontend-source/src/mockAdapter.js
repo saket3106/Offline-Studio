@@ -242,10 +242,16 @@ export function createMockAdapter({
     setChatModel: (cid, model, cb) => { window.__mockChatModel = model; reply(cb, { ok: true, chatId: cid, model }); },
     retryLastMessage: () => { (window.__mockRetries ||= []).push("retry"); },
     retryLastMessageStyled: (style, cb) => { (window.__mockRetries ||= []).push(style); reply(cb, { ok: true }); },
+    listSystemFonts: (cb) => reply(cb, { ok: true, fonts: ["Arial", "Calibri", "Cambria", "Cascadia Code", "Consolas", "Georgia", "Segoe UI", "Times New Roman", "Verdana"] }),
     getAppearancePreferences: (cb) =>
       reply(cb, { ok: true, preferences: prefs }),
     saveAppearancePreferences: (raw, cb) => {
       Object.assign(prefs, JSON.parse(raw));
+      reply(cb, { ok: true, preferences: prefs });
+      event.emit(encode({ type: "appearancePreferences", preferences: prefs }));
+    },
+    resetAppearancePreferences: (cb) => {
+      Object.assign(prefs, { ui_accent: "neutral", ui_density: "comfortable", ui_chat_font_size: 15, ui_content_width: 860, ui_motion: "system", ui_message_details: "minimal", ui_code_wrap: false, ui_reasoning_summary: "collapsed", ui_user_name: "", ui_font: "", ui_chat_font: "", ui_code_font_size: 13 });
       reply(cb, { ok: true, preferences: prefs });
       event.emit(encode({ type: "appearancePreferences", preferences: prefs }));
     },
