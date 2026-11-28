@@ -109,7 +109,55 @@ class ProjectorDiscoveryTests(unittest.TestCase):
                 self.assertEqual(ir.audio_projector_for(model), '', 'only gemma4 is paired by name')
 
 
-class WiringTests(unittest.TestCase):
+class VoiceModelRoutingTests(unittest.TestCase):
+    """Owner 2026-11-29: Gemma 4 E4B for the Assistant and Live Voice, Qwen3.5-9B for typed chat."""
+
+    def engine(self, active, assistant='C:/m/gemma.gguf'):
+        from types import SimpleNamespace
+        paths = {None: 'C:/m/qwen.gguf', 'Qwen3.5-9B': 'C:/m/qwen.gguf', 'C:/m/other.gguf': 'C:/m/other.gguf'}
+        e = SimpleNamespace(voice_session_active=active, resolve_model_path=lambda m=None: paths.get(m, m))
+        e.voice_chat_model = lambda: assistant
+        return e
+
+    def route(self, engine, model):
+        return ir.EngineManager._voice_model_for(engine, model)
+
+    def test_live_voice_uses_the_voice_model_for_default_requests(self):
+        e = self.engine(True)
+        self.assertEqual(self.route(e, None), 'C:/m/gemma.gguf')
+        self.assertEqual(self.route(e, 'Qwen3.5-9B'), 'C:/m/gemma.gguf', 'the chat default by name')
+        self.assertEqual(self.route(e, 'C:/m/other.gguf'), 'C:/m/other.gguf', 'an explicit other model stays')
+
+    def test_typed_chat_keeps_the_chat_model(self):
+        self.assertIsNone(self.route(self.engine(False), None))
+        self.assertEqual(self.route(self.engine(False), 'Qwen3.5-9B'), 'Qwen3.5-9B')
+        self.assertIsNone(self.route(self.engine(True, assistant=None), None), 'no voice model set: unchanged')
+
+    def test_assistant_requests_name_their_model_and_helpers_never_swap(self):
+        import tempfile
+        import assistant_actions as aa
+        from types import SimpleNamespace
+        with tempfile.TemporaryDirectory() as d:
+            model = Path(d) / 'gemma.gguf'; model.write_bytes(b'x')
+            e = SimpleNamespace(cfg={'assistant_model': str(model)}, resolve_model_path=lambda v: v,
+                                runtime=SimpleNamespace(model_path='C:/m/qwen.gguf'))
+            self.assertEqual(aa.assistant_model_kw(e), {'model': str(model)})
+            self.assertEqual(aa.loaded_model_kw(e), {'model': 'C:/m/qwen.gguf'})
+            e.cfg = {}
+            self.assertEqual(aa.assistant_model_kw(e), {})
+            e.cfg = {'assistant_model': str(Path(d) / 'missing.gguf')}
+            self.assertEqual(aa.assistant_model_kw(e), {}, 'a missing file falls back to the chat model')
+        self.assertEqual(aa.loaded_model_kw(SimpleNamespace(runtime=None)), {})
+
+
+class VoiceSessionWiringTests(unittest.TestCase):
+    def test_live_voice_session_flags_the_engine_and_preloads_gemma(self):
+        app = (SRC / 'app.py').read_text(encoding='utf-8')
+        self.assertIn('engines.voice_vram_reserve_mb=0;engines.voice_session_active=True', app)
+        self.assertIn('engines.voice_vram_reserve_mb=0;engines.voice_session_active=False', app)
+        self.assertIn("voice==getattr(runtime,'model_path','')):return False", app)
+        self.assertIn('model = self._voice_model_for(model)', (SRC / 'integrated_runtime.py').read_text(encoding='utf-8'))
+
     rt = (SRC / 'integrated_runtime.py').read_text(encoding='utf-8')
     app = (SRC / 'app.py').read_text(encoding='utf-8')
 

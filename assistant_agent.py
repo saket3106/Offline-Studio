@@ -75,7 +75,7 @@ class AssistantAgent:
         try:
             result = engine.chat_completion([{"role": "system", "content": system}, {"role": "user", "content": heard}],
                                             max_tokens=400, temperature=0, allowed_tools=[], reasoning_effort="low",
-                                            response_schema=schema)
+                                            response_schema=schema, **aa.loaded_model_kw(engine))
             try:
                 from model_runtime import engine_visible_text
                 raw = engine_visible_text(engine, result)
@@ -250,7 +250,8 @@ class AssistantAgent:
                    "unless the newest request explicitly asks for it. If a critical app, target or song is unclear, "
                    "ask one brief question in reply and leave steps empty.")
         result = engine.chat_completion([{"role": "system", "content": system}, *history, {"role": "user", "content": text}],
-                                        max_tokens=300, temperature=0, allowed_tools=[], response_schema=schema)
+                                        max_tokens=300, temperature=0, allowed_tools=[], response_schema=schema,
+                                        **aa.assistant_model_kw(engine))
         try:
             from model_runtime import engine_visible_text
             raw = engine_visible_text(engine, result)

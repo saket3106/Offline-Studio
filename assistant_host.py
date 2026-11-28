@@ -264,7 +264,8 @@ class AssistantHost:
                   "target = its name), play_music, gaming_mode, normal_mode, power_saver, email (target = topic), or none for anything "
                   "else (questions, writing tasks, conversation). Reply with JSON only.")
         result = engine.chat_completion([{"role": "system", "content": system}, {"role": "user", "content": text}],
-                                        max_tokens=40, temperature=0, allowed_tools=[], response_schema=aa.MODEL_INTENT_SCHEMA)
+                                        max_tokens=40, temperature=0, allowed_tools=[], response_schema=aa.MODEL_INTENT_SCHEMA,
+                                        **aa.loaded_model_kw(engine))
         try:
             from model_runtime import engine_visible_text
             raw = engine_visible_text(engine, result)
@@ -285,7 +286,8 @@ class AssistantHost:
         messages = [{"role": "system", "content": system}, {"role": "user", "content": request}]
         schema = {"type": "object", "properties": {"subject": {"type": "string"}, "body": {"type": "string"}}, "required": ["subject", "body"]}
         try:
-            result = engine.chat_completion(messages, max_tokens=700, temperature=0.4, allowed_tools=[], response_schema=schema)
+            result = engine.chat_completion(messages, max_tokens=700, temperature=0.4, allowed_tools=[], response_schema=schema,
+                                            **aa.assistant_model_kw(engine))
         except TypeError:
             result = engine.chat_completion(messages, max_tokens=700, temperature=0.4, allowed_tools=[])
         try:

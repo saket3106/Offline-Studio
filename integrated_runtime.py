@@ -8479,10 +8479,35 @@ class EngineManager:
 
 
 
+    def voice_chat_model(self):
+        """The model the Assistant and Live Voice use (setting assistant_model; owner 2026-11-29: Gemma 4 E4B hears
+        the user, Qwen3.5-9B stays the typed-chat model). None: they use the chat model."""
+        value = str(self.cfg.get('assistant_model') or '').strip()
+        if not value or self.cfg.get('chat_backend', 'bundled') != 'bundled':
+            return None
+        try:
+            path = Path(self.resolve_model_path(value))
+        except Exception:
+            return None
+        return str(path.resolve()) if path.is_file() else None
+
+    def _voice_model_for(self, model):
+        """During Live Voice a request for the default chat model goes to the voice model; explicit others stay."""
+        if not getattr(self, 'voice_session_active', False):
+            return model
+        voice = self.voice_chat_model()
+        if not voice:
+            return model
+        if model in (None, ''):
+            return voice
+        try:
+            default = Path(self.resolve_model_path(None)).resolve()
+            return voice if Path(self.resolve_model_path(model)).resolve() == default else model
+        except Exception:
+            return model
+
     def ensure_chat(self, progress=lambda _s: None, model=None, cancel_event=None):
-
-
-
+        model = self._voice_model_for(model)
         with self.resource_lock, self.lock:
 
 

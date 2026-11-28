@@ -428,3 +428,15 @@ snapshot shape and never produces audio.
   Not yet verified: a full answer after the thinking fix in the app path (stopped: game running, 3.6 GB RAM free), a real
   spoken turn, Gemma + warm Whisper together on the GPU, reasoning quality versus the 9B/20B models. Vision with Gemma as
   the chat model still uses Qwen3-VL (its projector names itself "Source", so the own-vision pairing does not match).
+
+## 2026-11-29 — Gemma 4 E4B for the Assistant and Live Voice, Qwen3.5-9B for typed chat
+- Owner: "gemma e4b model for assistant only and qwen 9b for chat"; then asked for the option closest to an
+  audio-native voice mode. Chosen: every voice conversation (Assistant page, Assistant call, Live Voice in a chat)
+  uses the setting `assistant_model` (Gemma, which hears the audio); typed chat keeps the chat model (Qwen3.5-9B).
+- `EngineManager.voice_chat_model` / `_voice_model_for`: while `voice_session_active`, a request for the default chat
+  model goes to the voice model; explicit other models are untouched. The Live Voice preload now swaps to it.
+  Assistant planner and email drafts name it (`assistant_actions.assistant_model_kw`); small helper calls (name repair,
+  intent classify) use whatever is loaded (`loaded_model_kw`) so they never swap.
+- Cost: one swap of ~9 s when Live Voice starts (overlaps Whisper warm-up) and when typed chat resumes.
+- Next: Hindi on-screen transcript corrected by Gemma after its reply (no added latency).
+

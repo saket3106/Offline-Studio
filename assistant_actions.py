@@ -26,6 +26,25 @@ from pathlib import Path
 
 # ---------------------------------------------------------------- app discovery
 
+
+def assistant_model_kw(engine):
+    """{'model': path} when Settings name a separate Assistant model (owner 2026-11-29: Gemma 4 E4B for the
+    Assistant, Qwen3.5-9B for chat); {} keeps the chat model. The engine swaps models when they differ."""
+    try:
+        value = str((getattr(engine, "cfg", None) or {}).get("assistant_model") or "").strip()
+        if not value:
+            return {}
+        path = Path(engine.resolve_model_path(value))
+        return {"model": str(path)} if path.is_file() else {}
+    except Exception:
+        return {}
+
+
+def loaded_model_kw(engine):
+    """{'model': the loaded file} so a small helper call never swaps models; {} when nothing is known."""
+    path = getattr(getattr(engine, "runtime", None), "model_path", "")
+    return {"model": path} if isinstance(path, str) and path else {}
+
 ROMAN = {"1": "i", "2": "ii", "3": "iii", "4": "iv", "5": "v", "6": "vi", "7": "vii", "8": "viii", "9": "ix", "10": "x"}
 ALIASES = {
     "gta": "grand theft auto v", "gta 5": "grand theft auto v", "gta v": "grand theft auto v", "gtav": "grand theft auto v",

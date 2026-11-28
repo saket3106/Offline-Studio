@@ -15075,7 +15075,12 @@ class App(QMainWindow):
     def preload_voice_chat(self):
         """Load the chat model in the background (after Whisper, so it is fitted around Whisper's GPU memory)."""
         engines=getattr(self,'engines',None)
-        if engines is None or not hasattr(engines,'ensure_chat') or getattr(getattr(engines,'runtime',None),'ready',False):return False
+        if engines is None or not hasattr(engines,'ensure_chat'):return False
+        runtime=getattr(engines,'runtime',None)
+        try:voice=engines.voice_chat_model() if getattr(engines,'voice_session_active',False) else None
+        except Exception:voice=None
+        # Already loaded is enough, unless Live Voice uses its own model (Gemma) and another one is loaded.
+        if getattr(runtime,'ready',False) and (not isinstance(voice,str) or voice==getattr(runtime,'model_path','')):return False
         def preload_chat():
             try:engines.ensure_chat()
             except Exception as exc:print('[VOICE] chat preload skipped:',exc)
@@ -18765,6 +18770,8 @@ class App(QMainWindow):
                 self.frontend_bridge.liveVoiceControl(sid,command);return
             if not text.strip():live.retry();return
             if getattr(live,'surface','chat')=='assistant':
+                staged=getattr(self,'_voice_turn_wav',None);self._voice_turn_wav=None
+                stage_voice_audio(staged[1] if staged and staged[0]==turn else None,text)
                 App._voice_assistant(self,turn,chat,sid,text,assistant_surface=True)
                 return
             if App._voice_assistant(self,turn,chat,sid,text):return
@@ -24278,7 +24285,7 @@ class DesktopBridge(QObject):
                 except Exception:pass
             live.close();self.backend.voice_mode_active=False;errors=[]
             engines=getattr(self.backend,'engines',None)
-            if engines is not None:engines.voice_vram_reserve_mb=0
+            if engines is not None:engines.voice_vram_reserve_mb=0;engines.voice_session_active=False
             self.backend.voice_chat_after_whisper=False
             schedule_warm_whisper_stop(60)
             actions=[self._cancel_pending_speech,self.backend.cancel_voice_input]
@@ -24311,7 +24318,7 @@ class DesktopBridge(QObject):
             # the CPU (10-12 s per turn). A loaded model that leaves too little room is unloaded once and
             # reloaded right after Whisper is warm (prewarm_whisper(make_room=True) -> preload_voice_chat).
             engines=getattr(self.backend,'engines',None)
-            if engines is not None:engines.voice_vram_reserve_mb=0
+            if engines is not None:engines.voice_vram_reserve_mb=0;engines.voice_session_active=True
             self.backend.voice_chat_after_whisper=True
             self.backend.prewarm_whisper(make_room=True)
             timer=getattr(self,'live_voice_timer',None)
