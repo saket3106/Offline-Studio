@@ -25928,6 +25928,33 @@ class DesktopWebView(QWebEngineView):
 
 
 
+def window_state_path():
+    return DATA_DIR/'window-state.json'
+
+
+def save_window_geometry(window,path=None):
+    """Remember size, position and maximized state for the next start (its own small file, never the config)."""
+    try:
+        import base64
+        target=Path(path or window_state_path());target.parent.mkdir(parents=True,exist_ok=True)
+        data={'geometry':base64.b64encode(bytes(window.saveGeometry())).decode('ascii'),'version':1}
+        temporary=target.with_suffix('.tmp');temporary.write_text(json.dumps(data),encoding='utf-8');os.replace(temporary,target)
+        return True
+    except Exception:
+        logger.debug('Window geometry save failed',exc_info=True);return False
+
+
+def restore_window_geometry(window,path=None):
+    """Put the window back where it was. Qt moves a saved position that is now off every screen back on screen."""
+    try:
+        import base64
+        data=json.loads(Path(path or window_state_path()).read_text(encoding='utf-8'))
+        from PySide6.QtCore import QByteArray
+        return bool(window.restoreGeometry(QByteArray(base64.b64decode(str(data.get('geometry') or '')))))
+    except Exception:
+        return False
+
+
 class DesktopWindow(QMainWindow):
 
 
@@ -25945,6 +25972,7 @@ class DesktopWindow(QMainWindow):
         area=self.screen().availableGeometry()
         self.setMinimumSize(min(640,area.width()),min(400,area.height()))
         self.resize(min(1420,max(640,area.width()-32)),min(920,max(400,area.height()-48)))
+        restore_window_geometry(self)  # last size, position and maximized state, when saved
 
 
 
@@ -26024,6 +26052,7 @@ class DesktopWindow(QMainWindow):
 
 
 
+        save_window_geometry(self)
         if self._allow_close:event.accept();return
 
 
