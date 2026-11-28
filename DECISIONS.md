@@ -454,3 +454,19 @@ snapshot shape and never produces audio.
 - Stage 0 of the ChatGPT-class brief: five measured documents in docs/stage0/. Ranked next work: stable cached prompt
   prefix (cache_n is 0 on every turn), narrow the global resource_lock (30 s+ pre-request stalls), navigation while
   answering, attachment-only send.
+
+## 2026-11-29 — Faster first word, one copy at a time, desktop polish (owner: "continue non stop")
+- The cache finding in Stage 0 was wrong: reuse happened on about a third of turns. The real misses were a prompt
+  that opened differently for plain and coding/writing questions, and the first reply after a model load. Both now
+  open with `shared_prompt_head()`, and a warm load pre-reads it (d7cec52). turn_trace names the model, the lock
+  wait and the load time for every request.
+- Not done, by choice:
+  - Narrowing the lock waits for leaseWaitMs evidence.
+  - Streaming deltas would be wrong for merged multi-part answers.
+  - Skipping the Hindi retry would trade transcript accuracy for speed.
+  - Starter chips: the owner kept a minimal home.
+  - A tray menu is a new always-on behaviour for the owner to decide.
+- One Offline Studio per data folder (2e70b37). A second launch used to run `stop_orphaned_helpers` and kill the
+  first copy's model servers.
+- Navigation while answering needs its own design: the reply flow is bound to `self.current` (71 uses), and
+  callbacks drop other-chat events.
