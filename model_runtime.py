@@ -99,7 +99,7 @@ class ModelInfo:
         if self.architecture in {'qwen3','qwen3moe'}:return Family.QWEN3
         if self.architecture in {'qwen35','qwen35moe'}:return Family.QWEN35
         if self.architecture=='llama':return Family.LLAMA
-        if self.architecture in {'gemma','gemma2','gemma3','gemma3n'}:return Family.GEMMA
+        if self.architecture in {'gemma','gemma2','gemma3','gemma3n','gemma4'}:return Family.GEMMA
         return Family.OTHER
 
     @classmethod
@@ -108,6 +108,8 @@ class ModelInfo:
         arch=arch if isinstance(arch,str) else ''
         name=m.get('general.name')
         if not isinstance(name,str) or not name.strip():name=arch or 'Unidentified local model'
+        # Some converters write the placeholder 'Source' (Gemma 4 E4B, 2026-11-28): name it by family and size.
+        if name.strip().lower()=='source' and arch:name=' '.join(str(x) for x in (arch,m.get('general.size_label')) if x)
         name=model_display_name(name,m.get('general.file_type'))
         template=m.get('tokenizer.chat_template',{})
         return cls(arch,name,int(result['fileSizeBytes']),positive(m.get(arch+'.context_length')),
@@ -131,12 +133,14 @@ class ModelBehavior:
     model_alias:str='gpt-oss-20b-local'
     provenance:str='legacy_existing_configuration'
     thinking_branch_observed:bool=False
-
+    # Gemma 4's template thinks unless enable_thinking is false (measured 2026-11-28: 157 hidden tokens, no answer).
+    thinking_switch:bool=False
     @classmethod
     def from_model(cls,info):
         template=info.metadata.get('tokenizer.chat_template',{})
         return cls(info.family,info.display_name or info.architecture,'inspected_metadata_not_native_acceptance',
-                   template.get('enableThinkingBranchObserved') is True if isinstance(template,Mapping) else False)
+                   template.get('enableThinkingBranchObserved') is True if isinstance(template,Mapping) else False,
+                   info.architecture=='gemma4')
 
     @property
     def harmony(self):return self.family is Family.GPT_OSS
@@ -149,6 +153,7 @@ class ModelBehavior:
             # supported Qwen thinking-token budget. Keep that budget visible;
             # explicit Deep/high remains the opt-in thinking mode.
             return {'enable_thinking':effort=='high'}
+        if self.thinking_switch:return {'enable_thinking':effort=='high'}
         return {'reasoning_effort':effort if effort in {'low','medium','high'} else 'low'} if self.harmony else {}
 
     def generation_options(self,effort,output):

@@ -341,7 +341,7 @@ from PySide6.QtWidgets import (QApplication,QMainWindow,QWidget,QFrame,QVBoxLayo
 
 
 
-from integrated_runtime import (default_data_dir, EngineManager, EmptyVisibleResponseError, ToolCallCompletion, tie_child_to_app, stop_orphaned_helpers,
+from integrated_runtime import (stage_voice_audio, default_data_dir, EngineManager, EmptyVisibleResponseError, ToolCallCompletion, tie_child_to_app, stop_orphaned_helpers,
 
 
 
@@ -4555,7 +4555,7 @@ class WhisperTranscriptionWorker(QThread):
 
 
 
-            wav_data=pcm_to_wav_16k(self.pcm,self.sample_rate,enhance=True)
+            wav_data=self.wav_data=pcm_to_wav_16k(self.pcm,self.sample_rate,enhance=True)
             stages['AUDIO_RESAMPLING_MS']=round((time.perf_counter()-pre)*1000,2)
 
 
@@ -18691,10 +18691,9 @@ class App(QMainWindow):
 
 
 
+        # The turn's audio goes with its transcript to a chat model that can hear (Gemma 4 + speech projector).
+        self._voice_turn_wav=(self.voice_turn_id,getattr(worker,'wav_data',None)) if worker else None
         if worker:self.voice_transcription_done(text,worker.metrics)
-
-
-
     @Slot(str)
 
 
@@ -19023,6 +19022,8 @@ class App(QMainWindow):
         if not live.claim_submission(record.get('liveSessionId'),turn):return
         record['liveSubmitted']=True;self._save_voice_profile(turn)
         try:
+            staged=getattr(self,'_voice_turn_wav',None);self._voice_turn_wav=None
+            stage_voice_audio(staged[1] if staged and staged[0]==turn else None,text)
             self.send(text_override=text);live.dispatched(self.busy)
             # Deterministic chat routes can answer without creating ChatWorker.
             # They still need one spoken response, owned by this exact turn.

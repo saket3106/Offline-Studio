@@ -2695,6 +2695,85 @@ def stop_orphaned_helpers(app_dir, names=HELPER_SERVER_NAMES):
 
 
 
+_VOICE_AUDIO_LOCK = threading.Lock()
+_VOICE_AUDIO = {}
+VOICE_AUDIO_MAX_AGE_S = 180
+VOICE_AUDIO_TOKENS_PER_S = 30  # upper bound for Gemma 4's audio encoder; reserved so the prompt still fits
+
+
+def stage_voice_audio(wav, text):
+    """Live Voice: keep this turn's 16 kHz WAV for the chat request that sends its transcript (replaces any older one)."""
+    with _VOICE_AUDIO_LOCK:
+        _VOICE_AUDIO.clear()
+        if wav and str(text or '').strip():
+            _VOICE_AUDIO.update(wav=bytes(wav), text=str(text).strip(), at=time.monotonic())
+
+
+def clear_voice_audio():
+    with _VOICE_AUDIO_LOCK:
+        _VOICE_AUDIO.clear()
+
+
+def staged_voice_audio(messages):
+    """(transcript, wav) when the staged audio is fresh and the last user message carries its transcript."""
+    with _VOICE_AUDIO_LOCK:
+        item = dict(_VOICE_AUDIO)
+    if not item or time.monotonic() - item['at'] > VOICE_AUDIO_MAX_AGE_S:
+        return None
+    for message in reversed(list(messages or [])):
+        if isinstance(message, dict) and message.get('role') == 'user':
+            content = message.get('content')
+            return (item['text'], item['wav']) if isinstance(content, str) and item['text'] in content else None
+    return None
+
+
+def voice_audio_tokens(wav):
+    seconds = max(0, len(wav or b'') - 44) / 32000
+    return int(seconds * VOICE_AUDIO_TOKENS_PER_S) + 32
+
+
+VOICE_AUDIO_NOTE = ('[Live Voice: the recording of what the user just said is attached. Local speech recognition heard: "{text}". '
+                    'Listen to the recording for what was actually said and in which language; where they differ, trust the '
+                    'recording, and use the recognized text only for the spelling of names.]')
+
+
+def with_voice_audio(messages, voice_audio):
+    """A copy of the fitted messages whose last user message (with the transcript) also carries the audio; None if cut."""
+    import base64
+    text, wav = voice_audio
+    out = list(messages)
+    for i in range(len(out) - 1, -1, -1):
+        message = out[i]
+        if isinstance(message, dict) and message.get('role') == 'user':
+            content = message.get('content')
+            if not isinstance(content, str) or text not in content:
+                return None
+            out[i] = dict(message, content=[
+                {'type': 'input_audio', 'input_audio': {'data': base64.b64encode(wav).decode('ascii'), 'format': 'wav'}},
+                {'type': 'text', 'text': content + '\n\n' + VOICE_AUDIO_NOTE.format(text=text)}])
+            return out
+    return None
+
+
+def audio_projector_for(model_file):
+    """The speech projector installed next to an audio-capable chat model (Gemma 4: mmproj-<model>-*.gguf), else ''."""
+    from model_inspection import inspect_gguf
+    model_file = Path(model_file)
+    try:
+        if str(inspect_gguf(model_file)['metadata'].get('general.architecture', '')).lower() != 'gemma4':
+            return ''
+        stem = re.sub(r'[^a-z0-9]', '', model_file.stem.lower().split('-q')[0])
+        for candidate in sorted(model_file.parent.glob('mmproj*.gguf')):
+            if not stem or stem not in re.sub(r'[^a-z0-9]', '', candidate.stem.lower()):
+                continue
+            metadata = inspect_gguf(candidate)['metadata']
+            if metadata.get('general.architecture') == 'clip' and any(str(k).startswith('clip.audio.') for k in metadata):
+                return str(candidate.resolve())
+    except Exception:
+        return ''
+    return ''
+
+
 def chat_fit_target_mb(projector=False, reserve_mb=0):
 
     """MiB llama.cpp --fit leaves free on the GPU: the base margin plus any reservation (Live Voice)."""
@@ -2796,10 +2875,8 @@ class _LocalLlamaServer:
 
 
         self.model_path = ""
-
-
-
         self.projector_path = ""
+        self.audio_projector_path = ""
 
 
 
@@ -3543,18 +3620,15 @@ class _LocalLlamaServer:
 
 
 
-    def start(self, model_path, context, gpu_layers, progress, cancel_event=None, memory_profile=None, projector_path=None):
-
-
-
+    def start(self, model_path, context, gpu_layers, progress, cancel_event=None, memory_profile=None, projector_path=None, audio_projector_path=None):
         target = str(Path(model_path).resolve())
 
 
 
         projector = str(Path(projector_path).resolve()) if projector_path else ""
-
-
-
+        # Live Voice: the chat model hears the turn itself (Gemma 4 + its mmproj). projector_path stays the
+        # vision-job marker, so the chat model with its speech encoder still counts as "the chat model".
+        audio = "" if projector or not audio_projector_path else str(Path(audio_projector_path).resolve())
         layers=self.gpu_layer_argument(gpu_layers)
 
 
@@ -3581,7 +3655,7 @@ class _LocalLlamaServer:
 
         fit_target=chat_fit_target_mb(bool(projector),getattr(self,'vram_reserve_mb',0))
 
-        if self.model_path == target and self.projector_path == projector and self.context == int(context) and getattr(self,'loaded_gpu_layers',None)==layers and _loaded_fit_target(self,bool(projector))>=fit_target and observation is not None and getattr(self,'model_file_observation',None)==observation and (not projector or projector_observation is not None and getattr(self,'projector_file_observation',None)==projector_observation) and self._is_healthy():
+        if self.model_path == target and self.projector_path == projector and getattr(self,'audio_projector_path','') == audio and self.context == int(context) and getattr(self,'loaded_gpu_layers',None)==layers and _loaded_fit_target(self,bool(projector))>=fit_target and observation is not None and getattr(self,'model_file_observation',None)==observation and (not projector or projector_observation is not None and getattr(self,'projector_file_observation',None)==projector_observation) and self._is_healthy():
 
 
 
@@ -3595,7 +3669,7 @@ class _LocalLlamaServer:
         # Phase 2: AMD/Intel graphics run the approved Vulkan build of llama.cpp (Model Manager download).
         try:
             from model_library import chosen_chat_engine
-            alternate = None if projector else chosen_chat_engine(load_config().get("chat_engine", "auto"), layers)
+            alternate = None if projector or audio else chosen_chat_engine(load_config().get("chat_engine", "auto"), layers)
         except Exception:
             alternate = None
         if alternate:
@@ -3611,11 +3685,13 @@ class _LocalLlamaServer:
 
 
 
+        if audio and not Path(audio).is_file():
+            raise RuntimeError(f"The speech projector was not found: {audio}. Live Voice can use Whisper instead (voice_engine).")
         if projector and not Path(projector).is_file():
 
 
 
-            raise RuntimeError(f"Qwen3-VL projector was not found: {projector}. Choose the matching mmproj file in Settings.")
+            raise RuntimeError(f"The vision projector was not found: {projector}. Choose the matching mmproj file in Settings.")
 
 
 
@@ -3706,9 +3782,7 @@ class _LocalLlamaServer:
 
 
         self.projector_file_observation = projector_observation
-
-
-
+        self.audio_projector_path = audio
         self.log_filename = "llama-vision.log" if projector else "llama-server.log"
 
 
@@ -3803,11 +3877,8 @@ class _LocalLlamaServer:
 
 
 
-            if projector:
-
-
-
-                command.extend(["--mmproj", projector])
+            if projector or audio:
+                command.extend(["--mmproj", projector or audio])
 
 
 
@@ -4916,7 +4987,10 @@ class _LocalLlamaServer:
 
 
 
-            fitted, prompt_tokens, output_tokens, shortened = self._fit_messages(messages, max_tokens, progress, cancel_event)
+            voice_audio = staged_voice_audio(messages) if getattr(self, 'audio_projector_path', '') else None
+            audio_tokens = voice_audio_tokens(voice_audio[1]) if voice_audio else 0
+            fitted, prompt_tokens, output_tokens, shortened = self._fit_messages(messages, max_tokens + audio_tokens, progress, cancel_event)
+            if audio_tokens: output_tokens = max(1, int(output_tokens) - audio_tokens)
 
 
 
@@ -4992,10 +5066,12 @@ class _LocalLlamaServer:
 
 
 
+            heard = with_voice_audio(fitted, voice_audio) if voice_audio else None
+            if heard is not None:
+                payload["messages"] = heard; diagnostics_audio = {"voice_audio": True, "voice_audio_tokens_reserved": audio_tokens}
+            else:
+                diagnostics_audio = {}
             body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
-
-
-
             events = queue.Queue()
 
 
@@ -5074,7 +5150,7 @@ class _LocalLlamaServer:
 
 
 
-                    "context_shortened":shortened,"prompt_fit":dict(self.last_prompt_fit),"reasoning_effort":self._active_template_effort,"advertised_tools":[t["function"]["name"] for t in tools],
+                    **diagnostics_audio,"context_shortened":shortened,"prompt_fit":dict(self.last_prompt_fit),"reasoning_effort":self._active_template_effort,"advertised_tools":[t["function"]["name"] for t in tools],
 
 
 
@@ -5108,6 +5184,15 @@ class _LocalLlamaServer:
                     if response.status == 400 and payload.get("tool_choice") == "required":
                         # A runtime without forced tool choice: ask again with "auto" instead of failing the turn.
                         response.read(); connection.close(); payload["tool_choice"] = "auto"; diagnostics["tool_choice_fallback"] = True
+                        connection = http.client.HTTPConnection("127.0.0.1", self._live_port(), timeout=900); state["connection"] = connection
+                        if connection_callback:
+                            connection_callback(connection)
+                        connection.request("POST", "/v1/chat/completions", body=json.dumps(payload, ensure_ascii=False).encode("utf-8"), headers=headers)
+                        response = connection.getresponse()
+                    if (response.status < 200 or response.status >= 300) and payload.get("messages") is not fitted:
+                        # The audio was refused (format, size, context): answer from the transcript instead of failing.
+                        detail = response.read().decode("utf-8", "replace")[-300:]; connection.close()
+                        payload["messages"] = fitted; diagnostics["voice_audio_fallback"] = detail or f"HTTP {response.status}"
                         connection = http.client.HTTPConnection("127.0.0.1", self._live_port(), timeout=900); state["connection"] = connection
                         if connection_callback:
                             connection_callback(connection)
@@ -6001,10 +6086,8 @@ class _LocalLlamaServer:
 
 
         self.model_path = ""
-
-
-
         self.projector_path = ""
+        self.audio_projector_path = ""
 
 
 
@@ -8526,7 +8609,9 @@ class EngineManager:
 
             if self.runtime is not None:self.runtime.vram_reserve_mb=reserve
 
+            audio_projector = '' if self.cfg.get('voice_engine', 'auto') == 'whisper_chat' else audio_projector_for(model_file)
             if (self.runtime and self.runtime.model_path == str(model_file.resolve())
+                    and (lambda v: v if isinstance(v, str) else '')(getattr(self.runtime, 'audio_projector_path', '')) == audio_projector
 
                     and _loaded_fit_target(self.runtime)>=chat_fit_target_mb(False,reserve)
 
@@ -8648,7 +8733,7 @@ class EngineManager:
 
 
 
-                self.runtime.start(model_path, context, gpu_layers, progress, cancel_event, profile)
+                self.runtime.start(model_path, context, gpu_layers, progress, cancel_event, profile, audio_projector_path=audio_projector or None)
 
 
 

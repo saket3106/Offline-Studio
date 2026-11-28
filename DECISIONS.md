@@ -414,3 +414,17 @@ snapshot shape and never produces audio.
   They start only while the tail of the audio is voiced and only when the expected time fits the pause that sends
   the turn (budget = pause - 210 ms), so the final never queues behind one. Any overlap stops them for the session.
 - Remaining gap to cloud voice assistants: they hear audio directly in one large model; ours is speech -> text -> model.
+
+## 2026-11-28 — Live Voice: the chat model can hear the turn (Gemma 4 E4B, owner: "install it in app ill test there")
+- Gemma 4 E4B Q4_K_M + mmproj-gemma-4-e4b-it-F16 (Models/Chat) is selectable as a chat model (family gemma4 -> GEMMA).
+  When it is the chat model, its speech projector is loaded with it (`audio_projector_for`, `start(audio_projector_path=)`);
+  projector_path stays the vision-job marker. `voice_engine: whisper_chat` turns this off.
+- Whisper still writes the transcript, history, routing and commands. The turn's 16 kHz WAV is staged with the transcript
+  (`stage_voice_audio`) and attached only to the last user message that contains it, fresh (< 180 s); 30 tokens/s are
+  reserved in the prompt fit. A refused audio request is resent as text (`voice_audio_fallback` in diagnostics).
+- Gemma 4's template thinks unless `enable_thinking` is false (first app-path run: 157 hidden tokens, no answer):
+  `ModelBehavior.thinking_switch` keeps thinking off except Deep/high.
+- Verified through the app's own runtime code (synthetic clip): load 8.8 s, audio attached (+~200 prompt tokens).
+  Not yet verified: a full answer after the thinking fix in the app path (stopped: game running, 3.6 GB RAM free), a real
+  spoken turn, Gemma + warm Whisper together on the GPU, reasoning quality versus the 9B/20B models. Vision with Gemma as
+  the chat model still uses Qwen3-VL (its projector names itself "Source", so the own-vision pairing does not match).
