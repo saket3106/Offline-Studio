@@ -23271,6 +23271,8 @@ class DesktopBridge(QObject):
 
         pins=set(json.loads(row[0]) if row else [])
 
+        archived=self._archived_ids()
+
         hidden=set(self.backend.store.temporary_ids())
 
         try:
@@ -23281,7 +23283,7 @@ class DesktopBridge(QObject):
         try:
             with self.backend.store.lock:empty={r[0] for r in self.backend.store.con.execute('SELECT c.id FROM chats c WHERE NOT EXISTS (SELECT 1 FROM messages m WHERE m.chat_id=c.id)')}
         except sqlite3.DatabaseError:empty=set()
-        return json.dumps([{'id':cid,'title':title,'updated':updated,'pinned':cid in pins,'model':model or '','projectId':projects.get(cid,''),'empty':cid in empty} for cid,title,updated,model in rows if cid not in hidden],ensure_ascii=False)
+        return json.dumps([{'id':cid,'title':title,'updated':updated,'pinned':cid in pins,'model':model or '','projectId':projects.get(cid,''),'empty':cid in empty,'archived':cid in archived} for cid,title,updated,model in rows if cid not in hidden],ensure_ascii=False)
 
     @Slot(str,result=str)
     @checked
@@ -24484,6 +24486,128 @@ class DesktopBridge(QObject):
         from ui_preferences import DEFAULTS
         # Resetting the look never brings the first-run welcome back.
         return self.saveAppearancePreferences(json.dumps({k:v for k,v in DEFAULTS.items() if k!='ui_welcome'}))
+
+    # Data controls (2026-11-28): archive, storage usage, cache clean-up and emptying Recently deleted.
+    def _archived_ids(self):
+        try:
+            with self.backend.store.lock:row=self.backend.store.con.execute("SELECT value FROM intelligence_meta WHERE key='archived_chats'").fetchone()
+            ids=json.loads(row[0]) if row else []
+            return set(ids) if isinstance(ids,list) else set()
+        except (sqlite3.DatabaseError,ValueError,TypeError):return set()
+
+    @Slot(str,bool,result=str)
+    @checked
+    def archiveChats(self,raw_ids,archived=True):
+        """Archived chats leave Recents but keep every message; they can be opened and restored from Settings."""
+        try:
+            ids=json.loads(raw_ids)
+            if not isinstance(ids,list) or not all(isinstance(x,str) and x for x in ids):raise ValueError('Invalid selection.')
+            with self.backend.store.lock,self.backend.store.con:
+                row=self.backend.store.con.execute("SELECT value FROM intelligence_meta WHERE key='archived_chats'").fetchone()
+                current=set(json.loads(row[0]) if row else [])
+                existing={r[0] for r in self.backend.store.con.execute('SELECT id FROM chats')}
+                before=set(current)
+                if archived:current|=set(ids)&existing
+                else:current-=set(ids)
+                current&=existing
+                self.backend.store.con.execute("INSERT OR REPLACE INTO intelligence_meta VALUES('archived_chats',?)",(json.dumps(sorted(current)),))
+            self.historyChanged.emit()
+            return json.dumps({'ok':True,'count':len(current^before)})
+        except Exception as exc:return json.dumps({'ok':False,'error':str(exc)})
+
+    @staticmethod
+    def _folder_size(path,limit=200000):
+        """Bytes and file count under path; links are not followed and the walk stops after `limit` files."""
+        total=files=0;stack=[Path(path)]
+        while stack and files<limit:
+            try:
+                with os.scandir(stack.pop()) as entries:
+                    for entry in entries:
+                        try:
+                            if entry.is_symlink():continue
+                            if entry.is_dir():stack.append(Path(entry.path))
+                            elif entry.is_file():total+=entry.stat().st_size;files+=1
+                        except OSError:continue
+            except OSError:continue
+        return total,files
+
+    def _storage_places(self):
+        cfg=load_config()
+        backups=Path(str(cfg.get('backup_directory') or '').strip() or DATA_DIR/'backups')
+        return [
+            ('conversations','Conversations',DATA_DIR,[DB_PATH,Path(str(DB_PATH)+'-wal'),Path(str(DB_PATH)+'-shm')]),
+            ('images','Images',DATA_DIR/'generated',None),
+            ('thumbnails','Image previews',DATA_DIR/'thumbnails',None),
+            ('attachments','Attachments',DATA_DIR/'attachments',None),
+            ('speech','Voice cache',DATA_DIR/'cache'/'speech',None),
+            ('editCache','Edit cache',DATA_DIR/'cache',None),
+            ('logs','Logs',DATA_DIR/'logs',None),
+            ('backups','Backups',backups,None),
+            ('models','Models',APP_DIR.parent/'Models',None),
+        ]
+
+    @Slot(result=str)
+    @checked
+    def getStorageUsage(self):
+        """Real sizes on disk for each kind of local data, plus free space on the data drive."""
+        import shutil
+        rows=[]
+        for key,label,folder,files in self._storage_places():
+            if files is not None:
+                present=[f for f in files if f.is_file()]
+                size=sum(f.stat().st_size for f in present);count=len(present)
+            elif folder.is_dir():
+                size,count=self._folder_size(folder)
+                if key=='editCache' and (folder/'speech').is_dir():
+                    speech,speech_files=self._folder_size(folder/'speech');size-=speech;count-=speech_files
+            else:size=count=0
+            rows.append({'key':key,'label':label,'bytes':int(max(0,size)),'files':int(max(0,count)),'exists':folder.is_dir()})
+        try:
+            disk=shutil.disk_usage(DATA_DIR);free,capacity=disk.free,disk.total
+        except OSError:free=capacity=0
+        return json.dumps({'ok':True,'places':rows,'total':sum(r['bytes'] for r in rows if r['key']!='models'),'free':free,'capacity':capacity})
+
+    @Slot(str,result=str)
+    @checked
+    def openDataFolder(self,key):
+        for k,_label,folder,_files in self._storage_places():
+            if k==key:
+                if not folder.is_dir():return json.dumps({'ok':False,'error':'This folder does not exist yet.'})
+                try:os.startfile(str(folder.resolve()))
+                except (OSError,AttributeError) as exc:return json.dumps({'ok':False,'error':str(exc)})
+                return json.dumps({'ok':True})
+        return json.dumps({'ok':False,'error':'Unknown folder.'})
+
+    @Slot(result=str)
+    @checked
+    def clearSpeechCache(self):
+        """Deletes cached spoken audio (it is made again when needed). Voice previews and audio playing now are kept."""
+        from voice_runtime import prune_voice_cache
+        folder=DATA_DIR/'cache'/'speech'
+        speech=getattr(self,'speech',None)
+        protected=[c.get('path') for c in (getattr(speech,'ready',None) or []) if isinstance(c,dict) and c.get('path')]
+        current=getattr(speech,'current',None)
+        if isinstance(current,dict) and current.get('path'):protected.append(current['path'])
+        before=self._folder_size(folder)[0] if folder.is_dir() else 0
+        prune_voice_cache(folder,max_bytes=-1,target_bytes=-1,max_files=0,protected=protected)
+        after=self._folder_size(folder)[0] if folder.is_dir() else 0
+        return json.dumps({'ok':True,'freed':int(max(0,before-after))})
+
+    @Slot(result=str)
+    @checked
+    def emptyTrash(self):
+        """Permanently deletes every conversation in Recently deleted. Image and attachment files are not touched."""
+        if self.backend.busy:return json.dumps({'ok':False,'error':'Stop the current task first.'})
+        try:
+            ids=[r[0] for r in self.backend.store.trash()]
+            count=sum(1 for cid in ids if self.backend.store.delete_chat(cid))
+            if count:
+                archived=self._archived_ids()-set(ids)
+                with self.backend.store.lock,self.backend.store.con:
+                    self.backend.store.con.execute("INSERT OR REPLACE INTO intelligence_meta VALUES('archived_chats',?)",(json.dumps(sorted(archived)),))
+            self.backend.refresh_history()
+            return json.dumps({'ok':True,'count':count})
+        except Exception as exc:return json.dumps({'ok':False,'error':str(exc)})
 
 
 

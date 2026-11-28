@@ -225,3 +225,38 @@ html[data-accent]:not([data-accent="neutral"]) .composer-wrap > .composer-shell 
 .settings-dialog .voice-option input[type="radio"] { accent-color: var(--accent-ui); width: 15px; height: 15px; margin: 0; }
 .settings-dialog .voice-option button { height: 28px; min-height: 28px !important; padding: 0 10px !important; border-radius: 8px !important; border: 1px solid var(--border-hairline) !important; background: transparent !important; color: var(--text-secondary) !important; font-size: 12.5px !important; }
 .settings-dialog .voice-option button:hover { color: var(--text-primary) !important; border-color: var(--border-subtle) !important; }
+
+/* Settings › Data controls (2026-11-28): storage by kind, archived chats, whole-history actions. */
+.settings-dialog .data-controls .pref-list { display: block; }
+.settings-dialog .data-controls .pref-group + * { margin-top: 0; }
+.settings-dialog .data-controls .pref-row .pref-control { flex: none; }
+.settings-dialog .data-controls .secondary-button { height: 32px; min-height: 32px !important; padding: 0 14px !important; border-radius: 8px !important; border: 1px solid var(--border-hairline) !important; background: transparent !important; color: var(--text-primary) !important; font-size: 13px !important; font-weight: 500; white-space: nowrap; }
+.settings-dialog .data-controls .secondary-button:hover:not(:disabled) { border-color: var(--border-subtle) !important; background: var(--surface-hover, rgba(127,127,127,.08)) !important; }
+.settings-dialog .data-controls .secondary-button:disabled { opacity: .45; cursor: default; }
+.settings-dialog .data-controls .secondary-button.danger-outline { color: rgb(var(--danger)) !important; }
+.settings-dialog .data-controls .secondary-button.danger-outline:hover:not(:disabled) { border-color: color-mix(in srgb, rgb(var(--danger)) 45%, transparent) !important; background: color-mix(in srgb, rgb(var(--danger)) 8%, transparent) !important; }
+.settings-dialog .data-controls .icon-button { width: 32px; height: 32px; min-height: 32px !important; padding: 0 !important; display: inline-grid; place-items: center; border-radius: 8px !important; border: 0 !important; background: transparent !important; color: var(--text-muted); }
+.settings-dialog .data-controls .icon-button:hover:not(:disabled) { color: var(--text-primary); background: var(--surface-hover, rgba(127,127,127,.08)) !important; }
+.settings-dialog .data-controls .icon-button:disabled { opacity: .35; }
+
+.storage-summary { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; padding: 12px 0 14px; border-bottom: 1px solid var(--border-hairline); }
+.storage-summary > div { display: flex; align-items: baseline; gap: 8px; }
+.storage-total { font-size: 22px; font-weight: 600; letter-spacing: -.01em; color: var(--text-primary); font-variant-numeric: tabular-nums; }
+.storage-summary small { font-size: 12px; color: var(--text-muted); }
+.storage-list { list-style: none; margin: 0; padding: 0; }
+.storage-row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 16px; min-height: 52px; padding: 8px 0; border-bottom: 1px solid var(--border-hairline); }
+.storage-text { display: grid; gap: 2px; min-width: 0; }
+.storage-text small { font-size: 12px; color: var(--text-muted); }
+.storage-bar { display: block; height: 3px; margin-top: 6px; max-width: 280px; border-radius: 999px; background: var(--switch-off, rgba(127,127,127,.2)); overflow: hidden; }
+.storage-bar i { display: block; height: 100%; border-radius: 999px; background: var(--accent-ui); transition: width .3s ease; }
+.storage-size { font-size: 13px; color: var(--text-secondary); font-variant-numeric: tabular-nums; text-align: right; min-width: 64px; }
+.storage-actions { display: flex; align-items: center; justify-content: flex-end; gap: 4px; min-width: 32px; }
+
+.archived-empty { display: flex; align-items: flex-start; gap: 10px; padding: 12px 0 14px; font-size: 13px; color: var(--text-muted); border-bottom: 1px solid var(--border-hairline); }
+.archived-empty svg { flex: none; margin-top: 2px; }
+.archived-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; padding: 4px 0; border-bottom: 1px solid var(--border-hairline); }
+.archived-head small { font-size: 12px; color: var(--text-muted); }
+.archived-list { list-style: none; margin: 0; padding: 0; max-height: 264px; overflow-y: auto; }
+.archived-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 10px; min-height: 44px; border-bottom: 1px solid var(--border-hairline); color: var(--text-muted); }
+.settings-dialog .archived-title { min-width: 0; height: 32px; min-height: 32px !important; padding: 0 !important; border: 0 !important; background: none !important; text-align: left; font-size: 13.5px; color: var(--text-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+.settings-dialog .archived-title:hover { text-decoration: underline; text-underline-offset: 3px; }

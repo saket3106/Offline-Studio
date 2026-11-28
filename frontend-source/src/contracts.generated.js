@@ -63,6 +63,22 @@ export const METHODS = {
   "required": 3,
   "returns": "json"
  },
+ "archiveChats": {
+  "params": [
+   [
+    "raw_ids",
+    "str",
+    true
+   ],
+   [
+    "archived",
+    "bool",
+    false
+   ]
+  ],
+  "required": 2,
+  "returns": "json"
+ },
  "assistantCancel": {
   "params": [
    [
@@ -326,6 +342,11 @@ export const METHODS = {
   "required": 0,
   "returns": "json"
  },
+ "clearSpeechCache": {
+  "params": [],
+  "required": 0,
+  "returns": "json"
+ },
  "closeApp": {
   "params": [],
   "required": 0,
@@ -469,6 +490,11 @@ export const METHODS = {
    ]
   ],
   "required": 4,
+  "returns": "json"
+ },
+ "emptyTrash": {
+  "params": [],
+  "required": 0,
   "returns": "json"
  },
  "exportChat": {
@@ -645,6 +671,11 @@ export const METHODS = {
   "returns": "json"
  },
  "getSpeechStatus": {
+  "params": [],
+  "required": 0,
+  "returns": "json"
+ },
+ "getStorageUsage": {
   "params": [],
   "required": 0,
   "returns": "json"
@@ -835,6 +866,17 @@ export const METHODS = {
   ],
   "required": 1,
   "returns": "none"
+ },
+ "openDataFolder": {
+  "params": [
+   [
+    "key",
+    "str",
+    false
+   ]
+  ],
+  "required": 1,
+  "returns": "json"
  },
  "openDocumentSource": {
   "params": [

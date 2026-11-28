@@ -34,7 +34,7 @@ import { ArrowLeft,
 
   WandSparkles, X, ZoomIn, ZoomOut, Cpu, Volume2, VolumeX, Play, Pause, Pin, Bookmark, BookmarkCheck, Bell, Globe, WifiOff, Mail, WrapText,
 
-  Keyboard, Upload, SquarePen } from "lucide-react";
+  Keyboard, Upload, SquarePen, HardDrive, Archive } from "lucide-react";
 
 import "./styles.css";
 import "./product.css";
@@ -55,6 +55,7 @@ import {ErrorCard} from "./errorCard.jsx";
 import {WorkspaceMenu,PresentationContext,usePresentation,preferenceRequest,AppearancePreferences,ContextInspector,CommandPalette,ImageStudio,HeaderTelemetry,ToastHost,showToast,ShortcutsDialog,timeGreeting,homeGreeting} from "./product.jsx";
 import { SpeechEndpoint, acceptsSession, voiceDeadline, endpointOptions } from "./voiceCapture.js";
 import {VoiceBar,VoiceInputMeter,VoiceOrb,voiceLevels} from "./VoiceSession.jsx";
+import {DataControls} from "./dataControls.jsx";
 import {ArtifactPane,openArtifact,canPreview,toggleSidePanel} from "./ArtifactPane.jsx";
 import {AppMenuBar,HelpDialog} from "./menus.jsx";
 import {startBargeInMonitor,smoothLiveState,PcmCarry,resampleInt16} from "./bargeIn.js";
@@ -240,6 +241,8 @@ const SETTINGS_SECTIONS = [
 
   ["Backup & Diagnostics", "Backup & recovery", ShieldCheck, "Protect local data and inspect recovery information."],
 
+  ["Data", "Data controls", HardDrive, "Storage on this computer, archived chats and your conversation history."],
+
   ["Appearance", "Appearance", Sun, "Make this workspace comfortable to use."]
 
 ];
@@ -249,7 +252,7 @@ const SETTINGS_GROUPS = [
   ["Voice & memory", ["Voice Input", "Read Aloud", "Memory"]],
   ["Creation", ["Image Generation", "Enhancement"]],
   ["Accounts & privacy", ["Email", "Internet"]],
-  ["Application & data", ["Appearance", "Backup & Diagnostics"]],
+  ["Application & data", ["Appearance", "Data", "Backup & Diagnostics"]],
 ].map(([group, keys]) => [group, keys.map(key => SETTINGS_SECTIONS.find(([id]) => id === key))]);
 const SETTINGS_OPTIONS = SETTINGS_GROUPS.flatMap(([, rows]) => rows.map(([id, label]) => [id, label]));
 
@@ -5095,7 +5098,7 @@ const ModelStatusSection = memo(function ModelStatusSection({ modelHealth = {}, 
 
 
 
-const SettingsDialog = memo(function SettingsDialog({ bridge, open, setOpen, theme, setTheme, busy, modelHealth, setModelHealth, initialSection = "Chat" }) {
+const SettingsDialog = memo(function SettingsDialog({ bridge, open, setOpen, theme, setTheme, busy, modelHealth, setModelHealth, initialSection = "Chat", onOpenChat }) {
 
   const [settingsSearch,setSettingsSearch]=useState("");
   const [settings, setSettings] = useState({});
@@ -5610,6 +5613,7 @@ const SettingsDialog = memo(function SettingsDialog({ bridge, open, setOpen, the
             </section>}
 
             {activeSection === "Backup & Diagnostics" && <RecoverySettings bridge={bridge} settings={settings} update={update} busy={busy}/>}
+            {activeSection === "Data" && <DataControls bridge={bridge} busy={busy} onOpenChat={onOpenChat}/>}
 
             {activeSection === "Appearance" && <><AppearancePreferences bridge={bridge} themeControl={<ThemeSegment bare tiles onTheme={r=>{setTheme(r);writeTheme(r);themeAtOpen.current=r;preferenceRequest(bridge,"saveAppearancePreferences",JSON.stringify({theme:r})).catch(()=>{});}}/>} onSaved={p=>{setSettings(v=>({...v,...p}));if(settingsSavedSnapshot.current!==null){try{settingsSavedSnapshot.current=JSON.stringify({...JSON.parse(settingsSavedSnapshot.current),...p});}catch{}}if(["dark","light"].includes(p.theme)&&readUI("themeMode",null)!=="auto"){writeUI("themeMode",p.theme);window.dispatchEvent(new Event("offline-studio-display"));}setTheme(p.theme);writeTheme(p.theme);themeAtOpen.current=p.theme;}}/></>}
 
@@ -6990,7 +6994,7 @@ function App() {
   // Blank "New chat" drafts stay in SQLite but are not listed: the grouped
   // placeholder row landed mid-history (inside "Previous 30 Days") and only
   // duplicated the New chat button. The current draft remains listed.
-  const navigationChats = useMemo(() => trashMode ? trashedChats : collapseDraftChats(chats, chatId).filter(chat => !chat.isDraftGroup), [chats, chatId, trashMode, trashedChats]);
+  const navigationChats = useMemo(() => trashMode ? trashedChats : collapseDraftChats(chats.filter(chat => !chat.archived), chatId).filter(chat => !chat.isDraftGroup), [chats, chatId, trashMode, trashedChats]);
   // Rows count as seen once shown (drafts stay hidden until their first message), so a chat that appears grows in.
   useEffect(() => {
     if (!chatsLoaded || trashMode) return;
@@ -7057,6 +7061,8 @@ function App() {
 
             <ActionMenu.Item onClick={async()=>{const r=parse(await call(bridge,"branchChat",chat.id,""),{});if(r.ok){await syncChats();await loadChat(r.chatId)}else setStatus(r.error||"Could not branch this conversation.")}}><Layers size={15}/>Branch chat</ActionMenu.Item>
 
+            <ActionMenu.Item onClick={()=>archiveChat(chat)}><Archive size={15}/>Archive chat</ActionMenu.Item>
+
             <ActionMenu.Item className="danger-action" onClick={event=>deleteChat(event,chat)}><Trash2 size={15}/>Move to Recently deleted</ActionMenu.Item>
 
           </ActionMenu.Popup></ActionMenu.Positioner></ActionMenu.Portal>
@@ -7121,6 +7127,16 @@ function App() {
 
   };
 
+  // Archive keeps every message and only hides the chat from Recents; Settings › Data controls lists and restores it.
+  const archiveChat = async (chat) => {
+    const archived = !chat.archived;
+    const r = parse(await call(bridge, "archiveChats", JSON.stringify([chat.id]), archived), {});
+    await syncChats();
+    if (!r.ok) { showToast(r.error || "Could not archive this chat."); return; }
+    showToast(archived ? "Chat archived" : "Chat restored to Recents", archived ? { label: "Undo", run: async () => { await call(bridge, "archiveChats", JSON.stringify([chat.id]), false); await syncChats(); } } : null);
+  };
+  const loadChatRef = useRef(null); loadChatRef.current = loadChat;
+  const openChatFromSettings = useCallback((id) => { setSettingsOpen(false); setActiveView("chat"); loadChatRef.current?.(id); }, [setActiveView]);
   const exportAllChats = async () => {
     const ids = navigationChats.map(c => c.id);
     if (!ids.length) return;
@@ -7622,6 +7638,7 @@ function App() {
                 <ActionMenu.Item onClick={()=>{pendingTitleRename.current=true}}><Pencil size={15}/>Rename chat</ActionMenu.Item>
                 <ActionMenu.Item onClick={async()=>{const r=parse(await call(bridge,"branchChat",current.id,""),{});if(r.ok){await syncChats();await loadChat(r.chatId)}else setStatus(r.error||"Could not branch this conversation.")}}><Layers size={15}/>Branch chat</ActionMenu.Item>
                 <ActionMenu.Item onClick={exportConversation}><Download size={15}/>Export conversation</ActionMenu.Item>
+                <ActionMenu.Item onClick={()=>archiveChat(current)}><Archive size={15}/>{current.archived?"Unarchive chat":"Archive chat"}</ActionMenu.Item>
                 <ActionMenu.Item className="danger-action" onClick={event=>deleteChat(event,current)}><Trash2 size={15}/>Move to Recently deleted</ActionMenu.Item>
               </ActionMenu.Popup></ActionMenu.Positioner></ActionMenu.Portal>
             </ActionMenu.Root>;
@@ -7750,6 +7767,8 @@ function App() {
       {label:"Library",run:()=>{setActiveView("library");loadLibrary(false)}}, {label:"Images",run:()=>setActiveView("images")}, {label:"Image studio",run:()=>setActiveView("studio")},
       {label:"Models",keywords:"models GGUF import local",run:()=>setActiveView("models")},
       {label:"Appearance",keywords:"density font text size width accent theme",run:()=>openSettings("Appearance")},
+      {label:"Data controls",keywords:"storage disk space archived chats archive export delete all empty trash cache",run:()=>openSettings("Data")},
+      {label:"Archived chats",keywords:"archive restore",run:()=>openSettings("Data")},
       {label:"Settings",hint:"Ctrl ,",run:()=>openSettings("Chat")},
       {label:"Agent desk",run:()=>{if(agentInfo?.available===true){autoAgentRef.current=false;setAgentMode(true);setActiveView("chat");setInspectorOpen(true)}else showToast("The Agent desk is not available on this computer.")}},
       {label:"Workspace context",run:()=>setInspectorOpen(true)},
@@ -7765,7 +7784,7 @@ function App() {
     <ShortcutsDialog open={shortcutsOpen} onClose={()=>setShortcutsOpen(false)}/>
     <AppDialogHost/>
     <WelcomeDialog open={welcomeOpen} onClose={()=>setWelcomeOpen(false)} bridge={bridge} modelHealth={modelHealth} theme={theme} onTheme={setThemeTo} name={userName||""}/>
-    <SettingsDialog bridge={bridge} open={settingsOpen} setOpen={setSettingsOpen} theme={theme} setTheme={setTheme} busy={busy} modelHealth={modelHealth} setModelHealth={setModelHealth} initialSection={settingsSection} />
+    <SettingsDialog bridge={bridge} open={settingsOpen} setOpen={setSettingsOpen} theme={theme} setTheme={setTheme} busy={busy} modelHealth={modelHealth} setModelHealth={setModelHealth} initialSection={settingsSection} onOpenChat={openChatFromSettings} />
 
     {lightboxData && (
 

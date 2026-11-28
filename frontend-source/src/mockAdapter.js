@@ -22,6 +22,8 @@ export function createMockAdapter({
       '<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360"><rect width="640" height="360" fill="#26262b"/><circle cx="320" cy="180" r="85" fill="#a3a3ab"/><text x="30" y="330" fill="white" font-size="20">Synthetic preview · UI fixture</text></svg>',
     );
   const trashed = new Map();
+  const archived = new Set();
+  let speechCacheBytes = 31457280;
   const account = { enabled: false, autoLowRisk: true, email: "", name: "", smtpHost: "", smtpPort: 587, smtpUser: "", passwordStored: false, outbox: [] };
   const chats = Array.from({ length: empty ? 1 : stress ? 5000 : 48 }, (_, i) => ({
     id: "fixture-" + i,
@@ -193,7 +195,12 @@ export function createMockAdapter({
     // Settings autosave, confirmed the way the desktop does it (statusChanged "Settings saved locally"); kept in memory only.
     saveSettings: (raw) => { Object.assign(settings, JSON.parse(raw || "{}")); queueMicrotask(() => statusChanged.emit("Settings saved locally")); },
     // Like the backend (POLISH 1.3): a chat with no messages is flagged empty so Recents hides it.
-    getChats: (cb) => reply(cb, chats.filter((c) => !trashed.has(c.id)).map((c) => ({ ...c, empty: c.title === "New chat" && !(messages.get(c.id) || []).length }))),
+    getChats: (cb) => reply(cb, chats.filter((c) => !trashed.has(c.id)).map((c) => ({ ...c, archived: archived.has(c.id), empty: c.title === "New chat" && !(messages.get(c.id) || []).length }))),
+    archiveChats: (raw, on, cb) => { const ids = JSON.parse(raw || "[]"); let count = 0; for (const id of ids) { if (on ? !archived.has(id) && archived.add(id) : archived.delete(id)) count++; } reply(cb, { ok: true, count }); historyChanged.emit(); },
+    getStorageUsage: (cb) => { const places = [["conversations", "Conversations", 76546048], ["images", "Images", 3865470566], ["thumbnails", "Image previews", 6186598], ["attachments", "Attachments", 0], ["speech", "Voice cache", speechCacheBytes], ["editCache", "Edit cache", 23068672], ["logs", "Logs", 90177536], ["backups", "Backups", 142606336], ["models", "Models", 21474836480]].map(([key, label, bytes]) => ({ key, label, bytes, files: bytes ? 12 : 0, exists: key !== "attachments" })); reply(cb, { ok: true, places, total: places.filter((p) => p.key !== "models").reduce((a, p) => a + p.bytes, 0), free: 182536110080, capacity: 511101108224 }); },
+    openDataFolder: (key, cb) => reply(cb, { ok: true }),
+    clearSpeechCache: (cb) => { const freed = speechCacheBytes; speechCacheBytes = 0; reply(cb, { ok: true, freed }); },
+    emptyTrash: (cb) => { const ids = [...trashed.keys()]; for (const id of ids) { const i = chats.findIndex((c) => c.id === id); if (i >= 0) chats.splice(i, 1); trashed.delete(id); archived.delete(id); } reply(cb, { ok: true, count: ids.length }); historyChanged.emit(); },
     // Recently deleted, like the real store: delete moves a chat to the trash, manageChats(ids, true) restores it.
     deleteChat: (cid, cb) => { const ok = chats.some((c) => c.id === cid) && !trashed.has(cid); if (ok) trashed.set(cid, Date.now() / 1000); reply(cb, { ok }); historyChanged.emit(); },
     manageChats: (raw, restore, cb) => { const ids = JSON.parse(raw || "[]"); let count = 0; for (const id of ids) { if (restore ? trashed.delete(id) : (!trashed.has(id) && trashed.set(id, Date.now() / 1000))) count++; } reply(cb, { ok: true, count }); historyChanged.emit(); },

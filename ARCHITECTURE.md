@@ -33,13 +33,14 @@ Detailed notes per area live in `docs/` (MAIN_APPLICATION.md, MODEL_RUNTIME.md, 
   disagree, or when a method or event is missing here.
 
 <!-- BEGIN GENERATED BRIDGE CONTRACT -->
-### Methods (144)
+### Methods (149)
 
 | Method | Arguments | Returns | Notes |
 |---|---|---|---|
 | `addMemory` | text: str, category: str | json |  |
 | `approveAgent` | task: str, rid: str, digest: str, allow: bool | json |  |
 | `approveAgentAlways` | task: str, rid: str, digest: str | json |  |
+| `archiveChats` | raw_ids: str (JSON), archived: bool | json | Archive or restore chats; archived chats leave Recents and keep every message. |
 | `assistantCancel` | card_id: str | json |  |
 | `assistantCommand` | text: str | json |  |
 | `assistantDecide` | run_id: str, index: int, allow: bool | json |  |
@@ -62,6 +63,7 @@ Detailed notes per area live in `docs/` (MAIN_APPLICATION.md, MODEL_RUNTIME.md, 
 | `checkWakeWord` | request_id: str, data: str, rate: int | json | One speech burst (base64 16-bit mono PCM, at most 8 s) to check for the wake phrase; answered by a wakeResult event. |
 | `choosePath` | kind: str | json |  |
 | `clearAllMemories` | - | json |  |
+| `clearSpeechCache` | - | json | Deletes cached spoken audio; previews and audio playing now are kept. |
 | `closeApp` | - | none |  |
 | `confirmLiveVoiceCapture` | sid: str, turn: str | json |  |
 | `controlSpeech` | action: str | json |  |
@@ -74,6 +76,7 @@ Detailed notes per area live in `docs/` (MAIN_APPLICATION.md, MODEL_RUNTIME.md, 
 | `discardTemporaryChat` | cid: str | json |  |
 | `draftFlushFinished` | success: bool | none |  |
 | `editImageRegion` | image_id: str, prompt: str, mask_data_url: str, feather: int | json | Image editor > Select & edit: re-render only the painted area of a Library image (FLUX reference edit + mask). |
+| `emptyTrash` | - | json | Permanently deletes every conversation in Recently deleted. |
 | `exportChat` | cid: str | json |  |
 | `exportChats` | raw_ids: str (JSON) | json |  |
 | `exportResponsePdf` | content: str | json |  |
@@ -100,6 +103,7 @@ Detailed notes per area live in `docs/` (MAIN_APPLICATION.md, MODEL_RUNTIME.md, 
 | `getPromptDraft` | cid: str | json |  |
 | `getSettings` | - | json |  |
 | `getSpeechStatus` | - | json |  |
+| `getStorageUsage` | - | json | Sizes on disk for each kind of local data and free space on the data drive. |
 | `getTrashedChats` | - | json |  |
 | `imageVariation` | image_id: str, prompt: str, mode: str | json |  |
 | `inspectAgentArtifact` | identifier: str | json |  |
@@ -117,6 +121,7 @@ Detailed notes per area live in `docs/` (MAIN_APPLICATION.md, MODEL_RUNTIME.md, 
 | `newChat` | - | json |  |
 | `newChatWithModel` | model: str | json |  |
 | `notifyTaskComplete` | message: str | none |  |
+| `openDataFolder` | key: str | json |  |
 | `openDocumentSource` | document_id: str, page: int | json |  |
 | `openFile` | path: str | none |  |
 | `openImage` | path: str | none |  |

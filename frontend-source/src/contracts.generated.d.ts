@@ -4,6 +4,8 @@ export interface BridgeMethods {
   addMemory(text: string, category: string, done?: (result: string) => void): void;
   approveAgent(task: string, rid: string, digest: string, allow: boolean, done?: (result: string) => void): void;
   approveAgentAlways(task: string, rid: string, digest: string, done?: (result: string) => void): void;
+  /** Archive or restore chats; archived chats leave Recents and keep every message. */
+  archiveChats(raw_ids: string, archived: boolean, done?: (result: string) => void): void;
   assistantCancel(card_id: string, done?: (result: string) => void): void;
   assistantCommand(text: string, done?: (result: string) => void): void;
   assistantDecide(run_id: string, index: number, allow: boolean, done?: (result: string) => void): void;
@@ -30,6 +32,8 @@ export interface BridgeMethods {
   checkWakeWord(request_id: string, data: string, rate: number, done?: (result: string) => void): void;
   choosePath(kind: string, done?: (result: string) => void): void;
   clearAllMemories(done?: (result: string) => void): void;
+  /** Deletes cached spoken audio; previews and audio playing now are kept. */
+  clearSpeechCache(done?: (result: string) => void): void;
   closeApp(done?: () => void): void;
   confirmLiveVoiceCapture(sid: string, turn: string, done?: (result: string) => void): void;
   controlSpeech(action: string, done?: (result: string) => void): void;
@@ -43,6 +47,8 @@ export interface BridgeMethods {
   draftFlushFinished(success: boolean, done?: () => void): void;
   /** Image editor > Select & edit: re-render only the painted area of a Library image (FLUX reference edit + mask). */
   editImageRegion(image_id: string, prompt: string, mask_data_url: string, feather: number, done?: (result: string) => void): void;
+  /** Permanently deletes every conversation in Recently deleted. */
+  emptyTrash(done?: (result: string) => void): void;
   exportChat(cid: string, done?: (result: string) => void): void;
   exportChats(raw_ids: string, done?: (result: string) => void): void;
   exportResponsePdf(content: string, done?: (result: string) => void): void;
@@ -73,6 +79,8 @@ export interface BridgeMethods {
   getPromptDraft(cid: string, done?: (result: string) => void): void;
   getSettings(done?: (result: string) => void): void;
   getSpeechStatus(done?: (result: string) => void): void;
+  /** Sizes on disk for each kind of local data and free space on the data drive. */
+  getStorageUsage(done?: (result: string) => void): void;
   getTrashedChats(done?: (result: string) => void): void;
   imageVariation(image_id: string, prompt: string, mode: string, done?: (result: string) => void): void;
   inspectAgentArtifact(identifier: string, done?: (result: string) => void): void;
@@ -92,6 +100,7 @@ export interface BridgeMethods {
   newChat(done?: (result: string) => void): void;
   newChatWithModel(model: string, done?: (result: string) => void): void;
   notifyTaskComplete(message: string, done?: () => void): void;
+  openDataFolder(key: string, done?: (result: string) => void): void;
   openDocumentSource(document_id: string, page: number, done?: (result: string) => void): void;
   openFile(path: string, done?: () => void): void;
   openImage(path: string, done?: () => void): void;
