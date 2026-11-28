@@ -440,3 +440,17 @@ snapshot shape and never produces audio.
 - Cost: one swap of ~9 s when Live Voice starts (overlaps Whisper warm-up) and when typed chat resumes.
 - Next: Hindi on-screen transcript corrected by Gemma after its reply (no added latency).
 
+
+## 2026-11-29 — Snappier Live Voice turns, a clear start and end, and Stage 0 audit
+- Measured (stt-profiles, last 200): Whisper waited on the global model lock p95 1.8 s / p99 6.0 s although a warm
+  CUDA whisper-server needs no memory; turns ran p95 17.8 s / p99 71.6 s because steady room sound kept the energy
+  endpoint "voiced", which left the next turn on "Waiting for the previous microphone turn".
+- Decision: a warm Whisper server transcribes without the lock (prewarm still takes it); inside a turn, sound below
+  20 % of the speaker's own peak is a pause; hands-free turns stop at 30 s (push-to-talk while held is never cut).
+- Owner: the orb felt raw with no start or end. Decision: the orb grows in with a connecting arc, ripples once and plays a
+  quiet rising two-note tone when the microphone is really listening, and on end plays a falling tone and shrinks away
+  while the bar says "Voice ended" (380 ms). The tones are synthesized locally (no audio files), short and quiet so the
+  endpoint never takes them for speech. A labelled End button replaces the bare X.
+- Stage 0 of the ChatGPT-class brief: five measured documents in docs/stage0/. Ranked next work: stable cached prompt
+  prefix (cache_n is 0 on every turn), narrow the global resource_lock (30 s+ pre-request stalls), navigation while
+  answering, attachment-only send.
