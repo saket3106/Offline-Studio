@@ -187,7 +187,7 @@ Detailed notes per area live in `docs/` (MAIN_APPLICATION.md, MODEL_RUNTIME.md, 
 | `windowCommand` | command: str | json | Window menu commands: full screen (F11) and page zoom (Ctrl =, Ctrl -, Ctrl 0). Zoom lasts for this session. |
 | `workspaceRequest` | action: str, raw: str (JSON) | json |  |
 
-### Events (37)
+### Events (38)
 
 | Event | Fields | Notes |
 |---|---|---|
@@ -223,6 +223,7 @@ send raised the "internal mismatch" toast (recording 2026-11-18, frames 03 and 0
 | `status` | id: id, status: any, activeKind: any? |  |
 | `voiceError` | message: str, chatId: id? |  |
 | `voiceLiveState` | value: str |  |
+| `voicePartial` | text: str, turnId: any?, chatId: id? |  |
 | `voiceState` | value: str, turnId: any?, chatId: id? |  |
 | `voiceText` | text: str, alternatives: any?, turnId: any?, chatId: id?, liveSessionId: any?, emittedEpochMs: number?, releasedEpochMs: number? |  |
 | `wakeResult` | id: str, wake: bool, command: str, ready: bool, engine: str?, ms: number?, error: str? | Outcome of one wake-word check; command is what followed the wake phrase in the same breath. |

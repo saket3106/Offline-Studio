@@ -400,3 +400,17 @@ snapshot shape and never produces audio.
 - Turn-taking: audit in docs/VOICE_ENGINE_AUDIT_20261128.md. `voice_vad_sensitivity` was never read and the help text promised 1.5 s while the code used 700 ms; both are now real (Pause before reply: quick 500 / balanced 700 / patient 1100 ms; sensitivity scales the speech threshold). Hold Space to talk (outside text fields): silence never ends a held turn, release ends it at once, an empty hold sends nothing; pressing while the reply speaks interrupts. Stop/interrupt fades the voice over 60 ms; a replacing sentence never fades so voices never overlap. Deferred: partial transcripts (CPU contention with the model on this machine) and Silero VAD (needs a download approval).
 - Read aloud voice list: flat rows, Voice heading, selected state, Preview plays the local sample.
 - Data controls (new Settings page): real sizes per kind of data (Conversations, Images, Image previews, Attachments, Voice cache, Edit cache, Logs, Backups, Models — models not in the total) with free space; Voice cache can be cleared (reuses prune_voice_cache, keeps previews and audio playing now); folders open only for known keys. Archive chat (chat menus, Undo toast) keeps every message and hides it from Recents; archived chats can be opened and restored from Data controls. Export all; Delete all moves to Recently deleted (restorable); Empty Recently deleted is the only permanent erase and says so. Archive is stored like pins (intelligence_meta 'archived_chats'), so no schema change.
+
+## 2026-11-28 — Live Voice accuracy: beam 5 + reply context, speech note, partial transcripts
+- Measured offline (162 Kokoro clips, close / noisy / far, never played aloud; large-v3 q5_0 on the RTX 4060):
+  English WER greedy 2.95%, beam 5 2.88%, previous-reply context 2.61%, beam 5 + context 2.01% (median 529 -> 589 ms).
+  Hindi CER 7.78% -> 7.41% with beam 5. Adopted: the final decode on GPU uses beam 5 and the end (300 chars) of the
+  assistant's last reply before the vocabulary prompt; a transcript that only repeats that reply is dropped.
+- Full-precision large-v3 (downloaded with the owner's approval, sha256 64d182b4...d1e2): English 2.07%, Hindi 7.04%,
+  +30 ms, but 3.1 GB of VRAM instead of 1.1 GB with the chat model loaded. Not adopted; file kept in Models/Whisper/download-20261128.
+- Silero VAD in whisper.cpp: English 2.14% (worse), p90 945 ms. Not adopted.
+- The chat model is told its Live Voice input is a speech transcript that may contain misheard words (live_voice.SPEECH_TRANSCRIPT_NOTE).
+- Partial transcripts (Live Voice only; setting "Full transcript"): greedy pass on the warm GPU server, median 294 ms.
+  They start only while the tail of the audio is voiced and only when the expected time fits the pause that sends
+  the turn (budget = pause - 210 ms), so the final never queues behind one. Any overlap stops them for the session.
+- Remaining gap to cloud voice assistants: they hear audio directly in one large model; ours is speech -> text -> model.

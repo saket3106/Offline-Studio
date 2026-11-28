@@ -263,3 +263,6 @@ html[data-accent]:not([data-accent="neutral"]) .composer-wrap > .composer-shell 
 
 /* Assistant workspace voice call: same orb above the bar (2026-11-28). */
 .assistant-voice { display: grid; gap: 0; width: 100%; }
+
+/* Live Voice partial transcript: shown while the person speaks, replaced by the final words. */
+.voice-bar-transcript.is-partial{opacity:.62;font-style:italic}

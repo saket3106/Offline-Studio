@@ -184,6 +184,39 @@ def echoes_prompt(text,prompt):
         if re.search(r"(?<![a-z0-9])"+re.escape(piece)+r"(?![a-z0-9])",listed):return True
         return last and len(piece)>=3 and re.search(r"(?<![a-z0-9])"+re.escape(piece),listed) is not None
     return all(piece_listed(w,i==len(said)-1) for i,w in enumerate(said))
+# Conversation context for Whisper (measured 2026-11-28 on 162 synthetic clips, GPU): the end of the
+# assistant's last reply in the prompt plus beam search 5 cut English word errors from 2.95% to 2.01%
+# (Hindi character errors 7.78% to 7.41%) for about 60 ms more per turn.
+REPLY_CONTEXT_CHARS = 300
+DECODE_BEAM = 5
+
+
+def reply_context(text, limit=REPLY_CONTEXT_CHARS):
+    """The last `limit` characters of the assistant's previous reply as plain words, cut at a word."""
+    s = re.sub(r"```.*?```", " ", str(text or ''), flags=re.S)
+    s = re.sub(r"\]\([^)]*\)", " ", s)
+    s = re.sub(r"https?://\S+", " ", s)
+    s = re.sub(r"[*_#>`|\[\]~]+", " ", s)
+    s = re.sub(r"\s+", " ", s).strip()
+    if len(s) > limit:
+        cut = s[-limit:]
+        s = cut[cut.find(' ') + 1:] if ' ' in cut else cut
+    return s
+
+
+def decode_prompt(context, vocabulary):
+    return (str(context or '').strip() + ' ' + str(vocabulary or '')).strip()
+
+
+def echoes_context(text, context):
+    """True when Whisper only repeated part of the previous reply (it can on a breath or silence):
+    four or more words that appear, in order, inside that reply."""
+    words = re.findall(r"\w+", str(text or '').casefold())
+    if len(words) < 4 or not context:
+        return False
+    return ' ' + ' '.join(words) + ' ' in ' ' + ' '.join(re.findall(r"\w+", str(context).casefold())) + ' '
+
+
 # Wake word ("Hey Studio"). Whisper checks short speech bursts; these rules decide what it heard.
 # Whisper writes the phrase many ways ("Hey, Studio!", "Hey studios", "Hi Studio", "A studio", "Hey stereo").
 WAKE_PHRASE='Hey Studio'
@@ -450,6 +483,112 @@ def voice_response_policy(text, available_tokens, constraints=None):
                        'No markdown, lists, headings, code or citation IDs; no preamble. Answer the actual request. ' + reply_language_instruction(text))
     return {'max_tokens': max(1, budget), 'long_response': long_response, 'instruction': instruction}
 
+
+
+# Live Voice hears the user through local speech recognition, which can mishear similar-sounding words.
+# The chat model reads only that text, so it is told so and asked to recover the meant words (2026-11-28).
+SPEECH_TRANSCRIPT_NOTE=('The user message is a transcript from local speech recognition, not typed text. It may contain '
+                        'misheard words that sound like the intended ones, missing punctuation or a wrong word boundary. '
+                        'Infer the most likely intended meaning from the conversation and answer that. Only if a key word '
+                        '(a name, number or app) is really unclear, ask one short question to confirm it.')
+
+
+# Live Voice partial transcripts: the words appear while the person is still talking (2026-11-28).
+# They use the same warm Whisper server as the final transcript, and that server decodes one request at
+# a time. So a partial may start only while the person is audibly speaking, and only when recent timings
+# show it finishes inside the pause that sends the turn. The final transcript then never queues behind
+# a partial. If one ever does overlap a final, partials stop for the rest of the session.
+END_SILENCE_MS = {'quick': 500, 'balanced': 700, 'patient': 1100}
+
+
+def tail_is_voiced(pcm, rate, seconds=0.15):
+    """True when the last `seconds` of 16-bit mono audio still hold speech: the loudest 20 ms frame in the
+    tail reaches a third of the recording's speech level (90th percentile of frame loudness)."""
+    import numpy as np
+    x = np.frombuffer(bytes(pcm)[:len(pcm) // 2 * 2], dtype='<i2').astype(np.float32)
+    frame = max(1, int(rate * .02)); tail = max(1, int(seconds / .02))
+    n = len(x) // frame
+    if n < tail + 5:
+        return False
+    rms = np.sqrt(np.mean(x[:n * frame].reshape(n, frame) ** 2, axis=1))
+    level = float(np.percentile(rms, 90))
+    return level >= 150 and float(rms[-tail:].max()) >= max(150.0, level / 3)
+
+
+class PartialTranscriptPolicy:
+    MIN_AUDIO_S = 1.2
+    MAX_AUDIO_S = 20.0
+    MIN_GAP_S = 0.9
+    TAIL_S = 0.15
+    MARGIN_MS = 60
+
+    def __init__(self, cfg=None):
+        cfg = cfg or {}
+        self.enabled = str(cfg.get('voice_transcription_mode', 'streaming') or 'streaming') == 'streaming'
+        silence = END_SILENCE_MS.get(str(cfg.get('voice_end_silence', 'balanced')), 700)
+        # The final starts after `silence` ms of quiet; a partial can start up to TAIL_S after the last word.
+        self.budget_ms = silence - int(self.TAIL_S * 1000) - self.MARGIN_MS
+        self.latencies = []
+        self.in_flight = False
+        self.last_start = None
+        self.stopped = ''
+
+    # A partial is one greedy pass; the final uses beam search 5. Measured 2026-11-28 (162 clips, GPU):
+    # partial median 294 ms / p90 365 ms against final 589 / 730 ms, a ratio of 0.5. 0.6 keeps a margin.
+    FINAL_TO_PARTIAL = 0.6
+
+    def note_latency(self, ms):
+        """Whisper time of a finished partial."""
+        try:
+            value = float(ms)
+        except (TypeError, ValueError):
+            return
+        if value > 0:
+            self.latencies = (self.latencies + [value])[-4:]
+
+    def note_final_latency(self, ms):
+        """Whisper time of a final decoded in one pass, used until partials have their own timings."""
+        try:
+            value = float(ms)
+        except (TypeError, ValueError):
+            return
+        if value > 0:
+            self.final_latencies = (getattr(self, 'final_latencies', []) + [value * self.FINAL_TO_PARTIAL])[-4:]
+
+    def expected_ms(self):
+        if self.latencies:
+            return max(self.latencies)
+        finals = getattr(self, 'final_latencies', [])
+        return max(finals) if finals else None
+
+    def new_turn(self):
+        self.last_start = None
+
+    def should_start(self, now, seconds, tail_voiced, final_pending=False):
+        if not self.enabled or self.stopped or self.in_flight or final_pending or not tail_voiced:
+            return False
+        if seconds < self.MIN_AUDIO_S or seconds > self.MAX_AUDIO_S:
+            return False
+        if self.last_start is not None and now - self.last_start < self.MIN_GAP_S:
+            return False
+        expected = self.expected_ms()
+        return expected is not None and expected <= self.budget_ms
+
+    def started(self, now):
+        self.in_flight = True
+        self.last_start = now
+
+    def finished(self, ms=None):
+        self.in_flight = False
+        if ms is not None:
+            self.note_latency(ms)
+
+    def final_started(self):
+        """Called when the final transcript starts. Returns True if a partial was still decoding."""
+        if self.in_flight:
+            self.stopped = 'a partial overlapped the final transcript'
+            return True
+        return False
 
 
 def continuation_messages(messages, original_request, draft):

@@ -1774,6 +1774,11 @@ export const EVENTS = {
  "voiceLiveState": {
   "value": "str"
  },
+ "voicePartial": {
+  "chatId": "id?",
+  "text": "str",
+  "turnId": "any?"
+ },
  "voiceState": {
   "chatId": "id?",
   "turnId": "any?",

@@ -245,6 +245,7 @@ EVENTS = (
     E('wakeWord', {'enabled': 'bool'}),
     E('liveScreen', {'enabled': 'bool'}),
     E('voiceState', {'value': 'str', 'turnId': 'any?', 'chatId': 'id?'}),
+    E('voicePartial', {'text': 'str', 'turnId': 'any?', 'chatId': 'id?'}),  # Live Voice words while the person speaks
     E('voiceText', {'text': 'str', 'alternatives': 'any?', 'turnId': 'any?', 'chatId': 'id?', 'liveSessionId': 'any?',
                     'emittedEpochMs': 'number?', 'releasedEpochMs': 'number?'}),
     E('workspaceProgress', {'requestId': 'id', 'message': 'str'}),

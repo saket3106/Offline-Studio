@@ -97,7 +97,7 @@ export function VoiceOrb({state='idle',muted=false,size=72}) {
 }
 
 /** Live Voice lives in the composer itself: one slim bar, never a card over the chat. */
-export function VoiceBar({session={state:'idle'},transcript='',onControl}) {
+export function VoiceBar({session={state:'idle'},transcript='',partial=false,onControl}) {
  const state=session.state;
  const busyAnswer=['thinking','speaking'].includes(state);
  const view=voicePresentation(session);
@@ -113,7 +113,7 @@ export function VoiceBar({session={state:'idle'},transcript='',onControl}) {
  return <section className="voice-bar" aria-label="Live voice" data-state={state}>
   <div className="voice-bar-text">
    <span className="voice-bar-state" role="status" aria-live="polite">{view.title}</span>
-   {transcript ? <span className="voice-bar-transcript" aria-live="polite">{transcript}</span> : <span className="voice-bar-detail">{view.detail}</span>}
+   {transcript ? <span className={`voice-bar-transcript${partial?' is-partial':''}`} aria-live={partial?'off':'polite'} title={partial?'Still listening; the final words replace this':undefined}>{transcript}</span> : <span className="voice-bar-detail">{view.detail}</span>}
   </div>
   <div className="voice-bar-actions">
    {state==='error' && <button type="button" className="icon-button" onClick={()=>onControl?.('retry')} aria-label="Retry live voice" title="Retry"><RotateCcw size={16}/></button>}

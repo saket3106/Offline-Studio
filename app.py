@@ -4915,7 +4915,12 @@ class WhisperTranscriptionWorker(QThread):
             except Exception:
                 automatic=[]
             vocabulary=whisper_prompt(self.cfg,automatic)
-            if vocabulary:fields['prompt']=vocabulary  # the person's names and words; see live_voice.py
+            from live_voice import decode_prompt,DECODE_BEAM
+            context=str(getattr(self,'context','') or '')
+            prompt=decode_prompt(context,vocabulary)
+            if prompt:fields['prompt']=prompt  # the previous reply, then the person's names and words; see live_voice.py
+            if self.metrics.get('selectedBackend')=='cuda':fields.update(beam_size=str(DECODE_BEAM),best_of=str(DECODE_BEAM))
+            self.metrics['decode']={'beam':DECODE_BEAM if 'beam_size' in fields else 1,'context':bool(context)}
             body=self._multipart(fields,wav_data,boundary)
 
 
@@ -4967,9 +4972,9 @@ class WhisperTranscriptionWorker(QThread):
 
 
 
-            if vocabulary:
-                from live_voice import echoes_prompt
-                if echoes_prompt(text,vocabulary):text=''
+            if vocabulary or context:
+                from live_voice import echoes_prompt,echoes_context
+                if echoes_prompt(text,vocabulary) or echoes_context(text,context):text=''
             if not text:raise RuntimeError('Whisper did not detect speech. Try speaking closer to the microphone.')
 
 
@@ -14943,6 +14948,7 @@ class App(QMainWindow):
 
 
     workerThreadFinished = Signal(object)
+    voicePartialReady = Signal(object)  # partial transcript thread -> main thread
 
 
 
@@ -14950,7 +14956,7 @@ class App(QMainWindow):
 
 
 
-        super().__init__();self.workerThreadFinished.connect(self._worker_thread_finished);self.setWindowTitle('Offline Studio');self.resize(1320,860);self.engines=EngineManager();self.engines.state_listeners=[lambda reason='':self.modelStateChanged.emit(str(reason or ''))];self.modelStateChanged.connect(self._push_model_health,Qt.QueuedConnection);self.store=Store();self.memory=Memory(self.store);self.current='';self.busy=False;self.stopping=False;self.active_worker=None;self.active_thread=None;self.active_kind='';self.operation_bubble=None;self.operation_event_id='';self.response_started=False;self.progress_text='';self.close_after_stop=False;self.attachment='';self.follow_output=True;self.frontend_bridge=None;self.model_ids=models();self.model=pick_model(self.model_ids,ROUTER_MODEL) or ROUTER_MODEL;self.voice_worker=None;self.voice_audio=bytearray();self.voice_sample_rate=16000;self.voice_lock=threading.Lock();self.voice_recording=False;self.voice_mode_active=False
+        super().__init__();self.workerThreadFinished.connect(self._worker_thread_finished);self.voicePartialReady.connect(self._voice_partial_ready,Qt.QueuedConnection);self.voice_partials=None;self._partial_session='';self._partial_live=False;self._partial_language='';self.setWindowTitle('Offline Studio');self.resize(1320,860);self.engines=EngineManager();self.engines.state_listeners=[lambda reason='':self.modelStateChanged.emit(str(reason or ''))];self.modelStateChanged.connect(self._push_model_health,Qt.QueuedConnection);self.store=Store();self.memory=Memory(self.store);self.current='';self.busy=False;self.stopping=False;self.active_worker=None;self.active_thread=None;self.active_kind='';self.operation_bubble=None;self.operation_event_id='';self.response_started=False;self.progress_text='';self.close_after_stop=False;self.attachment='';self.follow_output=True;self.frontend_bridge=None;self.model_ids=models();self.model=pick_model(self.model_ids,ROUTER_MODEL) or ROUTER_MODEL;self.voice_worker=None;self.voice_audio=bytearray();self.voice_sample_rate=16000;self.voice_lock=threading.Lock();self.voice_recording=False;self.voice_mode_active=False
 
 
 
@@ -16976,9 +16982,9 @@ class App(QMainWindow):
 
         if getattr(self,'voice_mode_active',False):
 
-            from live_voice import voice_response_policy
+            from live_voice import voice_response_policy,SPEECH_TRANSCRIPT_NOTE
             voice_policy=voice_response_policy(text,1200,analysis.get('constraints'))
-            system+='\n[LIVE VOICE MODE]\n'+voice_policy['instruction']+'\nYou cannot end, pause or start Live Voice yourself and must never claim you did. Live Voice ends by itself when the user says goodbye or asks to stop, so never tell the user to say a particular phrase. If the user still seems to want to stop, reply only: Do you want me to end Live Voice? Reply in the language the user spoke.'
+            system+='\n[LIVE VOICE MODE]\n'+voice_policy['instruction']+'\n'+SPEECH_TRANSCRIPT_NOTE+'\nYou cannot end, pause or start Live Voice yourself and must never claim you did. Live Voice ends by itself when the user says goodbye or asks to stop, so never tell the user to say a particular phrase. If the user still seems to want to stop, reply only: Do you want me to end Live Voice? Reply in the language the user spoke.'
 
 
 
@@ -18456,6 +18462,22 @@ class App(QMainWindow):
         self.voice_profiles[self.voice_turn_id]={'turnId':self.voice_turn_id,'liveSessionId':live['sessionId'] if live else '',
             'stages':dict.fromkeys(('MIC_BUTTON_ACTIVATED_MS','MIC_CAPTURE_STARTED_MS','USER_SPEECH_END_MS','MIC_RELEASED_MS','END_OF_SPEECH_DETECTED_MS','AUDIO_FINALIZED_MS','AUDIO_RESAMPLING_MS','STT_MODEL_LOAD_MS','STT_WARMUP_MS','STT_INFERENCE_MS','TRANSCRIPT_POSTPROCESS_MS','BACKEND_TO_FRONTEND_MS','TEXT_VISIBLE_MS','TOTAL_POST_SPEECH_LATENCY_MS')),
             'startedEpochMs':time.time()*1000,'status':'recording'}
+        self._partial_live=False
+        if live:
+            try:
+                from live_voice import PartialTranscriptPolicy,whisper_prompt
+                cfg=load_config()
+                if self.voice_partials is None or self._partial_session!=live['sessionId']:
+                    self.voice_partials=PartialTranscriptPolicy(cfg);self._partial_session=live['sessionId']
+                    language=str(cfg.get('voice_language','auto')).strip().lower()
+                    self._partial_language='' if language in {'','auto','detect'} else language
+                self.voice_partials.new_turn()
+                try:
+                    import pc_control;names=list(pc_control.RECENT_APP_NAMES)
+                except Exception:names=[]
+                self._partial_vocabulary=whisper_prompt(cfg,names);self._partial_context=self._voice_reply_context()
+                self._partial_live=self.voice_partials.enabled
+            except Exception:self._partial_live=False
         with self.voice_lock:
             self.voice_audio.clear();self.voice_sample_rate=16000;self.voice_recording=True
         self.emit_frontend({'type':'voiceState','value':'listening','turnId':self.voice_turn_id,'chatId':self.voice_chat_id})
@@ -18520,10 +18542,49 @@ class App(QMainWindow):
 
 
                 self.voice_audio.extend(chunk)
-
-
-
+                partial=self._partial_snapshot(rate)
+            if partial:threading.Thread(target=self._run_voice_partial,args=partial,daemon=True,name='voice-partial').start()
         except Exception as exc:self.emit_frontend({'type':'voiceError','message':'Could not read microphone audio: '+str(exc)})
+    def _partial_snapshot(self,rate):
+        """Called under voice_lock after new audio. Returns the audio for a partial transcript when the
+        policy allows one now (see live_voice.PartialTranscriptPolicy), else None."""
+        policy=self.voice_partials
+        if not self._partial_live or policy is None:return None
+        now=time.monotonic();seconds=len(self.voice_audio)/max(1,2*rate)
+        if not policy.should_start(now,seconds,True):return None
+        from live_voice import tail_is_voiced
+        if not tail_is_voiced(self.voice_audio,rate,policy.TAIL_S):return None
+        policy.started(now)
+        return bytes(self.voice_audio),rate,self.voice_turn_id
+    def _run_voice_partial(self,pcm,rate,turn):
+        """One greedy decode on the warm GPU Whisper server, off the main thread. Never starts a server."""
+        text='';ms=None
+        try:
+            with _WARM_WHISPER['lock']:
+                process=_WARM_WHISPER.get('process');port=_WARM_WHISPER.get('port');key=_WARM_WHISPER.get('key') or ()
+            if not process or process.poll() is not None or not port or len(key)<4 or key[3]!='cuda':return
+            from live_voice import decode_prompt,echoes_prompt,echoes_context,phantom_transcript
+            from voice_transport import transcribe_request
+            vocabulary=getattr(self,'_partial_vocabulary','');context=getattr(self,'_partial_context','')
+            fields={'response_format':'json','temperature':'0.0','language':self._partial_language or getattr(self,'_partial_session_language','') or 'auto'}
+            prompt=decode_prompt(context,vocabulary)
+            if prompt:fields['prompt']=prompt
+            boundary='----OfflinePartial'+uuid.uuid4().hex
+            body=WhisperTranscriptionWorker._multipart(fields,pcm_to_wav_16k(pcm,rate,enhance=True),boundary)
+            started=time.perf_counter()
+            raw=transcribe_request(port,body,f'multipart/form-data; boundary={boundary}',threading.Event(),timeout=10)
+            ms=(time.perf_counter()-started)*1000
+            try:result=json.loads(raw)
+            except Exception:result={'text':raw}
+            text=str((result or {}).get('text','') if isinstance(result,dict) else result).strip()
+            if phantom_transcript(text) or echoes_prompt(text,vocabulary) or echoes_context(text,context):text=''
+        except Exception:text=''
+        finally:self.voicePartialReady.emit({'turn':turn,'text':text,'ms':ms})
+    @Slot(object)
+    def _voice_partial_ready(self,info):
+        if self.voice_partials:self.voice_partials.finished(info.get('ms'))
+        if info.get('text') and self.voice_recording and self._partial_live and info.get('turn')==self.voice_turn_id:
+            self.emit_frontend({'type':'voicePartial','text':info['text'],'turnId':info['turn'],'chatId':self.voice_chat_id})
 
 
 
@@ -18540,11 +18601,7 @@ class App(QMainWindow):
 
 
             self.voice_recording=False;pcm=bytes(self.voice_audio);rate=self.voice_sample_rate;self.voice_audio.clear()
-
-
-
-
-
+        overlapped=bool(self._partial_live and self.voice_partials and self.voice_partials.final_started());self._partial_live=False
         if len(pcm)<8000:
 
 
@@ -18557,7 +18614,7 @@ class App(QMainWindow):
 
 
 
-        self.voice_profiles[self.voice_turn_id].update(finalizedEpochMs=time.time()*1000,status='recognizing')
+        self.voice_profiles[self.voice_turn_id].update(finalizedEpochMs=time.time()*1000,status='recognizing',partialOverlapped=overlapped)
 
 
 
@@ -18566,6 +18623,7 @@ class App(QMainWindow):
 
 
         worker.turn_id=self.voice_turn_id;worker.chat_id=self.voice_chat_id
+        worker.context=self._voice_reply_context()
 
 
 
@@ -18577,6 +18635,15 @@ class App(QMainWindow):
 
 
 
+    def _voice_reply_context(self):
+        """The end of the assistant's last reply in this chat, given to Whisper as context."""
+        try:
+            from live_voice import reply_context
+            for role,content,*_ in reversed(self.store.messages(self.voice_chat_id) if self.voice_chat_id else []):
+                if role=='assistant':return reply_context(content)
+                if role=='user':return ''
+        except Exception:pass
+        return ''
     def _voice_sender_active(self):
 
 
@@ -18614,6 +18681,13 @@ class App(QMainWindow):
 
 
         worker=self._voice_sender_active()
+        try:
+            stages=(getattr(worker,'metrics',None) or {}).get('stages') or {}
+            if worker and self.voice_partials and stages.get('STT_INFERENCE_MS') and not stages.get('STT_LANGUAGE_RETRY_MS'):
+                self.voice_partials.note_final_latency(stages['STT_INFERENCE_MS'])
+            if worker and not self._partial_language and worker.metrics.get('language') and self.voice_partials:
+                self._partial_session_language=worker.metrics['language']
+        except Exception:pass
 
 
 

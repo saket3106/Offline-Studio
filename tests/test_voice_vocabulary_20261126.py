@@ -42,7 +42,8 @@ class VocabularyPromptTests(unittest.TestCase):
     def test_transcription_sends_the_prompt(self):
         source = Path(app.__file__).read_text(encoding='utf-8')
         self.assertIn("vocabulary=whisper_prompt(self.cfg,automatic)", source)
-        self.assertIn("fields['prompt']=vocabulary", source)
+        self.assertIn("prompt=decode_prompt(context,vocabulary)", source)  # 2026-11-28: previous reply first, then the vocabulary
+        self.assertIn("if prompt:fields['prompt']=prompt", source)
         self.assertIn("echoes_prompt(text,vocabulary)", source)
 
     def test_setting_has_a_default_and_a_field(self):

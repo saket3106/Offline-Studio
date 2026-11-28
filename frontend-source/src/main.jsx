@@ -4640,7 +4640,7 @@ function Composer({ autoRead = false, onAutoReadChange, bridge, chatId, busy, on
 
   if (voiceMode) return <div className={`composer-wrap is-voice ${className}`}>
     <VoiceOrb state={liveSession?.state} muted={!!liveSession?.muted}/>
-    <VoiceBar session={liveSession} transcript={voicePartial || voiceEvent?.text || ""} onControl={onLiveControl}/>
+    <VoiceBar session={liveSession} transcript={voicePartial || voiceEvent?.text || ""} partial={!!voicePartial} onControl={onLiveControl}/>
   </div>;
 
   return <div className={`composer-wrap ${className}`}>
@@ -6776,6 +6776,8 @@ function App() {
         const next = typeof event.value === "string" ? event.value : event.value ? "listening" : "idle";
 
         setVoiceState(next);
+        // A new Live Voice turn starts empty; its words appear as partial transcripts arrive.
+        if (next === "listening" && voiceOptions.current.enabled) setVoicePartial(null);
 
         if (next === "listening") activateVoiceCapture();
 
@@ -6809,11 +6811,11 @@ function App() {
         voiceStartToken.current++;releaseVoiceCapture(voiceCaptureRef);
       }
 
-      if (event.type === "voicePartial") setVoicePartial(event.text || "");
+      if (event.type === "voicePartial" && voiceOptions.current.enabled) setVoicePartial(event.text || "");
 
       if(event.type === "recolorRequested"){setRequestedRecolor(event.image);setActiveView("library");loadLibrary();}
 
-      if (event.type === "voiceText") { setVoiceEvent({ ...event,id: ++voiceSequence.current,receivedEpochMs:Date.now(),text: event.text || "", alternatives: event.alternatives || [] }); setVoiceError(""); }
+      if (event.type === "voiceText") { if (voiceOptions.current.enabled) setVoicePartial(null); setVoiceEvent({ ...event,id: ++voiceSequence.current,receivedEpochMs:Date.now(),text: event.text || "", alternatives: event.alternatives || [] }); setVoiceError(""); }
 
       if (event.type === "voiceError") { window.clearTimeout(voiceResetTimer.current); setVoiceState("error"); setVoiceError(event.message || "Offline Whisper input failed."); }
 
