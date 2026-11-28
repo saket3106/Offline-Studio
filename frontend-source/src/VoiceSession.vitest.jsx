@@ -1,7 +1,7 @@
 import React from 'react';
 import {describe,it,expect,vi} from 'vitest';
 import {render,screen,cleanup,fireEvent} from '@testing-library/react';
-import {VoiceBar,VoiceInputMeter,voicePresentation} from './VoiceSession.jsx';
+import {VoiceBar,VoiceInputMeter,VoiceOrb,orbMode,voicePresentation} from './VoiceSession.jsx';
 describe('voice readiness and measured input',()=>{
  it('never says ready or listening before audio frames',()=>{
   expect(voicePresentation({state:'starting'}).title).toContain('Preparing');
@@ -35,5 +35,30 @@ describe('composer voice bar',()=>{
   fireEvent.click(screen.getByRole('button',{name:'Mute microphone'}));expect(control).toHaveBeenLastCalledWith('mute');
   fireEvent.keyDown(window,{key:'Escape'});expect(control).toHaveBeenLastCalledWith('exit');
   expect(document.querySelector('.voice-orb')).toBeNull();cleanup();
+ });
+});
+describe('voice orb',()=>{
+ it('maps every session state to one look',()=>{
+  expect(orbMode('listening',false)).toBe('listening');
+  expect(orbMode('speech_detected',false)).toBe('listening');
+  expect(orbMode('transcribing',false)).toBe('thinking');
+  expect(orbMode('thinking',false)).toBe('thinking');
+  expect(orbMode('speaking',false)).toBe('speaking');
+  expect(orbMode('listening',true)).toBe('muted');
+  expect(orbMode('paused',false)).toBe('muted');
+  expect(orbMode('error',false)).toBe('error');
+  expect(orbMode('starting',false)).toBe('starting');
+ });
+ it('is decorative, follows the state and stops listening for levels when removed',()=>{
+  const remove=vi.spyOn(window,'removeEventListener');
+  const view=render(<VoiceOrb state="listening"/>);
+  const stage=document.querySelector('.voice-orb-stage');
+  expect(stage.getAttribute('aria-hidden')).toBe('true');
+  expect(stage.dataset.mode).toBe('listening');
+  view.rerender(<VoiceOrb state="speaking"/>);
+  expect(document.querySelector('.voice-orb-stage').dataset.mode).toBe('speaking');
+  view.unmount();
+  expect(remove).toHaveBeenCalledWith('offline-voice-level',expect.any(Function));
+  remove.mockRestore();
  });
 });

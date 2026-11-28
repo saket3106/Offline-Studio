@@ -54,7 +54,7 @@ import {ImagesPage,ImageTemplateStrip,StyleChip,imageBriefOptions,warmTemplateTh
 import {ErrorCard} from "./errorCard.jsx";
 import {WorkspaceMenu,PresentationContext,usePresentation,preferenceRequest,AppearancePreferences,ContextInspector,CommandPalette,ImageStudio,HeaderTelemetry,ToastHost,showToast,ShortcutsDialog,timeGreeting,homeGreeting} from "./product.jsx";
 import { SpeechEndpoint, acceptsSession, voiceDeadline } from "./voiceCapture.js";
-import {VoiceBar,VoiceInputMeter} from "./VoiceSession.jsx";
+import {VoiceBar,VoiceInputMeter,VoiceOrb,voiceLevels} from "./VoiceSession.jsx";
 import {ArtifactPane,openArtifact,canPreview,toggleSidePanel} from "./ArtifactPane.jsx";
 import {AppMenuBar,HelpDialog} from "./menus.jsx";
 import {startBargeInMonitor,smoothLiveState,PcmCarry,resampleInt16} from "./bargeIn.js";
@@ -4636,6 +4636,7 @@ function Composer({ autoRead = false, onAutoReadChange, bridge, chatId, busy, on
 
 
   if (voiceMode) return <div className={`composer-wrap is-voice ${className}`}>
+    <VoiceOrb state={liveSession?.state} muted={!!liveSession?.muted}/>
     <VoiceBar session={liveSession} transcript={voicePartial || voiceEvent?.text || ""} onControl={onLiveControl}/>
   </div>;
 
@@ -6500,6 +6501,7 @@ function App() {
 
   useEffect(()=>{const timer=setInterval(()=>{if(document.visibilityState!=="hidden")refreshModelHealth()?.catch?.(()=>{});},60000);return()=>clearInterval(timer);},[bridge]);
   useEffect(()=>()=>{try{speechOutputRef.current?.close?.();}catch{}speechOutputRef.current=null;},[]);
+  useEffect(()=>{voiceLevels.speech=()=>speechOutputRef.current?.level?.()??0;return()=>{voiceLevels.speech=()=>0;};},[]);
 
   const loadChat = async (id) => {
     if (!id || nativeBusy.current) return false;

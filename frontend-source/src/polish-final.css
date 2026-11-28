@@ -208,3 +208,9 @@ html[data-accent]:not([data-accent="neutral"]) .composer-wrap > .composer-shell 
 .settings-dialog .setting-field.is-toggle > .field-label { grid-row: 1; grid-column: 1; }
 .settings-dialog .setting-field.is-toggle > small { grid-row: 2; grid-column: 1; }
 .settings-dialog .setting-field.is-toggle > .pref-switch { grid-row: 1 / span 2; grid-column: 2; }
+
+/* Live voice orb (2026-11-28): sits above the message box, centred; the bar below keeps the controls. */
+.composer-wrap.is-voice { display: flex; flex-direction: column; align-items: stretch; }
+.voice-orb-stage { display: flex; justify-content: center; padding: 6px 0 14px; transition: opacity var(--motion-fast, .14s) var(--ease-out, ease); }
+.voice-orb { display: block; border-radius: 50%; }
+.voice-orb-stage[data-mode="muted"], .voice-orb-stage[data-mode="error"] { opacity: .9; }
