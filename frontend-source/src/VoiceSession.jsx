@@ -1,11 +1,41 @@
-import React,{useEffect,useRef} from 'react';
+import React,{useEffect,useRef,useState} from 'react';
 import {Mic,MicOff,Square,X,RotateCcw} from 'lucide-react';
+import {playVoiceCue} from './voiceCues.js';
+
+// How long the voice view stays after the session ends, so the orb can shrink away instead of vanishing.
+export const VOICE_EXIT_MS = 380;
+const prefersStill=()=>typeof document!=='undefined'&&(document.documentElement.dataset.motion==='reduced'||!!window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches);
+
+/** Start and end of a Live Voice session: a rising tone once the microphone is really listening,
+ *  a falling tone when it ends, and `closing` true for VOICE_EXIT_MS after the end so the view can animate out. */
+export function useVoiceSessionCues(voiceMode,state,{cue=playVoiceCue}={}){
+ const [closing,setClosing]=useState(false);
+ const was=useRef(voiceMode), ready=useRef(false);
+ useEffect(()=>{
+  if(voiceMode){was.current=true;setClosing(false);return undefined;}
+  if(!was.current)return undefined;
+  was.current=false;
+  if(ready.current)cue('end');
+  ready.current=false;
+  const still=prefersStill();
+  setClosing(!still);
+  if(still)return undefined;
+  const id=setTimeout(()=>setClosing(false),VOICE_EXIT_MS);
+  return()=>clearTimeout(id);
+ },[voiceMode,cue]);
+ useEffect(()=>{
+  if(!voiceMode)return;
+  if(!ready.current&&(state==='listening'||state==='speech_detected')){ready.current=true;cue('start');}
+ },[voiceMode,state,cue]);
+ // The render that first sees the end must already show the exit view (no one-frame flash of the composer).
+ return closing||(!voiceMode&&was.current&&!prefersStill());
+}
 
 // Plain-language labels for the single voice state machine
 // (idle → listening → transcribing → thinking → speaking → listening, + error).
 export function voicePresentation(session={}) {
  const state=session.state;
- const statuses={starting:session.prepared?'Starting microphone…':'Preparing voice…',listening:session.captureReady?'Listening':'Starting microphone…',speech_detected:'Listening',transcribing:'Transcribing…',thinking:'Thinking…',speaking:'Speaking — talk to interrupt',interrupting:'Stopping…',recovering:'Reconnecting…',paused:'Microphone muted',error:session.error||'Voice needs attention'};
+ const statuses={starting:session.prepared?'Starting microphone…':'Preparing voice…',listening:session.captureReady?'Listening':'Starting microphone…',speech_detected:'Listening',transcribing:'Transcribing…',thinking:'Thinking…',speaking:'Speaking — talk to interrupt',interrupting:'Stopping…',recovering:'Reconnecting…',paused:'Microphone muted',ended:'Voice ended',error:session.error||'Voice needs attention'};
  const details={starting:'Loading local speech models',listening:session.captureReady?'Speak naturally · pause to send':'Opening the microphone',speech_detected:'Pause to send',transcribing:'Local Whisper',thinking:'Local model',speaking:'Local Kokoro voice',paused:'Session kept · unmute to continue',error:'Retry, or end and check Settings › Voice'};
  return {title:(state==='speaking' && session.duplex==='half' ? 'Speaking' : statuses[state])||'Closing…',detail:details[state]||''};
 }
@@ -39,9 +69,17 @@ export function orbMode(state,muted){
 /** A small monochrome liquid sphere above the message box. It follows the microphone while
  *  listening, the spoken answer while speaking, and breathes while thinking. Drawing stops when
  *  the window is hidden; with reduced motion the liquid stands still and only the size follows the voice. */
-export function VoiceOrb({state='idle',muted=false,size=72}) {
- const canvas=useRef(null), modeRef=useRef('starting');
+export function VoiceOrb({state='idle',muted=false,size=72,closing=false}) {
+ const canvas=useRef(null), modeRef=useRef('starting'), closingRef=useRef(closing), prevMode=useRef(null);
+ const [ripple,setRipple]=useState(0);
  modeRef.current=orbMode(state,muted);
+ closingRef.current=closing;
+ const shownMode=closing?'ended':orbMode(state,muted);
+ // One soft ripple the first moment the microphone is really listening: "go ahead, I hear you".
+ useEffect(()=>{
+  if((prevMode.current===null||prevMode.current==='starting')&&shownMode==='listening')setRipple(n=>n+1);
+  prevMode.current=shownMode;
+ },[shownMode]);
  useEffect(()=>{
   const c=canvas.current, g=c?.getContext?.('2d');
   let mic=0;
@@ -51,7 +89,8 @@ export function VoiceOrb({state='idle',muted=false,size=72}) {
   const dpr=Math.min(2,window.devicePixelRatio||1), W=Math.round(size*dpr);
   c.width=W;c.height=W;
   const reduced=()=>document.documentElement.dataset.motion==='reduced'||!!window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
-  let raf=0,last=performance.now(),t=Math.random()*10,level=0,scale=.94,alpha=1;
+  // `enter` grows the orb from a point when the session opens and shrinks it away when it ends.
+  let raf=0,last=performance.now(),t=Math.random()*10,level=0,scale=.94,alpha=1,enter=reduced()?1:0;
   const frame=now=>{
    raf=requestAnimationFrame(frame);
    const dt=Math.min(.064,(now-last)/1000);last=now;
@@ -67,10 +106,14 @@ export function VoiceOrb({state='idle',muted=false,size=72}) {
    const breathe=mode==='thinking'&&!still?Math.sin(now/380)*.03:mode==='starting'&&!still?Math.sin(now/600)*.02:0;
    scale+=(.9+level*.2+breathe-scale)*Math.min(1,dt*14);
    alpha+=((mode==='muted'||mode==='error'?.42:1)-alpha)*Math.min(1,dt*8);
+   const enterTarget=closingRef.current?0:1;
+   enter=still?enterTarget:enter+(enterTarget-enter)*Math.min(1,dt*(enterTarget?7:11));
+   const grow=1-Math.pow(1-enter,3);
    const dark=document.documentElement.dataset.theme!=='light';
-   const r=W/2*.98*Math.min(1.02,scale), m=W/2;
+   const r=Math.max(.5,W/2*.98*Math.min(1.02,scale)*(.18+.82*grow)), m=W/2;
    g.clearRect(0,0,W,W);
-   g.save();g.globalAlpha=alpha;
+   if(enter<.01)return;
+   g.save();g.globalAlpha=alpha*Math.min(1,enter*1.6);
    g.beginPath();g.arc(m,m,r,0,Math.PI*2);g.clip();
    g.fillStyle=dark?'#EDEDED':'#141414';g.fillRect(0,0,W,W);
    const blobs=dark?['#6B6B70','#D8D8DC','#3E3E42','#A5A5AA','#FFFFFF']:['#8A8A8F','#2E2E30','#C4C4C8','#4A4A4D','#000000'];
@@ -92,8 +135,13 @@ export function VoiceOrb({state='idle',muted=false,size=72}) {
   raf=requestAnimationFrame(frame);
   return()=>{cancelAnimationFrame(raf);window.removeEventListener('offline-voice-level',onLevel);};
  },[size]);
- const mode=orbMode(state,muted);
- return <div className="voice-orb-stage" data-mode={mode} aria-hidden="true"><canvas ref={canvas} className="voice-orb" style={{width:size,height:size}}/></div>;
+ return <div className="voice-orb-stage" data-mode={shownMode} aria-hidden="true">
+  <span className="voice-orb-frame" style={{width:size,height:size}}>
+   <canvas ref={canvas} className="voice-orb" style={{width:size,height:size}}/>
+   {shownMode==='starting'&&<span className="voice-orb-connecting"/>}
+   {ripple>0&&<span key={ripple} className="voice-orb-ripple"/>}
+  </span>
+ </div>;
 }
 
 /** Live Voice lives in the composer itself: one slim bar, never a card over the chat. */
@@ -110,16 +158,17 @@ export function VoiceBar({session={state:'idle'},transcript='',partial=false,onC
   };
   window.addEventListener('keydown',key);return()=>window.removeEventListener('keydown',key);
  },[onControl]);
+ const ended=state==='ended';
  return <section className="voice-bar" aria-label="Live voice" data-state={state}>
   <div className="voice-bar-text">
    <span className="voice-bar-state" role="status" aria-live="polite">{view.title}</span>
-   {transcript ? <span className={`voice-bar-transcript${partial?' is-partial':''}`} aria-live={partial?'off':'polite'} title={partial?'Still listening; the final words replace this':undefined}>{transcript}</span> : <span className="voice-bar-detail">{view.detail}</span>}
+   {!ended && (transcript ? <span className={`voice-bar-transcript${partial?' is-partial':''}`} aria-live={partial?'off':'polite'} title={partial?'Still listening; the final words replace this':undefined}>{transcript}</span> : <span className="voice-bar-detail">{view.detail}</span>)}
   </div>
-  <div className="voice-bar-actions">
+  {!ended && <div className="voice-bar-actions">
    {state==='error' && <button type="button" className="icon-button" onClick={()=>onControl?.('retry')} aria-label="Retry live voice" title="Retry"><RotateCcw size={16}/></button>}
    <button type="button" className="icon-button" onClick={()=>onControl?.(session.muted?'unmute':'mute')} aria-pressed={!!session.muted} aria-label={session.muted?'Unmute microphone':'Mute microphone'} title={session.muted?'Unmute':'Mute'}>{session.muted?<MicOff size={16}/>:<Mic size={16}/>}</button>
    <button type="button" className="icon-button" onClick={()=>onControl?.('interrupt')} disabled={!busyAnswer} aria-label="Stop speaking" title="Stop speaking"><Square size={14}/></button>
-   <button type="button" className="icon-button voice-bar-end" onClick={()=>onControl?.('exit')} aria-label="End live voice" title="End voice (Esc)"><X size={16}/></button>
-  </div>
+   <button type="button" className="voice-bar-end" onClick={()=>onControl?.('exit')} aria-label="End live voice" title="End voice (Esc)"><X size={15}/><span>End</span></button>
+  </div>}
  </section>;
 }

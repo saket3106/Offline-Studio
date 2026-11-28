@@ -1,7 +1,7 @@
 import React from 'react';
 import {describe,it,expect,vi} from 'vitest';
-import {render,screen,cleanup,fireEvent} from '@testing-library/react';
-import {VoiceBar,VoiceInputMeter,VoiceOrb,orbMode,voicePresentation} from './VoiceSession.jsx';
+import {render,screen,cleanup,fireEvent,act} from '@testing-library/react';
+import {VoiceBar,VoiceInputMeter,VoiceOrb,orbMode,voicePresentation,useVoiceSessionCues,VOICE_EXIT_MS} from './VoiceSession.jsx';
 describe('voice readiness and measured input',()=>{
  it('never says ready or listening before audio frames',()=>{
   expect(voicePresentation({state:'starting'}).title).toContain('Preparing');
@@ -60,5 +60,56 @@ describe('voice orb',()=>{
   view.unmount();
   expect(remove).toHaveBeenCalledWith('offline-voice-level',expect.any(Function));
   remove.mockRestore();
+ });
+});
+
+describe('voice session start and end',()=>{
+ function Probe({voiceMode,state,cue}){const closing=useVoiceSessionCues(voiceMode,state,{cue});return <span data-testid="c">{closing?'closing':'open'}</span>;}
+ it('plays the start tone once the microphone listens, and the end tone with a short exit',()=>{
+  vi.useFakeTimers();
+  const cue=vi.fn();
+  const view=render(<Probe voiceMode state="starting" cue={cue}/>);
+  expect(cue).not.toHaveBeenCalled();
+  view.rerender(<Probe voiceMode state="listening" cue={cue}/>);
+  view.rerender(<Probe voiceMode state="thinking" cue={cue}/>);
+  view.rerender(<Probe voiceMode state="listening" cue={cue}/>);
+  expect(cue.mock.calls).toEqual([['start']]);
+  view.rerender(<Probe voiceMode={false} state="idle" cue={cue}/>);
+  expect(cue.mock.calls).toEqual([['start'],['end']]);
+  expect(screen.getByTestId('c').textContent).toBe('closing');
+  act(()=>{vi.advanceTimersByTime(VOICE_EXIT_MS+10);});
+  expect(screen.getByTestId('c').textContent).toBe('open');
+  vi.useRealTimers();cleanup();
+ });
+ it('a session that never got the microphone ends without an end tone; no tone before any session',()=>{
+  const cue=vi.fn();
+  const view=render(<Probe voiceMode={false} state="idle" cue={cue}/>);
+  view.rerender(<Probe voiceMode state="starting" cue={cue}/>);
+  view.rerender(<Probe voiceMode={false} state="idle" cue={cue}/>);
+  expect(cue).not.toHaveBeenCalled();
+  cleanup();
+ });
+ it('the ended bar has no controls and says the voice ended',()=>{
+  render(<VoiceBar session={{state:'ended'}}/>);
+  expect(screen.getByRole('status').textContent).toBe('Voice ended');
+  expect(screen.queryByRole('button')).toBeNull();
+  cleanup();
+ });
+ it('the end button is labelled and still ends the session',()=>{
+  const onControl=vi.fn();
+  render(<VoiceBar session={{state:'listening',captureReady:true}} onControl={onControl}/>);
+  const end=screen.getByRole('button',{name:'End live voice'});
+  expect(end.textContent).toBe('End');
+  fireEvent.click(end);expect(onControl).toHaveBeenCalledWith('exit');
+  cleanup();
+ });
+ it('shows a connecting arc while starting and the orb stays decorative',()=>{
+  const {container}=render(<VoiceOrb state="starting"/>);
+  expect(container.querySelector('.voice-orb-connecting')).not.toBeNull();
+  expect(container.querySelector('.voice-orb-stage').getAttribute('aria-hidden')).toBe('true');
+  cleanup();
+  const closing=render(<VoiceOrb state="listening" closing/>);
+  expect(closing.container.querySelector('.voice-orb-stage').dataset.mode).toBe('ended');
+  cleanup();
  });
 });

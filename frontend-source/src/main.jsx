@@ -54,7 +54,7 @@ import {ImagesPage,ImageTemplateStrip,StyleChip,imageBriefOptions,warmTemplateTh
 import {ErrorCard} from "./errorCard.jsx";
 import {WorkspaceMenu,PresentationContext,usePresentation,preferenceRequest,AppearancePreferences,ContextInspector,CommandPalette,ImageStudio,HeaderTelemetry,ToastHost,showToast,ShortcutsDialog,timeGreeting,homeGreeting} from "./product.jsx";
 import { SpeechEndpoint, acceptsSession, voiceDeadline, endpointOptions } from "./voiceCapture.js";
-import {VoiceBar,VoiceInputMeter,VoiceOrb,voiceLevels} from "./VoiceSession.jsx";
+import {VoiceBar,VoiceInputMeter,VoiceOrb,voiceLevels,useVoiceSessionCues} from "./VoiceSession.jsx";
 import {DataControls} from "./dataControls.jsx";
 import {ArtifactPane,openArtifact,canPreview,toggleSidePanel} from "./ArtifactPane.jsx";
 import {AppMenuBar,HelpDialog} from "./menus.jsx";
@@ -4162,6 +4162,8 @@ function Composer({ autoRead = false, onAutoReadChange, bridge, chatId, busy, on
   // Attachments still being read or saved (pasted pictures, long pasted text): shown with progress, never sent.
   const [uploads, setUploads] = useState([]);
   const cancelledUploads = useRef(new Set());
+  // Live Voice start tone once the microphone listens; end tone and a short shrink-away when it ends.
+  const voiceClosing = useVoiceSessionCues(voiceMode, liveSession?.state);
   const startUpload = (entry) => { const id = "up-" + Math.random().toString(36).slice(2); setUploads(items => [...items, { ...entry, id, path: id, pending: true }]); return id; };
   const updateUpload = (id, patch) => setUploads(items => items.map(item => item.id === id ? { ...item, ...patch } : item));
   const finishUpload = (id, file) => {
@@ -4638,9 +4640,9 @@ function Composer({ autoRead = false, onAutoReadChange, bridge, chatId, busy, on
 
 
 
-  if (voiceMode) return <div className={`composer-wrap is-voice ${className}`}>
-    <VoiceOrb state={liveSession?.state} muted={!!liveSession?.muted}/>
-    <VoiceBar session={liveSession} transcript={voicePartial || voiceEvent?.text || ""} partial={!!voicePartial} onControl={onLiveControl}/>
+  if (voiceMode || voiceClosing) return <div className={`composer-wrap is-voice${voiceClosing ? " is-ending" : ""} ${className}`}>
+    <VoiceOrb state={liveSession?.state} muted={!!liveSession?.muted} closing={voiceClosing}/>
+    <VoiceBar session={voiceClosing ? {state:"ended"} : liveSession} transcript={voiceClosing ? "" : (voicePartial || voiceEvent?.text || "")} partial={!voiceClosing && !!voicePartial} onControl={onLiveControl}/>
   </div>;
 
   return <div className={`composer-wrap ${className}`}>
