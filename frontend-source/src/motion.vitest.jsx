@@ -3,7 +3,7 @@ import React from 'react';
 import {readFileSync} from 'node:fs';
 import {describe,it,expect,afterEach,vi} from 'vitest';
 import {render,screen,cleanup,fireEvent,act} from '@testing-library/react';
-import {ToastHost,showToast} from './product.jsx';
+import {ToastHost,showToast,pushToast} from './product.jsx';
 afterEach(cleanup);
 
 const main=readFileSync('src/main.jsx','utf8');
@@ -17,6 +17,39 @@ describe('undo toast',()=>{
     fireEvent.click(screen.getByRole('button',{name:'Undo'}));
     expect(run).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole('button',{name:'Undo'})).toBeNull();
+  });
+  it('a second toast keeps the first one and its Undo',()=>{
+    render(<ToastHost/>);
+    const first=vi.fn(),second=vi.fn();
+    act(()=>showToast('Moved to Recently deleted',{label:'Undo',run:first}));
+    act(()=>showToast('Archived',{label:'Undo',run:second}));
+    const buttons=screen.getAllByRole('button',{name:'Undo'});
+    expect(buttons).toHaveLength(2);
+    fireEvent.click(buttons[0]);
+    expect(first).toHaveBeenCalledTimes(1);
+    expect(second).not.toHaveBeenCalled();
+    expect(screen.getAllByRole('button',{name:'Undo'})).toHaveLength(1);
+    expect(screen.getByText('Archived')).toBeTruthy();
+  });
+  it('shows at most three, and a repeated plain toast refreshes instead of stacking',()=>{
+    expect(pushToast([{text:'a',id:1},{text:'b',id:2},{text:'c',id:3}],{text:'d',id:4}).map(t=>t.text)).toEqual(['b','c','d']);
+    expect(pushToast([{text:'Saved',id:1}],{text:'Saved',id:2})).toEqual([{text:'Saved',id:2}]);
+    const undo={label:'Undo',run(){}};
+    expect(pushToast([{text:'Saved',id:1,action:undo}],{text:'Saved',id:2,action:undo})).toHaveLength(2);
+  });
+  it('each toast leaves on its own timer',()=>{
+    vi.useFakeTimers();
+    try{
+      render(<ToastHost/>);
+      act(()=>showToast('Saved'));
+      act(()=>{vi.advanceTimersByTime(1500);});
+      act(()=>showToast('Copied'));
+      act(()=>{vi.advanceTimersByTime(1000);});
+      expect(screen.queryByText('Saved')).toBeNull();
+      expect(screen.getByText('Copied')).toBeTruthy();
+      act(()=>{vi.advanceTimersByTime(1500);});
+      expect(screen.queryByText('Copied')).toBeNull();
+    }finally{vi.useRealTimers();}
   });
   it('a plain toast has no button',()=>{
     render(<ToastHost/>);

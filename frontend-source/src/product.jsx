@@ -792,13 +792,30 @@ export function BeforeAfter({ before, after, label = 'edit' }) {
 // Small app-wide toast: showToast('Saved') from anywhere; one host renders it.
 // action: optional { label, run } (PARITY D3 undo); a toast with an action stays 5 s.
 export function showToast(text, action = null) { window.dispatchEvent(new CustomEvent('studio:toast', { detail: { text: plainError(text, 'That didn’t work. Please try again.'), action } })); }
+export const TOAST_LIMIT = 3;
+/** Newest last; at most `limit` shown. A repeat of the newest plain text refreshes it instead of stacking. */
+export function pushToast(list, toast, limit = TOAST_LIMIT) {
+  const last = list[list.length - 1];
+  const base = last && !last.action && !toast.action && last.text === toast.text ? list.slice(0, -1) : list;
+  return [...base, toast].slice(-limit);
+}
+// Toasts stack (up to three), each with its own timer, so a second toast never drops the first one's Undo.
 export function ToastHost() {
-  const [toast, setToast] = useState(null);
+  const [toasts, setToasts] = useState([]);
   useEffect(() => {
-    let timer = 0;
-    const onToast = e => { clearTimeout(timer); const action = e.detail?.action; setToast({ text: e.detail?.text, action, id: Date.now() }); timer = setTimeout(() => setToast(null), action ? 5000 : 2400); };
+    const timers = new Map();
+    let counter = 0;
+    const remove = id => { clearTimeout(timers.get(id)); timers.delete(id); setToasts(list => list.filter(t => t.id !== id)); };
+    const onToast = e => {
+      const action = e.detail?.action, text = e.detail?.text;
+      if (!text) return;
+      const id = `${Date.now()}-${counter++}`;
+      setToasts(list => pushToast(list, { text, action, id }));
+      timers.set(id, setTimeout(() => remove(id), action ? 5000 : 2400));
+    };
     window.addEventListener('studio:toast', onToast);
-    return () => { clearTimeout(timer); window.removeEventListener('studio:toast', onToast); };
+    return () => { timers.forEach(clearTimeout); window.removeEventListener('studio:toast', onToast); };
   }, []);
-  return <div className="toast-host" role="status" aria-live="polite">{toast?.text && <div className="studio-toast" key={toast.id}><Check size={14} aria-hidden="true" />{toast.text}{toast.action && <button type="button" className="studio-toast-action" onClick={() => { const run = toast.action.run; setToast(null); run?.(); }}>{toast.action.label}</button>}</div>}</div>;
+  const dismiss = id => setToasts(list => list.filter(t => t.id !== id));
+  return <div className="toast-host" role="status" aria-live="polite">{toasts.map(toast => <div className="studio-toast" key={toast.id}><Check size={14} aria-hidden="true" />{toast.text}{toast.action && <button type="button" className="studio-toast-action" onClick={() => { const run = toast.action.run; dismiss(toast.id); run?.(); }}>{toast.action.label}</button>}</div>)}</div>;
 }
