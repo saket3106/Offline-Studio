@@ -7045,7 +7045,9 @@ function App() {
           </div>
         ) : editingChatId === chat.id ? <ChatRenameInput initial={chat.title || ""} onSave={(name) => submitRename(chat.id, name)} onCancel={cancelRename} /> : <>
 
-        <button type="button" disabled={busy} className="history-item" onClick={() => loadChat(chat.id)} onDoubleClick={(e) => startRename(e, chat)}>
+        <button type="button" disabled={busy} className="history-item" onClick={() => loadChat(chat.id)} onDoubleClick={(e) => startRename(e, chat)}
+          onKeyDown={(e) => { if (e.key === "F2" && !busy) { e.preventDefault(); startRename(e, chat); } }}
+          onContextMenu={(e) => { e.preventDefault(); if (!busy) e.currentTarget.parentElement?.querySelector(".history-menu-trigger")?.click(); }}>
 
 
           <span>{chat.title || "New chat"}</span>

@@ -104,3 +104,10 @@ describe('POLISH 1.2 route and overlay motion',()=>{
     expect(css2).toMatch(/\.settings-dialog\[data-starting-style\], \.settings-dialog\[data-ending-style\] \{ opacity: 0; scale: \.98/);
   });
 });
+
+describe('sidebar row keys',()=>{
+  it('right-click opens the row menu and F2 renames, both off while busy',()=>{
+    expect(main).toContain('onKeyDown={(e) => { if (e.key === "F2" && !busy) { e.preventDefault(); startRename(e, chat); } }}');
+    expect(main).toContain('onContextMenu={(e) => { e.preventDefault(); if (!busy) e.currentTarget.parentElement?.querySelector(".history-menu-trigger")?.click(); }}');
+  });
+});
