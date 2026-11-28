@@ -1,4 +1,4 @@
-import {VoiceBar} from "./VoiceSession.jsx";
+import {VoiceBar,VoiceOrb} from "./VoiceSession.jsx";
 import React, { useEffect, useRef, useState } from "react";
 import { AssistantCards } from "./assistantCards.jsx";
 import "./assistantWorkspace.css";
@@ -385,7 +385,7 @@ export function AssistantWorkspace({
           setShowLatest(false);
         }}><ArrowDown size={14} aria-hidden="true"/> Latest reply</button>}
         {voiceError && !voiceActive && <p className="assistant-notice" role="alert">{voiceError}</p>}
-        {voiceActive && liveSession ? <VoiceBar session={liveSession} onControl={onLiveControl}/> :
+        {voiceActive && liveSession ? <div className="assistant-voice"><VoiceOrb state={liveSession.state} muted={!!liveSession.muted}/><VoiceBar session={liveSession} onControl={onLiveControl}/></div> :
         <form className="assistant-command" onSubmit={(e) => { e.preventDefault(); submit(); }}>
           <input
             ref={input}

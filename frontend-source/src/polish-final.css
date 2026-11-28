@@ -260,3 +260,6 @@ html[data-accent]:not([data-accent="neutral"]) .composer-wrap > .composer-shell 
 .archived-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 10px; min-height: 44px; border-bottom: 1px solid var(--border-hairline); color: var(--text-muted); }
 .settings-dialog .archived-title { min-width: 0; height: 32px; min-height: 32px !important; padding: 0 !important; border: 0 !important; background: none !important; text-align: left; font-size: 13.5px; color: var(--text-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
 .settings-dialog .archived-title:hover { text-decoration: underline; text-underline-offset: 3px; }
+
+/* Assistant workspace voice call: same orb above the bar (2026-11-28). */
+.assistant-voice { display: grid; gap: 0; width: 100%; }

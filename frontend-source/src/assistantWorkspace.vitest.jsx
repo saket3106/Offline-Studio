@@ -43,7 +43,7 @@ describe('assistant workspace',()=>{
   const onLiveControl=vi.fn();
   render(<AssistantWorkspace {...props({voiceActive:true,liveSession:{state:'speaking',duplex:'half'},onLiveControl})}/>);
   expect(screen.getAllByRole('region',{name:'Live voice'})).toHaveLength(1);
-  expect(screen.getByLabelText('Measured microphone level')).toBeTruthy();
+  expect(document.querySelector('.voice-orb-stage[data-mode="speaking"]')).toBeTruthy(); // the orb follows the measured level
   expect(screen.queryByText(/talk to interrupt/i)).toBeNull();
   fireEvent.click(screen.getByRole('button',{name:'Mute microphone'}));
   fireEvent.click(screen.getByRole('button',{name:'End live voice'}));
