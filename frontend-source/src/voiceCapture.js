@@ -3,11 +3,16 @@ export const END_SILENCE_MS = 700;
 // Settings > Voice input: how long a pause ends a turn, and how loud speech must be to count.
 export const END_SILENCE_CHOICES = { quick: 500, balanced: 700, patient: 1100 };
 export const SENSITIVITY_SCALE = { low: 0.75, medium: 1, high: 1.35 }; // low = quieter speech still counts
+// A turn never runs longer than this (steady fan / TV sound kept turns open for 22 s and 149 s, 2026-11-29);
+// the audio-native model also hears at most 30 s.
+export const MAX_TURN_MS = 30000;
+// Inside a turn, sound well below the user's own speaking level is a pause, even above the room's noise.
+export const PAUSE_OF_PEAK = 0.2;
 export function endpointOptions(cfg = {}) {
   return { endSilenceMs: END_SILENCE_CHOICES[cfg.voice_end_silence] || END_SILENCE_MS, thresholdScale: SENSITIVITY_SCALE[cfg.voice_vad_sensitivity] || 1 };
 }
 export class SpeechEndpoint {
-  constructor(options = {}) { this.noise = .002; this.onset = 0; this.voiced = 0; this.lastVoice = null; this.speech = false; this.held = false; this.released = false; this.configure(options); }
+  constructor(options = {}) { this.noise = .002; this.onset = 0; this.voiced = 0; this.lastVoice = null; this.speech = false; this.held = false; this.released = false; this.peak = 0; this.speechStart = null; this.configure(options); }
   configure({ endSilenceMs = END_SILENCE_MS, thresholdScale = 1 } = {}) {
     this.endSilenceMs = Math.max(300, Math.min(2000, Number(endSilenceMs) || END_SILENCE_MS));
     this.thresholdScale = Math.max(.5, Math.min(2, Number(thresholdScale) || 1));
@@ -22,11 +27,12 @@ export class SpeechEndpoint {
     const duration = 1000 * pcm.length / Math.max(8000, rate);
     const k = this.thresholdScale;
     const threshold = Math.max(.012 * k, Math.min(.04 * k, this.noise * 3 * k));
-    const voiced = rms > (this.speech ? threshold * .72 : threshold);
+    const voiced = rms > (this.speech ? Math.max(threshold * .72, this.peak * PAUSE_OF_PEAK) : threshold);
+    if (voiced) this.peak = Math.max(rms, this.peak * .995);
     if (voiced) {
       this.onset += duration;
       if (this.speech) { this.voiced += duration; this.lastVoice = now; }
-      else if (this.onset >= (this.held ? 100 : 180)) { this.speech = true; this.voiced = this.onset; this.lastVoice = now; }
+      else if (this.onset >= (this.held ? 100 : 180)) { this.speech = true; this.voiced = this.onset; this.lastVoice = now; this.speechStart = now; }
     } else {
       if (!this.speech) this.onset = 0;
       this.noise = Math.max(.001, Math.min(.008, this.noise*.98 + rms*.02));
@@ -36,7 +42,8 @@ export class SpeechEndpoint {
     return { rms, voiced, clipped: clipped / Math.max(1, pcm.length), speech: this.speech,
       discard: !this.held && this.speech && this.voiced < 300 && this.lastVoice !== null && now-this.lastVoice >= 1500,
       // The chosen pause (700 ms by default) ends the turn; a held key keeps it open until it is let go.
-      finish: released || (!this.held && this.speech && this.voiced >= 300 && this.lastVoice !== null && now-this.lastVoice >= this.endSilenceMs) };
+      finish: released || (!this.held && this.speech && this.voiced >= 300 && this.lastVoice !== null && now-this.lastVoice >= this.endSilenceMs)
+        || (!this.held && this.speech && this.speechStart !== null && now-this.speechStart >= MAX_TURN_MS) };
   }
 }
 

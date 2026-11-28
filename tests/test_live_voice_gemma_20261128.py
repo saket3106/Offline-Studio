@@ -178,5 +178,29 @@ class VoiceSessionWiringTests(unittest.TestCase):
         self.assertIn("stage_voice_audio(staged[1] if staged and staged[0]==turn else None,text)", self.app)
 
 
+class SnappyTurnTests(unittest.TestCase):
+    """2026-11-29: turns waited 2.6-7.4 s for the model lock while a warm Whisper needed no memory."""
+    app = (SRC / 'app.py').read_text(encoding='utf-8')
+
+    def test_warm_whisper_does_not_wait_for_the_model_lock(self):
+        self.assertIn('if self.engine and not self._warm_server_ready():', self.app)
+        self.assertIn("if getattr(self,'prewarm_only',False):return False", self.app)
+
+    def test_warm_check_follows_the_running_server(self):
+        import app as app_module
+        from types import SimpleNamespace
+        w = SimpleNamespace(prewarm_only=False, cfg={'voice_backend': 'auto'}, _path=lambda k: 'C:/x/' + k)
+        ready = app_module.WhisperTranscriptionWorker._warm_server_ready
+        with patch.object(app_module, 'reuse_warm_cuda_whisper', return_value=('cuda', 'warm', 4)):
+            self.assertTrue(ready(w))
+            w.prewarm_only = True
+            self.assertFalse(ready(w), 'the prewarm itself loads, so it takes the lock')
+        w.prewarm_only = False
+        with patch.object(app_module, 'reuse_warm_cuda_whisper', return_value=(None, 'cold', 0)):
+            self.assertFalse(ready(w))
+        with patch.object(app_module, 'reuse_warm_cuda_whisper', side_effect=RuntimeError('x')):
+            self.assertFalse(ready(w))
+
+
 if __name__ == '__main__':
     unittest.main()

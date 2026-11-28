@@ -64,3 +64,33 @@ test('push-to-talk: letting go before any speech does not send an empty turn', (
   let now = 100;
   for (let t = 0; t < 400; t += 100) { r = e.push(block(0.2), RATE, now); now += 100; assert.equal(r.finish, false); }
 });
+
+// 2026-11-29: a steady fan / TV sound above the noise threshold kept turns open for 22 s and 149 s.
+test('steady room sound well below the speaking level still ends the turn', () => {
+  const e = new SpeechEndpoint();
+  let now = 0, r;
+  for (let t = 0; t < 500; t += 100) { e.push(block(0), RATE, now); now += 100; }
+  for (let t = 0; t < 1500; t += 100) { r = e.push(block(0.2), RATE, now); now += 100; assert.equal(r.finish, false); }
+  let ended = null;
+  for (let t = 100; t <= 3000; t += 100) { r = e.push(block(0.03), RATE, now); now += 100; if (r.finish) { ended = t; break; } }
+  assert.ok(ended !== null && ended <= 900, `ended after ${ended} ms of fan noise`);
+});
+
+test('speech at a normal level keeps the turn open; quieter trailing words still count', () => {
+  const e = new SpeechEndpoint();
+  let now = 0, r;
+  for (let t = 0; t < 500; t += 100) { e.push(block(0), RATE, now); now += 100; }
+  for (let t = 0; t < 1000; t += 100) { r = e.push(block(0.2), RATE, now); now += 100; }
+  for (let t = 0; t < 1500; t += 100) { r = e.push(block(0.08), RATE, now); now += 100; assert.equal(r.finish, false); }
+});
+
+test('no turn runs longer than 30 s', () => {
+  const e = new SpeechEndpoint();
+  let now = 0, r, ended = null;
+  for (let t = 0; t < 500; t += 100) { e.push(block(0), RATE, now); now += 100; }
+  for (let t = 0; t <= 40000; t += 100) { r = e.push(block(0.2), RATE, now); if (r.finish) { ended = t; break; } now += 100; }
+  assert.ok(ended !== null && ended >= 29000 && ended <= 30500, `capped at ${ended}`);
+  const held = new SpeechEndpoint(); held.hold(true); now = 0; let finished = false;
+  for (let t = 0; t <= 35000; t += 100) { r = held.push(block(0.2), RATE, now); now += 100; if (r.finish) finished = true; }
+  assert.equal(finished, false, 'push-to-talk while held is never cut');
+});

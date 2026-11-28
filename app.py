@@ -4507,10 +4507,15 @@ class WhisperTranscriptionWorker(QThread):
 
 
 
+    def _warm_server_ready(self):
+        """True when the warm CUDA whisper-server for this model is already running (no load, no new memory)."""
+        if getattr(self,'prewarm_only',False):return False
+        try:
+            backend,_reason,_threads=reuse_warm_cuda_whisper(self._path('voice_server_path'),self._path('voice_model_path'),str(self.cfg.get('voice_backend','auto')).strip().lower())
+            return backend is not None
+        except Exception:
+            return False
     def run(self):
-
-
-
         process=None; acquired=False;started=time.perf_counter()
 
 
@@ -4527,10 +4532,7 @@ class WhisperTranscriptionWorker(QThread):
 
 
 
-            if self.engine:
-
-
-
+            if self.engine and not self._warm_server_ready():
                 while not self.engine.resource_lock.acquire(timeout=.2):
 
 
