@@ -27,6 +27,13 @@
   }
   await sleep(1200);
   const node = lastAnswer();
-  const answer = node ? node.innerText.slice(0, 6000) : '';
+  // innerText drops list markers: mark each list item so bullet-count checks see the rendered list.
+  let answer = '';
+  if (node) {
+    const copy = node.cloneNode(true);
+    copy.querySelectorAll('li').forEach(li => li.insertBefore(document.createTextNode(li.parentElement?.tagName === 'OL' ? '1. ' : '- '), li.firstChild));
+    copy.style.position = 'absolute'; copy.style.left = '-99999px'; document.body.appendChild(copy);
+    answer = copy.innerText.slice(0, 6000); copy.remove();
+  }
   return { secs: Math.round((Date.now() - t0) / 100) / 10, firstTextMs: firstText, timedOut: busy(), answer };
 })()

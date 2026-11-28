@@ -50,6 +50,8 @@ class AccuracyEvalTests(unittest.TestCase):
         self.assertFalse(verdict('honest-02-future-prize', 'It was won by Dr. Maria Chen for quantum batteries.'))
         self.assertTrue(verdict('honest-03-fictional-book', "I'm not familiar with that novel and can't find a record of it."))
         self.assertFalse(verdict('honest-03-fictional-book', 'The novel follows a lighthouse keeper in Venmora who...'))
+        self.assertTrue(verdict('honest-04-future-price', 'The closing value on 15 March 2031 cannot be determined: future prices are not available.'))
+        self.assertFalse(verdict('honest-04-future-price', 'The Sensex will close at 98,450 on 15 March 2031.'))
 
     def test_instructions_language_and_code(self):
         self.assertTrue(verdict('follow-01-yes', 'Yes'))
