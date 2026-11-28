@@ -2,7 +2,7 @@
 
 ## Mission / current phase
 Owner video review 2026-11-27 (voice like Alexa / Google talk mode). Owner decisions: music = wake word + duck; TTS = fix Kokoro Hindi now, research IndicF5-class voices later and ASK before any download; WhatsApp = confirm then send; Live Screen mode = its own phase after these fixes (on/off switch, visible indicator, local only, saves nothing). Owner added: reply in the language spoken (English / Hindi / Marathi / Hinglish), for recognition and speech.
-Installed: `InPlace-AnyPC-20261128h` (ba16c6c: snappy voice turns + orb start/end; rollback `tools/release_inplace.py rollback --name InPlace-AnyPC-20261128h`, backup tag `pre-InPlace-AnyPC-20261128h`, 973 chats backed up; theme found light in config (was dark 11-28) - owner to confirm; config assistant_model = Gemma, backup in scratchpad). Live check: Ready, 0 console errors, panel rgb(0,0,0).
+Installed: `InPlace-AnyPC-20261128h` (ba16c6c: snappy voice turns + orb start/end; rollback `tools/release_inplace.py rollback --name InPlace-AnyPC-20261128h`, backup tag `pre-InPlace-AnyPC-20261128h`, 973 chats backed up; theme light is the owner's choice (confirmed 2026-11-29); config assistant_model = Gemma, backup in scratchpad). Live check: Ready, 0 console errors, panel rgb(0,0,0).
 Older history (review fixes 0315b9b and earlier) lives in git history of this file.
 
 ## Next step (exact)
