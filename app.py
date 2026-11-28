@@ -539,6 +539,12 @@ def write_turn_trace(worker,diagnostic,purpose='answer'):
                       messagesBuilt=len(sent),rolesBuilt=''.join((m.get('role') or '?')[0] for m in sent if isinstance(m,dict)),
                       messagesSent=fit.get('fitted_message_count'),contextLimit=fit.get('context_limit'),outputReserve=fit.get('output_tokens'),
                       fitTransforms=[t.get('kind') for t in (fit.get('transformations') or [])][:8])
+        # Pre-request time: a stall with a short prefill is a lock wait or a model load, now named per turn.
+        request=getattr(getattr(worker,'engine',None),'last_request_timing',None)
+        if isinstance(request,dict):
+            record.update(model=request.get('model'),leaseWaitMs=request.get('leaseWaitMs'),ensureMs=request.get('ensureMs'))
+            created=getattr(worker,'created_at',None);requested=request.get('requestedAt')
+            if isinstance(created,(int,float)) and isinstance(requested,(int,float)):record['sinceWorkerMs']=round((requested-created)*1000,1)
         folder=DATA_DIR/'logs';folder.mkdir(parents=True,exist_ok=True)
         with open(folder/'turn_trace.jsonl','a',encoding='utf-8') as handle:handle.write(json.dumps(record)+'\n')
     except Exception:
@@ -5294,6 +5300,7 @@ class ChatWorker(CancelableWorker):
 
 
         super().__init__();self.model=model;self.messages=messages;self.engine=engine;self.analysis=analysis or {}
+        self.created_at=time.monotonic()  # turn_trace sinceWorkerMs: worker created -> this model request sent
 
 
 
@@ -21237,6 +21244,26 @@ class DesktopBridge(QObject):
 
 
 
+    def _prefill_prompt_head(self,engines):
+        """After a warm load, read the fixed opening of the system prompt once (one output token), so the first
+        reply reuses it from the server's cache instead of reading about 900 tokens. Skipped when a turn is
+        already running; returns the time taken in ms, or None when skipped or failed."""
+        backend=self.backend
+        if getattr(backend,'busy',False) or getattr(backend,'voice_mode_active',False):return None
+        try:
+            from intelligence import _runtime_identity_section,shared_prompt_head
+            identity=backend._chat_runtime_identity(getattr(backend,'model',None))
+            head=shared_prompt_head(_runtime_identity_section(identity))
+            runtime=getattr(engines,'runtime',None)
+            if runtime is None or runtime.ready is not True:return None
+            started=time.perf_counter()
+            # Straight to the runtime: chat_completion would record this one-token read as a partial chat test.
+            with engines.resource_lease(None):
+                runtime.complete([{'role':'system','content':head},{'role':'user','content':'Hi'}],runtime.context,1,0.0,None,
+                                 lambda _t:None,lambda _s:None,allowed_tools=[],reasoning_effort='low')
+            return round((time.perf_counter()-started)*1000)
+        except Exception as exc:
+            logger.info('Prompt head prefill skipped: %s',exc);return None
     def _warm_chat_model(self):
         """Load the chat model in the background shortly after start, so the first answer starts at once.
         Skipped when turned off (Settings ▸ model_warm_start), in Low RAM mode, while busy, when a model is
@@ -21268,10 +21295,11 @@ class DesktopBridge(QObject):
             except Exception:logger.debug('Warm load health push failed',exc_info=True)
             ms=round((time.perf_counter()-started)*1000)
             logger.info('Warm model load finished in %d ms',ms)
+            prefill=self._prefill_prompt_head(engines)
             try:
                 folder=DATA_DIR/'logs';folder.mkdir(parents=True,exist_ok=True)
                 with open(folder/'turn_trace.jsonl','a',encoding='utf-8') as handle:
-                    handle.write(json.dumps({'ts':round(time.time(),3),'purpose':'warm_start','modelLoadMs':ms,'model':str(getattr(engines,'loaded_model','') or '')[-80:]})+'\n')
+                    handle.write(json.dumps({'ts':round(time.time(),3),'purpose':'warm_start','modelLoadMs':ms,'headPrefillMs':prefill,'model':str(getattr(engines,'loaded_model','') or '')[-80:]})+'\n')
             except Exception:logger.debug('Warm start trace failed',exc_info=True)
         threading.Thread(target=load,name='chat-warm-start',daemon=True).start()
         return 'loading'

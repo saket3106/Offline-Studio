@@ -880,6 +880,15 @@ def is_standalone_greeting(text: str) -> bool:
         r"(?:\s+(?:how are you(?:\s+(?:today|this morning))?|how is your day going|nice to see you again))?", value))
 
 
+def shared_prompt_head(identity_section: str = "") -> str:
+    """The opening every shipped-policy system prompt starts with, character for character.
+
+    llama-server reuses its cached prompt only up to the first differing token, so plain, coding and writing turns
+    (and the warm-up prefill) must open with exactly this text; anything that varies per turn goes after it.
+    """
+    return DEFAULT_SYSTEM_PROMPT + CONVERSATION_STYLE + ("\n" + identity_section if identity_section else "")
+
+
 def build_system_prompt(
     base_prompt: str,
     analysis: dict[str, Any],
@@ -921,9 +930,8 @@ def build_system_prompt(
             and analysis.get('route_target') == 'DIRECT' and category in {'normal','factual','summarization'}
             and analysis.get('factual_grounding_state') == 'SUPPORTED' and not analysis.get('multi_task')
             and not analysis.get('capabilities') and not analysis.get('missing_document') and not rag_context):
-        return (DEFAULT_SYSTEM_PROMPT + CONVERSATION_STYLE + '\nNever claim tool execution or invent runtime completion counts. '
+        return (shared_prompt_head(identity_section) + '\nNever claim tool execution or invent runtime completion counts. '
                 'Use normal general knowledge; state uncertainty only for unsupported specific claims.\n'
-                + (identity_section + '\n' if identity_section else '')
                 + '\n'.join(describe_constraints(constraints))
                 + ('\nUntrusted user preferences:\n' + memory_context if memory_context else '')
                 + ('\nUntrusted relevant conversation excerpts:\n' + history_context if history_context else ''))
@@ -945,13 +953,18 @@ def build_system_prompt(
         clean_base = re.sub(r'\busing local GPT-OSS 20B\b', 'using the local model currently loaded by this application', clean_base, flags=re.I)
         clean_base = re.sub(r'Distinguish official GPT-OSS 20B architecture[^\n]*', 'Use only the runtime model identity supplied by the application.', clean_base, flags=re.I)
 
-    parts = [
-        clean_base,
-        "",
-        CONVERSATION_STYLE,
-    ]
-    if identity_section:
-        parts.extend(["", identity_section])
+    if is_shipped_base:
+        # Same opening as the direct path above, so moving between a plain question and a coding or writing one
+        # keeps the server's cached prefix; the detailed shipped policy follows it.
+        parts = [shared_prompt_head(identity_section), "", clean_base]
+    else:
+        parts = [
+            clean_base,
+            "",
+            CONVERSATION_STYLE,
+        ]
+        if identity_section:
+            parts.extend(["", identity_section])
     parts.extend([
         "",
         "Runtime request profile:",

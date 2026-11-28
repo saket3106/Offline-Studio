@@ -10826,10 +10826,10 @@ class EngineManager:
 
 
                         cancel_event=None, max_tokens=1200, temperature=0.2, connection_callback=None, top_p=None, allowed_tools=None, reasoning_effort=None, model=None, response_schema=None):
-
-
-
+        # Where the time before the request goes (turn_trace): waiting for another model user, then load/swap.
+        requested=time.monotonic()
         with self.resource_lease(cancel_event):
+            self.last_request_timing={'requestedAt':requested,'leaseWaitMs':round((time.monotonic()-requested)*1000,1)}
 
 
 
@@ -10857,7 +10857,10 @@ class EngineManager:
 
 
 
+                ensure_started=time.monotonic()
                 self.ensure_chat(progress, model=model, cancel_event=cancel_event)
+                self.last_request_timing['ensureMs']=round((time.monotonic()-ensure_started)*1000,1)
+                self.last_request_timing['model']=Path(str(self.loaded_model or '')).name[:80]
 
 
 

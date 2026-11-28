@@ -21,7 +21,8 @@ class WarmStartTests(unittest.TestCase):
         engines = SimpleNamespace(loaded_model=loaded, runtime=SimpleNamespace(ready=ready), ensure_chat=ensure_chat)
         backend = SimpleNamespace(busy=busy, voice_mode_active=False, engines=engines, active_kind='chat',
                                   on_worker_progress=self.shown.append, _push_model_health=self.health.append)
-        return SimpleNamespace(backend=backend, assistantMainCall=SimpleNamespace(emit=lambda fn: fn()))
+        return SimpleNamespace(backend=backend, assistantMainCall=SimpleNamespace(emit=lambda fn: fn()),
+                               _prefill_prompt_head=lambda _engines: 321)
 
     def run_warm(self, bridge, cfg=None, available=16 * 1024**3):
         tmp = tempfile.TemporaryDirectory(); self.addCleanup(tmp.cleanup)
