@@ -4158,7 +4158,7 @@ function composerTextWidth(text,style){
   }catch{return null;}
 }
 
-function Composer({ autoRead = false, onAutoReadChange, bridge, chatId, busy, onSend, attachment, setAttachment, voiceState, voicePartial, voiceEvent, voiceError, clearVoiceError, onVoiceInserted, onVoiceToggle, dragActive = false, className = "", initialText = "", onPrefillConsumed, agentMode = false, agentInfo, onAgentModeChange, voiceMode = false, liveVoiceState = "idle", onLiveVoiceToggle, liveSession = {state:"idle"}, onLiveControl, toolbarExtras = null, onEditLast = null, reasoningModel = true, autoSendPrefill = false, showImageStrip = false, imageLevel = "standard" }) {
+function Composer({ autoRead = false, onAutoReadChange, bridge, chatId, busy, busyElsewhere = false, onSend, attachment, setAttachment, voiceState, voicePartial, voiceEvent, voiceError, clearVoiceError, onVoiceInserted, onVoiceToggle, dragActive = false, className = "", initialText = "", onPrefillConsumed, agentMode = false, agentInfo, onAgentModeChange, voiceMode = false, liveVoiceState = "idle", onLiveVoiceToggle, liveSession = {state:"idle"}, onLiveControl, toolbarExtras = null, onEditLast = null, reasoningModel = true, autoSendPrefill = false, showImageStrip = false, imageLevel = "standard" }) {
   // Attachments still being read or saved (pasted pictures, long pasted text): shown with progress, never sent.
   const [uploads, setUploads] = useState([]);
   const cancelledUploads = useRef(new Set());
@@ -4465,6 +4465,7 @@ function Composer({ autoRead = false, onAutoReadChange, bridge, chatId, busy, on
 
   const send = async () => {
 
+    if (busyElsewhere) return;
     if (busy) { bridge?.stop?.(); return; }
 
     if (submitting.current) return;
@@ -4693,9 +4694,9 @@ function Composer({ autoRead = false, onAutoReadChange, bridge, chatId, busy, on
 
           {!voiceMode && <button type="button" className="voice-entry" onClick={onLiveVoiceToggle} disabled={busy || voiceActive} title="Start continuous Live Voice" aria-label="Start live voice"><AudioLines size={19} strokeWidth={2.5}/><span className="sr-only">Voice</span></button>}
 
-        <button className={"send-button " + (busy ? "stop-button" : "")} onClick={send} aria-label={busy ? "Stop generation" : "Send message"} disabled={!busy && !text.trim() && !attachment.length} title={busy ? "Stop current task" : "Send"}>
+        <button className={"send-button " + (busy && !busyElsewhere ? "stop-button" : "")} onClick={send} aria-label={busyElsewhere ? "Answering in another chat" : busy ? "Stop generation" : "Send message"} disabled={busyElsewhere || (!busy && !text.trim() && !attachment.length)} title={busyElsewhere ? "Answering in another chat. Send when it finishes." : busy ? "Stop current task" : "Send"}>
 
-          <span key={busy ? "stop" : "send"} className="send-icon-morph" aria-hidden="true">{busy ? <Square size={15} fill="currentColor" /> : <ArrowUp size={18} />}</span>
+          <span key={busy && !busyElsewhere ? "stop" : "send"} className="send-icon-morph" aria-hidden="true">{busy && !busyElsewhere ? <Square size={15} fill="currentColor" /> : <ArrowUp size={18} />}</span>
 
         </button>
 
@@ -5735,6 +5736,8 @@ function App() {
   useEffect(()=>{let active=true;const timer=setTimeout(async()=>{if(!query.trim()){setSearchIds(null);return;}const ids=parse(await call(bridge,'searchConversations',query),[]);if(active)setSearchIds(ids);},180);return()=>{active=false;clearTimeout(timer);};},[bridge,query]);
 
   const [busy, setBusy] = useState(false);
+  // Navigation while answering: the chat the running task belongs to (null when idle).
+  const [busyChatId, setBusyChatId] = useState(null);
 
   const [status, setStatus] = useState("Local models idle");
   const [assistantCards, setAssistantCards] = useState([]);
@@ -6534,7 +6537,8 @@ function App() {
   },[voiceMode]);
 
   const loadChat = async (id) => {
-    if (!id || nativeBusy.current) return false;
+    if (!id) return false;
+    if (nativeBusy.current && tempChatRef.current && tempChatRef.current !== id) { showToast("Wait for this answer before leaving a temporary chat."); return false; }
     const navigation = ++navigationEpoch.current;
     chatNavigationPending.current = true;
     try {
@@ -6707,6 +6711,8 @@ function App() {
 
         const isBusy = !!event.value;
         nativeBusy.current = isBusy;
+        const elsewhere = !!(event.chatId && currentChatRef.current && event.chatId !== currentChatRef.current);
+        setBusyChatId(isBusy ? (event.chatId || null) : null);
 
         if (!isBusy && bridge?.getAgentStatus) agentRequest("getAgentStatus").then(setAgentInfo);
 
@@ -6724,7 +6730,8 @@ function App() {
 
           setElapsedSeconds(duration);
 
-          setMessages((items) => applyCompletedDuration(items, duration).map((m) => m.status || m.streaming ? { ...m, status: "", streaming: false } : m));
+          if (elsewhere) { const owner = event.chatId; showToast(event.status && event.status !== "Ready" ? "A task in another chat ended" : "Reply finished in another chat", { label: "Open", run: () => loadChat(owner) }); }
+          else setMessages((items) => applyCompletedDuration(items, duration).map((m) => m.status || m.streaming ? { ...m, status: "", streaming: false } : m));
 
         } else if (!isBusy) setMessages((items) => items.map((m) => m.status || m.streaming ? { ...m, status: "", streaming: false } : m));
 
@@ -6745,6 +6752,8 @@ function App() {
       }
 
       if (event.type === "chatChanged") { navigationEpoch.current++; chatNavigationPending.current=false; bridge?.controlSpeech?.("stop"); currentChatRef.current=event.id; completedDuration.current = null; { const saved = chatScrollPositions.get(event.id); keepAtBottom.current = saved == null; pendingScrollRestore.current = saved ?? null; } setChatId(event.id); setMessages(event.messages || []); setAttachment([]); }
+
+      if ((event.type === "image" || event.type === "error") && event.chatId && currentChatRef.current && event.chatId !== currentChatRef.current) return;
 
       if (event.type === "image") {
 
@@ -7027,7 +7036,7 @@ function App() {
     return (
       <div
         key={chat.id}
-        className={"history-row " + (seenChatIds.current && !seenChatIds.current.has(chat.id) ? "is-new " : "") + (removingChatId === chat.id ? "is-removing " : "") + (chat.id === chatId && activeView === "chat" ? "active " : "") + (selectingChats ? "selection-active " : "") + (isSelected ? "row-selected" : "")}
+        className={"history-row " + (busyChatId === chat.id ? "is-answering " : "") + (seenChatIds.current && !seenChatIds.current.has(chat.id) ? "is-new " : "") + (removingChatId === chat.id ? "is-removing " : "") + (chat.id === chatId && activeView === "chat" ? "active " : "") + (selectingChats ? "selection-active " : "") + (isSelected ? "row-selected" : "")}
         onClick={selectingChats ? () => setSelectedChatIds(ids => ids.includes(chat.id) ? ids.filter(id => id !== chat.id) : [...ids, chat.id]) : undefined}
       >
         {selectingChats ? (
@@ -7045,12 +7054,13 @@ function App() {
           </div>
         ) : editingChatId === chat.id ? <ChatRenameInput initial={chat.title || ""} onSave={(name) => submitRename(chat.id, name)} onCancel={cancelRename} /> : <>
 
-        <button type="button" disabled={busy} className="history-item" onClick={() => loadChat(chat.id)} onDoubleClick={(e) => startRename(e, chat)}
+        <button type="button" disabled={busy && voiceMode} className="history-item" onClick={() => loadChat(chat.id)} onDoubleClick={(e) => startRename(e, chat)}
           onKeyDown={(e) => { if (e.key === "F2" && !busy) { e.preventDefault(); startRename(e, chat); } }}
           onContextMenu={(e) => { e.preventDefault(); if (!busy) e.currentTarget.parentElement?.querySelector(".history-menu-trigger")?.click(); }}>
 
 
           <span>{chat.title || "New chat"}</span>
+          {busyChatId === chat.id && <span className="history-answering-dot" role="status" aria-label="Answering" title="Answering…" />}
 
         </button>
 
@@ -7593,7 +7603,7 @@ function App() {
     return () => clearTimeout(t);
   }, [activeView]);
   const sideItems = useMemo(() => sidePanelItems(shownMessages), [shownMessages]);
-  const composerProps = { autoRead, onAutoReadChange: setAutoRead, bridge, chatId, busy, onSend: send, attachment, setAttachment, voiceState, voicePartial, voiceEvent, voiceError, voiceMode, liveVoiceState, liveSession, onLiveControl:liveControl, onLiveVoiceToggle:toggleLiveVoiceMode, clearVoiceError: () => setVoiceError(""), onVoiceInserted: () => setVoiceEvent(null), onVoiceToggle: toggleVoiceCapture, dragActive, reasoningModel: supportsThinking(modelHealth?.modelName || modelHealth?.modelPath || ""), onEditLast: () => { if (busy || voiceMode) return false; const index = lastEditableUserIndex(shownMessages); if (index < 0) return false; setEditRequest(r => ({ id: shownMessages[index].id, nonce: r.nonce + 1 })); return true; }, initialText: composerPrefill, autoSendPrefill: composerAutoSend, onPrefillConsumed: () => { setComposerPrefill(""); setComposerAutoSend(false); }, showImageStrip: !messages.length, imageLevel: imageDetail?.level || "standard", agentMode, agentInfo, onAgentModeChange: null, toolbarExtras: null };
+  const composerProps = { autoRead, onAutoReadChange: setAutoRead, bridge, chatId, busy, busyElsewhere: !!(busy && busyChatId && chatId && busyChatId !== chatId), onSend: send, attachment, setAttachment, voiceState, voicePartial, voiceEvent, voiceError, voiceMode, liveVoiceState, liveSession, onLiveControl:liveControl, onLiveVoiceToggle:toggleLiveVoiceMode, clearVoiceError: () => setVoiceError(""), onVoiceInserted: () => setVoiceEvent(null), onVoiceToggle: toggleVoiceCapture, dragActive, reasoningModel: supportsThinking(modelHealth?.modelName || modelHealth?.modelPath || ""), onEditLast: () => { if (busy || voiceMode) return false; const index = lastEditableUserIndex(shownMessages); if (index < 0) return false; setEditRequest(r => ({ id: shownMessages[index].id, nonce: r.nonce + 1 })); return true; }, initialText: composerPrefill, autoSendPrefill: composerAutoSend, onPrefillConsumed: () => { setComposerPrefill(""); setComposerAutoSend(false); }, showImageStrip: !messages.length, imageLevel: imageDetail?.level || "standard", agentMode, agentInfo, onAgentModeChange: null, toolbarExtras: null };
 
   const renderProfile = expanded => <ProfileMenu theme={theme} onTheme={setThemeTo} onSettings={()=>openSettings("Chat")} onModels={()=>openSettings("Model Manager")} onShortcuts={()=>setShortcutsOpen(true)} onAbout={()=>setAboutOpen(true)} onMcp={()=>setMcpManagerOpen(true)} onRuntime={()=>openSettings("Model Status")} onAgentDesk={openAgentDesk} agentAvailable={agentInfo?.available===true} name={userName||""} expanded={expanded}/>;
 

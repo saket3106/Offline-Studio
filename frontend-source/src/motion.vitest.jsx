@@ -65,7 +65,7 @@ describe('undo toast',()=>{
 
 describe('motion wiring',()=>{
   it('send and stop icons remount so they morph',()=>{
-    expect(main).toMatch(/key=\{busy \? "stop" : "send"\} className="send-icon-morph"/);
+    expect(main).toMatch(/key=\{busy && !busyElsewhere \? "stop" : "send"\} className="send-icon-morph"/);
     expect(css).toMatch(/\.send-button \.send-icon-morph \{[^}]*animation: parity-icon-morph/);
   });
   it('scroll position is kept per chat and restored on chatChanged',()=>{
@@ -102,6 +102,24 @@ describe('POLISH 1.2 route and overlay motion',()=>{
     expect(css2).toMatch(/--motion-overlay: 180ms/);
     expect(css2).toMatch(/\.dialog-overlay \{ transition: opacity var\(--motion-overlay\)/);
     expect(css2).toMatch(/\.settings-dialog\[data-starting-style\], \.settings-dialog\[data-ending-style\] \{ opacity: 0; scale: \.98/);
+  });
+});
+
+describe('navigation while answering',()=>{
+  it('chats stay openable while a reply is written, except in Live Voice or out of a temporary chat',()=>{
+    expect(main).toContain('<button type="button" disabled={busy && voiceMode} className="history-item"');
+    expect(main).toContain('if (nativeBusy.current && tempChatRef.current && tempChatRef.current !== id)');
+    expect(main).not.toContain('if (!id || nativeBusy.current) return false;');
+  });
+  it('the answering chat is marked and other chats cannot send or stop it',()=>{
+    expect(main).toContain('busyChatId === chat.id && <span className="history-answering-dot" role="status" aria-label="Answering"');
+    expect(main).toContain('busyElsewhere: !!(busy && busyChatId && chatId && busyChatId !== chatId)');
+    expect(main).toMatch(/if \(busyElsewhere\) return;\r?\n {4}if \(busy\) \{ bridge\?\.stop\?\.\(\); return; \}/);
+    expect(main).toMatch(/aria-label=\{busyElsewhere \? "Answering in another chat"/);
+  });
+  it('a task that ends elsewhere toasts with Open and leaves this chat alone',()=>{
+    expect(main).toMatch(/if \(elsewhere\) \{ const owner = event\.chatId; showToast\([^;]*\{ label: "Open", run: \(\) => loadChat\(owner\) \}\); \}\s*else setMessages/);
+    expect(main).toContain('if ((event.type === "image" || event.type === "error") && event.chatId && currentChatRef.current && event.chatId !== currentChatRef.current) return;');
   });
 });
 

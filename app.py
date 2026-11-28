@@ -15546,6 +15546,9 @@ class App(QMainWindow):
 
 
         self.emit_frontend({'type':'busy','value':bool(v),'status':text or ('Working…' if v else 'Ready')})
+        if not v:
+            self._live_reply=None
+            QTimer.singleShot(0,lambda:App._adopt_viewed_chat(self))
         bridge=getattr(self,'frontend_bridge',None)
         if bridge and getattr(self,'voice_mode_active',False):
             if v and self.voice_recording:self.cancel_voice_input()
@@ -15580,6 +15583,7 @@ class App(QMainWindow):
 
 
                 self.frontend_bridge.event.emit(json.dumps(event,ensure_ascii=False))
+                App._note_live_reply(self,event)
 
 
 
@@ -17440,6 +17444,33 @@ class App(QMainWindow):
         if source is None or not hasattr(source,'operation_event_id'):return True
         return (source.operation_event_id==self.operation_event_id
                 and getattr(source,'chat_id',self.current)==self.current)
+
+    def _note_live_reply(self,event):
+        """Fold this reply's stream events into one message, the same way the page does, so reopening the
+        answering chat mid-reply shows the reply so far (navigation while answering, 2026-11-29)."""
+        kind=event.get('type');eid=getattr(self,'operation_event_id',None)
+        if kind not in ('chat','append','status','messageUpdate','activity') or not eid or event.get('id')!=eid:return
+        live=getattr(self,'_live_reply',None)
+        if kind=='chat':
+            self._live_reply={'id':eid,'chatId':event.get('chatId'),'message':dict(event.get('message') or {})};return
+        if not live or live.get('id')!=eid:return
+        message=live['message']
+        if kind=='append':message['content']=str(message.get('content') or '')+str(event.get('text') or '');message['streaming']=True
+        elif kind=='status':message['status']=event.get('status');message['activeKind']=event.get('activeKind')
+        elif kind=='activity':message['activity']=event.get('activity')
+        else:message.update(event.get('message') or {})
+
+    def live_reply_for(self,cid):
+        live=getattr(self,'_live_reply',None)
+        if not self.busy or not live or live.get('chatId')!=cid:return None
+        return dict(live['message'])
+
+    def _adopt_viewed_chat(self):
+        """The reply has finished: the chat the user opened while it was being written becomes the current one."""
+        view=getattr(self,'view_chat',None)
+        if not view or self.busy:return
+        self.view_chat=None
+        if view!=self.current and self.store.active_chat_title(view) is not None:self.current=view
 
     def _sync_voice_stream(self,content):
         bridge=getattr(self,'frontend_bridge',None);speech=getattr(bridge,'speech',None)
@@ -23522,7 +23553,25 @@ class DesktopBridge(QObject):
 
 
     @checked
-    def currentChat(self):return self.backend.current or ''
+    def currentChat(self):return getattr(self.backend,'view_chat',None) or self.backend.current or ''
+    def _view_chat_while_busy(self,cid):
+        """Navigation while answering: the running reply stays bound to backend.current (its chat); the page shows
+        cid. Only reading is possible there until the reply ends, since every chat-changing call refuses while busy."""
+        backend=self.backend
+        if getattr(backend,'voice_mode_active',False) or any(i not in self.workspace_finished_ids for i in self.workspace_jobs):
+            return json.dumps({'error': 'Stop the current task before opening another conversation.'})
+        title = backend.store.active_chat_title(cid)
+        if title is None:
+            return json.dumps({'error': 'This conversation is no longer available.'})
+        messages = self.messages_for(cid)
+        if cid == backend.current:
+            backend.view_chat = None
+            live = backend.live_reply_for(cid)
+            if live and not any(str(m.get('id')) == str(live.get('id')) for m in messages):messages.append(live)
+        else:
+            backend.view_chat = cid
+        backend.cancel_voice_input()  # dictation only; the reply keeps being read aloud
+        return json.dumps(messages, ensure_ascii=False)
 
 
 
@@ -23566,10 +23615,11 @@ class DesktopBridge(QObject):
     @checked
     def loadChat(self,cid):
         if self.backend.busy:
-            return json.dumps({'error': 'Stop the current task before opening another conversation.'})
+            return self._view_chat_while_busy(cid)
         title = self.backend.store.active_chat_title(cid)
         if title is None:
             return json.dumps({'error': 'This conversation is no longer available.'})
+        self.backend.view_chat = None
         payload = json.dumps(self.messages_for(cid), ensure_ascii=False)
         self.backend.pending_chat_effort=''
         if getattr(self.backend,'voice_mode_active',False):self.setLiveVoiceMode(False)

@@ -276,3 +276,7 @@ button.telemetry-pill:hover,button.telemetry-pill:focus-visible{color:rgb(var(--
 .before-after-range:focus-visible + .before-after-handle{box-shadow:0 0 0 3px rgb(var(--accent))}
 .studio-seed-action.studio-seed-reuse{flex-basis:100%;justify-content:start;display:flex;height:auto;min-width:0;padding:2px 0;border:0;background:none;color:var(--text-secondary);font-size:12px;text-decoration:underline;text-underline-offset:3px}
 .studio-seed-action.studio-seed-reuse:hover{color:var(--text-primary)}
+/* Navigation while answering: the chat a reply is being written in pulses a small dot in the sidebar. */
+.history-item .history-answering-dot{flex-shrink:0;width:7px;height:7px;margin-left:auto;border-radius:50%;background:rgb(var(--accent));animation:answering-pulse 1.4s ease-in-out infinite}
+@keyframes answering-pulse{0%,100%{opacity:.35}50%{opacity:1}}
+@media (prefers-reduced-motion:reduce){.history-item .history-answering-dot{animation:none}}

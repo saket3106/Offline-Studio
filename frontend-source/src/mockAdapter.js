@@ -61,7 +61,9 @@ export function createMockAdapter({
   let voice = { active: false, state: "idle" };
   let current = chats[0].id,
     sequence = 0,
-    timer;
+    timer,
+    live = null,
+    viewing = null;
   const drafts = new Map(),
     messages = new Map(),
     forks = new Map(),
@@ -277,6 +279,12 @@ export function createMockAdapter({
       reply(cb, { ok: true });
     },
     loadChat: (id, cb) => {
+      if (live) {
+        viewing = id === live.owner ? null : id;
+        const list = decorate(messages.get(id) || []);
+        reply(cb, id === live.owner ? [...list, { ...live.message }] : list);
+        return;
+      }
       current = id;
       reply(cb, decorate(messages.get(id) || []));
     },
@@ -293,7 +301,7 @@ export function createMockAdapter({
     sendMessage: (text) => {
       clearInterval(timer);
       // Same order as the real app: busy first, then the answer (text stream, or an image job with step progress).
-      event.emit(encode({ type: "busy", value: true, status: "Thinking…" }));
+      event.emit(encode({ type: "busy", chatId: current, value: true, status: "Thinking…" }));
       if (/^(?:create|generate|draw|make|paint|render|design)\b.*\b(?:image|picture|photo|illustration|drawing|logo|poster|wallpaper|art)\b/i.test(String(text))) {
         const total = 8;
         let step = 0;
@@ -320,28 +328,25 @@ export function createMockAdapter({
         .repeat(50)
         .split(" ");
       let i = 0;
-      event.emit(
-        encode({
-          type: "chat",
-          id: 100,
-          message: { id: 100, role: "assistant", content: "", streaming: true },
-        }),
-      );
+      const owner = current;
+      const replyId = ++sequence + 5000;
+      live = { owner, message: { id: replyId, role: "assistant", content: "", streaming: true } };
+      event.emit(encode({ type: "chat", chatId: owner, id: replyId, message: { ...live.message } }));
+      // ?slowreply streams slowly so navigation while answering can be tried by hand.
+      const pace = /[?&]slowreply\b/.test(location.search) ? 400 : 30;
       timer = setInterval(() => {
-        event.emit(
-          encode({
-            type: "append",
-            chatId: current,
-            id: 100,
-            text: words.slice(i, i + 5).join(" ") + " ",
-          }),
-        );
+        const chunk = words.slice(i, i + 5).join(" ") + " ";
+        live.message.content += chunk;
+        event.emit(encode({ type: "append", chatId: owner, id: replyId, text: chunk }));
         i += 5;
         if (i >= words.length) {
           clearInterval(timer);
-          event.emit(encode({ type: "busy", value: false, status: "Ready" }));
+          messages.set(owner, [...(messages.get(owner) || []), { ...live.message, streaming: false }]);
+          live = null;
+          if (viewing) { current = viewing; viewing = null; }
+          event.emit(encode({ type: "busy", chatId: owner, value: false, status: "Ready" }));
         }
-      }, 30);
+      }, pace);
     },
     // Long paste fixture: answers after a short delay so the chip shows its progress state.
     attachPastedText: (text, cb) => setTimeout(() => reply(cb, { ok: true, file: { path: "C:/mock/pasted-text-" + Date.now() + ".txt", name: "pasted-text.txt", kind: "Pasted text", size: new Blob([String(text)]).size, lines: String(text).split("\n").length, chars: String(text).length } }), 600),
@@ -374,7 +379,10 @@ export function createMockAdapter({
     },
     stop: () => {
       clearInterval(timer);
-      event.emit(encode({ type: "busy", value: false, status: "Ready" }));
+      const owner = live?.owner || current;
+      if (live) { messages.set(owner, [...(messages.get(owner) || []), { ...live.message, streaming: false }]); live = null; }
+      if (viewing) { current = viewing; viewing = null; }
+      event.emit(encode({ type: "busy", chatId: owner, value: false, status: "Stopped" }));
     },
     getIntelligenceState: (cb) => reply(cb, { ok: true, value: intelligence }),
     setIntelligenceSettings: (raw, cb) => {
