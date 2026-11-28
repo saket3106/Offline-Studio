@@ -72,8 +72,17 @@ class CalculationProgramTests(unittest.TestCase):
                      'compound interest on 10000 at 7% for 3 years'):
             with self.subTest(text=text):
                 self.assertIn('calculator', quiet(text))
+        # Review 2026-11-29: compounding, "15% of", "choose 3 from 10" and × were missed; one number plus a common word
+        # ("dark mode in Windows 11", "error 404 mean") used to pull the calculator into ordinary chat.
+        for text in ('If I invest 10000 at 7.5% per year compounded monthly, how much after 10 years?', 'What is 15% of 2499?',
+                     'What is 17% of 340 plus 25% of 88?', 'How many ways can you choose 3 people from a group of 10?',
+                     'What is 4,827 × 3,619?', 'What is the mode of 3, 3, 5, 7?'):
+            with self.subTest(text=text):
+                self.assertIn('calculator', quiet(text))
         for text in ('Tell me about the history of Rome', 'What is a mean person like?', 'Write a poem about 3 cats',
-                     'What is the average lifespan of a cat?'):
+                     'What is the average lifespan of a cat?', 'Turn on dark mode in Windows 11', 'What does error 404 mean?',
+                     'I paid 500 tax last year, is that normal?', 'Give me a tip for my 3 kids',
+                     'I want to invest 5 minutes a day in 2 hobbies'):
             with self.subTest(text=text):
                 self.assertNotIn('calculator', quiet(text))
 
