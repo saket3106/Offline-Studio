@@ -668,6 +668,16 @@ def _route_relevant_tools(analysis: dict[str, Any] | None = None, prompt_text: s
     if re.search(r'\b(?:use|using|with|call)\s+(?:the\s+)?(?:local\s+)?calculator(?:\s+tool)?\b',text,re.I) and not re.search(r'\b(?:not|never|without|don.t)\b.{0,30}\bcalculator\b',text,re.I):tools.append('calculator')
     if re.search(r"\d+\s*[\+\-\*/\^%]\s*\d+", p_low) and not re.search(r'\b(?:not|never|without|don.t)\b.{0,30}\bcalculator\b',text,re.I):
         tools.append('calculator')
+    # Multi-step numeric work (statistics, money, dates) goes through the calculator's bounded calculation programs
+    # instead of the model's mental arithmetic. Digits are required so ordinary chat keeps its cached prompt.
+    if (re.search(r'\d', p_low) and not re.search(r'\b(?:not|never|without|don.t)\b.{0,30}\bcalculator\b', text, re.I)
+            and re.search(r'\b(?:average|mean|median|mode|standard deviation|std ?dev|variance|percentile|quartile|'
+                          r'compound(?:ed|ing)? interest|simple interest|emi|loan|mortgage|instal+ments?|interest rate|'
+                          r'cagr|roi|return on investment|profit margin|markup|discount|tax|gst|vat|tip|'
+                          r'percent(?:age)? (?:of|change|increase|decrease)|how many (?:days|weeks|months)|'
+                          r'days (?:between|until|till|since|from|left)|weeks (?:between|until|since)|'
+                          r'what day (?:of the week|will it be)|factorial|permutations?|combinations?)\b', p_low)):
+        tools.append('calculator')
 
     has_python = (
         route_target == "PYTHON"

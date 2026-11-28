@@ -21,7 +21,7 @@ from abc import ABC, abstractmethod
 from pathlib import Path
 from typing import Any
 
-from code_engine import SafeCodeRunner
+from code_engine import SafeCodeRunner, looks_like_calculation_program, run_calculation
 from math_engine import extract_and_evaluate_math, safe_eval_expression
 
 
@@ -40,13 +40,20 @@ class BaseTool(ABC):
 
 class CalculatorTool(BaseTool):
     name = "calculator"
-    description = "Evaluate arithmetic safely with +, -, *, /, ** and the functions sqrt, abs, round, min, max. Use the user's actual numeric operands."
+    description = ("Compute exactly instead of estimating. Give one arithmetic expression ('827 * 439'), or a short "
+                   "Python-style calculation program: variables, for/while loops, def, list comprehensions, f-strings "
+                   "and print(); end with print() or a final expression. Helpers: sqrt, log, exp, sin/cos/tan, floor, "
+                   "ceil, factorial, comb, gcd, mean, median, mode, stdev, variance, quantiles, Fraction, Decimal, "
+                   "compound(principal, rate_percent, years, per_year=1, contribution=0), emi(principal, "
+                   "annual_rate_percent, months), percent_change(old, new), percent_of(percent, value), "
+                   "days_between('2026-01-01', '2026-12-25'), add_days(date, n), add_months(date, n), weekday(date), "
+                   "today(). No imports, files or network. Use the user's actual numbers.")
     parameters_schema = {
         "type": "object",
         "properties": {
             "expression": {
                 "type": "string",
-                "description": "The mathematical expression to evaluate (e.g. '827 * 439' or '64 - 56').",
+                "description": "An expression ('827 * 439') or a short calculation program (several lines).",
             }
         },
         "required": ["expression"],
@@ -56,6 +63,13 @@ class CalculatorTool(BaseTool):
         expr = str(expression or "").strip()
         if not expr:
             return "Error: No expression provided to calculate."
+        if looks_like_calculation_program(expr):
+            # Several statements or a helper call: the bounded calculation interpreter (no exec, imports or I/O).
+            run = run_calculation(expr)
+            if run.success:
+                return "Output:\n" + (run.stdout.strip() or "(no output: end with print() or a final expression)")
+            partial = ("\nOutput before the error:\n" + run.stdout.strip()) if run.stdout.strip() else ""
+            return f"Error: Calculation failed: {run.error_message}{partial}"
         try:
             try:
                 # Strict first so function-argument commas survive: min(10, 20), round(3.1415, 2).
@@ -67,6 +81,10 @@ class CalculatorTool(BaseTool):
                 val = int(val)
             return f"Result: {val}"
         except Exception as exc:
+            # Valid Python the plain evaluator lacks (sum(range(5)), sorted(...)): the bounded calculation interpreter.
+            run = run_calculation(expr)
+            if run.success and run.stdout.strip():
+                return "Output:\n" + run.stdout.strip()
             # Try full natural language math extractor
             eval_res = extract_and_evaluate_math(expr)
             if eval_res:
@@ -367,7 +385,7 @@ class ToolRegistry:
         # Alias common parameter variations
         if name == "calculator":
             if "expression" not in normalized:
-                for alias in ("expr", "math", "calculation", "input", "query"):
+                for alias in ("expr", "math", "calculation", "input", "query", "code", "program"):
                     if alias in normalized:
                         normalized["expression"] = str(normalized.pop(alias))
                         break
@@ -538,7 +556,7 @@ class ToolRegistry:
         # Reject invented keys and wrong value types before normalization can
         # coerce or silently discard them. A model's batch has no authority to
         # broaden the declared tool contract.
-        aliases = {'calculator': {'expr','math','calculation','input','query'},
+        aliases = {'calculator': {'expr','math','calculation','input','query','code','program'},
                    'file_search': {'query','search','glob','file'},
                    'python_runner': {'script','source','python'}}.get(name,set())
         if not isinstance(arguments,(dict,str)):
@@ -772,7 +790,7 @@ def spec_problems(spec):
 
 _CHAT_PROFILE = {
     # name: (category, permission, backend, timeout, thread_safe, requires)
-    "calculator": ("computation", "none", "math_engine.safe_eval_expression", 5, True, None),
+    "calculator": ("computation", "none", "math_engine.safe_eval_expression + code_engine.run_calculation (bounded AST interpreter)", 5, True, None),
     "datetime": ("computation", "none", "local clock", 5, True, None),
     "system_info": ("system", "read", "platform and GPU queries", 15, True, None),
     "file_search": ("files", "read", "FileSearchTool (allowed root only, traversal-protected)", 15, True, "file_search_root"),

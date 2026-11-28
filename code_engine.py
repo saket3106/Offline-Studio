@@ -723,3 +723,312 @@ class SafeCodeRunner:
             )
 
         return safe_execute_in_process(code, self.max_output_chars, self.timeout_seconds)
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# Calculation programs for the chat calculator (2026-11-29). Same model as _BoundedInterpreter: an AST walker, never
+# exec/eval, no imports, no files, no network, no dunder or arbitrary attributes. It adds what multi-step maths needs:
+# comprehensions, tuple unpacking, item assignment, f-strings, keyword arguments for helpers, safe methods on plain
+# lists/dicts/strings/sets, and math/statistics/date/finance helpers, so a 9B model computes instead of guessing.
+# ---------------------------------------------------------------------------------------------------------------
+_CALC_METHODS = {
+    list: {'append', 'extend', 'pop', 'insert', 'sort', 'reverse', 'count', 'index', 'copy', 'remove', 'clear'},
+    dict: {'keys', 'values', 'items', 'get', 'pop', 'update', 'setdefault', 'copy'},
+    str: {'upper', 'lower', 'strip', 'lstrip', 'rstrip', 'split', 'join', 'replace', 'startswith', 'endswith',
+          'title', 'count', 'find', 'isdigit', 'zfill', 'center', 'ljust', 'rjust', 'splitlines'},
+    set: {'add', 'discard', 'union', 'intersection', 'difference', 'issubset', 'issuperset', 'copy'},
+    tuple: {'count', 'index'},
+}
+
+
+def _calc_date(value):
+    import datetime
+    if isinstance(value, datetime.date):
+        return value
+    text = str(value).strip()
+    try:
+        return datetime.date.fromisoformat(text[:10])
+    except ValueError:
+        raise ValueError('Dates must look like 2026-11-29 (year-month-day)') from None
+
+
+def _calc_helpers():
+    import calendar
+    import datetime
+    import decimal
+    import fractions
+    import math
+    import statistics
+
+    def factorial(n):
+        if type(n) is not int or not 0 <= n <= 500:
+            raise ValueError('factorial() takes a whole number from 0 to 500')
+        return math.factorial(n)
+
+    def comb(n, k):
+        if not (type(n) is int and type(k) is int and 0 <= n <= 5000):
+            raise ValueError('comb() takes whole numbers up to 5000')
+        return math.comb(n, k)
+
+    def perm(n, k=None):
+        if not (type(n) is int and 0 <= n <= 5000 and (k is None or type(k) is int)):
+            raise ValueError('perm() takes whole numbers up to 5000')
+        return math.perm(n, k)
+
+    def compound(principal, rate_percent, years, per_year=1, contribution=0):
+        """Future value, compounding per_year times a year, with an optional deposit each period."""
+        n = per_year * years
+        r = rate_percent / 100 / per_year
+        grown = principal * (1 + r) ** n
+        if contribution:
+            grown += contribution * (((1 + r) ** n - 1) / r if r else n)
+        return grown
+
+    def emi(principal, annual_rate_percent, months):
+        """Monthly loan instalment on a reducing balance."""
+        r = annual_rate_percent / 1200
+        return principal / months if r == 0 else principal * r * (1 + r) ** months / ((1 + r) ** months - 1)
+
+    def days_between(start, end):
+        return (_calc_date(end) - _calc_date(start)).days
+
+    def add_days(start, days):
+        return (_calc_date(start) + datetime.timedelta(days=days)).isoformat()
+
+    def add_months(start, months):
+        d = _calc_date(start)
+        year, month = divmod(d.year * 12 + d.month - 1 + months, 12)
+        return datetime.date(year, month + 1, min(d.day, calendar.monthrange(year, month + 1)[1])).isoformat()
+
+    def weekday(day):
+        return _calc_date(day).strftime('%A')
+
+    def today():
+        return datetime.date.today().isoformat()
+
+    def percent_change(old, new):
+        return (new - old) / old * 100
+
+    def percent_of(percent, value):
+        return percent / 100 * value
+
+    return {
+        # math
+        'sqrt': math.sqrt, 'isqrt': math.isqrt, 'exp': math.exp, 'log': math.log, 'log10': math.log10,
+        'log2': math.log2, 'sin': math.sin, 'cos': math.cos, 'tan': math.tan, 'asin': math.asin, 'acos': math.acos,
+        'atan': math.atan, 'atan2': math.atan2, 'hypot': math.hypot, 'radians': math.radians, 'degrees': math.degrees,
+        'floor': math.floor, 'ceil': math.ceil, 'trunc': math.trunc, 'gcd': math.gcd, 'lcm': math.lcm,
+        'fsum': math.fsum, 'prod': math.prod, 'isclose': math.isclose, 'factorial': factorial, 'comb': comb,
+        'perm': perm, 'divmod': divmod,
+        # statistics
+        'mean': statistics.mean, 'fmean': statistics.fmean, 'median': statistics.median, 'mode': statistics.mode,
+        'stdev': statistics.stdev, 'pstdev': statistics.pstdev, 'variance': statistics.variance,
+        'pvariance': statistics.pvariance, 'harmonic_mean': statistics.harmonic_mean,
+        'geometric_mean': statistics.geometric_mean, 'quantiles': statistics.quantiles,
+        # exact numbers
+        'Fraction': fractions.Fraction, 'Decimal': decimal.Decimal,
+        # dates and money
+        'days_between': days_between, 'add_days': add_days, 'add_months': add_months, 'weekday': weekday,
+        'today': today, 'compound': compound, 'emi': emi, 'percent_change': percent_change, 'percent_of': percent_of,
+        # builtins beyond the base profile
+        'reversed': lambda v: list(reversed(v)), 'set': set, 'dict': dict,
+        'format': lambda value, spec='': format(value, str(spec)), 'chr': chr, 'ord': ord, 'hex': hex, 'bin': bin,
+    }
+
+
+def _calc_constants():
+    import math
+    return {'pi': math.pi, 'e': math.e, 'tau': math.tau, 'inf': float('inf')}
+
+
+class _CalcInterpreter(_BoundedInterpreter):
+    def __init__(self, timeout, max_chars):
+        super().__init__(timeout, max_chars)
+        self.budget = 200000
+        self.helpers = _calc_helpers()
+        self.globals.update(_calc_constants())
+
+    def _iterate(self, generators, env, emit):
+        def walk(index, scope):
+            if index == len(generators):
+                emit(scope)
+                return
+            gen = generators[index]
+            if getattr(gen, 'is_async', 0):
+                raise ValueError('async comprehensions are unavailable')
+            for value in self.expr(gen.iter, scope):
+                self.tick()
+                inner = dict(scope)
+                self.assign(gen.target, value, inner)
+                if all(self.expr(cond, inner) for cond in gen.ifs):
+                    walk(index + 1, inner)
+        walk(0, env)
+
+    def _print(self, args, sep=' ', end='\n'):
+        text = str(sep).join(str(a) for a in args) + str(end)
+        if len(self.output) + len(text) > self.max_chars:
+            raise ValueError('Output limit exceeded')
+        self.output += text
+
+    def expr(self, n, env):
+        if isinstance(n, (ast.ListComp, ast.GeneratorExp, ast.SetComp)):
+            self.tick()
+            out = []
+
+            def keep(scope):
+                out.append(self.expr(n.elt, scope))
+                self.bounded(out)
+            self._iterate(n.generators, dict(env), keep)
+            return set(out) if isinstance(n, ast.SetComp) else out
+        if isinstance(n, ast.DictComp):
+            self.tick()
+            out = {}
+
+            def put(scope):
+                out[self.expr(n.key, scope)] = self.expr(n.value, scope)
+                self.bounded(out)
+            self._iterate(n.generators, dict(env), put)
+            return out
+        if isinstance(n, ast.JoinedStr):
+            self.tick()
+            parts = []
+            for value in n.values:
+                if isinstance(value, ast.Constant):
+                    parts.append(str(value.value))
+                    continue
+                item = self.expr(value.value, env)
+                if value.conversion == ord('r'):
+                    item = repr(item)
+                elif value.conversion in (ord('s'), ord('a')):
+                    item = str(item)
+                spec = self.expr(value.format_spec, env) if value.format_spec is not None else ''
+                parts.append(format(item, spec))
+            return self.bounded(''.join(parts))
+        if isinstance(n, ast.BinOp) and isinstance(n.op, ast.Pow):
+            # Compound growth needs exponents above 64 (1.0075 ** 120); size is bounded by bit length instead.
+            self.tick()
+            a, b = self.expr(n.left, env), self.expr(n.right, env)
+            import decimal
+            import fractions
+            numeric = (int, float, fractions.Fraction, decimal.Decimal)
+            if not isinstance(a, numeric) or not isinstance(b, numeric) or isinstance(a, bool) or isinstance(b, bool):
+                raise ValueError('Power needs two numbers')
+            if not isinstance(a, float) and not isinstance(b, float):
+                if abs(b) > 4096 or (b > 0 and abs(a) > 1 and b * max(1, int(abs(a)).bit_length()) > 4096):
+                    raise ValueError('Power limit exceeded')
+            try:
+                return self.bounded(a ** b)
+            except OverflowError:
+                raise ValueError('Result is too large') from None
+        if isinstance(n, ast.Call):
+            self.tick()
+            if any(isinstance(a, ast.Starred) for a in n.args):
+                raise ValueError('*args calls are unavailable in calculations')
+            args = [self.expr(a, env) for a in n.args]
+            kwargs = {}
+            for kw in n.keywords:
+                if kw.arg is None or kw.arg.startswith('_'):
+                    raise ValueError('**kwargs calls are unavailable in calculations')
+                kwargs[kw.arg] = self.expr(kw.value, env)
+            if isinstance(n.func, ast.Attribute):
+                target = self.expr(n.func.value, env)
+                if n.func.attr.startswith('_') or n.func.attr not in _CALC_METHODS.get(type(target), set()):
+                    raise ValueError(f'.{n.func.attr}() is unavailable in calculations')
+                if kwargs and not (n.func.attr == 'sort' and set(kwargs) == {'reverse'}):
+                    raise ValueError('Only .sort(reverse=True) takes a keyword argument')
+                self.cap_arguments(n.func.attr, args)
+                return self.bounded(getattr(target, n.func.attr)(*args, **kwargs))
+            if not isinstance(n.func, ast.Name):
+                raise ValueError('Only named functions can be called in calculations')
+            name = n.func.id
+            if name in self.helpers and name not in self.functions:
+                self.cap_arguments(name, args)
+                try:
+                    return self.bounded(self.helpers[name](*args, **kwargs))
+                except OverflowError:
+                    raise ValueError('Result is too large') from None
+            if name == 'print':
+                if set(kwargs) - {'sep', 'end'}:
+                    raise ValueError('print() takes only sep= and end=')
+                self._print(args, **kwargs)
+                return None
+            if name == 'sorted' and kwargs:
+                if set(kwargs) != {'reverse'}:
+                    raise ValueError('sorted() takes only reverse=True')
+                self.cap_arguments(name, args)
+                return self.bounded(sorted(*args, reverse=bool(kwargs['reverse'])))
+            if kwargs:
+                raise ValueError('Keyword arguments are unavailable for ' + name + '()')
+            # User functions and the base builtins run in the base interpreter (arguments are evaluated again there;
+            # evaluation has no side effects other than print, which is handled above).
+            return super().expr(n, env)
+        if isinstance(n, ast.Attribute):
+            raise ValueError('Attribute access is unavailable in calculations')
+        return super().expr(n, env)
+
+    def assign(self, n, value, env):
+        if isinstance(n, (ast.Tuple, ast.List)):
+            items = list(value)
+            if len(items) != len(n.elts):
+                raise ValueError('Unpacking needs the same number of values and names')
+            for target, item in zip(n.elts, items):
+                self.assign(target, item, env)
+            return
+        if isinstance(n, ast.Subscript):
+            container = self.expr(n.value, env)
+            if not isinstance(container, (list, dict)):
+                raise ValueError('Only list and dict items can be assigned')
+            container[self.expr(n.slice, env)] = value
+            self.bounded(container)
+            return
+        if isinstance(n, ast.Name) and n.id.startswith('__'):
+            raise ValueError('That name is reserved in calculations: ' + n.id)
+        super().assign(n, value, env)
+
+    def block(self, nodes, env):
+        for n in nodes:
+            if isinstance(n, ast.AnnAssign) and n.value is not None:
+                self.tick()
+                self.assign(n.target, self.expr(n.value, env), env)
+                continue
+            super().block([n], env)
+
+
+def run_calculation(code: str, timeout_seconds: float = 4.0, max_chars: int = 4000) -> CodeExecutionResult:
+    """Run a short calculation program. The value of a final bare expression is printed, notebook style."""
+    evaluator = _CalcInterpreter(timeout_seconds, max_chars)
+    try:
+        if len(code) > 20000:
+            raise ValueError('Calculation is too long')
+        tree = ast.parse(code)
+        if sum(1 for _ in ast.walk(tree)) > 5000:
+            raise ValueError('Calculation is too long')
+        body = tree.body
+        tail = body[-1] if body and isinstance(body[-1], ast.Expr) else None
+        is_print = (tail is not None and isinstance(tail.value, ast.Call) and isinstance(tail.value.func, ast.Name)
+                    and tail.value.func.id == 'print')
+        if tail is not None and not is_print:
+            evaluator.block(body[:-1], evaluator.globals)
+            value = evaluator.expr(tail.value, evaluator.globals)
+            if value is not None:
+                evaluator._print([repr(value) if isinstance(value, str) else value])
+        else:
+            evaluator.block(body, evaluator.globals)
+        return CodeExecutionResult(True, stdout=evaluator.output)
+    except _ReturnValue:
+        return CodeExecutionResult(False, stdout=evaluator.output, error_message='return outside a function', returncode=1)
+    except Exception as exc:
+        return CodeExecutionResult(False, stdout=evaluator.output, error_message=f'{type(exc).__name__}: {exc}',
+                                   returncode=1, timed_out=isinstance(exc, TimeoutError))
+
+
+_PROGRAM_HINT = re.compile(
+    r'\n|;|^\s*[A-Za-z_]\w*\s*(?:,\s*[A-Za-z_]\w*\s*)*=(?!=)|\b(?:for|while|def|if)\b.*:|\bprint\s*\(|'
+    r'\b(?:mean|fmean|median|mode|stdev|pstdev|variance|pvariance|compound|emi|days_between|add_days|add_months|'
+    r'weekday|today|percent_change|percent_of|factorial|comb|perm|log|log10|log2|exp|sin|cos|tan|gcd|lcm|Fraction|'
+    r'Decimal|quantiles|fsum|prod|floor|ceil|isqrt|hypot)\s*\(', re.M)
+
+
+def looks_like_calculation_program(text: str) -> bool:
+    """True when the calculator input is a program (several statements or a helper call), not one expression."""
+    return bool(_PROGRAM_HINT.search(text or ''))
