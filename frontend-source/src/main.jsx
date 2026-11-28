@@ -53,7 +53,7 @@ import {groupVersionFamilies,libraryViewState} from "./libraryView.js";
 import {ImagesPage,ImageTemplateStrip,StyleChip,imageBriefOptions,warmTemplateThumbs} from "./images.jsx";
 import {ErrorCard} from "./errorCard.jsx";
 import {WorkspaceMenu,PresentationContext,usePresentation,preferenceRequest,AppearancePreferences,ContextInspector,CommandPalette,ImageStudio,HeaderTelemetry,ToastHost,showToast,ShortcutsDialog,timeGreeting,homeGreeting} from "./product.jsx";
-import { SpeechEndpoint, acceptsSession, voiceDeadline } from "./voiceCapture.js";
+import { SpeechEndpoint, acceptsSession, voiceDeadline, endpointOptions } from "./voiceCapture.js";
 import {VoiceBar,VoiceInputMeter,VoiceOrb,voiceLevels} from "./VoiceSession.jsx";
 import {ArtifactPane,openArtifact,canPreview,toggleSidePanel} from "./ArtifactPane.jsx";
 import {AppMenuBar,HelpDialog} from "./menus.jsx";
@@ -4833,6 +4833,8 @@ const LANGUAGE_OPTIONS = [
 ];
 
 
+const END_SILENCE_OPTIONS = [["quick", "Quick · 0.5 s"], ["balanced", "Balanced · 0.7 s"], ["patient", "Patient · 1.1 s"]];
+
 const VAD_OPTIONS = [
 
   ["low", "Low · detect quieter speech"],
@@ -5491,7 +5493,9 @@ const SettingsDialog = memo(function SettingsDialog({ bridge, open, setOpen, the
 
               {field("Names and words", "voice_vocabulary", { placeholder: "e.g. Karan Aujla, Antigravity", hint: "Optional. Open apps and common names are recognized automatically; add any other names here, separated by commas." })}
 
-              {field("Speech detection sensitivity", "voice_vad_sensitivity", { options: VAD_OPTIONS, hint: "In voice conversations, a turn ends after 1.5 seconds of silence, or when you let go of the key." })}
+              {field("Speech detection sensitivity", "voice_vad_sensitivity", { options: VAD_OPTIONS, hint: "How loud speech must be to count. Choose High in a noisy room." })}
+
+              {field("Pause before reply", "voice_end_silence", { options: END_SILENCE_OPTIONS, hint: "How long you can pause before your turn is sent. In a voice conversation you can also hold the space bar while you talk and let go to send." })}
 
               {field("Transcription mode", "voice_transcription_mode", { options: TRANSCRIPTION_MODE_OPTIONS, hint: "Your voice is turned into text on this computer before anything is sent to the chat." })}
 
@@ -5816,7 +5820,7 @@ function App() {
   const [liveVoiceState,setLiveVoiceState]=useState("idle");
   const [liveSession,setLiveSession]=useState({state:"idle",active:false});
   const liveSessionRef=useRef({state:"idle",active:false});
-  const warmMicRef=useRef(null), bargeInRef=useRef(null), bargeTimingRef=useRef(null), spokeThisTurnRef=useRef(false), speechOutputRef=useRef(null);
+  const warmMicRef=useRef(null), bargeInRef=useRef(null), bargeTimingRef=useRef(null), spokeThisTurnRef=useRef(false), speechOutputRef=useRef(null), pushToTalkRef=useRef(false);
 
   const [globalSpeech,setGlobalSpeech]=useState({});
 
@@ -6019,6 +6023,7 @@ function App() {
       const warm = live ? warmMicRef.current : null;
       const warmLive = warm?.stream?.getAudioTracks?.().some(track => track.readyState === "live");
       const cfg = warmLive ? warm.cfg : (parse(await call(bridge, "getSettings"), {}) || {});
+      session.endpoint.configure(endpointOptions(cfg)); if (live && pushToTalkRef.current) session.endpoint.hold(true);
 
       if (token !== voiceStartToken.current) return;
 
@@ -6502,6 +6507,23 @@ function App() {
   useEffect(()=>{const timer=setInterval(()=>{if(document.visibilityState!=="hidden")refreshModelHealth()?.catch?.(()=>{});},60000);return()=>clearInterval(timer);},[bridge]);
   useEffect(()=>()=>{try{speechOutputRef.current?.close?.();}catch{}speechOutputRef.current=null;},[]);
   useEffect(()=>{voiceLevels.speech=()=>speechOutputRef.current?.level?.()??0;return()=>{voiceLevels.speech=()=>0;};},[]);
+  // Push-to-talk in live voice: hold Space to talk (it interrupts a spoken answer); letting go sends the turn.
+  useEffect(()=>{
+    if(!voiceMode)return undefined;
+    const busyTarget=t=>t instanceof Element&&!!t.closest('input,textarea,select,button,a,[contenteditable="true"],[role="dialog"],[role="menu"],[role="listbox"]');
+    const releasePtt=()=>{if(!pushToTalkRef.current)return;pushToTalkRef.current=false;voiceCaptureRef.current?.endpoint?.hold?.(false);};
+    const down=e=>{
+      if(e.code!=="Space"||e.ctrlKey||e.metaKey||e.altKey||e.shiftKey||busyTarget(e.target))return;
+      e.preventDefault();if(e.repeat||pushToTalkRef.current)return;
+      pushToTalkRef.current=true;
+      const snapshot=liveSessionRef.current;
+      if(snapshot.active&&!snapshot.muted&&["speaking","thinking"].includes(snapshot.state))liveControl("interrupt");
+      else voiceCaptureRef.current?.endpoint?.hold?.(true);
+    };
+    const up=e=>{if(e.code!=="Space"||!pushToTalkRef.current)return;e.preventDefault();releasePtt();};
+    window.addEventListener("keydown",down);window.addEventListener("keyup",up);window.addEventListener("blur",releasePtt);
+    return()=>{window.removeEventListener("keydown",down);window.removeEventListener("keyup",up);window.removeEventListener("blur",releasePtt);releasePtt();};
+  },[voiceMode]);
 
   const loadChat = async (id) => {
     if (!id || nativeBusy.current) return false;

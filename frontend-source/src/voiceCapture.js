@@ -1,26 +1,42 @@
 // Lightweight endpointing over real PCM duration. No semantic/acoustic barge-in claim.
 export const END_SILENCE_MS = 700;
+// Settings > Voice input: how long a pause ends a turn, and how loud speech must be to count.
+export const END_SILENCE_CHOICES = { quick: 500, balanced: 700, patient: 1100 };
+export const SENSITIVITY_SCALE = { low: 0.75, medium: 1, high: 1.35 }; // low = quieter speech still counts
+export function endpointOptions(cfg = {}) {
+  return { endSilenceMs: END_SILENCE_CHOICES[cfg.voice_end_silence] || END_SILENCE_MS, thresholdScale: SENSITIVITY_SCALE[cfg.voice_vad_sensitivity] || 1 };
+}
 export class SpeechEndpoint {
-  constructor() { this.noise = .002; this.onset = 0; this.voiced = 0; this.lastVoice = null; this.speech = false; }
+  constructor(options = {}) { this.noise = .002; this.onset = 0; this.voiced = 0; this.lastVoice = null; this.speech = false; this.held = false; this.released = false; this.configure(options); }
+  configure({ endSilenceMs = END_SILENCE_MS, thresholdScale = 1 } = {}) {
+    this.endSilenceMs = Math.max(300, Math.min(2000, Number(endSilenceMs) || END_SILENCE_MS));
+    this.thresholdScale = Math.max(.5, Math.min(2, Number(thresholdScale) || 1));
+    return this;
+  }
+  /** Push-to-talk: while held, silence never ends the turn; letting go ends it at once if speech was heard. */
+  hold(on) { if (on) { this.held = true; this.released = false; } else if (this.held) { this.held = false; this.released = this.speech; } }
   push(pcm, rate, now) {
     let energy = 0, clipped = 0;
     for (const v of pcm) { const x = v / 32768; energy += x*x; if (Math.abs(x) > .98) clipped++; }
     const rms = Math.sqrt(energy / Math.max(1, pcm.length));
     const duration = 1000 * pcm.length / Math.max(8000, rate);
-    const threshold = Math.max(.012, Math.min(.04, this.noise * 3));
+    const k = this.thresholdScale;
+    const threshold = Math.max(.012 * k, Math.min(.04 * k, this.noise * 3 * k));
     const voiced = rms > (this.speech ? threshold * .72 : threshold);
     if (voiced) {
       this.onset += duration;
       if (this.speech) { this.voiced += duration; this.lastVoice = now; }
-      else if (this.onset >= 180) { this.speech = true; this.voiced = this.onset; this.lastVoice = now; }
+      else if (this.onset >= (this.held ? 100 : 180)) { this.speech = true; this.voiced = this.onset; this.lastVoice = now; }
     } else {
       if (!this.speech) this.onset = 0;
       this.noise = Math.max(.001, Math.min(.008, this.noise*.98 + rms*.02));
     }
+    const released = this.released && this.speech && this.voiced >= 150;
+    if (released) this.released = false;
     return { rms, voiced, clipped: clipped / Math.max(1, pcm.length), speech: this.speech,
-      discard: this.speech && this.voiced < 300 && this.lastVoice !== null && now-this.lastVoice >= 1500,
-      // 700 ms of silence ends the turn (was 1000 ms): snappier replies, still tolerant of short pauses.
-      finish: this.speech && this.voiced >= 300 && this.lastVoice !== null && now-this.lastVoice >= END_SILENCE_MS };
+      discard: !this.held && this.speech && this.voiced < 300 && this.lastVoice !== null && now-this.lastVoice >= 1500,
+      // The chosen pause (700 ms by default) ends the turn; a held key keeps it open until it is let go.
+      finish: released || (!this.held && this.speech && this.voiced >= 300 && this.lastVoice !== null && now-this.lastVoice >= this.endSilenceMs) };
   }
 }
 

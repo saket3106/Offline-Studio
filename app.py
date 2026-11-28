@@ -24599,6 +24599,9 @@ class DesktopBridge(QObject):
 
 
             merged['chat_url']='http://127.0.0.1:1234/v1'
+            # Live voice turn-taking: how long a pause ends a turn, and how loud speech must be.
+            if merged.get('voice_end_silence') not in ('quick','balanced','patient'):merged['voice_end_silence']='balanced'
+            if merged.get('voice_vad_sensitivity') not in ('low','medium','high'):merged['voice_vad_sensitivity']='medium'
 
 
 

@@ -1,0 +1,66 @@
+// Live voice turn-taking (2026-11-28): chosen pause length, sensitivity, push-to-talk.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {SpeechEndpoint, endpointOptions, END_SILENCE_CHOICES, END_SILENCE_MS} from './voiceCapture.js';
+
+const RATE = 16000, BLOCK = 1600; // 100 ms blocks, like the capture worklet
+const block = (amp) => { const pcm = new Int16Array(BLOCK); for (let i = 0; i < BLOCK; i++) pcm[i] = Math.round(Math.sin(i / 5) * amp * 32767); return pcm; };
+// Feeds `speechMs` of voice then silence; returns how many ms of silence passed before `finish`.
+function silenceUntilFinish(endpoint, { speechMs = 800, amp = 0.2, maxSilenceMs = 3000 } = {}) {
+  let now = 0, r;
+  for (let t = 0; t < 500; t += 100) { endpoint.push(block(0), RATE, now); now += 100; } // room settles
+  for (let t = 0; t < speechMs; t += 100) { r = endpoint.push(block(amp), RATE, now); now += 100; assert.equal(r.finish, false); }
+  for (let t = 100; t <= maxSilenceMs; t += 100) { r = endpoint.push(block(0), RATE, now); if (r.finish) return t; now += 100; }
+  return null;
+}
+
+test('defaults keep the measured 700 ms pause', () => {
+  assert.deepEqual(endpointOptions({}), { endSilenceMs: END_SILENCE_MS, thresholdScale: 1 });
+  const ms = silenceUntilFinish(new SpeechEndpoint());
+  assert.ok(ms >= 700 && ms <= 800, `ended after ${ms} ms`);
+});
+
+test('quick and patient change how long a pause ends the turn', () => {
+  const quick = silenceUntilFinish(new SpeechEndpoint(endpointOptions({ voice_end_silence: 'quick' })));
+  const patient = silenceUntilFinish(new SpeechEndpoint(endpointOptions({ voice_end_silence: 'patient' })));
+  assert.ok(quick >= END_SILENCE_CHOICES.quick && quick < 700, `quick ${quick}`);
+  assert.ok(patient >= END_SILENCE_CHOICES.patient && patient <= 1200, `patient ${patient}`);
+});
+
+test('an unknown choice falls back to the default and values are clamped', () => {
+  assert.equal(endpointOptions({ voice_end_silence: 'forever' }).endSilenceMs, END_SILENCE_MS);
+  assert.equal(new SpeechEndpoint({ endSilenceMs: 50 }).endSilenceMs, 300);
+  assert.equal(new SpeechEndpoint({ endSilenceMs: 99999 }).endSilenceMs, 2000);
+});
+
+test('sensitivity: quiet speech counts on Low and is ignored on High', () => {
+  const quiet = 0.022; // just above the default 0.012 floor in RMS terms after the sine factor
+  const low = new SpeechEndpoint(endpointOptions({ voice_vad_sensitivity: 'low' }));
+  const high = new SpeechEndpoint(endpointOptions({ voice_vad_sensitivity: 'high' }));
+  let now = 0, lowSpeech = false, highSpeech = false;
+  for (let t = 0; t < 600; t += 100) { lowSpeech = low.push(block(quiet), RATE, now).speech || lowSpeech; highSpeech = high.push(block(quiet), RATE, now).speech || highSpeech; now += 100; }
+  assert.equal(lowSpeech, true);
+  assert.equal(highSpeech, false);
+});
+
+test('push-to-talk: silence never ends a held turn; letting go ends it at once', () => {
+  const e = new SpeechEndpoint();
+  e.hold(true);
+  let now = 0, r;
+  for (let t = 0; t < 600; t += 100) { r = e.push(block(0.2), RATE, now); now += 100; }
+  for (let t = 0; t < 3000; t += 100) { r = e.push(block(0), RATE, now); now += 100; assert.equal(r.finish, false); assert.equal(r.discard, false); }
+  e.hold(false);
+  r = e.push(block(0), RATE, now);
+  assert.equal(r.finish, true);
+  assert.equal(e.released, false, 'the release is used up by the turn it ended');
+});
+
+test('push-to-talk: letting go before any speech does not send an empty turn', () => {
+  const e = new SpeechEndpoint();
+  e.hold(true); e.hold(false);
+  let r = e.push(block(0), RATE, 0);
+  assert.equal(r.finish, false);
+  // Speech that starts afterwards follows the normal pause rule, not the old release.
+  let now = 100;
+  for (let t = 0; t < 400; t += 100) { r = e.push(block(0.2), RATE, now); now += 100; assert.equal(r.finish, false); }
+});

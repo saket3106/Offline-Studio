@@ -63,7 +63,7 @@ export function createMockAdapter({
   const drafts = new Map(),
     messages = new Map(),
     forks = new Map(),
-    settings = { theme: "dark", chat_backend: "bundled" };
+    settings = { theme: "dark", chat_backend: "bundled", voice_vad_sensitivity: "medium", voice_end_silence: "balanced", model_warm_start: "on" };
   const prefs = {
     theme: "dark",
     ui_density: "comfortable",

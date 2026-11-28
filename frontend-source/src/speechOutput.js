@@ -37,10 +37,19 @@ export function createSpeechOutput(report, AudioContextClass = globalThis.AudioC
     }
     return ctx;
   };
-  const halt = () => {
+  // fade=true (stop / interrupt): a 60 ms fade instead of a hard cut, which clicks. A new sentence replacing
+  // the old one never fades, so two voices never overlap.
+  const halt = (fade = false) => {
     clearInterval(positionTimer); positionTimer = null;
     const playing = current; current = null; previous = null;
-    if (playing) { playing.done = true; try { playing.src.onended = null; playing.src.stop(); } catch { /* not started */ } }
+    if (!playing) return;
+    playing.done = true;
+    try {
+      playing.src.onended = null;
+      const c = ctx, g = playing.gain;
+      if (fade && g && c && c.state === "running") { const now = c.currentTime; g.gain.cancelScheduledValues?.(now); g.gain.setValueAtTime?.(g.gain.value, now); g.gain.linearRampToValueAtTime?.(0, now + 0.06); playing.src.stop(now + 0.07); }
+      else playing.src.stop();
+    } catch { /* not started */ }
   };
   const decode = (base64) => { const raw = atob(base64); const bytes = new Uint8Array(raw.length); for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i); return bytes.buffer; };
 
@@ -57,8 +66,10 @@ export function createSpeechOutput(report, AudioContextClass = globalThis.AudioC
       const buffer = await c.decodeAudioData(decode(data));
       const frames = levelFrames(buffer);
       if (gen !== epoch || latest !== seq || stoppedUpTo >= seq) return; // superseded or stopped while decoding
-      const src = c.createBufferSource(); src.buffer = buffer; src.playbackRate.value = rate || 1; src.connect(c.destination);
-      const entry = { seq, src, startedAt: c.currentTime, offsetS: 0, offsetAt: c.currentTime, done: false, rate: rate || 1, frames };
+      const src = c.createBufferSource(); src.buffer = buffer; src.playbackRate.value = rate || 1;
+      const gain = c.createGain ? c.createGain() : null;
+      if (gain) { src.connect(gain); gain.connect(c.destination); } else src.connect(c.destination);
+      const entry = { seq, src, gain, startedAt: c.currentTime, offsetS: 0, offsetAt: c.currentTime, done: false, rate: rate || 1, frames };
       current = entry;
       src.onended = () => { activeAt = clock(); if (current === entry && !entry.done) { entry.done = true; current = null; previous = entry; clearInterval(positionTimer); report(seq, "ended", 0); } };
       src.start(); activeAt = clock();
@@ -105,7 +116,7 @@ export function createSpeechOutput(report, AudioContextClass = globalThis.AudioC
     handle(message) {
       const { op, seq } = message || {};
       if (op === "play") return play(message);
-      if (op === "stop") { stats.stops++; stoppedUpTo = Math.max(stoppedUpTo, seq || 0); if (!current || !seq || current.seq <= seq) halt(); backendPaused = false; return; }
+      if (op === "stop") { stats.stops++; stoppedUpTo = Math.max(stoppedUpTo, seq || 0); if (!current || !seq || current.seq <= seq) halt(true); backendPaused = false; return; }
       if (op === "pause") { backendPaused = true; ctx?.suspend?.(); return; }
       if (op === "resume") { backendPaused = false; if (!held) ctx?.resume?.(); return; }
       if (op === "rate" && current) { const now = ctx?.currentTime ?? current.offsetAt; current.offsetS = elapsed(current, now); current.offsetAt = now; current.src.playbackRate.value = message.rate || 1; current.rate = message.rate || 1; }
