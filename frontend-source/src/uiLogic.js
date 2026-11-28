@@ -394,3 +394,14 @@ export function errorRecovery(text = "") {
   const hit = RECOVERY_SECTIONS.find(([label]) => label.toLowerCase() === m[1].trim().toLowerCase());
   return hit ? { label: `Fix in Settings ▸ ${hit[0]}`, section: hit[1] } : null;
 }
+
+const IMAGE_FILE = /\.(png|jpe?g|webp|bmp|gif)$/i;
+// Sending a file or photo with no text (as in other desktop assistants): the message gets a short, visible request
+// instead of the Send button staying disabled.
+export function attachmentOnlyPrompt(attachments = []) {
+  const files = (attachments || []).filter(Boolean);
+  if (!files.length) return "";
+  const images = files.every((file) => IMAGE_FILE.test(String(file.path || file.name || "")));
+  if (images) return files.length === 1 ? "Describe this image." : "Describe these images.";
+  return files.length === 1 ? "Summarize this file." : "Summarize these files.";
+}

@@ -1,5 +1,5 @@
 import {createDesktopAdapter,desktopCall,CONTRACT_ERROR_EVENT,actionLabel} from "./dataAccess.js";
-import {errorRecovery,chatRunReply,collapseDraftChats,formatModelName,linkCitations,shouldShowSources,usedMemorySources,memorySourceLabel,protectDunders,readableMath,stabilizeStreamingMarkdown,thoughtSeconds,markMath,MATH_MARK,tableToMarkdown,tableToCsv,codeFileName,isLongPaste,formatFileSize,lastEditableUserIndex,sidePanelItems,supportsThinking} from "./uiLogic.js";
+import {attachmentOnlyPrompt,errorRecovery,chatRunReply,collapseDraftChats,formatModelName,linkCitations,shouldShowSources,usedMemorySources,memorySourceLabel,protectDunders,readableMath,stabilizeStreamingMarkdown,thoughtSeconds,markMath,MATH_MARK,tableToMarkdown,tableToCsv,codeFileName,isLongPaste,formatFileSize,lastEditableUserIndex,sidePanelItems,supportsThinking} from "./uiLogic.js";
 import {useUIState,useVirtualGrid,applyLocalDisplay,readUI,writeUI} from "./uiState.js";
 import {ResponseDrawer,DiagnosticValue,SourceChip,ThemeSegment,PanelResizeHandle,AboutDialog,VirtualChatList} from "./upgrade.jsx";
 import React, { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -4473,7 +4473,8 @@ function Composer({ autoRead = false, onAutoReadChange, bridge, chatId, busy, on
     const imageTurn = tool === "image" && !attachment.length;
     // A style template with one attached photo restyles that photo (FLUX edit, no vision model).
     const photoStyle = tool === "image" && !!imageStyle && attachment.length === 1 && /\.(png|jpe?g|webp|bmp)$/i.test(attachment[0]?.path || "");
-    const value = imageTurn ? text.trim() : photoStyle ? (text.trim() || `Restyle this photo as ${imageStyle.title}`) : applyComposerTool(tool, text.trim());
+    const typed = text.trim() || (imageTurn || photoStyle ? "" : attachmentOnlyPrompt(attachment));
+    const value = imageTurn ? text.trim() : photoStyle ? (text.trim() || `Restyle this photo as ${imageStyle.title}`) : applyComposerTool(tool, typed);
     const studio = imageTurn ? { brief: imageBriefOptions({ style: imageStyle, level: imageLevel }) } : photoStyle ? { brief: imageBriefOptions({ style: imageStyle }), photo: true } : null;
 
     if (!value) return;
@@ -4692,7 +4693,7 @@ function Composer({ autoRead = false, onAutoReadChange, bridge, chatId, busy, on
 
           {!voiceMode && <button type="button" className="voice-entry" onClick={onLiveVoiceToggle} disabled={busy || voiceActive} title="Start continuous Live Voice" aria-label="Start live voice"><AudioLines size={19} strokeWidth={2.5}/><span className="sr-only">Voice</span></button>}
 
-        <button className={"send-button " + (busy ? "stop-button" : "")} onClick={send} aria-label={busy ? "Stop generation" : "Send message"} disabled={!busy && !text.trim()} title={busy ? "Stop current task" : "Send"}>
+        <button className={"send-button " + (busy ? "stop-button" : "")} onClick={send} aria-label={busy ? "Stop generation" : "Send message"} disabled={!busy && !text.trim() && !attachment.length} title={busy ? "Stop current task" : "Send"}>
 
           <span key={busy ? "stop" : "send"} className="send-icon-morph" aria-hidden="true">{busy ? <Square size={15} fill="currentColor" /> : <ArrowUp size={18} />}</span>
 

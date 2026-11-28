@@ -131,3 +131,12 @@ test('F5: a missing-model error offers the Settings page it names, and nothing e
   assert.equal(errorRecovery('Fix in Settings ▸ Nowhere.'),null);
   assert.equal(errorRecovery(),null);
 });
+test('an attachment alone gets a short visible request instead of a disabled Send',async()=>{
+ const {attachmentOnlyPrompt}=await import('./uiLogic.js');
+ assert.equal(attachmentOnlyPrompt([]),'');
+ assert.equal(attachmentOnlyPrompt(),'');
+ assert.equal(attachmentOnlyPrompt([{path:'C:/x/photo.JPG'}]),'Describe this image.');
+ assert.equal(attachmentOnlyPrompt([{path:'a.png'},{name:'b.webp'}]),'Describe these images.');
+ assert.equal(attachmentOnlyPrompt([{path:'report.pdf'}]),'Summarize this file.');
+ assert.equal(attachmentOnlyPrompt([{path:'a.png'},{path:'notes.txt'}]),'Summarize these files.');
+});
