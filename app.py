@@ -26291,6 +26291,54 @@ def fatal_handler(exc_type, exc_value, exc_tb):
 
 
 
+def single_instance_name(data_dir):
+    """One name per data folder: two copies that keep data in different folders never block each other."""
+    import hashlib
+    return 'OfflineStudio-'+hashlib.sha256(str(Path(data_dir).resolve()).lower().encode('utf-8')).hexdigest()[:16]
+
+
+def claim_single_instance(data_dir,on_activate=None,wait_ms=300):
+    """Make this process the only Offline Studio on data_dir, or hand over to the one already running.
+
+    A second copy would open the same chat database and, worse, stop_orphaned_helpers would kill the first copy's
+    model servers mid-answer. QLockFile is the authority (it clears a stale lock left by a crashed copy); a
+    QLocalServer lets a later launch ask this copy to show its window. Returns (lock, server) when this process
+    owns the data, or None after asking the running copy to come forward.
+    """
+    from PySide6.QtCore import QLockFile
+    from PySide6.QtNetwork import QLocalServer,QLocalSocket
+    folder=Path(data_dir);folder.mkdir(parents=True,exist_ok=True)
+    name=single_instance_name(folder)
+    lock=QLockFile(str(folder/'offline-studio.lock'))
+    lock.setStaleLockTime(0)  # only a dead owner makes the lock stale, never its age
+    if not lock.tryLock(wait_ms):
+        socket=QLocalSocket()
+        socket.connectToServer(name)
+        if socket.waitForConnected(1000):
+            socket.write(b'activate\n');socket.flush();socket.waitForBytesWritten(1000);socket.disconnectFromServer()
+        return None
+    server=QLocalServer()
+    server.setSocketOptions(QLocalServer.SocketOption.UserAccessOption)
+    QLocalServer.removeServer(name)  # a crashed copy's leftover endpoint
+    if server.listen(name):
+        def accept():
+            while server.hasPendingConnections():
+                connection=server.nextPendingConnection()
+                connection.readyRead.connect(lambda c=connection:(c.readAll(),on_activate and on_activate()))
+                connection.disconnected.connect(connection.deleteLater)
+        server.newConnection.connect(accept)
+    else:
+        logger.info('Single-instance activation endpoint unavailable: %s',server.errorString())
+    return lock,server
+
+
+def bring_window_forward(window):
+    try:
+        if window.isMinimized():window.showNormal()
+        window.show();window.raise_();window.activateWindow()
+    except Exception:logger.debug('Bring window forward failed',exc_info=True)
+
+
 if __name__=='__main__':
 
 
@@ -26331,6 +26379,12 @@ if __name__=='__main__':
 
 
     app.setWindowIcon(QIcon(str(APP_DIR/'ui'/'brand'/'offline-gpt.ico')))
+    _main_window=[]
+    try:_single_instance=claim_single_instance(DATA_DIR,lambda:_main_window and bring_window_forward(_main_window[0]))
+    except Exception:
+        logger.warning('Single-instance check failed; starting anyway',exc_info=True);_single_instance=True
+    if _single_instance is None:
+        sys.exit(0)  # Offline Studio is already open on this data: it was asked to show its window
 
 
 
@@ -26340,7 +26394,7 @@ if __name__=='__main__':
 
         try:stop_orphaned_helpers(APP_DIR)  # servers left by a crashed or force-closed instance hold GPU memory
         except Exception:pass
-        backend=App();backend.hide();w=DesktopWindow(backend);w.show()
+        backend=App();backend.hide();w=DesktopWindow(backend);_main_window.append(w);w.show()
         try:apply_windows_titlebar_theme(w,load_config().get('theme','dark')!='light')
         except Exception:pass
         sys.exit(app.exec())
