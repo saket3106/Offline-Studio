@@ -1,7 +1,7 @@
 import {formatModelName,friendlyState} from "./uiLogic.js";
 import {confirmDialog} from "./appDialogs.jsx";
 import React,{useEffect,useRef,useState} from 'react';
-import {Cpu,HardDrive,ArrowDownToLine,MessageSquare,Eye,Brain,Check} from 'lucide-react';
+import {Cpu,HardDrive,ArrowDownToLine,MessageSquare,Eye,Brain,Check,Code,Ear,Mic,Gauge} from 'lucide-react';
 import {workspaceCall} from './workspace.jsx';
 const parse=v=>{try{return JSON.parse(v)??{}}catch{return {}}};
 const call=(b,m,...a)=>new Promise(r=>b?.[m] ? b[m](...a,r):r(null));
@@ -20,16 +20,27 @@ const base=p=>String(p||'').split(/[\\/]/).pop().toLowerCase();
 export function gpuSummary(gpus=[]){return gpus.length?gpus.map(g=>g.integrated?`${g.name} (built-in)`:`${g.name} · ${gib(g.vramBytes)}`).join(', '):'None found';}
 export function recommendationAction(m,{models=[],status={},voice=''}={}){
  if(!m.installed)return m.enoughDisk?{op:'download',label:'Download'}:{label:'Not enough disk space'};
+ if(m.extrasMissing?.length)return m.enoughDisk?{op:'download',label:`Add ${m.extrasMissing.join(' and ')} part`}:{label:'Not enough disk space'};
  if(m.kind==='voice')return base(voice)===m.file.toLowerCase()?{label:'In use'}:{op:'useVoice',label:'Use for voice'};
  if(m.kind==='engine')return {label:'Installed'};
  if(base(status.modelPath)===m.file.toLowerCase())return {label:'Default'};
  const ref=models.find(r=>String(r.path||'').toLowerCase()===String(m.path||'').toLowerCase());
  return ref?{op:'select',id:ref.id,label:'Use as default'}:{op:'import',path:m.path,label:'Add to models'};
 }
-export function HardwarePanel({info,models,status,voice,disabled,onRun}){
- const [all,setAll]=useState(false);
+// Catalog filters: what the model can do, plus the PC's own picks first.
+export const CATALOG_FILTERS=[['recommended','Recommended'],['all','All'],['vision','Reads images'],['reasoning','Reasoning'],['coding','Coding'],['voice','Voice']];
+const CAPS={vision:['Reads images',Eye],reasoning:['Thinks before answering',Brain],coding:['Good at code',Code],hearing:['Hears speech',Ear],voice:['Voice input',Mic]};
+export function catalogRows(models=[],filter='recommended'){
+ const keep=m=>filter==='all'?true:filter==='recommended'?m.recommended:filter==='voice'?(m.kind==='voice'||(m.caps||[]).includes('hearing')):(m.caps||[]).includes(filter);
+ // Installed first, then what fits this PC best, then size: the first row is the one to pick.
+ const rank={gpu:0,hybrid:1,cpu:2,'too-large':3};
+ return models.filter(keep).sort((a,b)=>(b.installed-a.installed)||((rank[a.fit?.level]??1)-(rank[b.fit?.level]??1))||(a.bytes-b.bytes));
+}
+export function downloadPercent(text=''){const m=/Downloading .*?(\d{1,3})%/.exec(String(text));return m?Math.min(100,Number(m[1])):null;}
+export function HardwarePanel({info,models,status,voice,disabled,onRun,progress='',downloading=''}){
+ const [filter,setFilter]=useState('recommended');
  if(!info)return null;
- const {hardware:hw,tier}=info,ram=hw.ram||{},rows=info.models.filter(m=>all||m.recommended);
+ const {hardware:hw,tier}=info,ram=hw.ram||{},rows=catalogRows(info.models,filter),percent=downloadPercent(progress);
  return <>
   <section className="model-pc" aria-label="This PC">
    <div className="model-pc-head"><strong>This PC</strong><span>{tier.label}</span></div>
@@ -43,10 +54,18 @@ export function HardwarePanel({info,models,status,voice,disabled,onRun}){
    <p className="model-manager-guidance">{tier.image.reason}</p>
   </section>
   <section className="model-recommended" aria-label="Recommended for this PC">
-   <div className="model-pc-head"><strong>{all?'All models':'Recommended for this PC'}</strong><button type="button" className="secondary-button" onClick={()=>setAll(v=>!v)}>{all?'Show recommended':'Show all'}</button></div>
-   {rows.map(m=>{const a=recommendationAction(m,{models,status,voice});return <div className="model-rec-row" key={m.id}>
-    <div className="model-name-group"><strong>{m.name}</strong><small className="model-blurb">{m.blurb}</small><small className="model-manager-meta">{gib(m.bytes)} · {m.installed?'on this PC':`from ${m.source}`}{m.fits?'':' · may be too large for this PC'}</small></div>
-    {a.op?<button type="button" className={a.op==='download'?'primary-button':'secondary-button'} disabled={disabled} onClick={()=>onRun({operation:a.op,id:a.id||m.id,...(a.path?{path:a.path}:{})})}>{a.label}</button>:<span className="model-state-label is-ready"><span className="model-state-dot" aria-hidden="true"/>{a.label}</span>}
+   <div className="model-pc-head"><strong>Model catalog</strong><span>Sizes and checksums are the publishers' own</span></div>
+   <div className="model-catalog-filters" role="group" aria-label="Show models">{CATALOG_FILTERS.map(([id,label])=><button type="button" key={id} className={"model-filter"+(filter===id?" is-active":"")} aria-pressed={filter===id} onClick={()=>setFilter(id)}>{label}</button>)}</div>
+   {!rows.length&&<p className="model-manager-guidance">No models in this group.</p>}
+   {rows.map(m=>{const a=recommendationAction(m,{models,status,voice}),active=downloading===m.id;return <div className="model-rec-row" key={m.id}>
+    <div className="model-name-group">
+     <span className="model-rec-title"><strong>{m.name}</strong>{m.recommended&&filter!=='recommended'&&<span className="model-rec-badge">For this PC</span>}{(m.caps||[]).map(c=>CAPS[c]&&<span key={c} role="img" className="model-cap" title={CAPS[c][0]} aria-label={CAPS[c][0]}>{React.createElement(CAPS[c][1],{size:13,'aria-hidden':true})}</span>)}</span>
+     <small className="model-blurb">{m.blurb}</small>
+     <small className="model-manager-meta">{gib(m.bytes)}{m.installed?(m.extrasMissing?.length?` · on this PC, ${m.extrasMissing.join(' and ')} part ${gib(m.downloadBytes)} to add`:' · on this PC'):` · ${gib(m.downloadBytes||m.bytes)} download from ${m.source}`}</small>
+     {m.fit?<small className={"model-fit is-"+m.fit.level}><Gauge size={12} aria-hidden="true"/>{m.fit.label}{m.fit.speed?` · ${m.fit.speed}`:''}{m.moe&&m.fit.level!=='too-large'?' (mixture of experts)':''}</small>:!m.fits&&<small className="model-fit is-too-large">May be too large for this PC</small>}
+     {active&&percent!=null&&<div className="model-download-progress" role="progressbar" aria-label={`Downloading ${m.name}`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent}><span style={{width:percent+'%'}}/></div>}
+    </div>
+    {a.op?<button type="button" className={a.op==='download'?'primary-button':'secondary-button'} disabled={disabled} title={a.op==='download'&&m.fit?.level==='too-large'?'This model probably needs more memory than this PC has.':undefined} onClick={()=>onRun({operation:a.op,id:a.id||m.id,...(a.path?{path:a.path}:{})})}>{active?'Downloading…':a.label}</button>:<span className="model-state-label is-ready"><span className="model-state-dot" aria-hidden="true"/>{a.label}</span>}
    </div>})}
   </section>
  </>;
@@ -59,7 +78,7 @@ export function ModelManager({bridge,busy,onSelection,onHealth}){
  const active=useRef(true),pending=useRef(''),gen=useRef(0);
  const [loaded,setLoaded]=useState(false);
  const [discovered,setDiscovered]=useState([]);
- const [pc,setPc]=useState(null),[voice,setVoice]=useState('');
+ const [pc,setPc]=useState(null),[voice,setVoice]=useState(''),[downloading,setDownloading]=useState('');
  const readPc=async()=>{const g=gen.current;try{const r=await request({operation:'hardware'});const settings=parse(await call(bridge,'getSettings'));if(active.current&&g===gen.current){setPc(r.value);setVoice(settings.voice_model_path||'')}}catch{}};
  useEffect(()=>{active.current=true;return()=>{active.current=false}},[]);
  // A new bridge supersedes every read still in flight for the previous one.
@@ -70,12 +89,12 @@ export function ModelManager({bridge,busy,onSelection,onHealth}){
  const refresh=async()=>{const g=gen.current;const result=await request({operation:'list'});if(active.current&&g===gen.current){const value=result.value;if(!Array.isArray(value?.models)||!value.status)throw new Error('The registry returned an invalid response. Retry the read.');registryCache.set(bridge,value);setModels(value.models);setStatus(value.status);setLoaded(true);onHealth?.(value.status)}};
  const run=async args=>{
   if(running || (busy && args.operation!=='list'))return;
-  setRunning('starting');setError('');setNotice('');
+  setRunning('starting');setError('');setNotice('');if(args.operation==='download')setDownloading(args.id);
   try{if(args.operation==='list'){await refresh();return;}const r=await request(args);if(args.operation==='discover'){setDiscovered(r.value.paths);setNotice(r.value.truncated?'Discovery bounded; narrow the folder to see more files.':'Found local GGUF filenames. Import individually to inspect compatibility.')}
    else if(args.operation==='estimate')setFit(old=>({...old,[args.id]:r.value}));
-   else if(args.operation==='download'||args.operation==='useVoice'){await refresh();await readPc();setNotice(args.operation==='download'?`Downloaded and verified ${r.value.name}.`:'Voice input now uses this model.')}
+   else if(args.operation==='download'||args.operation==='useVoice'){await refresh();await readPc();setNotice(args.operation==='download'?`Downloaded and verified ${r.value.name}.${r.value.reference?' Use as default to chat with it.':''}`:'Voice input now uses this model.')}
    else{if(args.operation==='select'){const settings=parse(await call(bridge,'getSettings'));onSelection?.(settings)}await refresh();setNotice(args.operation==='remove'?'Reference removed. Model files are preserved.':args.operation==='import'?'Model reference imported. Native compatibility is not yet verified.':args.operation==='load'?'Model loaded. This does not certify tool reliability.':args.operation==='unload'?'Model unloaded.':args.operation==='select'?'Default model selected. Conversations preserved.':'')}
-  }catch(e){if(active.current)setError(e.message)}finally{pending.current='';if(active.current)setRunning('')}
+  }catch(e){if(active.current)setError(e.message)}finally{pending.current='';if(active.current){setRunning('');setDownloading('')}}
  };
  useEffect(()=>{if(!bridge?.getModelLibraryVersion)return;const cached=registryCache.get(bridge);if(cached){setModels(cached.models);setStatus(cached.status);setLoaded(true)}setRunning('starting');refresh().then(readPc).catch(e=>active.current&&setError(e.message)).finally(()=>{pending.current='';if(active.current)setRunning('')})},[bridge]);
  const browse=async()=>{const selected=parse(await call(bridge,'choosePath','file'));if(selected?.path)run({operation:'import',path:selected.path})};
@@ -84,7 +103,7 @@ export function ModelManager({bridge,busy,onSelection,onHealth}){
  return <section className="model-manager" aria-label="Model Manager" aria-busy={!!running}>
   <div className="model-manager-toolbar"><button type="button" className="primary-button" disabled={!!running||busy} onClick={browse}>Add a model file</button><button type="button" className="secondary-button" disabled={!!running||busy} onClick={async()=>{const result=parse(await call(bridge,'choosePath','directory'));if(result?.path)run({operation:'discover',directory:result.path})}}>Find in folder</button><button type="button" className="secondary-button" disabled={!!running} onClick={()=>run({operation:'list'})}>Refresh</button>{(status.runtimeLoaded??status.loaded)?<button type="button" className="secondary-button" disabled={!!running||busy} title="Free the memory used by the loaded model" onClick={()=>run({operation:'unload'})}>Unload model</button>:<button type="button" className="secondary-button" disabled={!!running||busy||!status.modelExists||!status.runtimePresent} title="Load the default model now so the first answer starts faster" onClick={()=>run({operation:'load'})}>Load default</button>}</div>
   <p className="model-manager-guidance" role="status">Default: {status.modelName?formatModelName(status.modelName).name:(loaded?'No model selected':'Reading registry…')}{' · '}Loaded: {(status.runtimeLoaded??status.loaded)?formatModelName(status.runtimeModelName||status.modelName||'').name:'None'}</p>
-  <HardwarePanel info={pc} models={models} status={status} voice={voice} disabled={!!running||busy} onRun={run}/>
+  <HardwarePanel info={pc} models={models} status={status} voice={voice} disabled={!!running||busy} onRun={run} progress={notice} downloading={downloading}/>
   <details className="model-compatibility-note"><summary>Compatibility & file safety</summary><p>Import references existing files; weights are never copied or deleted here. Metadata does not verify native, vision or Agent capabilities.</p></details>
   <input className="model-manager-search" aria-label="Search installed models" placeholder="Search models or paths…" value={query} onChange={e=>setQuery(e.target.value)}/>
   {(running||notice)&&<div className="model-manager-feedback" role="status"><span>{notice||'Reading local models…'}</span>{running&&<button type="button" onClick={()=>bridge?.cancelWorkspace?.(pending.current)}>Cancel</button>}</div>}

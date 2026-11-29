@@ -138,7 +138,10 @@ class ModelLibrary:
             entry=catalog_entry(args.get('id',''))
             # The bridge sets this only after the owner approved this exact file (name, source, size).
             if args.get('downloadApproved')!=entry['sha256']:raise ValueError('Approve the download first; nothing was downloaded.')
-            result=download_entry(entry,cancel,progress)
+            result={'path':installed_path(entry),'verified':True,'extras':[]}
+            if not result['path']:result=download_entry(entry,cancel,progress)|{'extras':[]}
+            for extra in extra_entries(entry):
+                if not extra_installed(extra):result['extras'].append(download_entry(extra,cancel,progress)['path'])
             if entry['kind']=='chat':result['reference']=self.import_file(result['path'],cancel)
             if entry['kind']=='engine':
                 # The next chat starts on the new engine; a running generation keeps the current one.
@@ -206,16 +209,53 @@ def discover_models(directory,cancel=None):
 GIB=1024**3
 GPU_VENDORS={0x10DE:'NVIDIA',0x1002:'AMD',0x1022:'AMD',0x8086:'Intel',0x5143:'Qualcomm',0x4D4F4351:'Qualcomm'}
 HF='https://huggingface.co/'
-# Sizes and SHA-256 are the publishers' own (Hugging Face LFS / GitHub release digests, read 2026-11-26).
+# Sizes and SHA-256 are the publishers' own (Hugging Face LFS / GitHub release digests, read 2026-11-26; the Qwen3.5
+# and Gemma 4 rows and their vision parts read 2026-11-29). Every unsloth projector is called mmproj-F16.gguf, so each is
+# saved as mmproj-<model>-F16.gguf beside its model: the runtime pairs a projector whose name contains the model's stem.
 CATALOG=(
-    {'id':'qwen3-1.7b','kind':'chat','name':'Qwen3 1.7B','file':'Qwen3-1.7B-Q8_0.gguf','url':HF+'Qwen/Qwen3-1.7B-GGUF/resolve/main/Qwen3-1.7B-Q8_0.gguf',
-     'bytes':1834426016,'sha256':'061b54daade076b5d3362dac252678d17da8c68f07560be70818cace6590cb1a','ram':4,'vram':0,'blurb':'Small and quick, for PCs with little memory'},
-    {'id':'qwen3-4b-2507','kind':'chat','name':'Qwen3 4B Instruct','file':'Qwen3-4B-Instruct-2507-Q4_K_M.gguf','url':HF+'unsloth/Qwen3-4B-Instruct-2507-GGUF/resolve/main/Qwen3-4B-Instruct-2507-Q4_K_M.gguf',
-     'bytes':2497281120,'sha256':'3605803b982cb64aead44f6c1b2ae36e3acdb41d8e46c8a94c6533bc4c67e597','ram':6,'vram':0,'blurb':'Everyday chat and writing; runs well without a graphics card'},
-    {'id':'qwen3-8b','kind':'chat','name':'Qwen3 8B','file':'Qwen3-8B-Q4_K_M.gguf','url':HF+'Qwen/Qwen3-8B-GGUF/resolve/main/Qwen3-8B-Q4_K_M.gguf',
-     'bytes':5027783488,'sha256':'d98cdcbd03e17ce47681435b5150e34c1417f50b5c0019dd560e4882c5745785','ram':8,'vram':6,'blurb':'Stronger reasoning; best with a 6 GB graphics card'},
+    {'id':'qwen3.5-2b','kind':'chat','name':'Qwen3.5 2B','file':'Qwen3.5-2B-Q4_K_M.gguf','url':HF+'unsloth/Qwen3.5-2B-GGUF/resolve/main/Qwen3.5-2B-Q4_K_M.gguf',
+     'bytes':1280835840,'sha256':'aaf42c8b7c3cab2bf3d69c355048d4a0ee9973d48f16c731c0520ee914699223','ram':4,'vram':0,'caps':('chat', 'vision', 'reasoning'),'active':None,
+     'blurb':'Small and quick; reads images too. For PCs with little memory',
+     'extras':({'role':'vision','file':'mmproj-Qwen3.5-2B-F16.gguf','url':HF+'unsloth/Qwen3.5-2B-GGUF/resolve/main/mmproj-F16.gguf','bytes':668227264,
+                'sha256':'7035e9cb8d7c6a9681d07eef9a364783e86ea4cd73faab2eabb4f43a101830c7'},)},
+    {'id':'qwen3.5-4b','kind':'chat','name':'Qwen3.5 4B','file':'Qwen3.5-4B-Q4_K_M.gguf','url':HF+'unsloth/Qwen3.5-4B-GGUF/resolve/main/Qwen3.5-4B-Q4_K_M.gguf',
+     'bytes':2740937888,'sha256':'00fe7986ff5f6b463e62455821146049db6f9313603938a70800d1fb69ef11a4','ram':6,'vram':0,'caps':('chat', 'vision', 'reasoning'),'active':None,
+     'blurb':'Everyday chat, writing and images; runs well without a graphics card',
+     'extras':({'role':'vision','file':'mmproj-Qwen3.5-4B-F16.gguf','url':HF+'unsloth/Qwen3.5-4B-GGUF/resolve/main/mmproj-F16.gguf','bytes':672423616,
+                'sha256':'cd88edcf8d031894960bb0c9c5b9b7e1fea6ebee02b9f7ce925a00d12891f864'},)},
+    {'id':'qwen3.5-9b','kind':'chat','name':'Qwen3.5 9B','file':'Qwen3.5-9B-Q4_K_M.gguf','url':HF+'unsloth/Qwen3.5-9B-GGUF/resolve/main/Qwen3.5-9B-Q4_K_M.gguf',
+     'bytes':5680522464,'sha256':'03b74727a860a56338e042c4420bb3f04b2fec5734175f4cb9fa853daf52b7e8','ram':8,'vram':6,'caps':('chat', 'vision', 'reasoning', 'coding'),'active':None,
+     'blurb':'Strong all-rounder with vision; best with a 6 GB or larger graphics card',
+     'extras':({'role':'vision','file':'mmproj-Qwen3.5-9B-F16.gguf','url':HF+'unsloth/Qwen3.5-9B-GGUF/resolve/main/mmproj-F16.gguf','bytes':918166080,
+                'sha256':'f70dc3509053962b0d0d3ee8a7eacebf5d60aa560cad78254ae8698516ae029f'},)},
+    {'id':'gemma-4-e2b','kind':'chat','name':'Gemma 4 E2B','file':'gemma-4-E2B-it-Q4_K_M.gguf','url':HF+'unsloth/gemma-4-E2B-it-GGUF/resolve/main/gemma-4-E2B-it-Q4_K_M.gguf',
+     'bytes':3106738272,'sha256':'740185b21d22ceb83a11c3aa62ad5842ef32c70f6096d756bbee85a1e4ec34b8','ram':6,'vram':0,'caps':('chat', 'vision', 'hearing'),'active':None,
+     'blurb':'Light model that also hears speech, for Live Voice on smaller PCs',
+     'extras':({'role':'vision','file':'mmproj-gemma-4-E2B-it-F16.gguf','url':HF+'unsloth/gemma-4-E2B-it-GGUF/resolve/main/mmproj-F16.gguf','bytes':985654080,
+                'sha256':'140be8d7849741f88c50757d529b84373ee8e27052cc2236855b537f4a8215fa'},)},
+    {'id':'gemma-4-e4b','kind':'chat','name':'Gemma 4 E4B','file':'gemma-4-E4B-it-Q4_K_M.gguf','url':HF+'unsloth/gemma-4-E4B-it-GGUF/resolve/main/gemma-4-E4B-it-Q4_K_M.gguf',
+     'bytes':4977171584,'sha256':'85a896a047553e842f25297ee5b031d64ff30147d9c4af17b1e4b394cd1fab87','ram':8,'vram':0,'caps':('chat', 'vision', 'hearing'),'active':None,
+     'blurb':'Hears speech and reads images; the Live Voice and Assistant model',
+     'extras':({'role':'vision','file':'mmproj-gemma-4-E4B-it-F16.gguf','url':HF+'unsloth/gemma-4-E4B-it-GGUF/resolve/main/mmproj-F16.gguf','bytes':990372672,
+                'sha256':'ddf46c21d7078e95338cfc22306b19b276a29a5ad089023449dd54d4b6170a51'},)},
+    {'id':'gemma-4-26b-a4b','kind':'chat','name':'Gemma 4 26B A4B','file':'gemma-4-26B-A4B-it-UD-Q4_K_M.gguf','url':HF+'unsloth/gemma-4-26B-A4B-it-GGUF/resolve/main/gemma-4-26B-A4B-it-UD-Q4_K_M.gguf',
+     'bytes':16947541728,'sha256':'f2c28b3dc4776931ac6f879e11f203dec637ea0f14267a86ec8f6165f63f293f','ram':24,'vram':0,'caps':('chat', 'vision', 'reasoning'),'active':4,
+     'blurb':'Large mixture-of-experts model: only 4B active, so it stays quick; needs 24 GB of RAM',
+     'extras':({'role':'vision','file':'mmproj-gemma-4-26B-A4B-it-UD-F16.gguf','url':HF+'unsloth/gemma-4-26B-A4B-it-GGUF/resolve/main/mmproj-F16.gguf','bytes':1193058784,
+                'sha256':'418a6d8723067cd712235facbbc5cba6c8fbbd413fc1292d2aace5a027d5a42f'},)},
+    {'id':'qwen3.5-27b','kind':'chat','name':'Qwen3.5 27B','file':'Qwen3.5-27B-Q4_K_M.gguf','url':HF+'unsloth/Qwen3.5-27B-GGUF/resolve/main/Qwen3.5-27B-Q4_K_M.gguf',
+     'bytes':16740812704,'sha256':'84b5f7f112156d63836a01a69dc3f11a6ba63b10a23b8ca7a7efaf52d5a2d806','ram':24,'vram':18,'caps':('chat', 'vision', 'reasoning', 'coding'),'active':None,
+     'blurb':'Strongest dense model here; needs a graphics card with 20 GB or more',
+     'extras':({'role':'vision','file':'mmproj-Qwen3.5-27B-F16.gguf','url':HF+'unsloth/Qwen3.5-27B-GGUF/resolve/main/mmproj-F16.gguf','bytes':927607040,
+                'sha256':'458bc46d8f275866fde5d88c9c554d9d462a6e8e3a028090d9850e17ab6a1217'},)},
+    {'id':'qwen3.5-35b-a3b','kind':'chat','name':'Qwen3.5 35B A3B','file':'Qwen3.5-35B-A3B-Q4_K_M.gguf','url':HF+'unsloth/Qwen3.5-35B-A3B-GGUF/resolve/main/Qwen3.5-35B-A3B-Q4_K_M.gguf',
+     'bytes':22016023168,'sha256':'3b46d1066bc91cc2d613e3bc22ce691dd77e6f0d33c9060690d24ce6de494375','ram':32,'vram':0,'caps':('chat', 'vision', 'reasoning', 'coding'),'active':3,
+     'blurb':'Large mixture-of-experts model: only 3B active, so it runs well split across graphics card and RAM; needs 32 GB',
+     'extras':({'role':'vision','file':'mmproj-Qwen3.5-35B-A3B-F16.gguf','url':HF+'unsloth/Qwen3.5-35B-A3B-GGUF/resolve/main/mmproj-F16.gguf','bytes':899283648,
+                'sha256':'a516ab92e8240da4734d68352bdfba84c16e830ee40010b8fac80d69c77272ff'},)},
     {'id':'gpt-oss-20b','kind':'chat','name':'gpt-oss 20B','file':'gpt-oss-20b-MXFP4.gguf','url':HF+'ggml-org/gpt-oss-20b-GGUF/resolve/main/gpt-oss-20b-MXFP4.gguf',
-     'bytes':12109566624,'sha256':'27cd6c432c7672cb812a92f611cf3ba7bbc35928262bb1e1253ff4ee6ae35901','ram':16,'vram':0,'blurb':'Strongest; needs 16 GB of RAM, faster with a graphics card'},
+     'bytes':12109566624,'sha256':'27cd6c432c7672cb812a92f611cf3ba7bbc35928262bb1e1253ff4ee6ae35901','ram':16,'vram':0,'caps':('chat','reasoning','coding'),'active':3.6,
+     'blurb':'Deep reasoning with adjustable effort; needs 16 GB of RAM, faster with a graphics card'},
     {'id':'whisper-large-v3','kind':'voice','name':'Whisper large-v3','file':'ggml-large-v3-q5_0.bin','url':HF+'ggerganov/whisper.cpp/resolve/main/ggml-large-v3-q5_0.bin',
      'bytes':1081140203,'sha256':'d75795ecff3f83b5faa89d1900604ad8c780abd5739fae406de19f23ecd98ad1','ram':3,'vram':2,'blurb':'Most accurate voice input, also across the room; needs an NVIDIA graphics card'},
     {'id':'whisper-large-v3-turbo','kind':'voice','name':'Whisper large-v3 turbo','file':'ggml-large-v3-turbo-q5_0.bin','url':HF+'ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo-q5_0.bin',
@@ -349,6 +389,43 @@ def installed_path(entry,root=None):
     return str(found) if found else ''
 
 
+def extra_entries(entry):
+    """The extra files of a catalog entry (a vision projector) as downloadable entries of their own."""
+    return [{**extra,'id':f"{entry['id']}:{extra['role']}",'kind':entry['kind'],'name':f"{entry['name']} {extra['role']} part"}
+            for extra in entry.get('extras',())]
+
+
+def extra_installed(extra,root=None):
+    """A projector counts as installed under its catalog name, or as a same-size mmproj file the owner already has in
+    Chat or Vision (the Qwen3.5 9B one was installed as Vision/mmproj-F16.gguf). The runtime still reviews the pair."""
+    root=root or models_root()
+    for folder in (root/'Chat',root/'Vision'):
+        try:
+            for path in folder.iterdir():
+                if not path.is_file():continue
+                if path.name.casefold()==extra['file'].casefold():return str(path)
+                if path.name.lower().startswith('mmproj') and path.suffix.lower()=='.gguf' and path.stat().st_size==extra['bytes']:return str(path)
+        except OSError:continue
+    return ''
+
+
+def fit_for(entry,tier):
+    """How a chat model would run on this PC: fully on the graphics card, split with RAM, on the processor, or not at all.
+    Need = weights x 1.1 + 0.8 GB for a 4k context and the runtime; the vision part loads only for image questions."""
+    if entry['kind']!='chat':return None
+    need=entry['bytes']*1.1+0.8*GIB
+    ram,vram=tier.get('ramBytes') or 0,tier.get('vramBytes') or 0
+    moe=bool(entry.get('active'))
+    if vram and need<=vram*0.95:
+        return {'level':'gpu','label':'Runs fully on your graphics card','speed':'Fast'}
+    if vram and (not ram or need<=vram+ram*0.6):
+        return {'level':'hybrid','label':'Splits between graphics card and memory','speed':'Good speed' if moe else 'Slower'}
+    if not ram or need<=ram*0.7:
+        quick=moe or entry['bytes']<3.5*GIB
+        return {'level':'cpu','label':'Runs on the processor','speed':'Usable speed' if quick else 'Slow'}
+    return {'level':'too-large','label':'Too large for this PC','speed':''}
+
+
 def hardware_tier(hw):
     """Sort a PC into a tier and pick the chat engine, chat model, voice model and image support for it."""
     ram=(hw.get('ram') or {}).get('total') or 0;ram_gb=ram/GIB
@@ -364,10 +441,15 @@ def hardware_tier(hw):
     elif vram_gb<5.5:tier,label='gpu-small','Small graphics card'
     elif vram_gb<11.5:tier,label='gpu-mid','Mid-range graphics card'
     else:tier,label='gpu-high','Strong graphics card'
-    if tier=='minimal':chat='qwen3-1.7b'
-    elif ram_gb>=(15 if accelerator!='cpu' else 23):chat='gpt-oss-20b'
-    elif accelerator!='cpu' and vram_gb>=5.5:chat='qwen3-8b'
-    else:chat='qwen3-4b-2507'
+    # 2026-11-29: Qwen3.5 (vision built in) replaces the Qwen3 rows; a mid-range card runs Qwen3.5 9B fully on the GPU,
+    # which is what the owner chose for typed chat. gpt-oss 20B stays the pick for big-RAM PCs without a strong card.
+    if tier=='minimal':chat='qwen3.5-2b'
+    elif tier=='gpu-high':chat='qwen3.5-27b' if vram_gb>=18 else 'gpt-oss-20b'
+    elif tier=='gpu-mid':chat='qwen3.5-9b'
+    elif accelerator=='cpu' and ram_gb>=23:chat='gpt-oss-20b'
+    else:chat='qwen3.5-4b'
+    # Live Voice / Assistant: Gemma 4 hears the speech itself (DECISIONS 2026-11-28).
+    voice_chat='gemma-4-e2b' if tier in ('minimal','cpu-low','gpu-small') else 'gemma-4-e4b'
     cores=(hw.get('cpu') or {}).get('cores') or 2
     voice=('whisper-large-v3' if vram_gb>=7.5 else 'whisper-large-v3-turbo') if accelerator=='cuda' else ('whisper-small-en' if cores>=6 else 'whisper-base-en')
     if accelerator=='cuda' and vram_gb>=5.5:image={'ok':True,'reason':'Your NVIDIA graphics card can make images.'}
@@ -376,7 +458,7 @@ def hardware_tier(hw):
     gpu_name=next((g['name'] for g in gpus if g['vramBytes']==vram),'') if vram else ''
     engine={'cuda':'NVIDIA graphics card (CUDA)','vulkan':'AMD or Intel graphics card (Vulkan)','cpu':'Processor'}[accelerator]
     return {'tier':tier,'label':label,'accelerator':accelerator,'engine':engine,'gpu':gpu_name,'vramBytes':vram,'ramBytes':ram,
-            'chat':chat,'voice':voice,'image':image,'needsVulkanEngine':accelerator=='vulkan'}
+            'chat':chat,'voiceChat':voice_chat,'voice':voice,'image':image,'needsVulkanEngine':accelerator=='vulkan'}
 
 
 def recommendations(hw=None,root=None):
@@ -387,11 +469,15 @@ def recommendations(hw=None,root=None):
     for entry in CATALOG:
         if entry['kind']=='engine' and not tier['needsVulkanEngine']:continue
         path=installed_path(entry,root)
-        fits=(not ram or entry['ram']*GIB<=ram*1.05) and (not entry['vram'] or vram>=entry['vram']*GIB*.9 or entry['kind']=='chat')
+        fit=fit_for(entry,tier)
+        fits=fit['level']!='too-large' if fit else (not ram or entry['ram']*GIB<=ram*1.05) and (not entry['vram'] or vram>=entry['vram']*GIB*.9)
+        missing=[x for x in extra_entries(entry) if not extra_installed(x,root)]
+        remaining=(0 if path else entry['bytes'])+sum(x['bytes'] for x in missing)
         rows.append({**{k:entry[k] for k in ('id','kind','name','file','bytes','sha256','blurb')},'source':urlsplit(entry['url']).hostname,
-                     'installed':bool(path),'path':path,'fits':bool(fits),
-                     'recommended':entry['id'] in {tier['chat'],tier['voice']} or entry['kind']=='engine',
-                     'enoughDisk':free is None or free>=entry['bytes']+512*1024**2})
+                     'installed':bool(path),'path':path,'fits':bool(fits),'fit':fit,'caps':list(entry.get('caps') or (entry['kind'],)),
+                     'moe':bool(entry.get('active')),'extrasMissing':[x['role'] for x in missing],'downloadBytes':remaining,
+                     'recommended':entry['id'] in {tier['chat'],tier['voiceChat'],tier['voice']} or entry['kind']=='engine',
+                     'enoughDisk':free is None or free>=remaining+512*1024**2})
     return {'hardware':hw,'tier':tier,'models':rows}
 
 
@@ -469,7 +555,7 @@ def download_entry(entry,cancel=None,progress=None,*,root=None,connect=None,disk
         try:
             if done and response.status!=206:digest=hashlib.sha256();done=0;mode='wb'
             else:mode='ab' if done else 'wb'
-            last=0.0
+            last=0.0;began=time.monotonic();resumed=done
             with open(part,mode) as handle:
                 while True:
                     if cancel and cancel.is_set():
@@ -481,7 +567,8 @@ def download_entry(entry,cancel=None,progress=None,*,root=None,connect=None,disk
                     handle.write(block);digest.update(block)
                     now=time.monotonic()
                     if progress and now-last>=0.5:
-                        last=now;progress(f"Downloading {entry['name']}… {done*100//entry['bytes']}% ({_size(done)} of {_size(entry['bytes'])})")
+                        last=now;progress(f"Downloading {entry['name']}… {done*100//entry['bytes']}% ({_size(done)} of {_size(entry['bytes'])})"
+                                          +_rate_text(done-resumed,now-began,entry['bytes']-done))
         finally:conn.close()
     if done<entry['bytes']:
         raise RuntimeError(f"The download was interrupted at {done*100//entry['bytes']}%. Start it again to continue from there.")
@@ -580,14 +667,25 @@ def adapt_server_command(command,flags):
     return out
 
 
+def _rate_text(received,seconds,left):
+    """' · 18 MB/s · about 3 min left' once a couple of seconds of data give a steady rate."""
+    if seconds<2 or received<=0:return ''
+    rate=received/seconds;eta=left/rate
+    when=f"about {max(1,round(eta/60))} min left" if eta>=60 else f"about {max(1,round(eta))} s left"
+    return f" · {rate/1024**2:.0f} MB/s · {when}"
+
+
 def _size(n):
     return f"{n/GIB:.1f} GB" if n>=GIB else f"{n/1024**2:.0f} MB"
 
 
 def download_prompt(entry):
     """The approval text: what is downloaded, from where, and how big it is."""
-    size=_size(entry['bytes'])
-    return (f"Download {entry['name']}?\n\nFile: {entry['file']}\nSource: {urlsplit(entry['url']).hostname}\nSize: {size}\n\n"
+    files=([] if installed_path(entry) else [entry])+[x for x in extra_entries(entry) if not extra_installed(x)]
+    files=files or [entry]
+    size=_size(sum(f['bytes'] for f in files))
+    names='\n'.join(f"  {f['file']} ({_size(f['bytes'])})" for f in files)
+    return (f"Download {entry['name']}?\n\nFile{'s' if len(files)>1 else ''}:\n{names}\nSource: {urlsplit(entry['url']).hostname}\nSize: {size}\n\n"
             "Offline Studio goes online only for this file. It is checked against its published SHA-256 before it is used, "
             "and everything else stays on this PC.")
 
