@@ -193,14 +193,14 @@ class PlayerWindowTests(unittest.TestCase):
 
         def launch(argv):
             self.launched.append(argv)
-            self.windows.append({"handle": 500 + len(self.launched), "process": "chrome"})
+            self.windows.append({"handle": 500 + len(self.launched), "process": "chrome", "title": "Song - YouTube - Google Chrome"})
         return pc.PlayerWindow(browser_fn=lambda: r"C:\Browser\chrome.exe", launch=launch, windows=lambda: list(self.windows),
-                               close=self.closed.append, fallback=self.fallback.append, sleep=lambda s: None, background=False)
+                               close=self.closed.append, fallback=self.fallback.append, sleep=lambda s: None)
 
     def test_each_song_replaces_the_previous_player_window(self):
         player = self.make([{"handle": 10, "process": "chrome"}])  # the user's own browser window
         player.open("https://www.youtube.com/watch?v=aaaaaaaaaaa")
-        self.assertEqual(self.launched[-1][1], "--app=https://www.youtube.com/watch?v=aaaaaaaaaaa")
+        self.assertEqual(self.launched[-1][1:], ["--new-window", "https://www.youtube.com/watch?v=aaaaaaaaaaa"])
         self.assertEqual(player.handle, 501)
         player.open("https://www.youtube.com/watch?v=bbbbbbbbbbb")
         self.assertEqual(self.closed, [501], "only the window we opened is closed, never the user's")

@@ -196,12 +196,6 @@ def win_close_window(handle: int) -> bool:
     return bool(u.PostMessageW(handle, 0x0010, 0, 0))
 
 
-def win_minimize_window(handle: int) -> bool:
-    """SW_MINIMIZE: Windows hands focus back to the window below (where the user was)."""
-    u, _ = _win32()
-    return bool(u.ShowWindow(handle, 6))
-
-
 def win_is_window(handle: int) -> bool:
     """Is the window still on screen? A window hidden to the tray (Steam, Discord) counts as closed."""
     u, _ = _win32()
@@ -481,26 +475,27 @@ def default_browser_exe() -> str | None:
     return exe if exe and Path(exe).name.lower() in _CHROMIUM_BROWSERS and Path(exe).is_file() else None
 
 
+# The player window's title while it still shows YouTube: "<video> - YouTube - Google Chrome" (or just "YouTube").
+_PLAYER_TITLE = re.compile(r"(?:^|\s-\s)YouTube(?:\s-\s[^-]+)?$")
+
+
 class PlayerWindow:
     """Songs play in one browser window that is replaced for each song, instead of a new tab every time
     (dozens of YouTube tabs piled up, 2026-11-27). The window is the default browser's own (same sign-in),
-    opened as a single-page app window; only the window this class opened is ever closed.
-    Music plays in the background like a smart speaker: once the page has loaded (its title becomes
-    "<video> - YouTube") the window is minimized and focus goes back to where the user was. Minimizing
-    earlier is not safe: Chrome holds back playback in a page that was never shown (tested 2026-11-29).
-    "Show the video" brings it back."""
+    opened as a normal browser window that stays on screen; only the window this class opened is ever closed,
+    and only while it still shows YouTube (the user may have used it for something else).
+    Not minimized: in the owner's Chrome a minimized player did not start the song (2026-11-29), and the
+    owner asked for YouTube to stay open in Chrome. "Show the video" brings the window to the front."""
 
     def __init__(self, browser_fn=default_browser_exe, launch=None, windows=None, close=None, fallback=None,
-                 sleep=time.sleep, clock=time.monotonic, minimize=None, focus=None, background=True):
+                 sleep=time.sleep, clock=time.monotonic, focus=None):
         self.browser_fn = browser_fn
         self.launch = launch or (lambda argv: subprocess.Popen(argv, close_fds=True))
         self.windows_fn = windows or win_list_windows
         self.close_fn = close or win_close_window
         self.fallback = fallback or getattr(os, "startfile", None)
         self.sleep, self.clock = sleep, clock
-        self.minimize_fn = minimize or win_minimize_window
         self.focus_fn = focus or win_focus_window
-        self.background = background
         self.handle, self.process = None, ""
         self.lock = threading.Lock()
 
@@ -517,9 +512,10 @@ class PlayerWindow:
     def close(self) -> bool:
         with self.lock:
             window, self.handle = self._ours(), None
-            if window:
+            if window and _PLAYER_TITLE.search(str(window.get("title", ""))):
                 self.close_fn(window["handle"])
-            return bool(window)
+                return True
+            return False
 
     def show(self) -> bool:
         """Bring the player window to the front ("show the video")."""
@@ -528,18 +524,6 @@ class PlayerWindow:
             if window:
                 self.focus_fn(window["handle"])
             return bool(window)
-
-    def _send_to_background(self, deadline: float) -> bool:
-        """Minimize our window once YouTube has loaded the video; if it never loads, leave it on screen."""
-        while self.clock() < deadline:
-            window = self._ours()
-            if window is None:
-                return False
-            if str(window.get("title", "")).endswith(" - YouTube"):
-                self.minimize_fn(window["handle"])
-                return True
-            self.sleep(0.1)
-        return False
 
     def open(self, url: str) -> bool:
         url = str(url)
@@ -553,7 +537,7 @@ class PlayerWindow:
         self.close()
         with self.lock:
             before = {w.get("handle") for w in self.windows_fn() or [] if w.get("process", "").casefold() == process}
-            self.launch([exe, f"--app={url}"])
+            self.launch([exe, "--new-window", url])
             deadline = self.clock() + 6.0
             while self.clock() < deadline:
                 fresh = [w for w in self.windows_fn() or [] if w.get("process", "").casefold() == process
@@ -562,8 +546,6 @@ class PlayerWindow:
                     self.handle, self.process = fresh[0]["handle"], process
                     break
                 self.sleep(0.15)
-            if self.handle and self.background:
-                self._send_to_background(self.clock() + 8.0)
         return True
 
 
