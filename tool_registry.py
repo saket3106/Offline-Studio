@@ -47,7 +47,10 @@ class CalculatorTool(BaseTool):
                    "compound(principal, rate_percent, years, per_year=1, contribution=0), emi(principal, "
                    "annual_rate_percent, months), percent_change(old, new), percent_of(percent, value), "
                    "days_between('2026-01-01', '2026-12-25'), add_days(date, n), add_months(date, n), weekday(date), "
-                   "today(). No imports, files or network. Use the user's actual numbers.")
+                   "today(). No imports, files or network. Use the user's actual numbers. A word problem with several "
+                   "steps (\"then\", \"half of what is left\") is a program, one named step per line: have = 3; have -= 1; "
+                   "have += 4; have -= have / 2; print(have). Never a flat expression such as 3 - 1 + 4 / 2, where "
+                   "precedence halves only the 4.")
     parameters_schema = {
         "type": "object",
         "properties": {

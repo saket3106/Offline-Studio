@@ -57,6 +57,16 @@ class StatisticsFactTests(unittest.TestCase):
         self.assertIn("statistics_facts(text)", (SRC / "app.py").read_text(encoding="utf-8"))
 
 
+class WordProblemProgramTests(unittest.TestCase):
+    def test_steps_are_a_program_not_a_flat_expression(self):
+        # Eval 2026-11-29 (20261129c): "3 apples, eat one, buy 4, give half away" was sent as 3 - 1 + 4 / 2 = 4 in
+        # two of three runs; the right answer is 3.
+        from tool_registry import CalculatorTool
+        tool = CalculatorTool()
+        self.assertIn("one named step per line", tool.description)
+        self.assertEqual(tool.execute(expression="have = 3; have -= 1; have += 4; have -= have / 2; print(have)"), "Output:\n3.0")
+
+
 class ExactFormatTests(unittest.TestCase):
     def test_stated_format_outranks_length_defaults(self):
         for text in ("Reply with only the word yes.", "Answer in one word: capital of France?",
