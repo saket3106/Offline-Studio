@@ -550,3 +550,25 @@ snapshot shape and never produces audio.
 - Open: the first Live Voice turn still waits for Gemma to load after Whisper (about 5-8 s under memory
   pressure). The two models are loaded one after the other on purpose, so that Gemma's VRAM fit sees the memory
   Whisper uses.
+
+## 2026-11-30 — Models load memory-mapped and give back host RAM after loading (20261129s)
+Owner chose "Model swaps and RAM" from the improvement list. Measured on the 16 GB PC with the RTX 4060:
+- Before: during a Live Voice call only about 1.0 GB of RAM stayed available (5.0 GB idle). Gemma 4 E4B puts all
+  43 layers on the GPU, but it keeps its 2.7 GB per-layer embedding table in host memory. The old rule loaded
+  models unmapped (`--load-mode none`) on PCs with 18 GB or less, so that table was private memory, which
+  Windows can only push out to the page file.
+- Now: with any GPU offload the model is memory-mapped. 1.5 s after it is healthy, the app calls
+  EmptyWorkingSet on llama-server (`trim_process_working_set`). Those file-backed pages move to the standby
+  list (they count as available, and are re-read from cache without disk writes). Only the rows a prompt
+  touches come back.
+- Standalone, same flags: Gemma's RAM cost went from 2.9 GB to about 0, and Qwen3.5-9B's from 1.0-1.2 GB to
+  0.2-0.75 GB. Generation speed was the same (Gemma 49-59 tok/s, Qwen 41 tok/s), and Gemma loads in 4.2 s
+  instead of 6.7 s. Without the trim, a mapped Qwen keeps a 5.1 GB working set, so mapping alone is worse.
+- Live on 20261129s (synthetic microphone, muted output): during the call 4.1 GB stays available (was 1.0 GB).
+  After the call Qwen is back, with 5.0 GB available. Qwen holds 0.49 GB after two typed answers. The typed
+  first word comes 0.71 s after send, and a voice reply 0.66 s after the user stops. Each load briefly dips to
+  about 0.5-0.6 GB available while the file is read, and recovers within about 5 s.
+- CPU-only loads keep the profile's mode: there, every layer is read on every token, and trimming would only
+  cause page faults.
+- Open: the first Live Voice turn waits for Qwen to stop (about 0.5 s), then Whisper (about 2.5 s), then Gemma
+  (about 5.5 s in the app), one after the other.

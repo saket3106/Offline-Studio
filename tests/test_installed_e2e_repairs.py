@@ -90,7 +90,7 @@ class InstalledInferenceRegressions(unittest.TestCase):
         source=(Path(__file__).resolve().parents[1]/'app.py').read_text(encoding='utf-8')
         self.assertNotIn("APP_DIR/'generated'/'documents'",source)
         self.assertNotIn("APP_DIR / 'generated' / 'documents'",source)
-    def test_native_launch_uses_measured_thread_and_load_profile(self):
+    def _launch_args(self,gpu_layers):
         from integrated_runtime import _LocalLlamaServer
         with tempfile.TemporaryDirectory() as directory:
             try:
@@ -102,15 +102,40 @@ class InstalledInferenceRegressions(unittest.TestCase):
             runtime=_LocalLlamaServer(root);process=Mock();process.poll.return_value=None
             response=Mock();response.__enter__=Mock(return_value=response);response.__exit__=Mock(return_value=False);response.status=200
             with patch.object(runtime,'stop'),patch.object(runtime,'_server_binary',return_value=root/'llama-server.exe'),patch.object(runtime,'_check_runtime_files'),patch('integrated_runtime.subprocess.Popen',return_value=process) as launch,patch.object(runtime._local_opener,'open',return_value=response),patch('integrated_runtime.physical_memory_status',return_value={'available':4*1024**3}):
-                try:runtime.start(model,2048,'auto',lambda _:None,memory_profile={'batch':64,'ubatch':32,'threads':4,'load_mode':'none'})
+                try:runtime.start(model,2048,gpu_layers,lambda _:None,memory_profile={'batch':64,'ubatch':32,'threads':4,'load_mode':'none'})
                 finally:
                     if runtime.log_handle:runtime.log_handle.close()
-            args=launch.call_args.args[0]
-            self.assertEqual(args[args.index('--load-mode')+1],'none')
-            self.assertEqual(args[args.index('-t')+1],'4')
-            self.assertEqual(args[args.index('-tb')+1],'4')
-            self.assertEqual(args[args.index('--cache-ram')+1],'128')
-            self.assertNotIn('--cache-reuse',args)
+            return launch.call_args.args[0],runtime
+    def test_native_launch_uses_measured_thread_and_load_profile(self):
+        # GPU offload loads mapped (then trims) even when the small-PC profile says 'none'.
+        args,runtime=self._launch_args('auto')
+        self.assertEqual(args[args.index('--load-mode')+1],'mmap')
+        self.assertEqual(runtime.load_mode,'mmap')
+        cpu,_=self._launch_args(0)
+        self.assertEqual(cpu[cpu.index('--load-mode')+1],'none')
+        self.assertEqual(args[args.index('-t')+1],'4')
+        self.assertEqual(args[args.index('-tb')+1],'4')
+        self.assertEqual(args[args.index('--cache-ram')+1],'128')
+        self.assertNotIn("--cache-reuse",args)
+    def test_mapped_gpu_load_trims_working_set_once_healthy(self):
+        from integrated_runtime import _LocalLlamaServer
+        runtime=_LocalLlamaServer(Path.cwd());runtime.load_mode='mmap';runtime.loaded_gpu_layers='auto'
+        runtime.process=Mock();runtime.process.pid=4321
+        with patch('integrated_runtime.threading.Timer') as timer:
+            runtime._trim_after_load()
+        self.assertEqual(timer.call_args.args[0],1.5);self.assertTrue(timer.return_value.daemon);timer.return_value.start.assert_called_once()
+        with patch('integrated_runtime.trim_process_working_set') as trim:
+            timer.call_args.args[1]()
+        trim.assert_called_once_with(4321)
+        for mode,layers in (('none','auto'),('mmap','0')):
+            runtime.load_mode=mode;runtime.loaded_gpu_layers=layers
+            with patch('integrated_runtime.threading.Timer') as skipped:
+                runtime._trim_after_load()
+            skipped.assert_not_called()
+    def test_trim_helper_is_safe_without_a_process(self):
+        from integrated_runtime import trim_process_working_set
+        self.assertFalse(trim_process_working_set(None))
+        self.assertFalse(trim_process_working_set(0))
     def test_retry_remains_self_contained_after_history_trim(self):
         from intelligence import build_correction_messages
         from integrated_runtime import _LocalLlamaServer

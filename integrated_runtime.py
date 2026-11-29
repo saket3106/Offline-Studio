@@ -872,6 +872,32 @@ def load_progress_text(model_path, read_bytes):
     return f"Loading {name}… {max(1, min(99, int(read_bytes * 100 / size)))}%"
 
 
+def trim_process_working_set(pid):
+    """Ask Windows to move a process's resident pages to the standby list (EmptyWorkingSet).
+
+    Measured 2026-11-30 (RTX 4060, 16 GB): with the model memory-mapped and every layer on the GPU, the
+    host copy is only read for token-embedding rows. Trimming after load gave back about 2.9 GB for
+    Gemma 4 E4B (its 2.7 GB per-layer embedding table stays in host memory) and about 4.7 GB for Qwen3.5-9B,
+    with the same speed afterwards. File-backed pages return from the standby cache without disk writes;
+    private (non-mapped) pages would go to the page file instead, so callers trim only mapped loads."""
+    if sys.platform != 'win32' or not pid:
+        return False
+    try:
+        import ctypes
+        kernel = ctypes.WinDLL('kernel32', use_last_error=True)
+        psapi = ctypes.WinDLL('psapi', use_last_error=True)
+        kernel.OpenProcess.restype = ctypes.c_void_p
+        handle = kernel.OpenProcess(0x0100 | 0x0400, False, int(pid))  # SET_QUOTA | QUERY_INFORMATION
+        if not handle:
+            return False
+        try:
+            return bool(psapi.EmptyWorkingSet(ctypes.c_void_p(handle)))
+        finally:
+            kernel.CloseHandle(ctypes.c_void_p(handle))
+    except Exception:
+        return False
+
+
 def physical_memory_status():
 
 
@@ -3871,7 +3897,7 @@ class _LocalLlamaServer:
 
 
 
-                "mmap" if projector else (memory_profile or {}).get("load_mode", "mmap"), "--jinja",
+                self._load_mode_for(projector, layers, memory_profile), "--jinja",
 
 
 
@@ -4060,6 +4086,7 @@ class _LocalLlamaServer:
 
 
 
+                            self._trim_after_load()
                             return
 
 
@@ -4176,10 +4203,30 @@ class _LocalLlamaServer:
 
 
 
+
+
+
+    def _load_mode_for(self, projector, layers, memory_profile):
+        # Owner 2026-11-30 "slow and sluggish": the old rule loaded models unmapped on <=18 GB PCs. With GPU
+        # offload that kept Gemma's 2.7 GB embedding table as private memory Windows could only page to disk.
+        # Mapped + trimmed (see trim_process_working_set) is lighter and loads ~2.5 s faster. CPU-only keeps it.
+        mode = "mmap" if projector or layers != "0" else (memory_profile or {}).get("load_mode", "mmap")
+        self.load_mode = mode
+        return mode
+
+    def _trim_after_load(self):
+        if getattr(self, "load_mode", "") != "mmap" or getattr(self, "loaded_gpu_layers", None) == "0":
+            return
+        process = getattr(self, "process", None)
+        pid = getattr(process, "pid", None)
+        if not isinstance(pid, int):
+            return
+        # After the first warm request has touched what it needs; a later trim costs nothing either.
+        timer = threading.Timer(1.5, lambda: trim_process_working_set(pid) if getattr(self, "process", None) is process else None)
+        timer.daemon = True
+        timer.start()
+
     @staticmethod
-
-
-
     def gpu_layer_argument(value):
 
 
