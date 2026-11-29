@@ -71,8 +71,10 @@ class DesktopPreferenceTests(unittest.TestCase):
             shortcut = app.GlobalShortcut(lambda: None)
             self.assertFalse(shortcut.register())
             self.assertIn('Ctrl+Alt+Space', shortcut.error)
-            user32.RegisterHotKey = lambda *a: 1
+            # Ctrl+Alt+Space taken (as on the owner's PC): the first free fallback is used and shown in Settings.
+            user32.RegisterHotKey = lambda _hwnd, _id, _mods, key: key != 0x20 or _mods & shortcut.MOD_SHIFT
             self.assertTrue(shortcut.register())
+            self.assertEqual((shortcut.label, shortcut.error), ('Alt+Shift+Space', ''))
             shortcut.unregister()
             user32.UnregisterHotKey.assert_called_once()
             self.assertFalse(shortcut.registered)

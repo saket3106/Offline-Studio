@@ -26436,24 +26436,33 @@ _summon_shortcut=None
 
 
 class GlobalShortcut(QAbstractNativeEventFilter):
-    """Ctrl+Alt+Space from anywhere brings Offline Studio forward with the message box focused (2026-11-29).
+    """A shortcut from anywhere (Ctrl+Alt+Space, else the first free fallback) brings Offline Studio forward with the
+    message box focused (2026-11-29).
 
     RegisterHotKey with no window posts WM_HOTKEY to the GUI thread's queue, and Qt hands every message it pumps to
     native event filters, so no hidden window is needed. If another app owns the combination, registration fails
     and Settings says so; nothing is overridden.
     """
     HOTKEY_ID=0x5354
-    MOD_ALT,MOD_CONTROL,MOD_NOREPEAT,VK_SPACE,WM_HOTKEY=0x1,0x2,0x4000,0x20,0x0312
+    MOD_ALT,MOD_CONTROL,MOD_SHIFT,MOD_NOREPEAT,VK_SPACE,WM_HOTKEY=0x1,0x2,0x4,0x4000,0x20,0x0312
+    # First free one wins. Ctrl+Alt+Space was already taken on the owner's PC (live check 2026-11-29); the fallbacks
+    # are combinations apps rarely use themselves, since a global shortcut takes the keys from every app.
+    COMBOS=(('Ctrl+Alt+Space',MOD_CONTROL|MOD_ALT,VK_SPACE),('Alt+Shift+Space',MOD_ALT|MOD_SHIFT,VK_SPACE),
+            ('Ctrl+Alt+O',MOD_CONTROL|MOD_ALT,ord('O')))
 
     def __init__(self,on_press):
-        super().__init__();self.on_press=on_press;self.registered=False;self.error=''
+        super().__init__();self.on_press=on_press;self.registered=False;self.error='';self.label=SUMMON_SHORTCUT_LABEL
 
     def register(self):
         if self.registered or sys.platform!='win32':return self.registered
         import ctypes
-        self.registered=bool(ctypes.windll.user32.RegisterHotKey(None,self.HOTKEY_ID,self.MOD_CONTROL|self.MOD_ALT|self.MOD_NOREPEAT,self.VK_SPACE))
-        self.error='' if self.registered else f'Another app already uses {SUMMON_SHORTCUT_LABEL}.'
-        return self.registered
+        for label,mods,key in self.COMBOS:
+            if ctypes.windll.user32.RegisterHotKey(None,self.HOTKEY_ID,mods|self.MOD_NOREPEAT,key):
+                self.registered=True;self.label=label;self.error=''
+                return True
+        self.label=SUMMON_SHORTCUT_LABEL
+        self.error='Other apps already use '+', '.join(label for label,_,_ in self.COMBOS)+'.'
+        return False
 
     def unregister(self):
         if self.registered and sys.platform=='win32':
@@ -26515,7 +26524,7 @@ def set_start_at_login(enabled):
 
 def desktop_preferences():
     shortcut=_summon_shortcut
-    return {'summon_shortcut':load_config().get('summon_shortcut',True) is not False,'summon_label':SUMMON_SHORTCUT_LABEL,
+    return {'summon_shortcut':load_config().get('summon_shortcut',True) is not False,'summon_label':shortcut.label if shortcut else SUMMON_SHORTCUT_LABEL,
             'summon_active':bool(shortcut and shortcut.registered),'summon_error':shortcut.error if shortcut else '',
             'start_at_login':start_at_login_enabled(),'start_at_login_available':bool(login_launch_command())}
 
