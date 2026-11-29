@@ -33,7 +33,7 @@ Detailed notes per area live in `docs/` (MAIN_APPLICATION.md, MODEL_RUNTIME.md, 
   disagree, or when a method or event is missing here.
 
 <!-- BEGIN GENERATED BRIDGE CONTRACT -->
-### Methods (149)
+### Methods (151)
 
 | Method | Arguments | Returns | Notes |
 |---|---|---|---|
@@ -88,6 +88,7 @@ Detailed notes per area live in `docs/` (MAIN_APPLICATION.md, MODEL_RUNTIME.md, 
 | `getChatEffort` | cid: str | json | The chip's level for this chat: its own choice, else the Settings default. |
 | `getChatModel` | cid: str | json |  |
 | `getChats` | - | json |  |
+| `getDesktopPreferences` | - | json | Summon shortcut, start at sign-in (read from the Run key of this user). |
 | `getImageDetail` | - | json |  |
 | `getIntelligenceState` | - | json |  |
 | `getJobs` | - | json | Running and recently finished long jobs, so a reloaded window can resubscribe. |
@@ -148,6 +149,7 @@ Detailed notes per area live in `docs/` (MAIN_APPLICATION.md, MODEL_RUNTIME.md, 
 | `routeMessage` | text: str, has_files: bool | json | One smart chat box: 'agent' for multi-step file/project/code jobs, else 'chat' (web research is decided per qu |
 | `saveAppearancePreferences` | raw: str (JSON) | json |  |
 | `saveAssistantSettings` | raw: str (JSON) | json |  |
+| `saveDesktopPreferences` | raw: str (JSON) | json | Turn the summon shortcut or start at sign-in on or off. |
 | `saveImage` | path: str | none |  |
 | `savePromptDraft` | cid: str, raw: str (JSON) | json |  |
 | `saveSettings` | raw: str (JSON) | none |  |
@@ -187,7 +189,7 @@ Detailed notes per area live in `docs/` (MAIN_APPLICATION.md, MODEL_RUNTIME.md, 
 | `windowCommand` | command: str | json | Window menu commands: full screen (F11) and page zoom (Ctrl =, Ctrl -, Ctrl 0). Zoom lasts for this session. |
 | `workspaceRequest` | action: str, raw: str (JSON) | json |  |
 
-### Events (38)
+### Events (39)
 
 | Event | Fields | Notes |
 |---|---|---|
@@ -221,6 +223,7 @@ send raised the "internal mismatch" toast (recording 2026-11-18, frames 03 and 0
 | `speechAudio` | op: str, seq: int | Web audio sink for Read aloud (op: start/chunk/end/stop). |
 | `speechPlayback` | playback: object |  |
 | `status` | id: id, status: any, activeKind: any? |  |
+| `summon` | - | The summon shortcut brought the window forward: show the chat and focus the message box. |
 | `voiceError` | message: str, chatId: id? |  |
 | `voiceLiveState` | value: str |  |
 | `voicePartial` | text: str, turnId: any?, chatId: id? |  |
