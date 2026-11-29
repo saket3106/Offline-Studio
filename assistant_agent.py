@@ -200,10 +200,31 @@ class AssistantAgent:
             return steps, "", "rules"
         return self._planned(text, history)
 
+    # Owner video 2026-11-29: "Speak out loud just now what I asked you" was planned as read_clipboard.
+    _CLIPBOARD_WORDS = re.compile(r"clip\s*board|copied|\bcopy\b|\bpaste", re.I)
+    REPEAT_REQUEST = re.compile(
+        r"(?:(?:please|can you|could you|now)\s+)*(?:(?:say|speak|read|repeat|tell me)\s+(?:that|it|this|your (?:answer|reply)|what you (?:said|just said)|the answer)\s*(?:again|out\s*loud|aloud)?"
+        r"|(?:speak|say|read)\s+(?:it\s+|that\s+)?(?:out\s*loud|aloud)\b.*|repeat(?: that| it)?(?: please)?|(?:say|speak) (?:that|it) again|"
+        r"i (?:didn'?t|did not|couldn'?t|could not) hear (?:you|that|it|the answer))[.!?]*", re.I)
+
     def _planned(self, text, history=()):
         planned = self.planner(text) if self.planner else self._model_plan(text, history)
         steps = [s for s in (planned.get("steps") or []) if isinstance(s, dict) and (s.get("tool") in self.control.tools or s.get("tool") in ASSISTANT_TOOLS)][:6]
-        return steps, str(planned.get("reply") or "").strip()[:400], "model"
+        reply = str(planned.get("reply") or "").strip()[:400]
+        if not self._CLIPBOARD_WORDS.search(text):
+            kept = [s for s in steps if "clipboard" not in str(s.get("tool"))]
+            if len(kept) != len(steps):
+                steps = kept
+                if "clipboard" in reply.casefold():
+                    reply = ""
+        return steps, reply, "model"
+
+    def last_reply(self, source: str) -> str:
+        """The newest spoken reply on this surface, for "say that again" (any voice call, so a wake word in between keeps it)."""
+        with self.lock:
+            run = next((r for r in reversed(self.runs.values()) if r.get("source") == source and r.get("status") == "done"
+                        and r.get("reply") and time.time() - r.get("startedAt", 0) < 900), None)
+            return str(run["reply"]) if run else ""
 
     def _rule_steps(self, text: str) -> list[dict] | None:
         steps = pc.quick_command(text)
@@ -298,7 +319,10 @@ class AssistantAgent:
     def _run(self, run, planned=None):
         try:
             t0 = time.perf_counter()
-            if planned is None:
+            again = self.last_reply(run["source"]) if planned is None and self.REPEAT_REQUEST.fullmatch(run["request"].strip()) else ""
+            if again:
+                steps, reply, route = [], again, "repeat"
+            elif planned is None:
                 if run.get("voiceSession") or run["source"] == "assistant":
                     steps, reply, route = self.plan(run["request"], history=self.conversation_context(run))
                 else:

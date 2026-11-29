@@ -489,3 +489,24 @@ snapshot shape and never produces audio.
   (settle 220 ms, 150 ms voiced). A false soft trigger is a pause of about 1.2 s.
 - Not changed, owner's setting: Whisper large-v3 (turbo is ~0.25 s vs ~0.65 s; Hindi accuracy to be compared
   first).
+
+## 2026-11-29 — Owner's two call recordings: unspoken answers, a doubled reply, a slow wake word (20261129k)
+- Assistant call: Gemma's plan took 6-8 s, but `_voice_assistant_follow` waited only 4 s, so the call went back to
+  listening, the answer was never spoken, and the 8 s wake follow-up window closed the call. It now waits up to
+  60 s while planning (15 s while running; music 9 s and screen 150 s are unchanged).
+- A recording left open from before the reply blocked the next turn behind the 15 s "Starting microphone" retry,
+  and the first words were lost. `startLiveVoiceInput` now drops a stale recording when no transcription worker
+  is running and the session is not listening.
+- Capabilities answer: it hit the length limit, then Gemma restarted the answer in the continuation, and
+  `merge_continuation` joined both copies. Now a continuation that starts like the draft keeps only the text after
+  the draft's last words. If it never reaches them, it is dropped. In voice mode, CAPABILITY_SPOKEN asks for 3-4
+  sentences with no Markdown. Inline "###" is no longer read aloud (C# and F# are kept).
+- "Speak out loud what I asked you" was planned as read_clipboard. Clipboard steps are now dropped unless the
+  request names the clipboard or copy/paste. "Say that again" or "I didn't hear you" repeats the last voice reply
+  (15 min).
+- "Hey Studio" took four tries. Noise ran into the phrase, the 7 s burst was cut with the phrase in the middle,
+  and the single pending slot kept only the newest burst. Now three bursts are queued, cut-off bursts are dropped
+  first, and queued bursts after the phrase go into the command. For bursts of 6.5 s or more, "hey/ok studio" is
+  also accepted mid-burst, but only if the unprompted second listen hears the phrase too.
+- Not verified with the owner's real voice: everything was checked by unit tests and the live bundle, not by a
+  real call. Speaker output stays off (internal testing only).

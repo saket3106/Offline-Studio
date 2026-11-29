@@ -262,6 +262,21 @@ def wake_match(text):
     return True,command
 
 
+# Owner video 2026-11-29: background noise ran straight into "Hey Studio", so the burst was cut at its 7 s limit
+# with the phrase in the middle, and wake_match (which needs it at the start) missed it four times.
+# Only the strong form (a greeting + the name) counts mid-burst; the caller confirms it with an unprompted listen.
+_WAKE_INSIDE=re.compile(r"(?<![A-Za-z0-9'])"+_WAKE_GREETING+r"[^A-Za-z0-9']+"+_WAKE_NAME+r"(?![A-Za-z0-9'])",re.I)
+def wake_search(text):
+    """(heard, command) for a long burst: the wake phrase anywhere in it, and what followed."""
+    heard,command=wake_match(text)
+    if heard:return heard,command
+    raw=_WHISPER_TAG.sub(' ',str(text or '')).replace('’',"'")
+    for m in _WAKE_INSIDE.finditer(raw):
+        heard,command=wake_match(raw[m.start():])
+        if heard:return heard,command
+    return False,''
+
+
 def strip_wake_phrase(text):
     """A turn inside a wake session may repeat the wake phrase ("Hey Studio, and the weather?"): drop it."""
     heard,command=wake_match(text)
@@ -643,7 +658,40 @@ def merge_continuation(prefix, continuation):
     for length in range(min(len(prefix), len(continuation), 12000), 23, -1):
         if prefix[-length:] == continuation[:length]:
             return prefix + continuation[length:]
+    restarted = _restart_remainder(prefix, continuation)
+    if restarted is not None:
+        if re.match(r'[.!?]', restarted):
+            prefix = prefix.rstrip(',;: ')
+        return prefix + restarted
     return prefix + (' ' if prefix and continuation else '') + continuation
+
+
+def _squash(text):
+    return re.sub(r'[\W_]+', ' ', str(text).casefold()).strip()
+
+
+def _restart_remainder(prefix, continuation):
+    """The model sometimes rewrites the whole answer instead of continuing it (owner video 2026-11-29: the spoken
+    capabilities answer appeared twice). When the continuation opens like the draft, keep only what follows the
+    draft's last words in it; None when it is a real continuation."""
+    head = _squash(prefix[:48])
+    if len(head) < 16 or not _squash(continuation[:68]).startswith(head[:max(16, len(head) - 6)]):
+        return None
+    words = _squash(prefix).split()
+    for size in (8, 6, 4):
+        if len(words) < size:
+            continue
+        tail = words[-size:]
+        pattern = r'[\W_]+'.join(re.escape(w) for w in tail)
+        found = list(re.finditer(pattern, continuation, re.I))
+        if found:
+            rest = continuation[found[-1].end():]
+            rest = re.sub(r'^[^\w\n#*\-]*', '', rest) if not re.match(r'\s*[.!?]', rest) else rest
+            if not rest.strip():
+                return ''
+            joiner = '' if re.match(r'\s|[.,;:!?]', rest) else ' '
+            return joiner + rest.rstrip()
+    return ''  # a full rewrite that never reaches the draft's end: the draft already said it
 
 
 class SpeechPreview:

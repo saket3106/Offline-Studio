@@ -143,3 +143,16 @@ export const WAKE_FOLLOW_UP_MS = 8000;
 export const WAKE_ERROR_END_MS = 3000;
 // How long a Live Voice turn waits for the previous sentence to finish transcribing before it clears it.
 export const LIVE_START_WAIT_MS = 15000;
+
+// Owner video 2026-11-29: "Hey Studio" was said four times before a call opened. While one burst was
+// checked, a single pending slot kept only the newest burst, so a 7 s noise burst could replace the
+// short one that held the phrase. Keep a few, and drop cut-off (truncated) bursts first.
+export const WAKE_QUEUE_MAX = 3;
+export function queueWakeBurst(queue, burst, max = WAKE_QUEUE_MAX) {
+  const next = [...(queue || []), burst];
+  while (next.length > max) {
+    const cut = next.findIndex(item => item.truncated);
+    next.splice(cut >= 0 ? cut : 0, 1);
+  }
+  return next;
+}

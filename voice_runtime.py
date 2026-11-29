@@ -59,6 +59,9 @@ def sanitize_spoken_text(text):
     text = re.sub(r'(?:/[a-zA-Z0-9_\-\.]+){3,}', '', text)
     # Strip markdown headers, blockquotes, list markers
     text = re.sub(r'(?m)^\s*(?:#{1,6}\s*|>\s*|[-*+]\s+)', '', text)
+    # A heading the stream glued to the previous sentence ("…and voice. ### Chat") was read as "hash hash hash".
+    text = re.sub(r'(?:(?<=\s)|(?<=[.!?:]))#{1,6}\s+', '. ' , text)
+    text = re.sub(r'([.!?])?\s*\. (?=\S)', lambda m: (m.group(1) or '.') + ' ', text)
     text = re.sub(r'<[^>]+>', '', text)
     text = re.sub(r'[*_`~]+', '', text)
     return normalize_speech_text(text.strip())

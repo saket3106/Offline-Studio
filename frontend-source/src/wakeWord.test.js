@@ -45,3 +45,15 @@ test('chunks and base64 round trip', () => {
   const bytes = Buffer.from(pcmToBase64(pcm), 'base64'); assert.equal(bytes.length, 8000);
   assert.equal(new Int16Array(bytes.buffer, bytes.byteOffset, 4000)[0], -2000);
 });
+
+test('wake queue keeps short bursts and drops cut-off ones first', async () => {
+  const { queueWakeBurst } = await import('./wakeWord.js');
+  let q = [];
+  q = queueWakeBurst(q, { id: 'noise', truncated: true });
+  q = queueWakeBurst(q, { id: 'hey1', truncated: false });
+  q = queueWakeBurst(q, { id: 'hey2', truncated: false });
+  q = queueWakeBurst(q, { id: 'hey3', truncated: false });
+  assert.deepEqual(q.map(b => b.id), ['hey1', 'hey2', 'hey3']);
+  q = queueWakeBurst(q, { id: 'hey4', truncated: false });
+  assert.deepEqual(q.map(b => b.id), ['hey2', 'hey3', 'hey4']);
+});

@@ -691,6 +691,13 @@ CAPABILITY_ANSWER = ("The user is asking what Offline Studio itself can do. Answ
                      "one specific feature, answer just that in 1-3 sentences: if the list does not include it, say Offline Studio "
                      "does not have it and name the closest feature it does have.")
 
+# Live Voice (owner video 2026-11-29): the full Markdown overview ran past the spoken budget, the continuation
+# restarted it, and "###" was read aloud. Spoken, it is a short overview; the full list is one typed question away.
+CAPABILITY_SPOKEN = ("The user asked aloud what Offline Studio can do. Answer from the feature list above in three or four short "
+                     "spoken sentences with no Markdown, headings or lists: say it is a private AI app on this PC, then name the "
+                     "main areas it covers (chat, writing and code, web research, documents, images, voice and PC actions such as "
+                     "apps, music and email). Mention only features the list includes. End by offering details on any one area.")
+
 _APP_SUBJECT = r"(?:offline\s*studio|offline\s*gpt|this (?:app|application|software|program|tool)|the (?:app|application)|your(?:self)?)"
 APP_CAPABILITY_QUESTION = re.compile(
     r"\b(?:capabilit\w*|features?|functionalit\w*|abilities)\b.{0,60}\b" + _APP_SUBJECT + r"\b|"

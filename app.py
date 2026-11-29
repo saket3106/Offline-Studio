@@ -15010,7 +15010,7 @@ class App(QMainWindow):
     def wake_check(self,request_id,pcm,rate,done=None):
         """One short speech burst -> did it start with "Hey Studio", and what followed in the same breath.
         Runs off the GUI thread. The audio and any words that are not the wake phrase are discarded, never logged."""
-        from live_voice import wake_match,wake_veto
+        from live_voice import wake_match,wake_veto,wake_search
         from voice_transport import transcribe_request
         from types import SimpleNamespace
         started=time.perf_counter()
@@ -15040,10 +15040,19 @@ class App(QMainWindow):
                     raw=transcribe_request(port,WhisperTranscriptionWorker._multipart(fields,wav,boundary),f'multipart/form-data; boundary={boundary}',threading.Event(),timeout=15)
                     try:return str(json.loads(raw).get('text','')).strip()
                     except Exception:return str(raw or '').strip()
-                heard,command=wake_match(hear(WAKE_PROMPT))
+                # A burst cut at the segmenter's 7 s limit (about 6.5 s or more) may hold the phrase mid-way.
+                long_burst=len(pcm or b'')>=int(rate or 16000)*2*6.5
+                prompted=hear(WAKE_PROMPT)
+                heard,command=wake_match(prompted)
+                inside=False
+                if not heard and long_burst:
+                    heard,command=wake_search(prompted);inside=heard
                 # The prompt also pulls sound-alikes toward the phrase ("Hey Siri" -> "Hey, Studio E!"):
                 # a candidate is confirmed by a second listen without it, which must not name someone else.
-                if heard and wake_veto(hear('')):heard,command=False,''
+                # Mid-burst the second listen must hear the phrase itself.
+                if heard:
+                    plain=hear('')
+                    if (not wake_search(plain)[0]) if inside else wake_veto(plain):heard,command=False,''
                 event.update(wake=heard,command=command if heard else '',engine=engine)
         except Exception as exc:
             event.update(ready=False,error=str(exc)[:200])
@@ -17050,7 +17059,7 @@ class App(QMainWindow):
 
 
 
-        from tool_registry import is_app_capability_question,capability_context,CAPABILITY_ANSWER
+        from tool_registry import is_app_capability_question,capability_context,CAPABILITY_ANSWER,CAPABILITY_SPOKEN
         app_question=is_app_capability_question(text)
         if app_question or re.search(r'\b(?:capabilit\w*|what can you|are you able to)\b',text,re.I):
 
@@ -17079,7 +17088,7 @@ class App(QMainWindow):
                 state={'chat_model_loaded':capabilities['chat_model_loaded'] or bool(active_model),'web_allowed':web_mode,'memory_enabled':capabilities['local_conversation_memory_enabled'],
                        'image_generation':capabilities['local_image_generation_configured'],'vision':capabilities['local_vision_configured'],'speech_input':capabilities['local_speech_transcription_configured'],
                        'read_aloud':capabilities['kokoro_read_aloud_configured'],'email_configured':bool(cfg.get('assistant_email'))}
-                system+='\n'+capability_context(state,capabilities['active_chat_model'])+'\n'+CAPABILITY_ANSWER
+                system+='\n'+capability_context(state,capabilities['active_chat_model'])+'\n'+(CAPABILITY_SPOKEN if getattr(self,'voice_mode_active',False) else CAPABILITY_ANSWER)
             else:
                 system+='\nApplication capability configuration (availability, not a guarantee of a successful operation): '+json.dumps(capabilities)
             system+='\nDescribe both your text-model abilities and the configured Offline Studio workflows. Image generation, vision, transcription and read-aloud are separate local engines available through the app. Do not deny an enabled app workflow merely because it is not a chat tool. Do not claim you invoked it without an operation result. Explain which workspace or control starts it. The per-request model identity above supersedes older model claims in chat history.'
@@ -18478,6 +18487,18 @@ class App(QMainWindow):
 
 
 
+    def _drop_stale_recording(self):
+        """End an obsolete Live Voice recording without touching transcription workers (cancel() stops the warm server)."""
+        turn=getattr(self,'voice_turn_id',None)
+        record=self.voice_profiles.get(turn) if turn else None
+        if record and record.get('status')=='recording':
+            try:self.store.workspace.finish(turn,'cancelled')
+            except Exception:pass
+            record['status']='cancelled';record['staleAtNextTurn']=True;self._save_voice_profile(turn)
+        self.voice_turn_id=uuid.uuid4().hex
+        with self.voice_lock:self.voice_recording=False;self.voice_audio.clear()
+        App._discard_spec(self)
+
     def cancel_voice_input(self):
         turn=getattr(self,'voice_turn_id',None)
         if turn in self.voice_profiles and self.voice_profiles[turn].get('status') in {'recording','recognizing'}:
@@ -19069,7 +19090,10 @@ class App(QMainWindow):
         music=any(s.get('tool')=='play_music' for s in run.get('steps',[]))
         # Looking at the screen swaps in the vision model: wait for the answer instead of "still working".
         screen=any(s.get('tool')=='look_at_screen' for s in run.get('steps',[]))
-        if status in {'planning','running'} and waited<(9000 if music else 150000 if screen else 4000):
+        # Planning IS the answer when the model replies without steps (Gemma took 6-8 s in the owner's 2026-11-29
+        # video): after 4 s the call went back to listening, the answer arrived unspoken and the call closed.
+        limit=9000 if music else 150000 if screen else 60000 if status=='planning' else 15000
+        if status in {'planning','running'} and waited<limit:
             QTimer.singleShot(40,lambda:App._voice_assistant_follow(self,turn,chat,sid,agent,run_id,waited+40));return
         if status=='awaiting':
             step=next((s for s in run.get('steps',[]) if s.get('status')=='awaiting'),{})
@@ -24230,6 +24254,11 @@ class DesktopBridge(QObject):
         if (live.matches(sid,generation) and live.state in {'listening','speech_detected'} and self.backend.voice_recording
             and self.backend.voice_turn_id==live.turn_id):
             return json.dumps({'ok':True,'turnId':live.turn_id,'chatId':live.chat_id,'sessionId':sid,'generation':generation,'alreadyStarted':True})
+        if (live.matches(sid,generation) and live.capture_requested and self.backend.voice_recording
+            and not (worker and worker.isRunning()) and live.state not in {'listening','speech_detected','transcribing'}):
+            # A turn opened before the reply started playing is obsolete (its page capture was released when speech
+            # began). Waiting for it held "Starting microphone..." for 15 s in the owner's 2026-11-29 video.
+            App._drop_stale_recording(self.backend)
         if live.matches(sid,generation) and live.capture_requested and (self.backend.voice_recording or (worker and worker.isRunning())):
             return json.dumps({'ok':False,'retryable':True,'error':'Waiting for the previous microphone turn.'})
         try:

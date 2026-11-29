@@ -59,7 +59,7 @@ import {DataControls} from "./dataControls.jsx";
 import {ArtifactPane,openArtifact,canPreview,toggleSidePanel} from "./ArtifactPane.jsx";
 import {AppMenuBar,HelpDialog} from "./menus.jsx";
 import {startBargeInMonitor,smoothLiveState,PcmCarry,resampleInt16} from "./bargeIn.js";
-import {startWakeListener,chunkPcm,pcmToBase64,playChime,WAKE_FOLLOW_UP_MS,WAKE_ERROR_END_MS,LIVE_START_WAIT_MS} from "./wakeWord.js";
+import {startWakeListener,chunkPcm,pcmToBase64,playChime,queueWakeBurst,WAKE_FOLLOW_UP_MS,WAKE_ERROR_END_MS,LIVE_START_WAIT_MS} from "./wakeWord.js";
 import {createSpeechOutput} from "./speechOutput.js";
 import {AssistantCards,mergeAssistantCard,EmailSetup,TaskTray} from "./assistantCards.jsx";
 import {AssistantWorkspace,RunCard,mergeRun} from "./assistantWorkspace.jsx";
@@ -5847,7 +5847,7 @@ function App() {
   // Live Screen: the Assistant may look at the screen when asked (memory only; off at every launch).
   const [liveScreenOn,setLiveScreenOn]=useState(false);
   const toggleLiveScreen=async()=>{ const r=parse(await call(bridge,"setLiveScreen",!liveScreenOn),{}); if (r && typeof r.enabled==="boolean") setLiveScreenOn(r.enabled); };
-  const wakeRef=useRef({listener:null,starting:false,inFlight:null,pending:null,carry:null,seq:0,inSession:false,followTimer:null,flightTimer:null});
+  const wakeRef=useRef({listener:null,starting:false,inFlight:null,pending:[],carry:null,seq:0,inSession:false,followTimer:null,flightTimer:null});
   const wakeResultRef=useRef(null);
 
   voiceOptions.current.enabled=voiceMode; voiceOptions.current.autoEnd=autoEnd;
@@ -6418,20 +6418,20 @@ function App() {
 
   // ---- "Hey Studio" ----
   const stopWakeListener = () => {
-    const w = wakeRef.current; w.starting = false; w.pending = null; w.inFlight = null; window.clearTimeout(w.flightTimer);
+    const w = wakeRef.current; w.starting = false; w.pending = []; w.inFlight = null; window.clearTimeout(w.flightTimer);
     const listener = w.listener; w.listener = null; listener?.stop?.();
   };
   const sendWakeBurst = (burst) => {
     const w = wakeRef.current;
     if (!w.listener) return;
-    if (w.inFlight) { w.pending = burst; return; }
+    if (w.inFlight) { w.pending = queueWakeBurst(w.pending, burst); return; }
     const id = `wake-${++w.seq}`; w.inFlight = { id, burst };
     // A lost answer must not stall listening.
-    window.clearTimeout(w.flightTimer); w.flightTimer = window.setTimeout(() => { if (w.inFlight?.id === id) { w.inFlight = null; const next = w.pending; w.pending = null; if (next) sendWakeBurst(next); } }, 20000);
+    window.clearTimeout(w.flightTimer); w.flightTimer = window.setTimeout(() => { if (w.inFlight?.id === id) { w.inFlight = null; const next = w.pending.shift(); if (next) sendWakeBurst(next); } }, 20000);
     try {
       bridge?.checkWakeWord?.(id, pcmToBase64(burst.pcm), burst.rate, raw => {
         const reply = parse(raw, {});
-        if (!reply.ok && w.inFlight?.id === id) { w.inFlight = null; window.clearTimeout(w.flightTimer); }
+        if (!reply.ok && w.inFlight?.id === id) { w.inFlight = null; window.clearTimeout(w.flightTimer); const next = w.pending.shift(); if (next) window.setTimeout(() => sendWakeBurst(next), 250); }
       });
     } catch { w.inFlight = null; }
   };
@@ -6464,10 +6464,12 @@ function App() {
     if (!w.inFlight || event.id !== w.inFlight.id) return;
     const { burst } = w.inFlight; w.inFlight = null; window.clearTimeout(w.flightTimer);
     if (window.__offlineWake) Object.assign(window.__offlineWake, { lastCheckMs: event.ms, engine: event.engine, ready: event.ready, wakes: (window.__offlineWake.wakes || 0) + (event.wake ? 1 : 0) });
-    if (!event.wake || !w.listener) { const next = w.pending; w.pending = null; if (next && w.listener) sendWakeBurst(next); return; }
+    if (!event.wake || !w.listener) { const next = w.pending.shift(); if (next && w.listener) sendWakeBurst(next); return; }
     // Heard: keep what followed the phrase, stop listening (the session opens its own microphone), chime.
     const tail = w.listener.take(); const rate = burst.rate;
-    const parts = (event.command && !burst.truncated ? [burst.pcm] : []).concat(tail.rate === rate ? tail.chunks : []);
+    // Bursts queued while this one was checked came after the phrase: they are the start of the command.
+    const queued = w.pending.filter(b => !b.truncated && b.rate === rate).map(b => b.pcm); w.pending = [];
+    const parts = (event.command && !burst.truncated ? [burst.pcm] : []).concat(queued, tail.rate === rate ? tail.chunks : []);
     const total = parts.reduce((n, c) => n + c.length, 0);
     if (total) { const pcm = new Int16Array(total); let o = 0; for (const c of parts) { pcm.set(c, o); o += c.length; } w.carry = { pcm, rate }; } else w.carry = null;
     stopWakeListener(); playChime("wake");
