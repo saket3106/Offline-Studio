@@ -55,7 +55,19 @@ def tracked_sources():
     return {p for p in out if p.endswith(('.py', '.jsx', '.js', '.css', '.json', '.md')) and not p.startswith(('backups/', 'logs/', 'generated/', 'thumbnails/'))}
 
 
+def stale_ui(source=None):
+    """Frontend sources newer than the built ui/ (2026-11-29: three releases shipped an old interface
+    because `vite build` was never run). Returns their names, newest first."""
+    source = Path(source or SOURCE); built = [p.stat().st_mtime for p in (source / 'ui').rglob('*') if p.is_file()]
+    newest = max(built) if built else 0
+    src = [p for p in (source / 'frontend-source' / 'src').rglob('*') if p.is_file()
+           and not p.name.endswith(('.test.js', '.vitest.jsx', '.vitest.js')) and 'fixtures' not in p.parts]
+    return [p.name for p in sorted(src, key=lambda p: -p.stat().st_mtime) if p.stat().st_mtime > newest]
+
+
 def prepare(prior_name, name):
+    stale = stale_ui()
+    assert not stale, 'Run `npx vite build` in frontend-source first; newer than ui/: ' + ', '.join(stale[:5])
     from in_place_packaging import native_pin_inputs, controlled_build_environment, verify_native_signatures
     prior = CURRENT / prior_name; release = CURRENT / name
     manifest = SOURCE / 'SOURCE_MANIFEST.sha256'; old = {}
