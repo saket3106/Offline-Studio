@@ -386,7 +386,7 @@ from grounding import FactualGroundingState, localize_unsupported_task_responses
 
 
 
-from intelligence import (calendar_facts, earlier_turns_digest, percent_facts, finance_facts, statistics_facts, numeric_word_problem, requested_tools, analyze_request, build_correction_messages, build_task_correction_messages, build_system_prompt,
+from intelligence import (calendar_facts, earlier_turns_digest, percent_facts, finance_facts, statistics_facts, word_problem_steps, numeric_word_problem, requested_tools, analyze_request, build_correction_messages, build_task_correction_messages, build_system_prompt,
 
 
 
@@ -17284,6 +17284,7 @@ class App(QMainWindow):
                 or any(value for value in (analysis.get('constraints') or {}).values())
                 or (analysis.get('category') in {'math','probability','logic','exact_format','tool_required','document'} and plan['kind'] not in {'multi_part','detailed','specs','product_outlook'} and not (plan['kind']=='follow_up' and plan['detail']=='detailed'))):
             planned_text=current_text+response_guidance_message(plan,text)
+        computed=' '.join(part for part in (computed,word_problem_steps(text)) if part)  # the steps note never changes the effort choice above
         if computed and planned_text==current_text and not (analysis.get('constraints') or {}).get('json'):
             planned_text=current_text+'\n\n(Offline Studio note, not written by the user: '+computed+')'
         dropped=history_msgs[:len(history_msgs)-len(kept_history)] if len(kept_history)<len(history_msgs) else []

@@ -66,6 +66,19 @@ class WordProblemProgramTests(unittest.TestCase):
         self.assertIn("one named step per line", tool.description)
         self.assertEqual(tool.execute(expression="have = 3; have -= 1; have += 4; have -= have / 2; print(have)"), "Output:\n3.0")
 
+    def test_ordered_steps_get_a_running_amount_note(self):
+        from intelligence import word_problem_steps
+        apples = "I have 3 apples. I eat one, then buy 4 more, then give half of what I have to a friend. How many apples do I have now?"
+        self.assertIn("running amount after each step", word_problem_steps(apples))
+        self.assertIn("running amount", response_guidance_message({"guidance": ""}, apples))
+        for text in ("What is 15% of 2499?", "A tank fills at 12 litres per minute. How long for 450 litres?", "Then what?"):
+            with self.subTest(text=text):
+                self.assertEqual(word_problem_steps(text), "")
+        source = (SRC / "app.py").read_text(encoding="utf-8")
+        # The note rides along with the turn but never switches a word problem to quick, low-effort answering.
+        self.assertIn("computed=' '.join(part for part in (computed,word_problem_steps(text)) if part)", source)
+        self.assertNotIn("statistics_facts(text),word_problem_steps(text)", source)
+
 
 class ExactFormatTests(unittest.TestCase):
     def test_stated_format_outranks_length_defaults(self):

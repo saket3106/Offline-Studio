@@ -545,8 +545,8 @@ def calendar_facts(text: str, today: "datetime.date | None" = None) -> str:
 def response_guidance_message(plan: dict[str, Any], text: str = "") -> str:
     """The plan as a note appended to the current user turn (never stored in the conversation)."""
     guidance = str((plan or {}).get("guidance") or "").strip()
-    facts = " ".join(part for part in ((calendar_facts(text), percent_facts(text), finance_facts(text), statistics_facts(text))
-                                       if text else ()) if part)
+    facts = " ".join(part for part in ((calendar_facts(text), percent_facts(text), finance_facts(text), statistics_facts(text),
+                                        word_problem_steps(text)) if text else ()) if part)
     note = " ".join(part for part in (guidance, facts) if part)
     return f"\n\n(Offline Studio response note, not written by the user: {note})" if note else ""
 
@@ -1337,6 +1337,23 @@ def numeric_word_problem(text: str) -> bool:
     if not t.strip() or len(t) > 500 or _WP_EXCLUDE.search(t):
         return False
     return len(_WP_NUMBER.findall(t)) >= 2 and bool(_WP_ASK.search(t))
+
+
+_STEP_WORDS = re.compile(r"\b(?:then|after\s+that|afterwards|next|finally)\b|\bhalf\s+of\s+(?:what|the\s+rest|them|those)\b|"
+                         r"\bwhat(?:'s|\s+is)\s+left\b|\bthe\s+rest\b|\bremaining\b", re.I)
+
+
+def word_problem_steps(text: str) -> str:
+    """A note for a word problem whose steps happen in order ("eat one, then buy 4, then give half away").
+
+    Eval 2026-11-29 (20261129c and d): the model sent 3 - 1 + 4 / 2 = 4 to the calculator in four of five runs, so
+    precedence halved only the 4; the answer is 3. The calculator tool's own description did not change this."""
+    value = str(text or "")
+    if not numeric_word_problem(value) or len(_STEP_WORDS.findall(value)) < 1 or len(_WP_NUMBER.findall(value)) < 2:
+        return ""
+    return ("The steps happen in order: work through them one at a time and keep the running amount after each step; a "
+            "step such as \"half of what I have\" applies to the amount at that moment. If you use the calculator, write "
+            "one line per step (x = 10; x -= 2; x -= x / 2; print(x)), never one flat expression. End with the final number.")
 
 
 def requested_tools(text: str) -> set:
