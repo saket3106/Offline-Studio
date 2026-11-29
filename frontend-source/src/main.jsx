@@ -59,7 +59,7 @@ import {DataControls} from "./dataControls.jsx";
 import {ArtifactPane,openArtifact,canPreview,toggleSidePanel} from "./ArtifactPane.jsx";
 import {AppMenuBar,HelpDialog} from "./menus.jsx";
 import {startBargeInMonitor,smoothLiveState,PcmCarry,resampleInt16} from "./bargeIn.js";
-import {startWakeListener,chunkPcm,pcmToBase64,playChime,WAKE_FOLLOW_UP_MS} from "./wakeWord.js";
+import {startWakeListener,chunkPcm,pcmToBase64,playChime,WAKE_FOLLOW_UP_MS,WAKE_ERROR_END_MS,LIVE_START_WAIT_MS} from "./wakeWord.js";
 import {createSpeechOutput} from "./speechOutput.js";
 import {AssistantCards,mergeAssistantCard,EmailSetup,TaskTray} from "./assistantCards.jsx";
 import {AssistantWorkspace,RunCard,mergeRun} from "./assistantWorkspace.jsx";
@@ -6188,9 +6188,18 @@ function App() {
 
       if (live) {
         let ack=parse(await call(bridge,"startLiveVoiceInput",live.sessionId,live.generation),{});
-        for(let attempt=0;ack.retryable && attempt<10 && token===voiceStartToken.current;attempt++){
-          await new Promise(resolve=>window.setTimeout(resolve,60));
+        // The previous sentence may still be transcribing (p95 1.8 s, longer on a busy PC). Giving up after
+        // 0.6 s left the session on "Waiting for the previous microphone turn" for good (owner, 2026-11-29).
+        const waitUntil=performance.now()+LIVE_START_WAIT_MS;
+        while(ack.retryable && performance.now()<waitUntil && token===voiceStartToken.current){
+          await new Promise(resolve=>window.setTimeout(resolve,150));
           if(token===voiceStartToken.current)ack=parse(await call(bridge,"startLiveVoiceInput",live.sessionId,live.generation),{});
+        }
+        if (ack.retryable && !ack.ok && token===voiceStartToken.current) {
+          // Still held: clear the stuck turn and listen again instead of showing an error.
+          releaseVoiceCapture(voiceCaptureRef,session);
+          bridge?.liveVoiceControl?.(live.sessionId,"retry",()=>{});
+          return;
         }
         if (token !== voiceStartToken.current) { releaseVoiceCapture(voiceCaptureRef,session); return; }
         const current = liveSessionRef.current;
@@ -6320,6 +6329,14 @@ function App() {
           w.followTimer = window.setTimeout(check, WAKE_FOLLOW_UP_MS);
         }
       } else if (w.followTimer) { window.clearTimeout(w.followTimer); w.followTimer = null; }
+      // A session the wake word opened never sits on an error: it ends, and "Hey Studio" listens again.
+      if (snapshot.active && snapshot.wake && state === "error") {
+        if (!w.errorTimer) w.errorTimer = window.setTimeout(() => {
+          w.errorTimer = null;
+          const live = liveSessionRef.current;
+          if (live.active && live.wake && live.state === "error") liveControl("exit");
+        }, WAKE_ERROR_END_MS);
+      } else if (w.errorTimer) { window.clearTimeout(w.errorTimer); w.errorTimer = null; }
     }
     // Barge-in: listen (level only, no transcription) while the answer is being spoken.
     const timing = bargeTimingRef.current;
@@ -6419,9 +6436,16 @@ function App() {
     } catch { w.inFlight = null; }
   };
   const startWakeSession = async () => {
-    if (voiceModeTransition.current || voiceOptions.current.enabled) { wakeRef.current.carry = null; return; }
+    const stuck = voiceOptions.current.enabled && liveSessionRef.current.state === "error";
+    if (voiceModeTransition.current || (voiceOptions.current.enabled && !stuck)) { wakeRef.current.carry = null; return; }
     voiceModeTransition.current = true; setVoiceError("");
     try {
+      if (stuck) {
+        // "Hey Studio" while voice shows an error: end that session and start a fresh one.
+        voiceStartToken.current++; releaseVoiceCapture(voiceCaptureRef);
+        await settingsRequest(bridge, "setLiveVoiceMode", false);
+        voiceOptions.current.enabled = false; setVoiceMode(false);
+      }
       setActiveView("assistant"); activeViewRef.current = "assistant";
       await materializeChat();
       const result = parse(await settingsRequest(bridge, "startWakeVoice"), {});
@@ -6449,7 +6473,8 @@ function App() {
     stopWakeListener(); playChime("wake");
     startWakeSession();
   };
-  const wakeShouldListen = wakeEnabled && !voiceMode;
+  // Also while voice shows an error, so "Hey Studio" can recover it.
+  const wakeShouldListen = wakeEnabled && (!voiceMode || liveSession.state === "error");
   useEffect(() => {
     if (!wakeShouldListen || !bridge?.checkWakeWord) { stopWakeListener(); return; }
     const w = wakeRef.current; if (w.listener || w.starting) return;

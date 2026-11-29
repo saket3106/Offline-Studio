@@ -139,3 +139,7 @@ export function playChime(kind = "wake") {
 
 /** Follow-up window: after an answer, end the wake session if the person says nothing for this long. */
 export const WAKE_FOLLOW_UP_MS = 8000;
+// How long a wake-word session may show an error before it ends and "Hey Studio" listens again.
+export const WAKE_ERROR_END_MS = 3000;
+// How long a Live Voice turn waits for the previous sentence to finish transcribing before it clears it.
+export const LIVE_START_WAIT_MS = 15000;
