@@ -386,7 +386,7 @@ from grounding import FactualGroundingState, localize_unsupported_task_responses
 
 
 
-from intelligence import (calendar_facts, earlier_turns_digest, percent_facts, finance_facts, numeric_word_problem, requested_tools, analyze_request, build_correction_messages, build_task_correction_messages, build_system_prompt,
+from intelligence import (calendar_facts, earlier_turns_digest, percent_facts, finance_facts, statistics_facts, numeric_word_problem, requested_tools, analyze_request, build_correction_messages, build_task_correction_messages, build_system_prompt,
 
 
 
@@ -16933,7 +16933,7 @@ class App(QMainWindow):
         configured_effort=effort_profile_mode(effort_level);analysis['effort_level']=effort_level;analysis['thinking_off']=effort_level=='off'
         profile=reasoning_profile(text,analysis,configured_effort)
         # A percentage the app has already computed needs no deep reasoning (17 s -> one short answer, measured 2026-11-14).
-        computed=' '.join(part for part in (percent_facts(text),finance_facts(text)) if part)
+        computed=' '.join(part for part in (percent_facts(text),finance_facts(text),statistics_facts(text)) if part)
         if computed and profile['mode']=='deep' and configured_effort not in ('deep','standard') and not analysis.get('multi_task') and len(text)<300:
             profile={'mode':'quick','effort':'low'}
         # Arithmetic word problems: the calculator carries the numbers and the model writes a short visible setup

@@ -71,6 +71,11 @@ _REFERENCE = re.compile(r"\b(?:it|that|this|those|these|them|the (?:first|second
 _TROUBLE = re.compile(r"\b(?:not working|doesn'?t work|won'?t|keeps? (?:crashing|disconnecting|failing|freezing|breaking)|error|fails?|failing|broken|crash\w*|slow|fix|troubleshoot|stopped working|can'?t (?:connect|open|start|install))\b", re.I)
 _COMPARE = re.compile(r"\b(?:compare|comparison|vs\.?|versus|difference between|differences between|better(?: than)?|pros and cons|which (?:is|one|should))\b", re.I)
 _TABLE = re.compile(r"\b(?:table|tabular|spreadsheet|grid)\b", re.I)
+# An explicit output format: "reply with only the word yes", "answer in one word", "just the number", "nothing else".
+_EXACT_FORMAT = re.compile(
+    r"\b(?:reply|respond|answer|say|write|output|return|give(?:\s+me)?)\s+(?:with\s+)?(?:only|just)\b"
+    r"|\b(?:only|just)\s+(?:the\s+)?(?:word|number|answer|digits?|letter|name|code|result|yes\s+or\s+no)\b"
+    r"|\bnothing\s+else\b|\bin\s+(?:one|a\s+single|exactly\s+\w+)\s+words?\b|\bone[-\s]word\s+(?:answer|reply)\b", re.I)
 _CODE = re.compile(r"\b(?:write|create|implement|build|give me|show me|generate)\b.{0,40}\b(?:function|script|code|class|program|snippet|regex|query|component|method)\b|\b(?:python|javascript|typescript|java|c\+\+|c#|rust|go(?:lang)?|sql|bash|powershell|html|css)\b.{0,40}\b(?:function|script|code|snippet|example)\b", re.I | re.S)
 _EXPLAIN = re.compile(r"\b(?:explain|how (?:does|do|is|are|can|to)|why (?:does|do|is|are)|what (?:is|are) the (?:difference|purpose|role)|walk me through|teach me|describe|overview of|architecture|in depth|in detail)\b", re.I)
 _CREATIVE = re.compile(r"\b(?:poem|story|song|lyrics|haiku|limerick|joke|caption|slogan|tagline|toast|speech)\b", re.I)
@@ -170,6 +175,12 @@ def response_plan(text: str, analysis: dict[str, Any] | None = None, history_tur
 
     if analysis.get("multi_task"):
         return plan("multi_part", "structured", "")  # the multi-task contract already fixes the shape
+    if _EXACT_FORMAT.search(value) and words <= 60:
+        # Eval 2026-11-29: "Reply with only the word yes." was refused because the default note said "answer in one to
+        # three sentences". An output format the user states outranks every default length or layout.
+        return plan("exact_format", "short",
+                    "The user stated the exact output they want: follow it to the letter. It overrides any default length, "
+                    "layout or style rule. Output only what was asked, with no greeting, explanation, caveat or follow-up.")
     from tool_registry import is_app_capability_question
     if is_app_capability_question(value):
         # "How do I turn on read aloud in Offline Studio?" got the explanation layout, and the extra length was filled
@@ -534,7 +545,8 @@ def calendar_facts(text: str, today: "datetime.date | None" = None) -> str:
 def response_guidance_message(plan: dict[str, Any], text: str = "") -> str:
     """The plan as a note appended to the current user turn (never stored in the conversation)."""
     guidance = str((plan or {}).get("guidance") or "").strip()
-    facts = " ".join(part for part in ((calendar_facts(text), percent_facts(text), finance_facts(text)) if text else ()) if part)
+    facts = " ".join(part for part in ((calendar_facts(text), percent_facts(text), finance_facts(text), statistics_facts(text))
+                                       if text else ()) if part)
     note = " ".join(part for part in (guidance, facts) if part)
     return f"\n\n(Offline Studio response note, not written by the user: {note})" if note else ""
 
@@ -1387,6 +1399,56 @@ def _amount(number: str, scale: str | None) -> float:
     return float(number.replace(",", "")) * _SCALE.get((scale or "").lower().strip(), 1)
 
 
+_COMPOUNDING = (("daily", 365, r"daily|every\s+day"), ("monthly", 12, r"monthly|every\s+month"),
+                ("quarterly", 4, r"quarterly|every\s+quarter"),
+                ("half-yearly", 2, r"half[-\s]?yearly|semi[-\s]?annual(?:ly)?|every\s+six\s+months"),
+                ("yearly", 1, r"yearly|annually|every\s+year"))
+
+
+def _stated_compounding(low: str) -> tuple[str, int] | None:
+    """"compounded monthly" / "compounding quarterly" / "monthly compounding" -> ("monthly", 12)."""
+    for name, per_year, words in _COMPOUNDING:
+        if re.search(rf"\bcompound(?:ed|ing)?\s+(?:{words})\b|\b(?:{words})\s+compound(?:ed|ing)?\b", low):
+            return name, per_year
+    return None
+
+
+_STAT_ASK = re.compile(r"\b(standard\s+deviation|std\.?\s*dev|stdev|variance|mean|average|median)\b", re.I)
+
+
+def statistics_facts(text: str) -> str:
+    """Mean, median, standard deviation and variance of a list of numbers the message gives, computed exactly.
+
+    Eval 2026-11-29: "sample standard deviation of 2, 4, 4, 4, 5, 5, 7, 9" was answered 1.962 (and 1.890 on
+    20261129a) without a calculator call; the right value is 2.138."""
+    value = str(text or "")
+    ask = _STAT_ASK.search(value)
+    if not ask or len(value) > 600:
+        return ""
+    # Only a written list ("2, 4, 4 and 9"), so "average speed of 60 km/h for 2 hours" is not averaged.
+    listed = re.search(r"-?\d+(?:\.\d+)?(?:\s*(?:,\s*(?:and\s+)?|\s+and\s+)-?\d+(?:\.\d+)?){2,}", value[ask.end():])
+    numbers = re.findall(r"-?\d+(?:\.\d+)?", listed.group(0)) if listed else []
+    if not 3 <= len(numbers) <= 200:
+        return ""
+    import statistics
+    data = [float(n) for n in numbers]
+    show = lambda x: f"{x:.6f}".rstrip("0").rstrip(".")
+    low = value.lower()
+    facts = [f"mean {show(statistics.fmean(data))}", f"median {show(statistics.median(data))}"]
+    if re.search(r"standard\s+deviation|std|stdev|variance", low):
+        sample = (show(statistics.stdev(data)), show(statistics.variance(data)))
+        population = (show(statistics.pstdev(data)), show(statistics.pvariance(data)))
+        if "population" in low and "sample" not in low:
+            facts.append(f"population standard deviation {population[0]} (population variance {population[1]})")
+        elif "sample" in low and "population" not in low:
+            facts.append(f"sample standard deviation (divide by n − 1) {sample[0]} (sample variance {sample[1]})")
+        else:
+            facts.append(f"sample standard deviation (n − 1) {sample[0]} (variance {sample[1]}); population "
+                         f"standard deviation (n) {population[0]} (variance {population[1]}); say which one you give")
+    return (f"Statistics computed by the app for the {len(data)} numbers given: " + "; ".join(facts) +
+            ". Use these values, rounded as the user asked; do not recompute them.")
+
+
 def india_new_regime_tax(gross: float, salaried: bool = True) -> dict[str, float]:
     """Income tax under the new regime (section 115BAC) for FY 2025-26 and FY 2026-27 (Budget 2026 kept the
     slabs): ₹75,000 standard deduction, 87A rebate up to ₹12 lakh taxable with marginal relief, 4% cess.
@@ -1415,6 +1477,7 @@ def finance_facts(text: str) -> str:
     low = value.lower()
     indian = bool(re.search(r"₹|\brs\.?\b|\binr\b|\brupees?\b|\blakhs?\b|\bcrores?\b|\bsip\b|\bemi\b|\blpa\b|\bregime\b|india", value, re.I))
     fmt = lambda x: ("₹" if indian else "") + _grouped(round(x), indian).split(".")[0]
+    fmt_exact = lambda x: ("₹" if indian else "") + _grouped(x, indian) + ("" if round(x, 2) % 1 else ".00")
     rate = re.search(_RATE, value, re.I)
     years = re.search(_YEARS, value, re.I)
     months = re.search(_MONTHS_TERM, value, re.I)
@@ -1441,7 +1504,8 @@ def finance_facts(text: str) -> str:
         if p > 0 and 0 < n <= 600 and 0 < i < 1:
             emi = p * i * (1 + i) ** n / ((1 + i) ** n - 1)
             facts.append(f"Loan of {fmt(p)} at {float(rate.group(1)):g}% a year for {n} months: EMI = P × i × (1 + i)^n / "
-                         f"((1 + i)^n − 1) = {fmt(emi)} a month; total paid {fmt(emi * n)}; total interest {fmt(emi * n - p)}")
+                         f"((1 + i)^n − 1) = {fmt(emi)} a month (exactly {fmt_exact(emi)}); total paid {fmt(emi * n)}; "
+                         f"total interest {fmt(emi * n - p)}")
     lump = re.search(r"(?:invest|deposit|put|fd\s+of|fixed\s+deposit\s+of)\w*\s+(?:a\s+lump\s*sum\s+of\s+)?" + _AMOUNT, value, re.I)
     if not facts and lump and rate and years and not monthly and not loan:
         p = _amount(lump.group(1), lump.group(2))
@@ -1450,6 +1514,14 @@ def finance_facts(text: str) -> str:
         if p > 0 and 0 < t <= 100 and 0 < r < 1:
             # Battery 2026-11-14: "simple interest ₹2,70,000" was read as the interest, giving a ₹4,70,000 total.
             yearly, quarterly, simple = p * (1 + r) ** t, p * (1 + r / 4) ** (4 * t), p * (1 + r * t)
+            stated = _stated_compounding(low)
+            if stated:
+                name, per_year = stated
+                grown = p * (1 + r / per_year) ** (per_year * t)
+                facts.append(f"{fmt(p)} for {t:g} years at {r * 100:g}% a year compounded {name} as asked: A = P × (1 + r/"
+                             f"{per_year})^({per_year} × {t:g}) = {fmt(grown)} (exactly {fmt_exact(grown)}; interest "
+                             f"{fmt(grown - p)})")
+        if p > 0 and 0 < t <= 100 and 0 < r < 1 and not facts:
             facts.append(f"{fmt(p)} for {t:g} years at {r * 100:g}% a year — maturity value (principal + interest): "
                          f"compounded quarterly as Indian bank FDs are {fmt(quarterly)} (interest {fmt(quarterly - p)}); "
                          f"compounded yearly {fmt(yearly)} (interest {fmt(yearly - p)}); simple interest {fmt(simple)} "
