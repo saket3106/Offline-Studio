@@ -195,7 +195,7 @@ class PlayerWindowTests(unittest.TestCase):
             self.launched.append(argv)
             self.windows.append({"handle": 500 + len(self.launched), "process": "chrome"})
         return pc.PlayerWindow(browser_fn=lambda: r"C:\Browser\chrome.exe", launch=launch, windows=lambda: list(self.windows),
-                               close=self.closed.append, fallback=self.fallback.append, sleep=lambda s: None)
+                               close=self.closed.append, fallback=self.fallback.append, sleep=lambda s: None, background=False)
 
     def test_each_song_replaces_the_previous_player_window(self):
         player = self.make([{"handle": 10, "process": "chrome"}])  # the user's own browser window

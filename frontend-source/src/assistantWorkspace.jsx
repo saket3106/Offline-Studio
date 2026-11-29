@@ -19,7 +19,7 @@ export const TOOL_LABELS = {
   read_clipboard: "Read clipboard", copy_to_clipboard: "Copy to clipboard", power_mode: "Power mode", email: "Email",
   play_music: "Play music", get_time: "Time", get_date: "Date", open_recent_downloads: "Recent download",
   shutdown_pc: "Shut down PC", restart_pc: "Restart PC", abort_shutdown: "Cancel shutdown",
-  show_desktop: "Show desktop", open_website: "Open website",
+  show_desktop: "Show desktop", open_website: "Open website", show_player: "Show video",
 };
 
 export const QUICK = [

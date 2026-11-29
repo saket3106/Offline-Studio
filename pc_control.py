@@ -196,6 +196,12 @@ def win_close_window(handle: int) -> bool:
     return bool(u.PostMessageW(handle, 0x0010, 0, 0))
 
 
+def win_minimize_window(handle: int) -> bool:
+    """SW_MINIMIZE: Windows hands focus back to the window below (where the user was)."""
+    u, _ = _win32()
+    return bool(u.ShowWindow(handle, 6))
+
+
 def win_is_window(handle: int) -> bool:
     """Is the window still on screen? A window hidden to the tray (Steam, Discord) counts as closed."""
     u, _ = _win32()
@@ -478,16 +484,23 @@ def default_browser_exe() -> str | None:
 class PlayerWindow:
     """Songs play in one browser window that is replaced for each song, instead of a new tab every time
     (dozens of YouTube tabs piled up, 2026-11-27). The window is the default browser's own (same sign-in),
-    opened as a single-page app window; only the window this class opened is ever closed."""
+    opened as a single-page app window; only the window this class opened is ever closed.
+    Music plays in the background like a smart speaker: once the page has loaded (its title becomes
+    "<video> - YouTube") the window is minimized and focus goes back to where the user was. Minimizing
+    earlier is not safe: Chrome holds back playback in a page that was never shown (tested 2026-11-29).
+    "Show the video" brings it back."""
 
     def __init__(self, browser_fn=default_browser_exe, launch=None, windows=None, close=None, fallback=None,
-                 sleep=time.sleep, clock=time.monotonic):
+                 sleep=time.sleep, clock=time.monotonic, minimize=None, focus=None, background=True):
         self.browser_fn = browser_fn
         self.launch = launch or (lambda argv: subprocess.Popen(argv, close_fds=True))
         self.windows_fn = windows or win_list_windows
         self.close_fn = close or win_close_window
         self.fallback = fallback or getattr(os, "startfile", None)
         self.sleep, self.clock = sleep, clock
+        self.minimize_fn = minimize or win_minimize_window
+        self.focus_fn = focus or win_focus_window
+        self.background = background
         self.handle, self.process = None, ""
         self.lock = threading.Lock()
 
@@ -507,6 +520,26 @@ class PlayerWindow:
             if window:
                 self.close_fn(window["handle"])
             return bool(window)
+
+    def show(self) -> bool:
+        """Bring the player window to the front ("show the video")."""
+        with self.lock:
+            window = self._ours()
+            if window:
+                self.focus_fn(window["handle"])
+            return bool(window)
+
+    def _send_to_background(self, deadline: float) -> bool:
+        """Minimize our window once YouTube has loaded the video; if it never loads, leave it on screen."""
+        while self.clock() < deadline:
+            window = self._ours()
+            if window is None:
+                return False
+            if str(window.get("title", "")).endswith(" - YouTube"):
+                self.minimize_fn(window["handle"])
+                return True
+            self.sleep(0.1)
+        return False
 
     def open(self, url: str) -> bool:
         url = str(url)
@@ -529,6 +562,8 @@ class PlayerWindow:
                     self.handle, self.process = fresh[0]["handle"], process
                     break
                 self.sleep(0.15)
+            if self.handle and self.background:
+                self._send_to_background(self.clock() + 8.0)
         return True
 
 
@@ -1269,6 +1304,12 @@ Write-Output 'Unverified'
             self.last_played = normalized_q
         return result
 
+    def show_player(self):
+        player = getattr(self, "player", None)
+        if player is not None and player.show():
+            return {"ok": True, "message": "Here's the video."}
+        raise RuntimeError("Nothing is playing in the music player right now.")
+
     def cancel_action(self):
         return {"ok": True, "message": "Cancelled."}
 
@@ -1315,6 +1356,7 @@ Write-Output 'Unverified'
                  lambda a: self.open_recent_downloads(open_file=str(a.get("open_file", "")).lower() in {"true", "1", "yes"},
                                                       confirm_dangerous=str(a.get("confirm", "")).lower() in {"true", "1", "yes"})),
             Tool("play_music", "low", "Play music on YouTube or locally", {"query": "song name", "source": "youtube | local"}, lambda a: self.play_music(a.get("query", ""), a.get("source", "youtube"))),
+            Tool("show_player", "low", "Bring the background music/video player window to the front", {}, lambda a: self.show_player()),
             Tool("cancel", "low", "Cancel active action or timer", {}, lambda a: self.cancel_action()),
         ]
 
@@ -1465,6 +1507,9 @@ def quick_command(text: str) -> list[dict] | None:
         return [{"tool": "list_windows", "args": {}}]
 
     # 3. Switch Window
+    # The background music player ("show the video") before window switching claims "bring up X".
+    if re.fullmatch(r"(?:show|bring\s+up|bring\s+back)\s+(?:me\s+)?(?:the\s+)?(?:music\s+|youtube\s+|song\s+)?(?:video|player|music\s+player)(?:\s+(?:window|please))?|video\s+dikhao|gaana\s+dikhao", t):
+        return [{"tool": "show_player", "args": {}}]
     m = re.fullmatch(r"switch\s+(?:over\s+)?to\s+(?:the\s+|my\s+)?(\S+(?:\s+\S+){0,2}?)(?:\s+(?:window|app))?|(?:switch\s+to|bring\s+up)\s+(?:the\s+|my\s+)?(.+?)(?:\s+window)?|bring\s+(?:the\s+|my\s+)?(.+?)(?:\s+window)?\s+to\s+the\s+front", t)
     if m:
         target = (m.group(1) or m.group(2) or m.group(3) or "").strip()
