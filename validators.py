@@ -1544,7 +1544,14 @@ def finalize_response_text(
             continue
         pat = rf"(?:\s*|(?<=[A-Za-z0-9_]))(?:\b)?{re.escape(title)}\s*$"
         if re.search(pat, result, re.I):
-            result = re.sub(pat, "", result, flags=re.I).rstrip()
+            stripped = re.sub(pat, "", result, flags=re.I).rstrip()
+            # Owner 2026-11-29: "Good morning." answered with "Good morning." was wiped and Live Voice failed.
+            # A short social reply that repeats the user ("Good morning." / "Thank you.") is a greeting back, not an
+            # appended title; a repeated request ("Explain how ...") is still an echo.
+            social_echo = (not stripped.strip(" \t\n#*_-:.,!?") and len(title.split()) <= 4
+                           and not title.rstrip().endswith("?"))
+            if not social_echo:
+                result = stripped
 
     # 2.5 Truthful completion check:
     # A multi-task completion marker must NOT be emitted unless ALL expected tasks

@@ -1,5 +1,5 @@
 import {createDesktopAdapter,desktopCall,CONTRACT_ERROR_EVENT,actionLabel} from "./dataAccess.js";
-import {attachmentOnlyPrompt,errorRecovery,chatRunReply,collapseDraftChats,formatModelName,linkCitations,shouldShowSources,usedMemorySources,memorySourceLabel,protectDunders,readableMath,stabilizeStreamingMarkdown,thoughtSeconds,markMath,MATH_MARK,tableToMarkdown,tableToCsv,codeFileName,isLongPaste,formatFileSize,lastEditableUserIndex,sidePanelItems,supportsThinking} from "./uiLogic.js";
+import {spokenPrefix,attachmentOnlyPrompt,errorRecovery,chatRunReply,collapseDraftChats,formatModelName,linkCitations,shouldShowSources,usedMemorySources,memorySourceLabel,protectDunders,readableMath,stabilizeStreamingMarkdown,thoughtSeconds,markMath,MATH_MARK,tableToMarkdown,tableToCsv,codeFileName,isLongPaste,formatFileSize,lastEditableUserIndex,sidePanelItems,supportsThinking} from "./uiLogic.js";
 import {useUIState,useVirtualGrid,applyLocalDisplay,readUI,writeUI} from "./uiState.js";
 import {ResponseDrawer,DiagnosticValue,SourceChip,ThemeSegment,PanelResizeHandle,AboutDialog,VirtualChatList} from "./upgrade.jsx";
 import React, { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -3388,6 +3388,32 @@ function RegenerateMenu({ bridge, onRegenerate, onRedo = null, usedWeb = false }
   </ActionMenu.Root>;
 }
 
+// Live Voice (owner 2026-11-29: "word by word like a real conversation"): the reply's words appear as the voice
+// says them. The engine reports the spoken position every 250 ms; between reports it advances at speaking pace.
+// Speech reports the streaming id; a finished reply is re-keyed to chat:row but keeps it as requestId.
+let lastSpeechPlayback = {};
+// A voice reply stays hidden until its own voice starts (live test 2026-11-29: "Good morning." showed whole,
+// then jumped back to "Good" when speech began). Keyed by both ids so the re-keyed finished row still knows.
+// Infinity = speaking; a number = when it was last streaming (shown anyway 6 s later if no voice comes).
+const voicePending = new Map();
+const VOICE_REVEAL_FALLBACK_MS = 6000;
+function speechOwnedBy(playback, message) {
+  const id = playback?.messageId; if (id == null || id === "") return false;
+  return [message?.id, message?.requestId].some(value => value != null && String(value) === String(id));
+}
+function useSpokenPosition(playback, active) {
+  const [, setTick] = useState(0);
+  const anchor = useRef({ pos: 0, at: 0, max: 0, id: "" });
+  const a = anchor.current, id = String(playback?.messageId ?? "");
+  if (a.id !== id) { a.id = id; a.max = 0; a.pos = 0; a.at = performance.now(); }
+  if ((playback?.position || 0) !== a.pos) { a.pos = playback?.position || 0; a.at = performance.now(); }
+  useEffect(() => { if (!active) return undefined; const timer = setInterval(() => setTick(t => t + 1), 70); return () => clearInterval(timer); }, [active]);
+  if (!active) return 0;
+  const ahead = playback?.state === "speaking" ? Math.min(14, Math.max(0, (performance.now() - a.at) / 1000 * 15 * (playback?.rate || 1))) : 0;
+  a.max = Math.max(a.max, Math.min(playback?.length || 0, a.pos + ahead));
+  return a.max;
+}
+
 const Message = React.memo(function Message({ message: sourceMessage, bridge, voiceMode = false, onOpenLightbox, elapsedSeconds, renderClock, canRegenerate, onPrefillPrompt, onRedo = null, onEdit = null, onSwitchBranch = null, editRequest = 0, onRegenerate = null }) {
 
   const [responseVersion, setResponseVersion] = useState(-1);
@@ -3427,7 +3453,7 @@ const Message = React.memo(function Message({ message: sourceMessage, bridge, vo
 
   const [showDetails, setShowDetails] = useState(false);
 
-  const [speechPlayback, setSpeechPlayback] = useState({});
+  const [speechPlayback, setSpeechPlayback] = useState(() => speechOwnedBy(lastSpeechPlayback, sourceMessage) ? lastSpeechPlayback : {});
 
   const [speechError, setSpeechError] = useState("");
 
@@ -3439,7 +3465,8 @@ const Message = React.memo(function Message({ message: sourceMessage, bridge, vo
 
     const receive=raw=>{if(typeof raw==="string"&&!raw.includes("speechPlayback"))return;const event=parse(raw,{});if(event.type!=="speechPlayback")return;
 
-      const own=String(event.playback?.messageId)===String(sourceMessage.id);
+      lastSpeechPlayback=event.playback || {};
+      const own=speechOwnedBy(event.playback, sourceMessage);
 
       if(own || speechActiveRef.current){setSpeechPlayback(event.playback || {});if(own && event.playback?.error)setSpeechError(event.playback.error);}
 
@@ -3471,6 +3498,20 @@ const Message = React.memo(function Message({ message: sourceMessage, bridge, vo
   const assistant = message.role === "assistant";
 
   const responseText = assistant ? stripUiControlArtifacts(message.content) : message.content;
+  const spokenActive = voiceMode && assistant && speechOwnedBy(speechPlayback, sourceMessage) && ["loading", "synthesizing", "speaking", "paused"].includes(speechPlayback.state);
+  const spokenPosition = useSpokenPosition(speechPlayback, spokenActive);
+  // Before the voice starts, a streaming Live Voice reply stays hidden instead of racing ahead of the speech.
+  const voiceIds = assistant ? [sourceMessage?.id, sourceMessage?.requestId].filter(v => v != null && v !== "").map(String) : [];
+  if (voiceMode && message.streaming) voiceIds.forEach(id => { if (voicePending.get(id) !== Infinity) voicePending.set(id, performance.now()); });
+  if (spokenActive) voiceIds.forEach(id => voicePending.set(id, Infinity));
+  const pendingSince = voiceIds.reduce((most, id) => Math.max(most, voicePending.get(id) ?? -Infinity), -Infinity);
+  if (!spokenActive && (pendingSince === Infinity || !voiceMode)) voiceIds.forEach(id => voicePending.delete(id));
+  const awaitingVoice = voiceMode && !spokenActive && Number.isFinite(pendingSince) && performance.now() - pendingSince < VOICE_REVEAL_FALLBACK_MS;
+  const [, revealTick] = useState(0);
+  useEffect(() => { if (!awaitingVoice) return undefined; const timer = setTimeout(() => revealTick(t => t + 1), VOICE_REVEAL_FALLBACK_MS); return () => clearTimeout(timer); }, [awaitingVoice]);
+  // While speech is still loading it reports length 0: show nothing yet (it showed the whole reply, then snapped
+  // back to the first word). A voice that never reports positions (Windows voice) shows the text while speaking.
+  const shownText = spokenActive ? (speechPlayback.length > 0 ? spokenPrefix(responseText, spokenPosition, speechPlayback.length) : (["speaking", "paused"].includes(speechPlayback.state) ? responseText : "")) :(awaitingVoice || (voiceMode && assistant && message.streaming) ? "" : responseText);
 
   const isImage = message.type === "image" || !!message.images?.length || (assistant && message.attachment && /\.(png|jpe?g|webp|bmp)$/i.test(message.attachment));
 
@@ -3674,7 +3715,7 @@ const Message = React.memo(function Message({ message: sourceMessage, bridge, vo
 
         ? <pre className="raw-response-text">{stripUiControlArtifacts(message.raw_content || responseText)}</pre>
 
-        : <div className={`markdown assistant-markdown ${message.streaming ? "streaming-active" : ""}`}><AssistantMarkdown streaming={message.streaming} content={linkCitations(markMath(message.streaming?stabilizeStreamingMarkdown(responseText):responseText),(message.intelligence||message.metrics?.intelligence)?.sources,usedMemorySources(message))} bridge={bridge} /></div>)}
+        : <div className={`markdown assistant-markdown ${message.streaming ? "streaming-active" : ""}`}><AssistantMarkdown streaming={message.streaming || spokenActive} content={linkCitations(markMath(message.streaming || spokenActive?stabilizeStreamingMarkdown(shownText):shownText),(message.intelligence||message.metrics?.intelligence)?.sources,usedMemorySources(message))} bridge={bridge} /></div>)}
 
       {assistant && !message.streaming && !message.status && message.metrics?.response_truncated_by_length && <p className="response-footnote" role="status">Stopped at the length limit. <button type="button" className="text-action" onClick={() => onPrefillPrompt?.("Continue from where you stopped.")}>Continue</button></p>}
       {assistant && !message.streaming && !message.status && message.metrics?.stopped_by_user && <div className="stopped-badge" role="status"><span className="stopped-dot" aria-hidden="true"/>Response stopped<button type="button" className="text-action" onClick={() => onPrefillPrompt?.("Continue from where you stopped.")}>Continue generation</button><button type="button" className="text-action" onClick={() => window.dispatchEvent(new CustomEvent("studio:branch-from", { detail: { messageId: message.id } }))}>Branch from here</button></div>}

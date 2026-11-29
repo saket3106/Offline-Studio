@@ -523,3 +523,30 @@ snapshot shape and never produces audio.
 - Rejected `--swa-full` for Gemma. After the first request, prefix reuse already works without it, and it costs
   about 120 MB of VRAM.
 - Engine messages now say Offline Studio, not Offline GPT.
+
+## 2026-11-29 — Live Voice speaks word by word, survives a bad turn, and the app is snappier
+- "Good morning." answered with "Good morning." was stripped as a prompt echo, left nothing to show, and ended
+  the call ("The local response did not finish"). A short social reply (4 words or fewer, not a question) that
+  repeats the user is a greeting back now. A repeated request is still treated as an echo.
+- One failed turn no longer ends Live Voice. The turn is dropped and the microphone reopens. Only three failures
+  in a row surface the error.
+- The reply text in Live Voice is revealed whole word by whole word, in step with the spoken position. Speech
+  reports the streaming id, and a finished reply keeps that id as requestId, so both ids are matched.
+- Kokoro (int8, CPU) runs at about RTF 0.85 here, and more threads did not help. The speech worker now keeps two
+  sessions and synthesizes two chunks at once; playback stays in index order. Measured: 18.1 s of audio in 8.6 s
+  (serial would be about 15 s), which removes the silences between sentences.
+- GPU batch/ubatch is 512 for both models. Measured on the RTX 4060: Qwen prefill goes from about 930 to about
+  1,630 tokens/s, and Gemma first token from about 500 to about 250 ms, for about 80 MB more VRAM.
+- After Live Voice ends, the typed-chat model (Qwen) reloads in the background. Before this, the first typed
+  answer after a call waited about 11 s for the swap.
+- Live tests in the app then found and fixed: while speech was still loading it reported length 0, which showed
+  the whole reply and then snapped back to the first word. The reveal also used a fraction of a speech length
+  that keeps growing, which made the text flicker. Both are fixed: the reveal now uses absolute spoken
+  characters, and nothing is shown until the voice starts (6 s fallback).
+- While another app plays sound, the music gate drops turns that do not start with "Hey Studio". This is by
+  design, but the bar gave no sign of it. It now says: Sound is playing · start with "Hey Studio".
+- Measured live on 20261129r (synthetic microphone, muted output): the voice starts 0.5-0.9 s after the user
+  stops speaking, with no gap over 150 ms between chunks in a 31 s answer.
+- Open: the first Live Voice turn still waits for Gemma to load after Whisper (about 5-8 s under memory
+  pressure). The two models are loaded one after the other on purpose, so that Gemma's VRAM fit sees the memory
+  Whisper uses.

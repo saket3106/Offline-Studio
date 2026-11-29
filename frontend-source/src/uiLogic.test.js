@@ -140,3 +140,18 @@ test('an attachment alone gets a short visible request instead of a disabled Sen
  assert.equal(attachmentOnlyPrompt([{path:'report.pdf'}]),'Summarize this file.');
  assert.equal(attachmentOnlyPrompt([{path:'a.png'},{path:'notes.txt'}]),'Summarize these files.');
 });
+
+test("spokenPrefix reveals whole words in step with the voice", async () => {
+  const { spokenPrefix } = await import("./uiLogic.js");
+  const text = "Good morning! How can I help you today?";
+  assert.equal(spokenPrefix(text, 0, 40), "");
+  assert.equal(spokenPrefix(text, 40, 40), text);
+  assert.equal(spokenPrefix(text, 2, 40), "Good");
+  const half = spokenPrefix(text, 20, 40);
+  // streamed speech: a longer reported length must not shrink what is already shown
+  assert.equal(spokenPrefix(text, 12, 20), spokenPrefix(text, 12, 39));
+  assert.ok(text.startsWith(half) && half.length >= 19 && half.length < text.length);
+  assert.equal(text[half.length], " ");
+  assert.equal(spokenPrefix(text, 10, 0), text);
+  assert.equal(spokenPrefix("", 3, 9), "");
+});

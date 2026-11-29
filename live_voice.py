@@ -759,7 +759,7 @@ class LiveVoiceSession:
                 'turnId':self.turn_id,'state':self.state,'active':self.active,'surface':getattr(self,'surface','chat'),'wake':bool(getattr(self,'wake',False)),
                 'muted':self.paused,'captureRequested':self.capture_requested,
                 'prepared':self.prepared,'captureReady':self.capture_ready,
-                'error':self.error,'duplex':'half','timeline':[dict(e) for e in list(self.timeline)[-24:]],
+                'error':self.error,'notice':getattr(self,'notice',''),'duplex':'half','timeline':[dict(e) for e in list(self.timeline)[-24:]],
                 'turnTimeline':[dict(e) for e in self.turn_timelines.get(self.turn_id,[])]}
 
     @_session_locked
@@ -790,7 +790,7 @@ class LiveVoiceSession:
         if not chat:raise ValueError('Open a conversation before starting Live Voice.')
         self.session_id=uuid.uuid4().hex;self.chat_id=chat;self.generation+=1
         self.active=True;self.paused=False;self.prepared=False;self.capture_requested=False;self.capture_ready=False
-        self.turn_id='';self.error='';self.awaiting_model=False;self.busy_seen=False;self.wake=False
+        self.turn_id='';self.error='';self.awaiting_model=False;self.busy_seen=False;self.wake=False;self.notice=''
         self.response_id='';self.warming_since=None;self.was_prepared=False;self.started=self.clock();self.timeline.clear();self.turn_timelines.clear();self.quiet_until=0
         return self.publish('starting')
 
@@ -841,6 +841,18 @@ class LiveVoiceSession:
     def fail(self,error):
         if not self.active:return
         self.capture_requested=False;self.error=str(error);self.publish('error')
+
+    @_session_locked
+    def turn_failed(self,error):
+        # Owner 2026-11-29: one empty answer ended the whole call. A call keeps going: the failed turn is
+        # dropped and the microphone reopens; only repeated failures need the user.
+        if not self.active:return
+        self.failed_turns=getattr(self,'failed_turns',0)+1
+        if self.failed_turns>=3:
+            self.failed_turns=0;self.capture_requested=False;self.error=str(error);self.publish('error');return
+        self.generation+=1;self.turn_id='';self.awaiting_model=False;self.busy_seen=False
+        self.capture_requested=False;self.capture_ready=False;self.quiet_until=self.clock()+.25
+        self.publish('recovering')
 
     @_session_locked
     def retry(self):
@@ -902,7 +914,7 @@ class LiveVoiceSession:
         if self.awaiting_model:
             if not self.busy_seen:return
             if playing:self.publish('speaking' if speech_state=='speaking' else 'thinking');return
-            self.awaiting_model=False;self.quiet_until=self.clock()+.25
+            self.awaiting_model=False;self.quiet_until=self.clock()+.25;self.failed_turns=0
         if playing:self.capture_requested=False;self.publish('speaking');return
         if self.state == 'speaking':
             self.capture_requested = False

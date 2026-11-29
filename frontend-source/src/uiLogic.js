@@ -405,3 +405,20 @@ export function attachmentOnlyPrompt(attachments = []) {
   if (images) return files.length === 1 ? "Describe this image." : "Describe these images.";
   return files.length === 1 ? "Summarize this file." : "Summarize these files.";
 }
+
+/** Live Voice: the part of a reply the voice has already said, ending on a whole word.
+ * spoken/spokenLength come from the speech engine (characters of the spoken text); the same
+ * fraction is applied to the displayed text, so the words appear as they are heard. */
+export function spokenPrefix(text, spoken, spokenLength) {
+  const value = String(text || "");
+  if (!value || !(spokenLength > 0)) return value;
+  // Absolute spoken characters, not a fraction: streamed speech grows its length while it plays, and a
+  // fraction then shrank the shown text (live test 2026-11-29: "A large language" -> "A large" -> ...).
+  const spokenChars = Math.max(0, Number(spoken || 0));
+  if (spokenChars >= spokenLength && spokenLength >= value.length) return value;
+  if (spokenChars <= 0) return "";
+  let cut = Math.min(value.length, Math.round(spokenChars));
+  const next = value.slice(cut).search(/\s/);
+  cut = next < 0 ? value.length : cut + next;
+  return value.slice(0, cut);
+}

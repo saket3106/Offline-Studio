@@ -15565,7 +15565,7 @@ class App(QMainWindow):
                 live=getattr(self,'live_voice_session',None)
                 if live:
                     if text=='Stopped':live.interrupt()
-                    else:live.fail('The local response did not finish. Retry or end Live Voice.')
+                    else:live.turn_failed('The local response did not finish. Retry or end Live Voice.')
                 if bridge.speech:bridge.speech.stop()
             QTimer.singleShot(0,bridge._sync_live_voice)
 
@@ -18925,14 +18925,16 @@ class App(QMainWindow):
         """While another app plays sound, only "Hey Studio ..." is a request (a smart speaker hears its own songs).
         Returns the text to handle (wake phrase removed), or None when the turn was dropped."""
         watcher=App._media_watcher(self,start=False)
-        if watcher is None or not watcher.audible():return text
+        if watcher is None or not watcher.audible():
+            live.notice='';return text
         from live_voice import wake_match
         heard,command=wake_match(text)
         follow=getattr(live,'wake_followup_until',0)>time.monotonic()
         if not heard and not follow:
             # Lyrics, a video's speech or a ringing phone: not addressed to us. Never answered, never logged as text.
-            record['ignoredWhileMedia']=True;self._save_voice_profile(turn);live.retry();return None
-        watcher.duck();live.wake_followup_until=0
+            # Owner test 2026-11-29: a dropped turn looked like a broken call. The bar now says why.
+            record['ignoredWhileMedia']=True;self._save_voice_profile(turn);live.notice='media';live.retry();return None
+        watcher.duck();live.wake_followup_until=0;live.notice=''
         text=command if heard else str(text or '').strip()
         if not text.strip():
             # "Hey Studio" alone: the music stays low while the request follows.
@@ -21388,18 +21390,28 @@ class DesktopBridge(QObject):
             return round((time.perf_counter()-started)*1000)
         except Exception as exc:
             logger.info('Prompt head prefill skipped: %s',exc);return None
-    def _warm_chat_model(self):
+    def _warm_chat_model(self,after_voice=False):
         """Load the chat model in the background shortly after start, so the first answer starts at once.
         Skipped when turned off (Settings ▸ model_warm_start), in Low RAM mode, while busy, when a model is
-        already resident, or when free memory is short. The idle timer starts after the first answer, as before."""
+        already resident, or when free memory is short. The idle timer starts after the first answer, as before.
+        after_voice: Live Voice just ended on its own model (Gemma); the typed-chat model is loaded back now
+        (owner 2026-11-29: the first typed message after a call waited ~10 s for this swap)."""
         try:
             cfg=load_config();backend=self.backend;engines=getattr(backend,'engines',None)
             if engines is None or str(cfg.get('model_warm_start','on')).lower()=='off':return 'off'
             if str(cfg.get('model_lifecycle_mode','balanced')).lower()=='low_ram':return 'low_ram'
             if backend.busy or getattr(backend,'voice_mode_active',False):return 'busy'
-            if getattr(engines,'loaded_model',None) or getattr(getattr(engines,'runtime',None),'ready',False):return 'resident'
+            runtime=getattr(engines,'runtime',None)
+            if getattr(engines,'loaded_model',None) or getattr(runtime,'ready',False):
+                if not after_voice:return 'resident'
+                try:
+                    current=str(getattr(runtime,'model_path','') or '')
+                    if not current or Path(current).resolve()==Path(engines.resolve_model_path(None)).resolve():return 'resident'
+                except Exception:return 'resident'
+            elif after_voice:return 'idle'
+            # The swap frees the voice model's memory first, so the free-RAM check applies only to a cold start.
             available=physical_memory_status().get('available') or 0
-            if available and available<3*1024**3:return 'memory'
+            if not after_voice and available and available<3*1024**3:return 'memory'
         except Exception:
             logger.debug('Warm start check failed',exc_info=True);return 'error'
         def load():
@@ -24464,6 +24476,7 @@ class DesktopBridge(QObject):
             live.close();self.backend.voice_mode_active=False;errors=[]
             engines=getattr(self.backend,'engines',None)
             if engines is not None:engines.voice_vram_reserve_mb=0;engines.voice_session_active=False
+            if engines is not None:QTimer.singleShot(1500,lambda:DesktopBridge._warm_chat_model(self,after_voice=True))
             self.backend.voice_chat_after_whisper=False
             schedule_warm_whisper_stop(60)
             actions=[self._cancel_pending_speech,self.backend.cancel_voice_input]

@@ -655,201 +655,149 @@ def worker_main(asset_dir, cache_dir=None):
 
 
 
+    import queue, threading
+    from concurrent.futures import ThreadPoolExecutor
+
+    # Owner 2026-11-29: silences between sentences in long answers. One int8 session runs at RTF ~0.85 on
+    # this CPU and more threads do not help; two sessions side by side measured 3.4 s vs 5.6 s for 6.7 s of
+    # audio. The controller keeps at most two requests in flight and plays results in index order.
+    POOL_SIZE = 2
     session = None
-
+    sessions = queue.Queue()
+    pool_count = 0
+    pool_lock = threading.Lock()
+    phoneme_lock = threading.Lock()  # espeak is not documented as thread-safe
+    print_lock = threading.Lock()
+    executor = ThreadPoolExecutor(max_workers=POOL_SIZE)
     model_load_ms = 0
-
     assets = Path(asset_dir).resolve()
     output_root = Path(cache_dir).resolve() if cache_dir else (assets / 'cache').resolve()
 
+    def load_session():
+        options = ort.SessionOptions()
+        options.intra_op_num_threads = 4
+        options.inter_op_num_threads = 1
+        options.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
+        options.enable_cpu_mem_arena = True
+        return Kokoro.from_session(
+            ort.InferenceSession(str(assets / 'model_quantized.onnx'), sess_options=options, providers=['CPUExecutionProvider']),
+            str(assets / 'voices-v1.0.bin'))
 
+    def grow_pool():
+        nonlocal pool_count
+        with pool_lock:
+            if pool_count >= POOL_SIZE or session is None:
+                return
+            pool_count += 1
+        try:
+            sessions.put(load_session())
+        except Exception:
+            with pool_lock:
+                pool_count -= 1
 
     def ensure_session():
-
-        nonlocal session, model_load_ms
-
+        nonlocal session, model_load_ms, pool_count
         if session is None:
-
             load_started = time.perf_counter()
-
-            options = ort.SessionOptions()
-
-            options.intra_op_num_threads = 4
-
-            options.inter_op_num_threads = 1
-
-            options.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
-
-            options.enable_cpu_mem_arena = True
-
-            session = Kokoro.from_session(
-
-                ort.InferenceSession(str(assets / 'model_quantized.onnx'), sess_options=options, providers=['CPUExecutionProvider']),
-
-                str(assets / 'voices-v1.0.bin')
-
-            )
-
+            session = load_session()
             model_load_ms = (time.perf_counter() - load_started) * 1000
+            with pool_lock:
+                pool_count = 1
+            sessions.put(session)
+            # The second session loads in the background so the first answer never waits for it.
+            threading.Thread(target=grow_pool, daemon=True).start()
 
+    def emit(result):
+        with print_lock:
+            print(json.dumps(result), flush=True)
 
-
-    for line in sys.stdin:
-
-        if not line.strip():
-
-            continue
-
-        request = {}
-
+    def synthesize(request):
+        nonlocal model_load_ms
         try:
-
-            request = json.loads(line)
-
-            action = request.get('action')
-
-
-
-            # Warmup action
-
-            if action == 'warmup':
-
-                ensure_session()
-                phoneme_started=time.perf_counter()
-                voice=str(request.get('voice') or 'af_heart')
-                session.tokenizer.phonemize('Hello.', 'en-gb' if voice.startswith('b') else 'en-us')
-
-                result = {'id': request.get('id'), 'action': 'warmup', 'status': 'warm', 'tts_model_load_ms': round(model_load_ms, 2),
-                          'phonemizer_warmup_ms':round((time.perf_counter()-phoneme_started)*1000,2)}
-
-                model_load_ms = 0
-
-                print(json.dumps(result), flush=True)
-
-                continue
-
-
-
-            # Unload action under memory pressure
-
-            if action == 'unload':
-
-                del session
-
-                session = None
-
-                import gc
-
-                gc.collect()
-
-                result = {'id': request.get('id'), 'action': 'unload', 'status': 'unloaded'}
-
-                print(json.dumps(result), flush=True)
-
-                continue
-
-
-
             output = Path(request['path']).resolve()
-
             if not output.is_relative_to(output_root):
-
                 raise ValueError('Speech output must stay in local voice cache.')
-
-
-
             started = time.perf_counter()
-
-            ensure_session()
-
-
-
             request['text'] = hinglish_for_speech(request.get('text'))
             lang, request['voice'] = speech_language(request.get('text'), request.get('voice'))
-
-            if request['voice'] not in session.get_voices():
-
-                raise ValueError('This Kokoro voice is not installed.')
-
-
-
-            # lang chosen by speech_language() above
-
-            phoneme_started=time.perf_counter()
-
-            phonemes=clean_phonemes(session.tokenizer.phonemize(request['text'],lang))
-
-            phonemization_ms=(time.perf_counter()-phoneme_started)*1000
-
-            synthesis_started=time.perf_counter()
-
-            audio, sr = session.create(phonemes, request['voice'], speed=float(request['speed']), lang=lang, is_phonemes=True)
-
-            inference_ms=(time.perf_counter()-synthesis_started)*1000
-
-
-
+            worker_session = sessions.get()
+            try:
+                if request['voice'] not in worker_session.get_voices():
+                    raise ValueError('This Kokoro voice is not installed.')
+                phoneme_started = time.perf_counter()
+                with phoneme_lock:
+                    phonemes = clean_phonemes(worker_session.tokenizer.phonemize(request['text'], lang))
+                phonemization_ms = (time.perf_counter() - phoneme_started) * 1000
+                synthesis_started = time.perf_counter()
+                audio, sr = worker_session.create(phonemes, request['voice'], speed=float(request['speed']), lang=lang, is_phonemes=True)
+                inference_ms = (time.perf_counter() - synthesis_started) * 1000
+            finally:
+                if session is not None:  # an unload drops sessions that were busy
+                    sessions.put(worker_session)
             # Very short 120-sample linear ramp avoids boundary clicks
-
             audio = np.asarray(audio, dtype=np.float32)
-
             ramp = min(120, len(audio) // 2)
-
             if ramp > 0:
-
                 audio[:ramp] *= np.linspace(0, 1, ramp)
-
                 audio[-ramp:] *= np.linspace(1, 0, ramp)
-
-
-
             pcm = (np.clip(audio, -1, 1) * 32767).astype('<i2')
-
             output.parent.mkdir(parents=True, exist_ok=True)
-
-            temporary = output.with_suffix('.partial')
-
+            temporary = output.with_name(output.name + f'.{threading.get_ident()}.partial')
             with wave.open(str(temporary), 'wb') as wav:
-
                 wav.setnchannels(1)
-
                 wav.setsampwidth(2)
-
                 wav.setframerate(sr)
-
                 wav.writeframes(pcm.tobytes())
-
             temporary.replace(output)
-
-
-
-            result = {
-
-                'id': request['id'],
-
-                'index': request['index'],
-
-                'path': str(output),
-
-                'speed': request['speed'],
-
-                'audio_ms': round(len(audio) * 1000.0 / sr, 2),
-
-                'chunk_synthesis_ms': round((time.perf_counter() - started) * 1000.0, 2),
-
-                'phonemization_ms':round(phonemization_ms,2),'inference_ms':round(inference_ms,2),
-
-                'tts_model_load_ms': round(model_load_ms, 2),
-
-            }
-
-            model_load_ms = 0
-
+            load_ms, model_load_ms = model_load_ms, 0
+            result = {'id': request['id'], 'index': request['index'], 'path': str(output), 'speed': request['speed'],
+                      'audio_ms': round(len(audio) * 1000.0 / sr, 2),
+                      'chunk_synthesis_ms': round((time.perf_counter() - started) * 1000.0, 2),
+                      'phonemization_ms': round(phonemization_ms, 2), 'inference_ms': round(inference_ms, 2),
+                      'tts_model_load_ms': round(load_ms, 2)}
         except Exception as exc:
+            result = {'id': request.get('id'), 'index': request.get('index'), 'error': str(exc)}
+        emit(result)
 
+    for line in sys.stdin:
+        if not line.strip():
+            continue
+        request = {}
+        try:
+            request = json.loads(line)
+            action = request.get('action')
+            # Warmup action
+            if action == 'warmup':
+                ensure_session()
+                phoneme_started = time.perf_counter()
+                voice = str(request.get('voice') or 'af_heart')
+                with phoneme_lock:
+                    session.tokenizer.phonemize('Hello.', 'en-gb' if voice.startswith('b') else 'en-us')
+                result = {'id': request.get('id'), 'action': 'warmup', 'status': 'warm', 'tts_model_load_ms': round(model_load_ms, 2),
+                          'phonemizer_warmup_ms': round((time.perf_counter() - phoneme_started) * 1000, 2)}
+                model_load_ms = 0
+                emit(result)
+                continue
+            # Unload action under memory pressure: running syntheses finish with the session they hold.
+            if action == 'unload':
+                session = None
+                with pool_lock:
+                    pool_count = 0
+                while True:
+                    try:
+                        sessions.get_nowait()
+                    except queue.Empty:
+                        break
+                import gc
+                gc.collect()
+                emit({'id': request.get('id'), 'action': 'unload', 'status': 'unloaded'})
+                continue
+            ensure_session()
+            executor.submit(synthesize, request)
+            continue
+        except Exception as exc:
             result = {'id': request.get('id'), 'error': str(exc)}
-
-        print(json.dumps(result), flush=True)
+        emit(result)
 
 
 
@@ -1014,12 +962,10 @@ def make_controller(parent, asset_dir, config, save_config, cache_dir=None, cfg_
 
             self.current = None
 
-            self.inflight = False
-
+            self.inflight = 0
             self.chunks = []
-
             self.next_index = 0
-
+            self.next_play = 0
             self.token = ''
 
             self.started = 0
@@ -1392,9 +1338,9 @@ def make_controller(parent, asset_dir, config, save_config, cache_dir=None, cfg_
             # Smart sentence chunking: chunk 0 is short for instant playback start
 
             self.chunks = speech_chunks(clean_text, first_limit=120, limit=120)
-
             self.next_index = 0
-
+            self.next_play = 0
+            self.inflight = 0
             self.metrics = {
 
                 'chunk_queue_depth': 0,
@@ -1490,9 +1436,9 @@ def make_controller(parent, asset_dir, config, save_config, cache_dir=None, cfg_
             self.first_audio = False
 
             self.chunks = []
-
             self.next_index = 0
-
+            self.next_play = 0
+            self.inflight = 0
             self.in_code_block = False
             self.in_table = False
 
@@ -1704,13 +1650,14 @@ def make_controller(parent, asset_dir, config, save_config, cache_dir=None, cfg_
             if self.provider == 'sapi' and self.token and self.next_index < len(self.chunks):
                 self._speak_sapi_chunks()
                 return
-            if not self.token or self.inflight or self.next_index >= len(self.chunks):
-
+            # Owner 2026-11-29: gaps mid-answer. Two chunks synthesize at once (measured 1.7x throughput);
+            # playback stays in order through next_play.
+            if not self.token or int(self.inflight) >= (1 if self.preview else 2) or self.next_index >= len(self.chunks):
                 return
 
             # Keep up to 3 chunks in flight/ready to prevent audio underruns
 
-            if len(self.ready) + (1 if self.current else 0) >= 3:
+            if len(self.ready) + (1 if self.current else 0) + int(self.inflight) >= 4:
 
                 return
 
@@ -1800,8 +1747,7 @@ def make_controller(parent, asset_dir, config, save_config, cache_dir=None, cfg_
 
             }
 
-            self.inflight = True
-
+            self.inflight = int(self.inflight) + 1
             try:self._start_worker()
 
             except Exception as exc:self._fail(str(exc));return
@@ -1809,11 +1755,8 @@ def make_controller(parent, asset_dir, config, save_config, cache_dir=None, cfg_
             if self.process.write((json.dumps(request) + '\n').encode()) < 0:
                 self._fail('Could not queue local speech synthesis.')
                 return
-
             self.emit()
-
-
-
+            self._request_next()
         def _read(self, process):
 
             if process is not self.process:
@@ -1849,8 +1792,7 @@ def make_controller(parent, asset_dir, config, save_config, cache_dir=None, cfg_
 
                     continue
 
-                self.inflight = False
-
+                self.inflight = max(0, int(self.inflight) - 1)
                 if result.get('error'):
 
                     self._fail(result['error'])
@@ -1876,7 +1818,7 @@ def make_controller(parent, asset_dir, config, save_config, cache_dir=None, cfg_
             self.metrics.setdefault('inference_ms',[]).append(result.get('inference_ms',0))
 
             self.ready.append(result)
-
+            self.ready.sort(key=lambda c: c.get('index', 0))
             self.metrics['chunk_queue_depth'] = len(self.ready)
 
 
@@ -1899,12 +1841,10 @@ def make_controller(parent, asset_dir, config, save_config, cache_dir=None, cfg_
 
         def _play_next(self):
 
-            if not self.ready:
-
+            if not self.ready or self.ready[0].get('index', 0) != getattr(self, 'next_play', 0):
                 return
-
             self.current = self.ready.pop(0)
-
+            self.next_play = self.current.get('index', 0) + 1
             self.state = 'speaking'
 
             self.player.setSource(QUrl.fromLocalFile(self.current['path']))
@@ -2072,9 +2012,8 @@ def make_controller(parent, asset_dir, config, save_config, cache_dir=None, cfg_
             # Invalidating token drops any in-flight synthesis responses
 
             self.token = ''
-
-            self.inflight = False
-
+            self.inflight = 0
+            self.next_play = 0
             self.paused = False
 
             self.streaming = False
