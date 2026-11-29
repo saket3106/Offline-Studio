@@ -571,4 +571,8 @@ Owner chose "Model swaps and RAM" from the improvement list. Measured on the 16 
 - CPU-only loads keep the profile's mode: there, every layer is read on every token, and trimming would only
   cause page faults.
 - Open: the first Live Voice turn waits for Qwen to stop (about 0.5 s), then Whisper (about 2.5 s), then Gemma
-  (about 5.5 s in the app), one after the other.
+  (5.5-8.2 s in the app), one after the other. Gemma's own log: weights done at 4.7-5.0 s, then the audio
+  projector and warm-up at 8.1-8.2 s. Standalone the same load takes 3.7-5.1 s, with no consistent difference
+  from --no-warmup (first audio turn 0.73-0.91 s either way), and pre-reading both files into the cache did not
+  change the in-app time. The extra cost comes from running at the same time as a call. Only loading Whisper
+  and Gemma together would shorten it, and that changes the "Whisper first" VRAM rule above.
