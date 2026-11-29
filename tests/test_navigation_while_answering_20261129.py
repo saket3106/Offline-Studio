@@ -110,6 +110,17 @@ class NavigationTests(unittest.TestCase):
         for name in ('deleteChat(self,cid)', 'manageChats(self,raw_ids,restore=False)', 'switchBranch(self,fork_index,slot)', '_retry_last(self,note=\'\')'):
             self.assertRegex(text, r'def ' + __import__('re').escape(name) + r':\s+if self\.backend\.busy')
 
+    def test_review_fixes(self):
+        # Review 2026-11-29: queued stream events are filtered again when drawn (a switch inside one frame drew the
+        # other chat's empty reply bubble), and Esc no longer stops a reply that is being written in another chat.
+        main = (SRC / 'frontend-source' / 'src' / 'main.jsx').read_text(encoding='utf-8')
+        self.assertIn('const events = pendingEvents.filter(e => !e.chatId || !currentChatRef.current || e.chatId === currentChatRef.current)', main)
+        self.assertIn('busy && !(busyChatId && chatId && busyChatId !== chatId) && !voiceMode', main)
+        titles = []
+        b = backend(busy=False, view_chat='B', title=SimpleNamespace(setText=titles.append))
+        self.app.App._adopt_viewed_chat(b)
+        self.assertEqual((b.current, titles), ('B', ['Other']))  # the native title follows the adopted chat
+
 
 if __name__ == '__main__':
     unittest.main()

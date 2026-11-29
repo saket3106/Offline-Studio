@@ -6620,7 +6620,8 @@ function App() {
 
       window.cancelAnimationFrame(streamTimer); streamTimer = 0;
 
-      const events = pendingEvents; pendingEvents = [];
+      // Filtered again at draw time: a chat switch inside the frame must not draw the other chat's reply here.
+      const events = pendingEvents.filter(e => !e.chatId || !currentChatRef.current || e.chatId === currentChatRef.current); pendingEvents = [];
 
       if (!events.length) return;
 
@@ -7474,7 +7475,7 @@ function App() {
       if (document.querySelector('[role="dialog"]:not(.is-closing), [role="menu"]:not(.is-closing)')) return;
 
       // Esc stops the answer being written (a menu, dialog or message edit takes Esc first).
-      if (event.key === "Escape" && !event.shiftKey && !event.ctrlKey && !event.metaKey && !event.altKey && busy && !voiceMode && !event.defaultPrevented && event.target?.getAttribute?.("aria-label") !== "Edit message") { event.preventDefault(); bridge?.stop?.(); setStatus("Stopping…"); return; }
+      if (event.key === "Escape" && !event.shiftKey && !event.ctrlKey && !event.metaKey && !event.altKey && busy && !(busyChatId && chatId && busyChatId !== chatId) && !voiceMode && !event.defaultPrevented && event.target?.getAttribute?.("aria-label") !== "Edit message") { event.preventDefault(); bridge?.stop?.(); setStatus("Stopping…"); return; }
 
       // Shift Esc: back to the message box from anywhere.
       if (event.key === "Escape" && event.shiftKey && !event.ctrlKey && !event.metaKey && !event.altKey) { event.preventDefault(); setActiveView("chat"); requestAnimationFrame(() => document.querySelector('textarea[aria-label="Message input"]')?.focus()); return; }
@@ -7526,7 +7527,7 @@ function App() {
 
     return () => window.removeEventListener("keydown", onShortcut);
 
-  }, [busy, bridge, chatId, messages, voiceMode]);
+  }, [busy, busyChatId, bridge, chatId, messages, voiceMode]);
 
 
 
