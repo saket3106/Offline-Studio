@@ -345,6 +345,51 @@ export function AppearancePreferences({ bridge, onSaved, themeControl = null }) 
   );
 }
 
+// Desktop (2026-11-29): the summon shortcut, starting at sign-in, and the long-reply notification.
+export const NOTIFY_KEY = 'offline-gpt-notify';
+export const readNotifyDone = () => { try { return localStorage.getItem(NOTIFY_KEY) === 'true'; } catch { return false; } };
+export function DesktopPreferences({ bridge }) {
+  const [prefs, setPrefs] = useState(null);
+  const [error, setError] = useState('');
+  const [pending, setPending] = useState(false);
+  const [notify, setNotify] = useState(readNotifyDone);
+  const alive = useRef(true);
+  useEffect(() => {
+    alive.current = true;
+    preferenceRequest(bridge, 'getDesktopPreferences').then(p => alive.current && setPrefs(p)).catch(e => alive.current && setError(e.message));
+    return () => { alive.current = false; };
+  }, [bridge]);
+  const save = async values => {
+    setPending(true); setError('');
+    try { const p = await preferenceRequest(bridge, 'saveDesktopPreferences', JSON.stringify(values)); if (alive.current) setPrefs(p); }
+    catch (e) { if (alive.current) setError(e.message); }
+    finally { if (alive.current) setPending(false); }
+  };
+  const toggleNotify = on => { try { localStorage.setItem(NOTIFY_KEY, on ? 'true' : 'false'); } catch {} setNotify(on); };
+  const shortcutHint = prefs && prefs.summon_shortcut && !prefs.summon_active && prefs.summon_error
+    ? prefs.summon_error
+    : `Press ${prefs?.summon_label || 'Ctrl+Alt+Space'} anywhere to bring Offline Studio forward, ready to type.`;
+  return (
+    <section className="appearance-workbench" aria-label="Desktop">
+      <fieldset disabled={!prefs || pending} className="pref-list">
+        <h3 className="pref-group">Shortcut</h3>
+        <PrefRow label="Summon from anywhere" hint={shortcutHint}>
+          <PrefSwitch label="Summon from anywhere" checked={!!prefs?.summon_shortcut} onChange={on => save({ summon_shortcut: on })} />
+        </PrefRow>
+        <h3 className="pref-group">Startup</h3>
+        <PrefRow label="Start when I sign in" hint={prefs && !prefs.start_at_login_available ? 'Available in the installed app.' : 'Opens minimized when you sign in to Windows, so your first answer comes sooner.'}>
+          <PrefSwitch label="Start when I sign in" checked={!!prefs?.start_at_login} onChange={on => prefs?.start_at_login_available && save({ start_at_login: on })} />
+        </PrefRow>
+        <h3 className="pref-group">Notifications</h3>
+        <PrefRow label="Notify when a long reply finishes" hint="A Windows notification when an answer or task took 30 seconds or more.">
+          <PrefSwitch label="Notify when a long reply finishes" checked={notify} onChange={toggleNotify} />
+        </PrefRow>
+      </fieldset>
+      {error && <p role="alert" className="settings-feedback is-error">{error}</p>}
+    </section>
+  );
+}
+
 // E1: the home greeting. The time-of-day line first, then rotating variants on later new chats; the name is
 // what the user typed in Settings ▸ Appearance (never guessed from the Windows account).
 export function homeGreeting(name = "", date = new Date(), turn = 0) {

@@ -34,7 +34,7 @@ import { ArrowLeft,
 
   WandSparkles, X, ZoomIn, ZoomOut, Cpu, Volume2, VolumeX, Play, Pause, Pin, Bookmark, BookmarkCheck, Bell, Globe, WifiOff, Mail, WrapText,
 
-  Keyboard, Upload, SquarePen, HardDrive, Archive } from "lucide-react";
+  Keyboard, Upload, SquarePen, HardDrive, Archive, Monitor } from "lucide-react";
 
 import "./styles.css";
 import "./product.css";
@@ -52,7 +52,7 @@ import { settingsMatches, imageDisplayName, humanImageTitle, imageMetaLine, libr
 import {groupVersionFamilies,libraryViewState} from "./libraryView.js";
 import {ImagesPage,ImageTemplateStrip,StyleChip,imageBriefOptions,warmTemplateThumbs} from "./images.jsx";
 import {ErrorCard} from "./errorCard.jsx";
-import {WorkspaceMenu,PresentationContext,usePresentation,preferenceRequest,AppearancePreferences,ContextInspector,CommandPalette,ImageStudio,HeaderTelemetry,ToastHost,showToast,ShortcutsDialog,timeGreeting,homeGreeting} from "./product.jsx";
+import {WorkspaceMenu,PresentationContext,usePresentation,preferenceRequest,AppearancePreferences,DesktopPreferences,readNotifyDone,ContextInspector,CommandPalette,ImageStudio,HeaderTelemetry,ToastHost,showToast,ShortcutsDialog,timeGreeting,homeGreeting} from "./product.jsx";
 import { SpeechEndpoint, acceptsSession, voiceDeadline, endpointOptions } from "./voiceCapture.js";
 import {VoiceBar,VoiceInputMeter,VoiceOrb,voiceLevels,useVoiceSessionCues} from "./VoiceSession.jsx";
 import {DataControls} from "./dataControls.jsx";
@@ -243,7 +243,9 @@ const SETTINGS_SECTIONS = [
 
   ["Data", "Data controls", HardDrive, "Storage on this computer, archived chats and your conversation history."],
 
-  ["Appearance", "Appearance", Sun, "Make this workspace comfortable to use."]
+  ["Appearance", "Appearance", Sun, "Make this workspace comfortable to use."],
+
+  ["Desktop", "Desktop & startup", Monitor, "A shortcut from anywhere, starting at sign-in, and notifications."]
 
 ];
 
@@ -252,7 +254,7 @@ const SETTINGS_GROUPS = [
   ["Voice & memory", ["Voice Input", "Read Aloud", "Memory"]],
   ["Creation", ["Image Generation", "Enhancement"]],
   ["Accounts & privacy", ["Email", "Internet"]],
-  ["Application & data", ["Appearance", "Data", "Backup & Diagnostics"]],
+  ["Application & data", ["Appearance", "Desktop", "Data", "Backup & Diagnostics"]],
 ].map(([group, keys]) => [group, keys.map(key => SETTINGS_SECTIONS.find(([id]) => id === key))]);
 const SETTINGS_OPTIONS = SETTINGS_GROUPS.flatMap(([, rows]) => rows.map(([id, label]) => [id, label]));
 
@@ -5619,6 +5621,7 @@ const SettingsDialog = memo(function SettingsDialog({ bridge, open, setOpen, the
             {activeSection === "Backup & Diagnostics" && <RecoverySettings bridge={bridge} settings={settings} update={update} busy={busy}/>}
             {activeSection === "Data" && <DataControls bridge={bridge} busy={busy} onOpenChat={onOpenChat}/>}
 
+            {activeSection === "Desktop" && <DesktopPreferences bridge={bridge} />}
             {activeSection === "Appearance" && <><AppearancePreferences bridge={bridge} themeControl={<ThemeSegment bare tiles onTheme={r=>{setTheme(r);writeTheme(r);themeAtOpen.current=r;preferenceRequest(bridge,"saveAppearancePreferences",JSON.stringify({theme:r})).catch(()=>{});}}/>} onSaved={p=>{setSettings(v=>({...v,...p}));if(settingsSavedSnapshot.current!==null){try{settingsSavedSnapshot.current=JSON.stringify({...JSON.parse(settingsSavedSnapshot.current),...p});}catch{}}if(["dark","light"].includes(p.theme)&&readUI("themeMode",null)!=="auto"){writeUI("themeMode",p.theme);window.dispatchEvent(new Event("offline-studio-display"));}setTheme(p.theme);writeTheme(p.theme);themeAtOpen.current=p.theme;}}/></>}
 
             </fieldset>
@@ -5729,9 +5732,8 @@ function App() {
 
   const [savedResponses,setSavedResponses]=useState(null);
 
-  const [notifyDone,setNotifyDone]=useState(()=>{try{return localStorage.getItem('offline-gpt-notify')==='true';}catch{return false;}});
-
-  const notifyRef=useRef(notifyDone);notifyRef.current=notifyDone;
+  // Read when a reply ends, so the Settings ▸ Desktop switch applies at once.
+  const notifyRef={get current(){return readNotifyDone();}};
 
   useEffect(()=>{let active=true;const timer=setTimeout(async()=>{if(!query.trim()){setSearchIds(null);return;}const ids=parse(await call(bridge,'searchConversations',query),[]);if(active)setSearchIds(ids);},180);return()=>{active=false;clearTimeout(timer);};},[bridge,query]);
 
@@ -6688,6 +6690,8 @@ function App() {
       }
 
       flushStream();
+
+      if (event.type === "summon") { setActiveView("chat"); requestAnimationFrame(() => document.querySelector('textarea[aria-label="Message input"]')?.focus()); return; }
 
       if (event.type === "navigateChat") {
         loadChat(event.targetChatId).then(opened => {

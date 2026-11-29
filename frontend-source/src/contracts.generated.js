@@ -582,6 +582,11 @@ export const METHODS = {
   "required": 0,
   "returns": "json"
  },
+ "getDesktopPreferences": {
+  "params": [],
+  "required": 0,
+  "returns": "json"
+ },
  "getImageDetail": {
   "params": [],
   "required": 0,
@@ -1183,6 +1188,17 @@ export const METHODS = {
   "required": 1,
   "returns": "json"
  },
+ "saveDesktopPreferences": {
+  "params": [
+   [
+    "raw",
+    "str",
+    true
+   ]
+  ],
+  "required": 1,
+  "returns": "json"
+ },
  "saveImage": {
   "params": [
    [
@@ -1767,6 +1783,7 @@ export const EVENTS = {
   "id": "id",
   "status": "any"
  },
+ "summon": {},
  "voiceError": {
   "chatId": "id?",
   "message": "str"

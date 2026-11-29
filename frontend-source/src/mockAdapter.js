@@ -252,6 +252,14 @@ export function createMockAdapter({
     retryLastMessage: () => { (window.__mockRetries ||= []).push("retry"); },
     retryLastMessageStyled: (style, cb) => { (window.__mockRetries ||= []).push(style); reply(cb, { ok: true }); },
     listSystemFonts: (cb) => reply(cb, { ok: true, fonts: ["Arial", "Calibri", "Cambria", "Cascadia Code", "Consolas", "Georgia", "Segoe UI", "Times New Roman", "Verdana"] }),
+    getDesktopPreferences: (cb) => reply(cb, { ok: true, preferences: (window.__mockDesktop ||= { summon_shortcut: true, summon_label: "Ctrl+Alt+Space", summon_active: true, summon_error: "", start_at_login: false, start_at_login_available: true }) }),
+    saveDesktopPreferences: (raw, cb) => {
+      const d = (window.__mockDesktop ||= { summon_shortcut: true, summon_label: "Ctrl+Alt+Space", summon_active: true, summon_error: "", start_at_login: false, start_at_login_available: true });
+      const v = JSON.parse(raw);
+      if ("summon_shortcut" in v) { d.summon_shortcut = v.summon_shortcut; d.summon_active = v.summon_shortcut; }
+      if ("start_at_login" in v) d.start_at_login = v.start_at_login;
+      reply(cb, { ok: true, preferences: { ...d } });
+    },
     getAppearancePreferences: (cb) =>
       reply(cb, { ok: true, preferences: prefs }),
     saveAppearancePreferences: (raw, cb) => {

@@ -305,7 +305,7 @@ prime_agent_sdk()
 
 
 
-from PySide6.QtCore import Qt, QObject, Signal, Slot, QThread, QSize, QTimer, QPropertyAnimation, QEasingCurve, QUrl, QBuffer, QIODevice
+from PySide6.QtCore import Qt, QObject, Signal, Slot, QThread, QSize, QTimer, QPropertyAnimation, QEasingCurve, QUrl, QBuffer, QIODevice, QAbstractNativeEventFilter
 
 
 
@@ -17470,7 +17470,11 @@ class App(QMainWindow):
         view=getattr(self,'view_chat',None)
         if not view or self.busy:return
         self.view_chat=None
-        if view!=self.current and self.store.active_chat_title(view) is not None:self.current=view
+        title=self.store.active_chat_title(view)
+        if view!=self.current and title is not None:
+            self.current=view
+            try:self.title.setText(title)
+            except Exception:pass
 
     def _sync_voice_stream(self,content):
         bridge=getattr(self,'frontend_bridge',None);speech=getattr(bridge,'speech',None)
@@ -24605,6 +24609,18 @@ class DesktopBridge(QObject):
 
     @Slot(result=str)
     @checked
+    def getDesktopPreferences(self):
+        try:return json.dumps({'ok':True,'preferences':desktop_preferences()})
+        except Exception as exc:return json.dumps({'ok':False,'error':str(exc)})
+    @Slot(str,result=str)
+    @checked
+    def saveDesktopPreferences(self,raw):
+        try:
+            if len(raw)>1024:raise ValueError('Desktop request too large')
+            return json.dumps({'ok':True,'preferences':save_desktop_preferences(json.loads(raw))})
+        except (ValueError,TypeError,OSError) as exc:return json.dumps({'ok':False,'error':str(exc)})
+    @Slot(result=str)
+    @checked
     def getAppearancePreferences(self):
         from ui_preferences import read
         return json.dumps({'ok': True, 'preferences': read(load_config())})
@@ -26394,6 +26410,10 @@ def claim_single_instance(data_dir,on_activate=None,wait_ms=300):
         socket=QLocalSocket()
         socket.connectToServer(name)
         if socket.waitForConnected(1000):
+            if sys.platform=='win32':
+                try:
+                    import ctypes;ctypes.windll.user32.AllowSetForegroundWindow(-1)  # ASFW_ANY
+                except Exception:pass
             socket.write(b'activate\n');socket.flush();socket.waitForBytesWritten(1000);socket.disconnectFromServer()
         return None
     server=QLocalServer()
@@ -26409,6 +26429,107 @@ def claim_single_instance(data_dir,on_activate=None,wait_ms=300):
     else:
         logger.info('Single-instance activation endpoint unavailable: %s',server.errorString())
     return lock,server
+
+
+SUMMON_SHORTCUT_LABEL='Ctrl+Alt+Space'
+_summon_shortcut=None
+
+
+class GlobalShortcut(QAbstractNativeEventFilter):
+    """Ctrl+Alt+Space from anywhere brings Offline Studio forward with the message box focused (2026-11-29).
+
+    RegisterHotKey with no window posts WM_HOTKEY to the GUI thread's queue, and Qt hands every message it pumps to
+    native event filters, so no hidden window is needed. If another app owns the combination, registration fails
+    and Settings says so; nothing is overridden.
+    """
+    HOTKEY_ID=0x5354
+    MOD_ALT,MOD_CONTROL,MOD_NOREPEAT,VK_SPACE,WM_HOTKEY=0x1,0x2,0x4000,0x20,0x0312
+
+    def __init__(self,on_press):
+        super().__init__();self.on_press=on_press;self.registered=False;self.error=''
+
+    def register(self):
+        if self.registered or sys.platform!='win32':return self.registered
+        import ctypes
+        self.registered=bool(ctypes.windll.user32.RegisterHotKey(None,self.HOTKEY_ID,self.MOD_CONTROL|self.MOD_ALT|self.MOD_NOREPEAT,self.VK_SPACE))
+        self.error='' if self.registered else f'Another app already uses {SUMMON_SHORTCUT_LABEL}.'
+        return self.registered
+
+    def unregister(self):
+        if self.registered and sys.platform=='win32':
+            import ctypes
+            ctypes.windll.user32.UnregisterHotKey(None,self.HOTKEY_ID)
+        self.registered=False;self.error=''
+
+    def handles(self,message_id,w_param):
+        return self.registered and message_id==self.WM_HOTKEY and w_param==self.HOTKEY_ID
+
+    def nativeEventFilter(self,event_type,message):
+        try:
+            if self.registered and 'windows' in str(event_type):
+                import ctypes.wintypes
+                msg=ctypes.wintypes.MSG.from_address(int(message))
+                if self.handles(msg.message,msg.wParam):
+                    QTimer.singleShot(0,self.on_press);return True,0
+        except Exception:logger.debug('Summon shortcut filter failed',exc_info=True)
+        return False,0
+
+
+def summon_window(window):
+    bring_window_forward(window)
+    try:window.bridge.event.emit(json.dumps({'type':'summon'}))
+    except Exception:logger.debug('Summon event failed',exc_info=True)
+
+
+RUN_KEY=r'Software\Microsoft\Windows\CurrentVersion\Run'
+RUN_VALUE='Offline Studio'
+
+
+def login_launch_command():
+    """Only the installed app can start at sign-in (a source checkout has no stable executable to point at)."""
+    if sys.platform!='win32' or not getattr(sys,'frozen',False):return None
+    return f'"{Path(sys.executable).resolve()}" --minimized'
+
+
+def start_at_login_enabled():
+    if sys.platform!='win32':return False
+    import winreg
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER,RUN_KEY) as key:value,_=winreg.QueryValueEx(key,RUN_VALUE)
+    except OSError:return False
+    return bool(str(value).strip())
+
+
+def set_start_at_login(enabled):
+    """Opt-in only: writes or removes this user's Run entry; never touches other entries or machine-wide keys."""
+    import winreg
+    if enabled:
+        command=login_launch_command()
+        if not command:raise ValueError('Start at sign-in is available in the installed app.')
+        with winreg.CreateKey(winreg.HKEY_CURRENT_USER,RUN_KEY) as key:winreg.SetValueEx(key,RUN_VALUE,0,winreg.REG_SZ,command)
+    else:
+        try:
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER,RUN_KEY,0,winreg.KEY_SET_VALUE) as key:winreg.DeleteValue(key,RUN_VALUE)
+        except FileNotFoundError:pass
+
+
+def desktop_preferences():
+    shortcut=_summon_shortcut
+    return {'summon_shortcut':load_config().get('summon_shortcut',True) is not False,'summon_label':SUMMON_SHORTCUT_LABEL,
+            'summon_active':bool(shortcut and shortcut.registered),'summon_error':shortcut.error if shortcut else '',
+            'start_at_login':start_at_login_enabled(),'start_at_login_available':bool(login_launch_command())}
+
+
+def save_desktop_preferences(values):
+    if not isinstance(values,dict) or set(values)-{'summon_shortcut','start_at_login'}:raise ValueError('Unknown desktop preference.')
+    for name,value in values.items():
+        if type(value) is not bool:raise ValueError(f'{name} must be on or off.')
+    if 'summon_shortcut' in values:
+        config=load_config();config['summon_shortcut']=values['summon_shortcut'];save_config(config)
+        if _summon_shortcut is not None:
+            _summon_shortcut.register() if values['summon_shortcut'] else _summon_shortcut.unregister()
+    if 'start_at_login' in values:set_start_at_login(values['start_at_login'])
+    return desktop_preferences()
 
 
 def bring_window_forward(window):
@@ -26473,7 +26594,14 @@ if __name__=='__main__':
 
         try:stop_orphaned_helpers(APP_DIR)  # servers left by a crashed or force-closed instance hold GPU memory
         except Exception:pass
-        backend=App();backend.hide();w=DesktopWindow(backend);_main_window.append(w);w.show()
+        backend=App();backend.hide();w=DesktopWindow(backend);_main_window.append(w)
+        w.showMinimized() if '--minimized' in sys.argv else w.show()  # --minimized: started at Windows sign-in
+        try:
+            _summon_shortcut=GlobalShortcut(lambda:summon_window(w));app.installNativeEventFilter(_summon_shortcut)
+            if load_config().get('summon_shortcut',True) is not False and not _summon_shortcut.register():
+                logger.info('Summon shortcut not registered: %s',_summon_shortcut.error)
+            app.aboutToQuit.connect(_summon_shortcut.unregister)
+        except Exception:logger.warning('Summon shortcut unavailable',exc_info=True)
         try:apply_windows_titlebar_theme(w,load_config().get('theme','dark')!='light')
         except Exception:pass
         sys.exit(app.exec())
