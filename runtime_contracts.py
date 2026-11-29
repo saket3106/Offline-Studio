@@ -311,7 +311,7 @@ class ExistingTextAdapter:
             return self.manager.lm_runtime.complete(messages, int(max_tokens), float(temperature), cancel_event, on_token, progress, **kwargs)
         runtime = self.manager.runtime
         if not runtime or not runtime.ready:
-            raise RuntimeError("Offline GPT's bundled GPT-OSS engine stopped before the response began.")
+            raise RuntimeError("Offline Studio's bundled GPT-OSS engine stopped before the response began.")
         if response_schema is not None:kwargs['response_schema']=response_schema
         return runtime.complete(messages, runtime.context, int(max_tokens), float(temperature), cancel_event,
                                 on_token, progress, self.manager.chat_memory_profile, **kwargs)

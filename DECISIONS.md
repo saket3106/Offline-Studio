@@ -510,3 +510,16 @@ snapshot shape and never produces audio.
   also accepted mid-burst, but only if the unprompted second listen hears the phrase too.
 - Not verified with the owner's real voice: everything was checked by unit tests and the live bundle, not by a
   real call. Speaker output stays off (internal testing only).
+
+## 2026-11-29 — Seamless voice and dictation (owner video, second pass)
+- Dictation after New chat or the Assistant stayed on "Loading…" and then produced no text. The backend still
+  named the previous chat, so the page dropped its own dictation events. Now the page's dictation owns its voice
+  events until completed, error or idle. Capture also starts immediately instead of waiting for the backend echo,
+  which had lost the first words.
+- Live Voice turns sat on "Searching…" for 3-4 s even for a greeting, because local research ran first. In voice
+  mode, research now runs only when the turn needs the web or mentions documents, files or notes.
+- The per-message "Preparing voice…" player showed during Live Voice. It is hidden there now: the call speaks the
+  reply itself. Between turns the call reads "Listening" once the models are prepared.
+- Rejected `--swa-full` for Gemma. After the first request, prefix reuse already works without it, and it costs
+  about 120 MB of VRAM.
+- Engine messages now say Offline Studio, not Offline GPT.

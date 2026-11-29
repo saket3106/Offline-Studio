@@ -3144,7 +3144,7 @@ class _LocalLlamaServer:
 
 
 
-        raise RuntimeError("Offline GPT's bundled local inference engine is missing. Repair the app package and keep its runtime files together.")
+        raise RuntimeError("Offline Studio's bundled local inference engine is missing. Repair the app package and keep its runtime files together.")
 
 
 
@@ -3228,7 +3228,7 @@ class _LocalLlamaServer:
 
 
 
-            raise RuntimeError("Offline GPT's local inference runtime is incomplete: " + ", ".join(missing))
+            raise RuntimeError("Offline Studio's local inference runtime is incomplete: " + ", ".join(missing))
 
 
 
@@ -3932,7 +3932,7 @@ class _LocalLlamaServer:
 
 
 
-            progress("Starting Offline GPT's private local vision engine…" if projector else f"Starting the private local {self.behavior.model_alias} engine…")
+            progress("Starting the private local vision engine…" if projector else f"Starting the private local {self.behavior.model_alias} engine…")
 
 
 
@@ -3992,7 +3992,7 @@ class _LocalLlamaServer:
 
 
 
-                    raise RuntimeError("Offline GPT's local model engine stopped during load." + (f"\n{detail}" if detail else ""))
+                    raise RuntimeError("The local model engine stopped while loading." + (f"\n{detail}" if detail else ""))
 
 
 
@@ -5924,7 +5924,7 @@ class _LocalLlamaServer:
 
 
 
-            raise RuntimeError("Offline GPT's local Qwen3-VL vision engine is not ready.")
+            raise RuntimeError("Offline Studio's local Qwen3-VL vision engine is not ready.")
 
 
 
@@ -8822,7 +8822,7 @@ class EngineManager:
 
 
 
-                progress(f"{self.loaded_model} is ready in Offline GPT's private hybrid engine.")
+                progress(f"{self.loaded_model} is ready in the private hybrid engine.")
 
 
 
@@ -9216,7 +9216,7 @@ class EngineManager:
 
 
 
-            message = "Offline GPT's bundled llama.cpp vision runtime is missing. Repair the app package."
+            message = "Offline Studio's bundled llama.cpp vision runtime is missing. Repair the app package."
 
 
 

@@ -31,8 +31,8 @@ function make(reply,{busy=false,chat='chat-a'}={}){
   result=subprocess.run([NODE,'-e',script],capture_output=True,text=True,timeout=12);self.assertEqual(result.returncode,0,result.stderr)
  def test_voice_events_are_bound_even_when_one_chat_id_is_empty(self):
   source=(S/'frontend-source/src/main.jsx').read_text(encoding='utf-8')
-  line=next(x.strip() for x in source.splitlines() if 'event.type?.startsWith("voice")' in x)
-  code="const accept=new Function('event','currentChatRef',"+json.dumps(line+';return true')+");const a=require('assert/strict');"
+  line=next(x.strip() for x in source.splitlines() if x.strip().startswith('if (!ownDictation && event.type?.startsWith("voice")'))
+  code="const accept=new Function('event','currentChatRef',"+json.dumps('const ownDictation=false;'+line+';return true')+");const a=require('assert/strict');"
   code+="for(const [event,current,expected] of [[{type:'voiceText',chatId:'a'},'b',false],[{type:'voiceText',chatId:'a'},'',false],[{type:'voiceText',chatId:''},'b',false],[{type:'voiceText',chatId:''},'',true],[{type:'voiceText',chatId:'b'},'b',true],[{type:'voiceError'},'b',true]])a.equal(accept(event,{current})!==undefined,expected);"
   result=subprocess.run([NODE,'-e',code],capture_output=True,text=True,timeout=12);self.assertEqual(result.returncode,0,result.stderr)
 

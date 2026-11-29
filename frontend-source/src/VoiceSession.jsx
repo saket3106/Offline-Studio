@@ -35,8 +35,8 @@ export function useVoiceSessionCues(voiceMode,state,{cue=playVoiceCue}={}){
 // (idle → listening → transcribing → thinking → speaking → listening, + error).
 export function voicePresentation(session={}) {
  const state=session.state;
- const statuses={starting:session.prepared?'Starting microphone…':'Preparing voice…',listening:session.captureReady?'Listening':'Starting microphone…',speech_detected:'Listening',transcribing:'Transcribing…',thinking:'Thinking…',speaking:'Speaking — talk to interrupt',interrupting:'Stopping…',recovering:'Reconnecting…',paused:'Microphone muted',ended:'Voice ended',error:session.error||'Voice needs attention'};
- const details={starting:'Loading local speech models',listening:session.captureReady?'Speak naturally · pause to send':'Opening the microphone',speech_detected:'Pause to send',transcribing:'Local Whisper',thinking:'Local model',speaking:'Local Kokoro voice',paused:'Session kept · unmute to continue',error:'Retry, or end and check Settings › Voice'};
+ const statuses={starting:session.prepared?'Listening':'Preparing voice…',listening:session.captureReady?'Listening':'Starting microphone…',speech_detected:'Listening',transcribing:'Transcribing…',thinking:'Thinking…',speaking:'Speaking — talk to interrupt',interrupting:'Stopping…',recovering:'Reconnecting…',paused:'Microphone muted',ended:'Voice ended',error:session.error||'Voice needs attention'};
+ const details={starting:session.prepared?'Opening the microphone':'Loading local speech models',listening:session.captureReady?'Speak naturally · pause to send':'Opening the microphone',speech_detected:'Pause to send',transcribing:'Local Whisper',thinking:'Local model',speaking:'Local Kokoro voice',paused:'Session kept · unmute to continue',error:'Retry, or end and check Settings › Voice'};
  return {title:(state==='speaking' && session.duplex==='half' ? 'Speaking' : statuses[state])||'Closing…',detail:details[state]||''};
 }
 

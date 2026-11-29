@@ -4691,7 +4691,7 @@ function Composer({ autoRead = false, onAutoReadChange, bridge, chatId, busy, bu
         <div className="composer-actions">
           {!voiceMode && reasoningModel && <EffortMenu value={effort.level} own={effort.own} defaultLevel={effort.default} onChange={chooseEffort} disabled={busy} />}
           {!voiceMode && onAutoReadChange && autoRead && <button type="button" className="auto-read-toggle is-on" aria-pressed={true} onClick={() => onAutoReadChange(false)} title="Answers are read aloud — click to stop" aria-label="Read answers aloud automatically"><Volume2 size={17}/></button>}
-          {!voiceMode && <IconButton title={voiceState === "transcribing" ? "Transcribing locally…" : voiceState === "loading" ? "Loading Whisper…" : voiceActive ? "Stop and transcribe" : "Dictate locally with Whisper"} className={voiceState === "listening" ? "voice-active" : "voice-button"} disabled={voiceMode || (busy && !voiceActive) || voiceState === "transcribing"} onClick={() => { clearVoiceError?.(); onVoiceToggle?.(); }}>{voiceState === "listening" ? <MicOff size={18} /> : <Mic size={18} />}</IconButton>}
+          {!voiceMode && <IconButton title={voiceState === "transcribing" ? "Transcribing locally…" : voiceState === "loading" ? "Starting the microphone…" : voiceActive ? "Stop and transcribe" : "Dictate locally with Whisper"} className={voiceState === "listening" ? "voice-active" : "voice-button"} disabled={voiceMode || (busy && !voiceActive) || voiceState === "transcribing"} onClick={() => { clearVoiceError?.(); onVoiceToggle?.(); }}>{voiceState === "listening" ? <MicOff size={18} /> : <Mic size={18} />}</IconButton>}
 
 
           {!voiceMode && <button type="button" className="voice-entry" onClick={onLiveVoiceToggle} disabled={busy || voiceActive} title="Start continuous Live Voice" aria-label="Start live voice"><AudioLines size={19} strokeWidth={2.5}/><span className="sr-only">Voice</span></button>}
@@ -4708,7 +4708,7 @@ function Composer({ autoRead = false, onAutoReadChange, bridge, chatId, busy, bu
 
     </div>
 
-    {!voiceMode && voiceActive && <div className="voice-hint" aria-live="polite">{voiceState === "listening" ? <VoiceInputMeter active/> : <span className="listening-mark" />} {voiceState === "loading" ? "Loading the local Whisper model…" : voiceState === "transcribing" ? "Transcribing locally…" : "Listening locally · select the microphone to finish"} <button type="button" onClick={()=>bridge?.cancelVoiceInput?.()}>Cancel</button></div>}
+    {!voiceMode && voiceActive && <div className="voice-hint" aria-live="polite">{voiceState === "listening" ? <VoiceInputMeter active/> : <span className="listening-mark" />} {voiceState === "loading" ? "Starting the microphone…" : voiceState === "transcribing" ? "Transcribing locally…" : "Listening locally · select the microphone to finish"} <button type="button" onClick={()=>bridge?.cancelVoiceInput?.()}>Cancel</button></div>}
 
     {!voiceMode && voiceState === "completed" && <div className="voice-hint" aria-live="polite">Transcription added to the message field.</div>}
 
@@ -5912,6 +5912,10 @@ function App() {
   const voiceCaptureRef = useRef(null);
 
   const voiceStartToken = useRef(0);
+  // Owner video 2026-11-29: on a fresh chat the backend still names the previous chat, so its dictation
+  // events were dropped and the microphone never opened ("Loading…", then no text). This page's own
+  // dictation owns its events until they finish.
+  const dictationRef = useRef(false);
 
   const ttsIsSpeakingRef = useRef(false);
 
@@ -5989,6 +5993,7 @@ function App() {
       await voiceDeadline(session.context.resume(),5000,"The audio device did not resume. Check the microphone, then retry.");
 
       session.timings.MIC_CAPTURE_STARTED_MS=performance.now()-session.activated;
+      if (!session.live && voiceCaptureRef.current === session && !session.stopping) setVoiceState(state => state === "loading" ? "listening" : state);
       if (session.live) {
         const taken = takeBargeInCarry(session.context.sampleRate); session.carry = taken.chunks;
         // Qt playback cannot be paused to confirm a barge-in, so its carry may be only the answer's echo.
@@ -6212,7 +6217,10 @@ function App() {
         session.submitted=true;session.starting=false;
         activateVoiceCapture();
       } else {
+        dictationRef.current = true;
         bridge.startVoiceInput();session.submitted=true;session.starting=false;
+        // Start capturing now; waiting for the backend's echo lost the first words (and all of them when it was dropped).
+        activateVoiceCapture();
       }
 
     } catch (error) {
@@ -6699,7 +6707,9 @@ function App() {
       if (event.type === "assistantRun") { setAssistantRuns(runs => mergeRun(runs, event.run)); noteChatRun(event.run); return; }
       if (event.type === "liveVoiceSession" && event.active && event.chatId !== currentChatRef.current) return;
 
-      if (event.type?.startsWith("voice") && Object.prototype.hasOwnProperty.call(event,"chatId") && event.chatId !== (currentChatRef.current || "")) return;
+      const ownDictation = dictationRef.current && !voiceOptions.current.enabled && event.type?.startsWith("voice");
+      if (ownDictation && event.type === "voiceState" && ["completed", "error", "idle"].includes(event.value)) dictationRef.current = false;
+      if (!ownDictation && event.type?.startsWith("voice") && Object.prototype.hasOwnProperty.call(event,"chatId") && event.chatId !== (currentChatRef.current || "")) return;
 
       if (["chat", "append", "status", "messageUpdate", "activity"].includes(event.type)) {
 
@@ -7780,7 +7790,7 @@ function App() {
 
         <div className="conversation-scroll"><div ref={scrollViewport} onScroll={(event) => { const el = event.currentTarget; const dist = el.scrollHeight - el.scrollTop - el.clientHeight; keepAtBottom.current = dist < 120; setShowScrollBottom(dist > 200); if (currentChatRef.current && pendingScrollRestore.current == null) { if (dist < 120) chatScrollPositions.delete(currentChatRef.current); else chatScrollPositions.set(currentChatRef.current, el.scrollTop); } }} className="conversation-viewport"><div className="conversation-inner">
 
-          {shownMessages.map((message, index) => <Message key={message.id} message={message} bridge={bridge} editRequest={editRequest.id === message.id ? editRequest.nonce : 0} onSwitchBranch={busy ? null : switchBranch} onEdit={!busy && !voiceMode && message.role === "user" && Number.isFinite(Number(message.sourceMessageId ?? message.id)) && index < messages.length-1 ? onEditMessage : null} onOpenLightbox={handleOpenLightbox} canRegenerate={!busy && message === messages[messages.length-1]} onRegenerate={!busy && !agentMode && message === messages.at(-1) && message.role === "assistant" && bridge?.retryLastMessageStyled ? regenerateLatest : null} onRedo={!busy && !agentMode && message.role === "assistant" && message === messages[messages.length-1] ? redoLatest : null} renderClock={message === messages[messages.length-1] ? renderClock.current : null} elapsedSeconds={message.status ? elapsedSeconds : 0} onPrefillPrompt={openImagePrompt} />)}
+          {shownMessages.map((message, index) => <Message key={message.id} message={message} bridge={bridge} voiceMode={voiceMode} editRequest={editRequest.id === message.id ? editRequest.nonce : 0} onSwitchBranch={busy ? null : switchBranch} onEdit={!busy && !voiceMode && message.role === "user" && Number.isFinite(Number(message.sourceMessageId ?? message.id)) && index < messages.length-1 ? onEditMessage : null} onOpenLightbox={handleOpenLightbox} canRegenerate={!busy && message === messages[messages.length-1]} onRegenerate={!busy && !agentMode && message === messages.at(-1) && message.role === "assistant" && bridge?.retryLastMessageStyled ? regenerateLatest : null} onRedo={!busy && !agentMode && message.role === "assistant" && message === messages[messages.length-1] ? redoLatest : null} renderClock={message === messages[messages.length-1] ? renderClock.current : null} elapsedSeconds={message.status ? elapsedSeconds : 0} onPrefillPrompt={openImagePrompt} />)}
 
           {bridge?.approveAgent && <AgentLiveSteps bridge={bridge} chatId={chatId} request={agentRequest} />}
 

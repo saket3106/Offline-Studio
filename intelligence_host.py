@@ -29,6 +29,9 @@ def ask_on_top(parent,title,message,always=False):
     return QMessageBox.Yes if clicked is box.button(QMessageBox.Yes) else QMessageBox.No
 
 
+# A spoken request that refers to the user's own files or saved knowledge.
+_NAMES_DOCUMENTS=re.compile(r"\b(?:documents?|docs?|files?|pdfs?|notes|knowledge|uploaded|attachments?|sources?)\b",re.I)
+
 class PreparationWorker(QObject):
     done=Signal(object);failed=Signal(str);progress=Signal(str)
     def __init__(self,workspace,config,text,chat,project,grant,engines=None,research=None):
@@ -164,8 +167,17 @@ class IntelligenceHost(QObject):
         if mode=='offline' and getattr(self.backend,'voice_mode_active',False):return False
         if mode=='offline' and not engine.knowledge.documents()['chunks'] and not engine.knowledge.memory('list',{'projectId':self.project()}):return False
         if re.fullmatch(r'\s*(?:hi|hello|hey|thanks)[.!? ]*',text,re.I):return False
+        try:
+            from intelligence import is_standalone_greeting
+            if is_standalone_greeting(text):return False
+        except Exception:pass
         research=self.research_plan(text,mode);query=research['query']
         if mode=='offline':research['force_web']=False
+        # Owner video 2026-11-29: in Live Voice every turn spent 3-4 s on "Searching…" (local knowledge preparation)
+        # before the model started, even for "explain LLM vs SLM". A spoken turn prepares research only when it needs
+        # the web or names the user's own documents.
+        if (getattr(self.backend,'voice_mode_active',False) and not research.get('force_web') and not needs_web(query,mode)
+                and not _NAMES_DOCUMENTS.search(text)):return False
         grant=self.grant(query,research['force_web']) if research['force_web'] or needs_web(query,mode) else None
         backend=self.backend;backend.operation_event_id=uuid.uuid4().hex;backend.operation_bubble=None;backend._intelligence_packet=None
         worker=PreparationWorker(backend.store.workspace,cfg,text,backend.current,self.project(),grant,backend.engines,research);thread=QThread();worker.moveToThread(thread);thread.started.connect(worker.run);worker.progress.connect(self.progress)
