@@ -515,12 +515,38 @@ def tail_is_voiced(pcm, rate, seconds=0.15):
     return level >= 150 and float(rms[-tail:].max()) >= max(150.0, level / 3)
 
 
+SPECULATIVE_QUIET_S = 0.35
+
+
+def voiced_after(pcm, rate, offset):
+    """True when 16-bit mono audio from byte `offset` on holds speech, by the same rule as tail_is_voiced
+    (a 20 ms frame reaching a third of the recording's speech level, and at least 150)."""
+    import numpy as np
+    x = np.frombuffer(bytes(pcm)[:len(pcm) // 2 * 2], dtype='<i2').astype(np.float32)
+    frame = max(1, int(rate * .02)); n = len(x) // frame
+    if n < 5:
+        return False
+    rms = np.sqrt(np.mean(x[:n * frame].reshape(n, frame) ** 2, axis=1))
+    level = float(np.percentile(rms, 90))
+    start = max(0, int(offset) // 2 // frame)
+    if level < 150 or start >= n:
+        return False
+    return float(rms[start:].max()) >= max(150.0, level / 3)
+
+
 class PartialTranscriptPolicy:
-    MIN_AUDIO_S = 1.2
+    """Live words while the user speaks (one greedy decode at a time on the warm Whisper).
+    Owner 2026-11-29: words must appear while speaking, like dictation. With large-v3 a partial takes
+    ~350-850 ms, more than the 490 ms that fit before the final can start, so the old strict budget never
+    showed a word. A partial may now overrun the budget by up to OVERLAP_MS: the final waits at most that
+    long, and only when the user stops talking right as a partial starts."""
+    MIN_AUDIO_S = 0.6
     MAX_AUDIO_S = 20.0
-    MIN_GAP_S = 0.9
+    MIN_GAP_S = 0.5
     TAIL_S = 0.15
     MARGIN_MS = 60
+    OVERLAP_MS = 350
+    MAX_OVERLAPS = 3
 
     def __init__(self, cfg=None):
         cfg = cfg or {}
@@ -532,6 +558,7 @@ class PartialTranscriptPolicy:
         self.in_flight = False
         self.last_start = None
         self.stopped = ''
+        self.overlaps = 0
 
     # A partial is one greedy pass; the final uses beam search 5. Measured 2026-11-28 (162 clips, GPU):
     # partial median 294 ms / p90 365 ms against final 589 / 730 ms, a ratio of 0.5. 0.6 keeps a margin.
@@ -572,7 +599,8 @@ class PartialTranscriptPolicy:
         if self.last_start is not None and now - self.last_start < self.MIN_GAP_S:
             return False
         expected = self.expected_ms()
-        return expected is not None and expected <= self.budget_ms
+        # No timing yet: the first partial measures it (partials only run on the warm GPU server).
+        return expected is None or expected <= self.budget_ms + self.OVERLAP_MS
 
     def started(self, now):
         self.in_flight = True
@@ -586,7 +614,10 @@ class PartialTranscriptPolicy:
     def final_started(self):
         """Called when the final transcript starts. Returns True if a partial was still decoding."""
         if self.in_flight:
-            self.stopped = 'a partial overlapped the final transcript'
+            self.overlaps += 1
+            expected = self.expected_ms()
+            if self.overlaps >= self.MAX_OVERLAPS and expected is not None and expected > self.budget_ms:
+                self.stopped = 'partials kept delaying the final transcript'
             return True
         return False
 

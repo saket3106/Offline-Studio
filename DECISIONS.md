@@ -470,3 +470,22 @@ snapshot shape and never produces audio.
   first copy's model servers.
 - Navigation while answering needs its own design: the reply flow is bound to `self.current` (71 uses), and
   callbacks drop other-chat events.
+
+## 2026-11-29 — Live words, a faster first word and talking over the answer (owner video)
+- Owner asked for words on screen while speaking (like dictation), replies as quick as a live voice call, and a
+  working voice interrupt. Measured on the owner's turns: ~0.7 s pause, ~0.65 s Whisper large-v3, ~1.0 s
+  `ensureMs` before Gemma started, ~0.3 s prefill.
+- `ensureMs`: `audio_projector_for` read the whole GGUF metadata of the model and projector before every request
+  (1.04-1.2 s for Gemma 4, also on typed chat). It is now cached by file size and mtime (0.2 ms).
+- Partial transcripts may now delay the final by up to 350 ms (`PartialTranscriptPolicy.OVERLAP_MS`), start at
+  0.6 s of audio, and stop only after 3 overlaps while slower than the budget. With large-v3 the old
+  "never delay the final" rule showed no words at all. The Assistant screen's voice bar shows them too.
+- Speculative final: after 0.35 s of quiet the final decode starts on the audio so far (warm GPU server only).
+  It is used only when nothing was said after it, so the text is the same decode; otherwise it is dropped,
+  never cancelled (cancel stops the warm server).
+- Barge-in: the leakage coupling could rise while the person spoke over the answer (owner session: 0.4 -> 2.0),
+  raising the bar against their own voice. It now rises at most 15 %/s. A soft trigger (1.15x the leakage
+  the playback explains, 300 ms) pauses the answer and BargeInConfirm stops it only if speech continues
+  (settle 220 ms, 150 ms voiced). A false soft trigger is a pause of about 1.2 s.
+- Not changed, owner's setting: Whisper large-v3 (turbo is ~0.25 s vs ~0.65 s; Hindi accuracy to be compared
+  first).

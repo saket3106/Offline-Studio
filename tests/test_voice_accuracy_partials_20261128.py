@@ -3,7 +3,7 @@
 - The chat model is told its input is a speech transcript that may contain misheard words.
 - The final Whisper decode uses beam search 5 and the end of the previous reply as context
   (measured on 162 synthetic clips: English WER 2.95% -> 2.01%, about +60 ms).
-- Partial transcripts may never delay the final transcript.
+- Partial transcripts may delay the final by at most OVERLAP_MS (owner 2026-11-29: live words like dictation).
 """
 import struct
 import unittest
@@ -34,7 +34,8 @@ class PolicyTests(unittest.TestCase):
         p = self.policy()
         self.assertTrue(p.should_start(10, 2.0, True))
         self.assertFalse(p.should_start(10, 2.0, False), 'quiet tail: the final may be about to start')
-        self.assertFalse(p.should_start(10, 0.5, True), 'too little audio')
+        self.assertFalse(p.should_start(10, 0.4, True), 'too little audio')
+        self.assertTrue(p.should_start(10, 0.7, True), 'words show from the first second')
         self.assertFalse(p.should_start(10, 25, True), 'too long')
         self.assertFalse(p.should_start(10, 2.0, True, final_pending=True))
 
@@ -43,16 +44,18 @@ class PolicyTests(unittest.TestCase):
         p.started(10)
         self.assertFalse(p.should_start(11, 3, True), 'one partial in flight')
         p.finished(250)
-        self.assertFalse(p.should_start(10.5, 3, True), 'too soon after the last one')
+        self.assertFalse(p.should_start(10.3, 3, True), 'too soon after the last one')
         self.assertTrue(p.should_start(11, 3, True))
 
     def test_never_without_timing_evidence_or_when_too_slow(self):
         p = lv.PartialTranscriptPolicy({})
-        self.assertFalse(p.should_start(10, 2, True), 'no timing yet')
+        self.assertTrue(p.should_start(10, 2, True), 'no timing yet: the first partial measures it')
         p.note_latency(800)
-        self.assertFalse(p.should_start(10, 2, True), 'slower than the pause that sends the turn')
+        self.assertTrue(p.should_start(10, 2, True), 'large-v3 partials (800 ms) overrun the 490 ms budget by < OVERLAP_MS')
+        p.note_latency(900)
+        self.assertFalse(p.should_start(10, 2, True), 'too slow: would hold the final back too long')
         q = lv.PartialTranscriptPolicy({'voice_end_silence': 'patient'})
-        q.note_latency(800)
+        q.note_latency(1200)
         self.assertTrue(q.should_start(10, 2, True))
 
     def test_final_timing_seeds_the_estimate_until_partials_are_timed(self):
@@ -60,7 +63,7 @@ class PolicyTests(unittest.TestCase):
         p.note_final_latency(600)
         self.assertAlmostEqual(p.expected_ms(), 360)
         self.assertTrue(p.should_start(10, 2, True), 'a 600 ms beam final means a ~360 ms partial')
-        p.note_final_latency(900)
+        p.note_final_latency(1600)
         self.assertFalse(p.should_start(10, 2, True))
         p.note_latency(300)
         self.assertEqual(p.expected_ms(), 300, 'real partial timings win')
@@ -70,12 +73,19 @@ class PolicyTests(unittest.TestCase):
         self.assertFalse(p.enabled)
         self.assertFalse(p.should_start(10, 2, True))
 
-    def test_overlap_with_the_final_stops_partials(self):
+    def test_overlap_with_the_final_stops_partials_only_when_they_keep_delaying_it(self):
         p = self.policy()
         p.started(10)
         self.assertTrue(p.final_started())
         p.finished(300)
-        self.assertFalse(p.should_start(20, 3, True))
+        self.assertTrue(p.should_start(20, 3, True), 'fast partials: an overlap costs nothing worth stopping for')
+        slow = lv.PartialTranscriptPolicy({})
+        slow.note_latency(800)
+        for i in range(slow.MAX_OVERLAPS):
+            self.assertTrue(slow.should_start(20 + i, 3, True))
+            slow.started(20 + i); slow.final_started(); slow.finished(800)
+        self.assertFalse(slow.should_start(40, 3, True))
+        self.assertTrue(slow.stopped)
         q = self.policy()
         self.assertFalse(q.final_started())
         self.assertTrue(q.should_start(20, 3, True))

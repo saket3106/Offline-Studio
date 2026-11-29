@@ -7735,7 +7735,7 @@ function App() {
           onOpenFile={async path => { const r = parse(await call(bridge, "assistantOpenFile", path), {}); setStatus(r?.ok ? r.message : (r?.error || "Could not open that file.")); }}
           settings={assistantSettings}
           onSettings={async patch => { setAssistantSettings(s => ({...s, ...patch})); await call(bridge, "saveAssistantSettings", JSON.stringify(patch)); }}
-          voiceActive={voiceMode} liveSession={liveSession} voiceError={voiceError} onLiveControl={liveControl} onToggleVoice={toggleLiveVoiceMode}
+          voiceActive={voiceMode} liveSession={liveSession} voiceError={voiceError} onLiveControl={liveControl} voiceTranscript={voicePartial || voiceEvent?.text || ""} voiceTranscriptPartial={!!voicePartial} onToggleVoice={toggleLiveVoiceMode}
           liveScreenOn={liveScreenOn} onToggleLiveScreen={toggleLiveScreen}
           cards={assistantCards}
           cardHandlers={{

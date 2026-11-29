@@ -2755,10 +2755,38 @@ def with_voice_audio(messages, voice_audio):
     return None
 
 
+_AUDIO_PROJECTOR_CACHE = {}
+
+
+def _stat_key(path):
+    try:
+        info = Path(path).stat()
+        return (str(path), info.st_size, info.st_mtime_ns)
+    except OSError:
+        return (str(path), None, None)
+
+
 def audio_projector_for(model_file):
-    """The speech projector installed next to an audio-capable chat model (Gemma 4: mmproj-<model>-*.gguf), else ''."""
-    from model_inspection import inspect_gguf
+    """The speech projector installed next to an audio-capable chat model (Gemma 4: mmproj-<model>-*.gguf), else ''.
+    Cached by file size and time: reading a model's metadata takes ~1.1 s (262k-token vocabulary) and this runs
+    before every chat request (turn_trace ensureMs ~1000 ms per Live Voice turn, measured 2026-11-29)."""
     model_file = Path(model_file)
+    try:
+        key = (_stat_key(model_file), tuple(_stat_key(c) for c in sorted(model_file.parent.glob('mmproj*.gguf'))))
+    except Exception:
+        key = None
+    if key is not None and key in _AUDIO_PROJECTOR_CACHE:
+        return _AUDIO_PROJECTOR_CACHE[key]
+    result = _audio_projector_uncached(model_file)
+    if key is not None:
+        if len(_AUDIO_PROJECTOR_CACHE) > 32:
+            _AUDIO_PROJECTOR_CACHE.clear()
+        _AUDIO_PROJECTOR_CACHE[key] = result
+    return result
+
+
+def _audio_projector_uncached(model_file):
+    from model_inspection import inspect_gguf
     try:
         if str(inspect_gguf(model_file)['metadata'].get('general.architecture', '')).lower() != 'gemma4':
             return ''

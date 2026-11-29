@@ -193,3 +193,20 @@ test('carry: freeze keeps only the last part before the fire; unfreeze returns t
   c.unfreeze(); assert.ok(c.ms <= 2500 && !c.frozen, `${c.ms}`);
   assert.deepEqual(c.take(16000), []);
 });
+
+// Owner video 2026-11-29: talking over a loud answer never interrupted it (voice 1.1-1.8x the leakage at the mic).
+const overlap = (k, voice, frames) => { const out = []; for (let i = 0; i < frames; i++) { const ref = 0.12 + 0.06 * Math.sin(i * 0.7); const leak = k * ref; out.push([Math.sqrt(leak * leak + voice * voice) + 0.004, ref, 1]); } return out; };
+
+test('soft fire: a voice talking over a loud answer (no gaps) pauses it within ~0.5 s', () => {
+  for (const k of [0.4, 1.0, 2.0]) {
+    resetLearnedCoupling(); const d = new BargeInDetector();
+    const voice = k * 0.12; // as loud as the leakage: 1.15-1.6x the power sum, under the 1.4x-plus-margin hard bar
+    const at = runRef(d, [...answer(k, 60), ...overlap(k, voice, 80)]);
+    assert.ok(at !== null && at - 1200 <= 500, `coupling ${k}: triggered at ${at}`);
+    assert.equal(d.softFire, true, `coupling ${k}: soft path`);
+  }
+});
+
+test('soft fire: the same answer without a voice never fires', () => {
+  for (const k of [0.4, 1.0, 2.0]) { resetLearnedCoupling(); assert.equal(runRef(new BargeInDetector(), overlap(k, 0, 1500)), null, `coupling ${k}`); }
+});

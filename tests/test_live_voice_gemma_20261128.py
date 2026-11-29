@@ -101,11 +101,14 @@ class ProjectorDiscoveryTests(unittest.TestCase):
             meta = {model.name: {'general.architecture': 'gemma4'},
                     'mmproj-gemma-4-e4b-it-F16.gguf': {'general.architecture': 'clip', 'clip.audio.block_count': 12},
                     'mmproj-other-model-F16.gguf': {'general.architecture': 'clip', 'clip.audio.block_count': 12}}
+            ir._AUDIO_PROJECTOR_CACHE.clear()
             with patch('model_inspection.inspect_gguf', side_effect=lambda p: {'metadata': meta[Path(p).name]}):
                 self.assertEqual(Path(ir.audio_projector_for(model)).name, 'mmproj-gemma-4-e4b-it-F16.gguf')
                 meta['mmproj-gemma-4-e4b-it-F16.gguf'] = {'general.architecture': 'clip', 'clip.vision.block_count': 16}
+                ir._AUDIO_PROJECTOR_CACHE.clear()  # metadata changed without the files changing
                 self.assertEqual(ir.audio_projector_for(model), '', 'vision-only projector cannot hear')
                 meta[model.name] = {'general.architecture': 'qwen35'}
+                ir._AUDIO_PROJECTOR_CACHE.clear()  # metadata changed without the files changing
                 self.assertEqual(ir.audio_projector_for(model), '', 'only gemma4 is paired by name')
 
 

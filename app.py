@@ -18485,6 +18485,7 @@ class App(QMainWindow):
             self.voice_profiles[turn]['status']='cancelled';self._save_voice_profile(turn)
         self.voice_turn_id=uuid.uuid4().hex
         with self.voice_lock:self.voice_recording=False;self.voice_audio.clear()
+        App._discard_spec(self)
         errors=[]
         for worker in (self.voice_worker,getattr(self,'voice_prewarm_worker',None)):
             if worker is not None:
@@ -18513,6 +18514,7 @@ class App(QMainWindow):
             'stages':dict.fromkeys(('MIC_BUTTON_ACTIVATED_MS','MIC_CAPTURE_STARTED_MS','USER_SPEECH_END_MS','MIC_RELEASED_MS','END_OF_SPEECH_DETECTED_MS','AUDIO_FINALIZED_MS','AUDIO_RESAMPLING_MS','STT_MODEL_LOAD_MS','STT_WARMUP_MS','STT_INFERENCE_MS','TRANSCRIPT_POSTPROCESS_MS','BACKEND_TO_FRONTEND_MS','TEXT_VISIBLE_MS','TOTAL_POST_SPEECH_LATENCY_MS')),
             'startedEpochMs':time.time()*1000,'status':'recording'}
         self._partial_live=False
+        App._discard_spec(self);self._spec_enabled=bool(live)
         if live:
             try:
                 from live_voice import PartialTranscriptPolicy,whisper_prompt
@@ -18593,7 +18595,9 @@ class App(QMainWindow):
 
                 self.voice_audio.extend(chunk)
                 partial=self._partial_snapshot(rate)
+                speculative=self._speculative_snapshot(rate)
             if partial:threading.Thread(target=self._run_voice_partial,args=partial,daemon=True,name='voice-partial').start()
+            if speculative:self._start_speculative_final(speculative,rate)
         except Exception as exc:self.emit_frontend({'type':'voiceError','message':'Could not read microphone audio: '+str(exc)})
     def _partial_snapshot(self,rate):
         """Called under voice_lock after new audio. Returns the audio for a partial transcript when the
@@ -18606,6 +18610,74 @@ class App(QMainWindow):
         if not tail_is_voiced(self.voice_audio,rate,policy.TAIL_S):return None
         policy.started(now)
         return bytes(self.voice_audio),rate,self.voice_turn_id
+    def _speculative_snapshot(self,rate):
+        """Called under voice_lock. Live Voice only: when the user has paused for SPECULATIVE_QUIET_S, the
+        final transcript starts on the audio so far instead of waiting for the full end-of-turn pause
+        (~700 ms). It is used only if nothing more was said (stop_voice_input), so the text is the
+        same decode the turn would get; otherwise it is dropped."""
+        if not getattr(self,'_spec_enabled',False):return None
+        spec=getattr(self,'_spec',None)
+        if spec and not spec.get('finished'):return None
+        if len(self.voice_audio)/max(1,2*rate)<0.8:return None
+        from live_voice import tail_is_voiced,voiced_after,SPECULATIVE_QUIET_S
+        if tail_is_voiced(self.voice_audio,rate,SPECULATIVE_QUIET_S):return None
+        if not voiced_after(self.voice_audio,rate,spec['bytes'] if spec else 0):return None
+        with _WARM_WHISPER['lock']:
+            process=_WARM_WHISPER.get('process');key=_WARM_WHISPER.get('key') or ()
+        if not process or process.poll() is not None or len(key)<4 or key[3]!='cuda':return None
+        return bytes(self.voice_audio)
+    def _start_speculative_final(self,pcm,rate):
+        self._discard_spec()
+        worker=WhisperTranscriptionWorker(pcm,rate,load_config(),self)
+        if not worker._warm_server_ready():worker.deleteLater();return
+        worker.turn_id=self.voice_turn_id;worker.chat_id=self.voice_chat_id;worker.context=self._voice_reply_context()
+        worker.spec=self._spec={'worker':worker,'bytes':len(pcm),'rate':rate,'turn':self.voice_turn_id,'startedAt':time.perf_counter(),
+                                'result':None,'finished':False,'adopted':False,'discarded':False}
+        worker.state.connect(self._spec_state);worker.completed.connect(self._spec_completed);worker.failed.connect(self._spec_failed)
+        worker.finished.connect(self._spec_finished);worker.start()
+    def _discard_spec(self):
+        spec=getattr(self,'_spec',None);self._spec=None
+        if not spec or spec['adopted']:return
+        spec['discarded']=True
+        if spec['finished']:spec['worker'].deleteLater()
+    def _adopt_spec(self,pcm,rate):
+        """stop_voice_input: use the speculative final when it decoded this turn's audio minus a quiet tail."""
+        spec=getattr(self,'_spec',None);self._spec=None
+        if not spec:return False
+        from live_voice import voiced_after
+        usable=(spec['turn']==self.voice_turn_id and spec['rate']==rate and spec['bytes']<=len(pcm)
+                and (spec['result'] is None or spec['result'][0]=='ok') and not voiced_after(pcm,rate,spec['bytes']))
+        if not usable:
+            self._spec=spec;self._discard_spec();return False
+        worker=spec['worker'];spec['adopted']=True;self.voice_worker=worker
+        self.voice_profiles[self.voice_turn_id].update(speculativeFinal=True,speculativeLeadMs=round((time.perf_counter()-spec['startedAt'])*1000,1))
+        # Replayed on the next event-loop turn, like a queued signal (stop_voice_input runs inside a bridge call).
+        if spec['result']:QTimer.singleShot(0,lambda text=spec['result'][1]:self._voice_text_received(text,worker))
+        if spec['finished']:QTimer.singleShot(0,lambda:self._voice_worker_finished(worker))
+        return True
+    @Slot(str)
+    def _spec_state(self,state):
+        spec=getattr(self.sender(),'spec',None)
+        if spec and spec['adopted']:self._voice_state_received(state)
+    @Slot(str)
+    def _spec_completed(self,text):
+        worker=self.sender();spec=getattr(worker,'spec',None)
+        if not spec:return
+        spec['result']=('ok',text)
+        if spec['adopted']:self._voice_text_received(text,worker)
+    @Slot(str)
+    def _spec_failed(self,error):
+        worker=self.sender();spec=getattr(worker,'spec',None)
+        if not spec:return
+        spec['result']=('error',error)
+        if spec['adopted']:self._voice_error_received(error,worker)
+    @Slot()
+    def _spec_finished(self):
+        worker=self.sender();spec=getattr(worker,'spec',None)
+        if not spec:return
+        spec['finished']=True
+        if spec['adopted']:self._voice_worker_finished(worker)
+        elif spec['discarded']:worker.deleteLater()
     def _run_voice_partial(self,pcm,rate,turn):
         """One greedy decode on the warm GPU Whisper server, off the main thread. Never starts a server."""
         text='';ms=None
@@ -18668,6 +18740,7 @@ class App(QMainWindow):
 
 
 
+        if self._adopt_spec(pcm,rate):return
         worker=WhisperTranscriptionWorker(pcm,rate,load_config(),self);self.voice_worker=worker
 
 
@@ -18694,11 +18767,8 @@ class App(QMainWindow):
                 if role=='user':return ''
         except Exception:pass
         return ''
-    def _voice_sender_active(self):
-
-
-
-        worker=self.sender()
+    def _voice_sender_active(self,worker=None):
+        worker=worker or self.sender()
 
 
 
@@ -18726,11 +18796,8 @@ class App(QMainWindow):
 
 
 
-    def _voice_text_received(self,text):
-
-
-
-        worker=self._voice_sender_active()
+    def _voice_text_received(self,text,worker=None):
+        worker=self._voice_sender_active(worker)
         try:
             stages=(getattr(worker,'metrics',None) or {}).get('stages') or {}
             if worker and self.voice_partials and stages.get('STT_INFERENCE_MS') and not stages.get('STT_LANGUAGE_RETRY_MS'):
@@ -18748,11 +18815,8 @@ class App(QMainWindow):
 
 
 
-    def _voice_error_received(self,error):
-
-
-
-        worker=self._voice_sender_active()
+    def _voice_error_received(self,error,worker=None):
+        worker=self._voice_sender_active(worker)
 
 
 

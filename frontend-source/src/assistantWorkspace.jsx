@@ -178,7 +178,7 @@ export function RunCard({ run, onDecide, onCancel, onOpenFile, onChoiceSelect })
 
 export function AssistantWorkspace({
   runs = [], onCommand, onQuick, onDecide, onCancel, onOpenFile,
-  settings, onSettings, voiceActive, liveSession, voiceError, onLiveControl, onToggleVoice, cards, cardHandlers,
+  settings, onSettings, voiceActive, liveSession, voiceError, voiceTranscript = "", voiceTranscriptPartial = false, onLiveControl, onToggleVoice, cards, cardHandlers,
   onClearHistory, isSpeaking, liveScreenOn = false, onToggleLiveScreen
 }) {
   const [text, setText] = useState("");
@@ -385,7 +385,7 @@ export function AssistantWorkspace({
           setShowLatest(false);
         }}><ArrowDown size={14} aria-hidden="true"/> Latest reply</button>}
         {voiceError && !voiceActive && <p className="assistant-notice" role="alert">{voiceError}</p>}
-        {voiceActive && liveSession ? <div className="assistant-voice"><VoiceOrb state={liveSession.state} muted={!!liveSession.muted}/><VoiceBar session={liveSession} onControl={onLiveControl}/></div> :
+        {voiceActive && liveSession ? <div className="assistant-voice"><VoiceOrb state={liveSession.state} muted={!!liveSession.muted}/><VoiceBar session={liveSession} transcript={voiceTranscript} partial={voiceTranscriptPartial} onControl={onLiveControl}/></div> :
         <form className="assistant-command" onSubmit={(e) => { e.preventDefault(); submit(); }}>
           <input
             ref={input}
