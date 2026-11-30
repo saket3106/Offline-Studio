@@ -5816,7 +5816,10 @@ function App() {
   const [documentsView,setDocumentsView]=useState("documents");
   const [shortcutsOpen,setShortcutsOpen]=useState(false);
   useEffect(()=>{if(presentation.ui_sidebar==="collapsed")setSidebarOpen(false);},[presentation.ui_sidebar]);
-  useEffect(()=>{const narrow=matchMedia("(max-width: 1099px)");const changed=()=>{if(narrow.matches)setSidebarOpen(false);};narrow.addEventListener("change",changed);changed();return()=>narrow.removeEventListener("change",changed);},[]);
+  // A narrow window closes the sidebar; widening it again brings it back if the narrow width closed it (2026-11-30
+  // sweep: after a half-screen snap the saved state kept it collapsed at full width). A user's own collapse stays; the flag is kept across restarts.
+  const sidebarOpenRef=useRef(sidebarOpen);sidebarOpenRef.current=sidebarOpen;
+  useEffect(()=>{const narrow=matchMedia("(max-width: 1099px)");const changed=()=>{const closedByWidth=readUI("sidebarClosedByWidth",false);if(narrow.matches){if(sidebarOpenRef.current&&!closedByWidth)writeUI("sidebarClosedByWidth",true);setSidebarOpen(false);}else if(closedByWidth){writeUI("sidebarClosedByWidth",false);setSidebarOpen(true);}};narrow.addEventListener("change",changed);changed();return()=>narrow.removeEventListener("change",changed);},[]);
   useEffect(()=>{if(agentMode&&presentation.ui_inspector==="contextual")setInspectorOpen(true)},[agentMode,presentation.ui_inspector]);
   useEffect(()=>{setTheme(presentation.theme);writeTheme(presentation.theme)},[presentation.theme]);
 
@@ -7330,7 +7333,8 @@ function App() {
   };
 
   const newChat = async () => {
-    if (busy || nativeBusy.current) return;
+    // 2026-11-30 sweep: this was a silent no-op while an answer was being written (the button looked broken).
+    if (busy || nativeBusy.current) { showToast(tempChatRef.current ? "Wait for this answer before leaving a temporary chat." : "Wait for this answer, or press Stop, before starting a new chat."); return; }
     navigationEpoch.current++;
     chatNavigationPending.current = false;
     // A new chat ends an automatic Agent job (the Agent desk's manual mode is the user's choice and stays).

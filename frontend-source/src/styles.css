@@ -362,6 +362,8 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 .history-rename-input { flex: 1; width: 0; min-width: 0; padding: 5px; background: rgb(var(--panel)); border: 1px solid rgb(var(--line-strong)); border-radius: 6px; color: rgb(var(--foreground)); font-size: 12px; }
 .history-rename-btn { display: grid; place-items: center; flex-shrink: 0; width: 22px; height: 26px; padding: 0; border: 0; border-radius: 4px; color: rgb(var(--muted)); background: transparent; }
 .action-menu-positioner { z-index: 1100; }
+/* 2026-11-30 sweep: a menu whose button is hidden (sidebar collapsed by a narrow window) floated at the top-left. */
+.action-menu-positioner[data-anchor-hidden] { visibility: hidden; pointer-events: none; }
 .action-menu-popup { min-width: 230px; max-height: var(--available-height); overflow: auto; padding: 5px; border: 1px solid rgb(var(--line-strong)); border-radius: 12px; background: rgb(var(--panel-raised)); box-shadow: var(--shadow-elevated); transform-origin: var(--transform-origin); transition: opacity var(--motion-fast) ease, scale var(--motion-fast) var(--motion-ease); }
 .action-menu-popup[data-starting-style],.action-menu-popup[data-ending-style] { opacity: 0; scale: .97; }
 .action-menu-popup [role=menuitem] { display: flex; align-items: center; gap: 10px; min-height: 36px; padding: 7px 10px; border-radius: 8px; color: rgb(var(--foreground)); font-size: 13px; cursor: pointer; outline: 0; }
