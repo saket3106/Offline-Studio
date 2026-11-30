@@ -643,3 +643,20 @@ Continues the owner's "fastest possible live voice" request.
   equals 4" synthesized in 492 ms and its first audio was ready in 541 ms. A typed word problem on Qwen took 3.0 s;
   round 2 reused 1,478 cached tokens and read 121 (144 ms). In a voice word problem on Gemma, round 1 reused the
   583-token prefill and round 2 reused 1,775 tokens (100 ms). Both answers were right (₹323).
+
+## 2026-12-01 — The wake listener no longer moves the Windows mic level, and it reopens the mic by itself (20261129x)
+Owner: "Hey Studio" is not working, and the laptop's Microphone Array keeps dropping on its own to 51% or 30%.
+- Cause of the level drops: the always-on wake listener opened the mic with `autoGainControl: true`. On Windows,
+  Chromium's WebRTC AGC adjusts the Windows endpoint level itself. Measured read-only on 20261129w with only Offline
+  Studio capturing: the level was 100% before the page reload, 90% six seconds after, and 84% a minute later. Live Voice
+  and barge-in already opened the mic without AGC; the wake listener now does too. Lowering the Windows level was also
+  the way the wake word went deaf: the tiny.en check still heard all 42 synthetic "Hey Studio" clips at 5% gain, but the
+  segmenter gate (RMS ≥ 0.012) no longer cut bursts from quiet speech.
+- The listener used to stay dead after a failed start or a disconnected mic (sleep/resume, a driver reset, another
+  app taking the device). It also stayed dead when a heard phrase stopped it and the call then failed to open. It now
+  retries with backoff (2, 4, 8, 16, then 30 s; `wakeRetryDelay`). A 5 s watchdog reopens the mic when audio stops
+  arriving or the track is muted or ended (`alive()`).
+- Not changed: the app does not force the Windows level to 100%. Other apps that use WebRTC with AGC (Chrome tabs,
+  WhatsApp or Discord calls) can still lower it while they use the mic; the owner sets it back in Sound settings.
+- Test-harness note: the synthetic-mic harness replaces getUserMedia until the page reloads. After a harness run the
+  wake listener only hears the synthetic stream, so always reload the page after live voice tests.
