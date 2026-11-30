@@ -576,3 +576,70 @@ Owner chose "Model swaps and RAM" from the improvement list. Measured on the 16 
   from --no-warmup (first audio turn 0.73-0.91 s either way), and pre-reading both files into the cache did not
   change the in-app time. The extra cost comes from running at the same time as a call. Only loading Whisper
   and Gemma together would shorten it, and that changes the "Whisper first" VRAM rule above.
+
+## 2026-11-30 — Live Voice loads Whisper and Gemma together; spoken-reply cancel; sweep fixes (20261129t, 20261129u)
+Owner asked: is Qwen slowing the app down, should Whisper or the voice model change, could Live Voice be
+speech-to-speech and full duplex, and test the app rigorously.
+- Overlapped load (20261129t): when Live Voice starts, the chat model loads while Whisper is still loading.
+  `_overlap_chat_load` caps Gemma's `--fit` at (free VRAM settled before Whisper) minus (Whisper's measured size,
+  in `whisper_vram.json`) minus the normal fit margin, passed as `--fit-device-limit`. Gemma gets the same budget
+  as when it loaded after Whisper. It does not overlap when no Whisper size has been measured yet (the first
+  start runs in the old order and records the size), when a chat model is already loaded, or when the cap
+  would be under 1 GB. Live, synthetic microphone with muted output: Gemma starts about 0.7 s after Whisper, and
+  the first reply arrives 5.75 s after the user stops (was 7.5 s in the old order, 8.2 s originally). It decodes
+  at 52-66 tok/s, so every layer is still on the GPU. The second turn takes 0.84 s.
+- After the voice model loads, if no turn is running yet, the shared ~1000-token prompt opening is read once
+  (`prefill_prompt_head`), so the first reply reuses it instead of reading it (about 1 s on Gemma).
+- Qwen stays for typed chat. On our 37-question eval Qwen3.5-9B scored 37/37 and Gemma 4 E4B 35/37, including one
+  made-up fact. Qwen is no longer resident during a call (see the memory-mapping entry), so it does not slow
+  voice. Typed first word: 0.71 s.
+- Whisper large-v3 stays. large-v3-turbo was faster but misheard more speech recorded far from the mic. Accuracy
+  is not traded for speed.
+- Speech-to-speech/full duplex (Moshi-style, PersonaPlex, Nemotron VoiceChat, Haru) is not adopted. The ones
+  that exist are English-first. They need 16-24 GB of VRAM or more, or lack tool calls, or both, and the owner
+  needs Hindi plus Assistant tools on an 8 GB GPU. Live Voice keeps its streaming pipeline: Whisper, then the
+  chat model, then Kokoro sentence by sentence, with barge-in.
+- Spoken-reply cancel (voice_runtime): when a turn is interrupted, the controller sends `{"action":"cancel"}`
+  to the Kokoro worker. The worker sets `RunOptions.terminate` on the running ONNX synthesis and drops queued
+  requests for that id. Before this, the answer to an interruption waited for the stale sentence to finish
+  synthesizing (bench: next answer 11.6 s → 1.6 s).
+- Spoken math: "2 + 2 = 4" is read as "2 plus 2 equals 4" (only between digits, so dashes in words and "x" stay).
+  A leading "Calculation:" label is not read aloud.
+- Real-app sweep fixes: a floating action menu whose anchor scrolled out of view stayed on screen over other
+  content. It now hides on Base UI's `data-anchor-hidden`. After a half-screen snap the sidebar stayed collapsed
+  at full width; now a sidebar that a narrow window closed reopens when the window is wide again, while a
+  collapse the user chose is kept. New chat did nothing while an answer was being written; it now explains why
+  in a toast.
+- Checked and left as is: barge-in stops speech about 0.75 s after real speech starts (pause-and-confirm, so
+  coughs do not cut replies). A wrong count over a 4,000-character input is the model's limit, not an app bug.
+
+## 2026-12-01 — Kokoro runs float convolutions; tool rounds keep the cached prompt; word-problem follow-ups (20261129v, 20261129w)
+Continues the owner's "fastest possible live voice" request.
+- Kokoro speed: the int8 `model_quantized.onnx` ran at about real time (RTF ~1.0) on the i7-14650HX. ONNX Runtime
+  has no fast ConvInteger kernel and ConvInteger was 83% of the run time; more threads did not help. At load
+  time the worker now rewrites each DynamicQuantizeLinear → ConvInteger → Cast → Mul chain (87 of them) as one
+  float Conv with the dequantized weights and bias (`float_conv_model`, a wire-level protobuf rewrite, since
+  `onnx` is not a frozen dependency). The result is cached in `UserData/cache/speech` as
+  `kokoro-floatconv-v{n}-{size}-{mtime}.onnx` (written to `.partial`, then renamed; older versions removed).
+  If conversion or loading fails, the worker falls back to the int8 model. Worker bench: "Four." 870 → 280 ms,
+  "Two plus two is four." 1254 → 377 ms, same audio length. The two outputs are close (spectral distance
+  0.13-0.17, against 0.56-0.91 for a different voice) and Whisper transcribes them identically. Costs: 244 MB on
+  disk and about 300 MB more worker RAM. Warmup is 6.2 s on first use (conversion), then 1.8 s (int8 was 2.1 s).
+- Tool rounds: the one-round RequiredTools note was appended to the system message in round 1 and gone in round
+  2. That change sat about 1,700 tokens into a 3,000-token prompt, outside Gemma's sliding window (and Qwen's
+  recurrent state), so llama-server re-read the whole prompt on both rounds (cache_n 0, ~1.1 s each). It now goes
+  on the newest user message (`with_tool_note`), so round 2 reuses the shared system prompt.
+- Measured and not adopted: `--swa-full` (a full-size KV cache for Gemma's sliding-window layers) let a far-back
+  system change reuse 1,744 tokens instead of 1,252, and a history cut needed 420 prompt tokens instead of 912
+  (144 vs 371 ms). It costs VRAM we need on the 8 GB GPU, and moving the tool note fixes the common case.
+- Known and kept: when the user speaks before Gemma has loaded, the first voice turn does not get the prompt-head
+  prefill (it would delay the answer); turn 2 onward reuses ~1,050 of ~1,200 tokens.
+- Word-problem follow-ups (20261129w): live on 20261129v, the spoken follow-up "And if I also buy one more pen,
+  how much change then?" was answered ₹298; the right answer is ₹305. It has no digits, so `numeric_word_problem` did not
+  route it to the calculator and the model did the arithmetic itself. `numeric_follow_up` now treats a quantity
+  question with a follow-up marker ("and if", "what if", "instead", "more", "also", ...) as a calculator turn
+  when one of the last three user messages was a numeric word problem.
+- Live on 20261129v: Kokoro used the float-conv model (cache file created on first warmup). After a barge-in, "2 plus 2
+  equals 4" synthesized in 492 ms and its first audio was ready in 541 ms. A typed word problem on Qwen took 3.0 s;
+  round 2 reused 1,478 cached tokens and read 121 (144 ms). In a voice word problem on Gemma, round 1 reused the
+  583-token prefill and round 2 reused 1,775 tokens (100 ms). Both answers were right (₹323).
