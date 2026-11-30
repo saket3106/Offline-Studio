@@ -1357,6 +1357,20 @@ def process_working_set(pid):
         return None
 
 
+def single_gpu_free_memory():
+    """Free memory of the only NVIDIA GPU in bytes; None without exactly one GPU (or without nvidia-smi)."""
+    executable = shutil.which("nvidia-smi")
+    if not executable:
+        return None
+    try:
+        result = subprocess.run([executable, "--query-gpu=memory.free", "--format=csv,noheader,nounits"],
+                                capture_output=True, text=True, timeout=3, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        values = [float(line.strip()) for line in result.stdout.splitlines() if line.strip()]
+        return int(values[0] * 1024**2) if not result.returncode and len(values) == 1 else None
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None
+
+
 def available_cuda_memory():
 
 
@@ -3893,7 +3907,7 @@ class _LocalLlamaServer:
 
 
 
-                "--fit", "on", "--fit-target", str(fit_target), "--load-mode",
+                "--fit", "on", "--fit-target", str(fit_target), *self._fit_limit_args(), "--load-mode",
 
 
 
@@ -4213,6 +4227,14 @@ class _LocalLlamaServer:
         mode = "mmap" if projector or layers != "0" else (memory_profile or {}).get("load_mode", "mmap")
         self.load_mode = mode
         return mode
+
+    def _fit_limit_args(self):
+        # Live Voice start loads the chat model while Whisper is still loading (DECISIONS 2026-11-30). Its --fit
+        # then gets a fixed cap (free memory before Whisper, minus Whisper's measured size and the base margin)
+        # instead of whatever is free at that moment, so it gets the same budget as loading after Whisper.
+        limit = getattr(self, "fit_device_limit_mb", None)
+        self.loaded_fit_limit = limit if type(limit) is int and limit > 0 else None
+        return ["--fit-device-limit", str(limit)] if self.loaded_fit_limit else []
 
     def _trim_after_load(self):
         if getattr(self, "load_mode", "") != "mmap" or getattr(self, "loaded_gpu_layers", None) == "0":
@@ -8707,7 +8729,7 @@ class EngineManager:
 
             reserve=getattr(self,'voice_vram_reserve_mb',0)
 
-            if self.runtime is not None:self.runtime.vram_reserve_mb=reserve
+            if self.runtime is not None:self.runtime.vram_reserve_mb=reserve;self.runtime.fit_device_limit_mb=getattr(self,'voice_fit_limit_mb',None)
 
             audio_projector = '' if self.cfg.get('voice_engine', 'auto') == 'whisper_chat' else audio_projector_for(model_file)
             if (self.runtime and self.runtime.model_path == str(model_file.resolve())

@@ -386,7 +386,7 @@ from grounding import FactualGroundingState, localize_unsupported_task_responses
 
 
 
-from intelligence import (calendar_facts, earlier_turns_digest, percent_facts, finance_facts, statistics_facts, word_problem_steps, numeric_word_problem, requested_tools, analyze_request, build_correction_messages, build_task_correction_messages, build_system_prompt,
+from intelligence import (calendar_facts, earlier_turns_digest, percent_facts, finance_facts, statistics_facts, word_problem_steps, numeric_word_problem, numeric_follow_up, requested_tools, analyze_request, build_correction_messages, build_task_correction_messages, build_system_prompt,
 
 
 
@@ -4279,6 +4279,67 @@ WHISPER_LARGE_MIN_VRAM=1900*1024*1024
 WHISPER_LIGHTER={'ggml-large-v3-q5_0.bin':'ggml-large-v3-turbo-q5_0.bin','ggml-large-v3.bin':'ggml-large-v3-turbo-q5_0.bin'}
 def _whisper_name(model):
     return str(model.name if isinstance(model,Path) else Path(str(model)).name).casefold()
+def with_tool_note(messages,note):
+    """Copy of messages with a one-round tool instruction on the newest user message (DECISIONS 2026-11-30). The next
+    round drops it; on the system prompt that change sat ~1700 tokens into a 3000-token prompt, outside Gemma's sliding
+    window and Qwen's recurrent state, so llama-server re-read the whole prompt every round (cache_n 0, ~1.1 s)."""
+    out=[dict(item) for item in messages]
+    last=out[-1] if out else None
+    if last and last.get('role')=='user' and isinstance(last.get('content'),str):last['content']+='\n\n'+note
+    elif last and last.get('role')=='user' and isinstance(last.get('content'),list):last['content']=list(last['content'])+[{'type':'text','text':note}]
+    elif out and out[0].get('role')=='system' and isinstance(out[0].get('content'),str):out[0]['content']+='\n\n'+note
+    else:out=[{'role':'system','content':note}]+out
+    return out
+
+def prefill_prompt_head(backend,engines):
+    """Read the fixed opening of the system prompt once (one output token) so the next reply reuses it from the
+    server's cache instead of reading about 900-1050 tokens. Used after the typed warm start and after the Live
+    Voice model loads (owner 2026-11-30: fastest possible first voice reply). Returns ms, or None."""
+    try:
+        from intelligence import _runtime_identity_section,shared_prompt_head
+        identity=backend._chat_runtime_identity(getattr(backend,'model',None))
+        head=shared_prompt_head(_runtime_identity_section(identity))
+        runtime=getattr(engines,'runtime',None)
+        if runtime is None or runtime.ready is not True:return None
+        started=time.perf_counter()
+        # Straight to the runtime: chat_completion would record this one-token read as a partial chat test.
+        with engines.resource_lease(None):
+            runtime.complete([{'role':'system','content':head},{'role':'user','content':'Hi'}],runtime.context,1,0.0,None,
+                             lambda _t:None,lambda _s:None,allowed_tools=[],reasoning_effort='low')
+        return round((time.perf_counter()-started)*1000)
+    except Exception as exc:
+        logger.info('Prompt head prefill skipped: %s',exc);return None
+WHISPER_VRAM_FILE='whisper_vram.json'
+def _whisper_vram_key(model):
+    try:return f'{Path(str(model)).name}|{Path(str(model)).stat().st_size}'
+    except OSError:return None
+def whisper_vram_mb(model):
+    """GPU memory (MiB) this Whisper model took when it last loaded alone on this PC, or None."""
+    key=_whisper_vram_key(model)
+    try:value=json.loads((DATA_DIR/WHISPER_VRAM_FILE).read_text(encoding='utf-8')).get(key) if key else None
+    except Exception:return None
+    return int(value) if isinstance(value,(int,float)) and 300<=value<=4000 else None
+def record_whisper_vram(model,mb):
+    key=_whisper_vram_key(model)
+    if not key or not 300<=int(mb)<=4000:return False
+    path=DATA_DIR/WHISPER_VRAM_FILE
+    try:data=json.loads(path.read_text(encoding='utf-8'))
+    except Exception:data={}
+    if not isinstance(data,dict):data={}
+    data[key]=int(mb)
+    try:
+        tmp=path.with_suffix('.tmp');tmp.write_text(json.dumps(data),encoding='utf-8');os.replace(tmp,path);return True
+    except OSError:return False
+def settled_gpu_free(timeout=1.2):
+    """Free memory of the only GPU once the driver has caught up with an unload (two readings 150 ms apart within
+    32 MiB); None without exactly one GPU, which keeps the Live Voice start in its old order."""
+    from integrated_runtime import single_gpu_free_memory
+    last=single_gpu_free_memory();until=time.monotonic()+timeout
+    while last is not None and time.monotonic()<until:
+        time.sleep(0.15);now=single_gpu_free_memory()
+        if now is None or abs(now-last)<=32*1024**2:return now
+        last=now
+    return last
 def whisper_min_vram(model):
     return WHISPER_LARGE_MIN_VRAM if _whisper_name(model) in WHISPER_LIGHTER else WHISPER_CUDA_MIN_VRAM
 def lighter_whisper_model(model):
@@ -4513,6 +4574,29 @@ class WhisperTranscriptionWorker(QThread):
 
 
 
+    def _overlap_chat_load(self,model,acquired):
+        """Live Voice start: load the chat model while Whisper loads, not after it (DECISIONS 2026-11-30). Only with
+        a measured Whisper size and nothing else loaded; the first start runs in the old order and measures it.
+        Returns whether this worker still holds the engine's resource lock."""
+        start=getattr(self,'early_chat',None);free=getattr(self,'settled_free',None)
+        self.vram_before=None
+        if start is None or not free or getattr(getattr(self.engine,'runtime',None),'ready',False):return acquired
+        measured=whisper_vram_mb(model)
+        if not measured:
+            self.vram_before=free;return acquired
+        from integrated_runtime import chat_fit_target_mb
+        limit=int(free//(1024*1024))-measured-chat_fit_target_mb(False,0)
+        if limit<1024:return acquired
+        # Nothing after the launch needs the lock (the worker only waits for Whisper's port); the chat load takes it.
+        if acquired:self.engine.resource_lock.release()
+        try:self.chat_started_early=bool(start(limit))
+        except Exception:self.chat_started_early=False
+        self.metrics['overlapFitLimitMb']=limit if self.chat_started_early else None
+        return False
+    def _record_whisper_vram(self,model):
+        before=self.vram_before;self.vram_before=None
+        after=settled_gpu_free(timeout=0.6)
+        if before and after:record_whisper_vram(model,(before-after)//(1024*1024))
     def _warm_server_ready(self):
         """True when the warm CUDA whisper-server for this model is already running (no load, no new memory)."""
         if getattr(self,'prewarm_only',False):return False
@@ -4642,6 +4726,7 @@ class WhisperTranscriptionWorker(QThread):
                     if gpu_free is None or gpu_free >= need_vram:break
                     time.sleep(0.2);gpu_free = available_cuda_memory()
                 available = physical_memory_status().get('available')
+                if self.prewarm_only and getattr(self,'early_chat',None) is not None:self.settled_free=settled_gpu_free()
 
             # Select backend via centralized, deterministic policy function
             if warm_backend is not None:
@@ -4787,6 +4872,7 @@ class WhisperTranscriptionWorker(QThread):
 
 
                 with self.process_lock:self.process=process
+                if command and self.prewarm_only and backend=='cuda':acquired=self._overlap_chat_load(model,acquired)
 
 
 
@@ -4881,6 +4967,7 @@ class WhisperTranscriptionWorker(QThread):
 
 
 
+            if command and self.prewarm_only and getattr(self,'vram_before',None):self._record_whisper_vram(model)
             if self.prewarm_only:
 
 
@@ -7808,9 +7895,7 @@ class ChatWorker(CancelableWorker):
                         if isinstance(allowed,RequiredTools):
                             # Runtimes that do not enforce tool_choice=required still get an explicit instruction for this round.
                             tool_note='Call the '+' or '.join(sorted(set(allowed)&forced_tools))+' tool now, before writing any answer, with the whole computation in its arguments. Do not work the numbers out in the reply; answer briefly after the tool result.'
-                            round_messages=[dict(item) for item in active_messages]
-                            if round_messages and round_messages[0].get('role')=='system' and isinstance(round_messages[0].get('content'),str):round_messages[0]['content']+='\n\n'+tool_note
-                            else:round_messages=[{'role':'system','content':tool_note}]+round_messages
+                            round_messages=with_tool_note(active_messages,tool_note)
                         print(f"[INFERENCE] Round {tool_rounds+1} | Messages: {len(active_messages)} | Allowed tools: {allowed}")
                         generated=self.engine.chat_completion(
 
@@ -15068,6 +15153,7 @@ class App(QMainWindow):
         # manually inside an anonymous Python thread with no cancellation owner.
         worker=WhisperTranscriptionWorker(b'\0'*16000,16000,load_config(),self,prewarm_only=True)
         worker.make_room=bool(make_room)
+        worker.early_chat=(lambda limit:self.preload_voice_chat(fit_limit_mb=limit)) if make_room and getattr(self,'voice_chat_after_whisper',False) else None
         worker.chat_id=self.current
         self.voice_prewarm_worker=worker
         worker.failed.connect(self._voice_prewarm_failed)
@@ -15086,11 +15172,11 @@ class App(QMainWindow):
     def _voice_prewarm_finished(self):
         worker=self.sender()
         if worker is getattr(self,'voice_prewarm_worker',None):self.voice_prewarm_worker=None
-        if getattr(self,'voice_mode_active',False) and (getattr(self,'voice_chat_after_whisper',False) or getattr(worker,'unloaded_chat',False)):self.preload_voice_chat()
+        if getattr(self,'voice_mode_active',False) and (getattr(self,'voice_chat_after_whisper',False) or getattr(worker,'unloaded_chat',False)) and not getattr(worker,'chat_started_early',False):self.preload_voice_chat()
         self.voice_chat_after_whisper=False
         if worker is not None:worker.deleteLater()
 
-    def preload_voice_chat(self):
+    def preload_voice_chat(self,fit_limit_mb=None):
         """Load the chat model in the background (after Whisper, so it is fitted around Whisper's GPU memory)."""
         engines=getattr(self,'engines',None)
         if engines is None or not hasattr(engines,'ensure_chat'):return False
@@ -15100,8 +15186,15 @@ class App(QMainWindow):
         # Already loaded is enough, unless Live Voice uses its own model (Gemma) and another one is loaded.
         if getattr(runtime,'ready',False) and (not isinstance(voice,str) or voice==getattr(runtime,'model_path','')):return False
         def preload_chat():
+            if fit_limit_mb:engines.voice_fit_limit_mb=int(fit_limit_mb)
             try:engines.ensure_chat()
-            except Exception as exc:print('[VOICE] chat preload skipped:',exc)
+            except Exception as exc:print('[VOICE] chat preload skipped:',exc);return
+            finally:
+                if fit_limit_mb:engines.voice_fit_limit_mb=None
+            # The first reply of a call would read the ~1000-token prompt opening itself (about 1 s on Gemma).
+            if getattr(self,'voice_mode_active',False) and not getattr(self,'busy',False):
+                ms=prefill_prompt_head(self,engines)
+                if ms is not None:logger.info('Live Voice prompt head read in %d ms',ms)
         threading.Thread(target=preload_chat,name='voice-chat-preload',daemon=True).start()
         return True
 
@@ -16947,7 +17040,9 @@ class App(QMainWindow):
             profile={'mode':'quick','effort':'low'}
         # Arithmetic word problems: the calculator carries the numbers and the model writes a short visible setup
         # instead of ~2000 hidden thinking tokens (54 s for a two-step speed problem, measured on 15y).
-        elif profile['mode'] in ('deep','standard') and configured_effort=='auto' and not analysis.get('multi_task') and numeric_word_problem(text):
+        # A follow-up to one ("and if I buy one more, how much change then?") has no numbers of its own; the model
+        # did that arithmetic itself and got it wrong (DECISIONS 2026-12-01).
+        elif configured_effort=='auto' and not analysis.get('multi_task') and ((profile['mode'] in ('deep','standard') and numeric_word_problem(text)) or numeric_follow_up(text,[m['content'] for m in recent if m['role']=='user' and isinstance(m['content'],str)])):
             profile={'mode':'standard','effort':'medium'};analysis['calculator_first']=True
         # Web research supplies the evidence: hidden thinking only burns the 4k context (2400 tokens, 62 s, then a
         # discarded answer and a 7 s recovery from shortened evidence; measured on 20261114n). Answer directly.
@@ -21376,20 +21471,7 @@ class DesktopBridge(QObject):
         already running; returns the time taken in ms, or None when skipped or failed."""
         backend=self.backend
         if getattr(backend,'busy',False) or getattr(backend,'voice_mode_active',False):return None
-        try:
-            from intelligence import _runtime_identity_section,shared_prompt_head
-            identity=backend._chat_runtime_identity(getattr(backend,'model',None))
-            head=shared_prompt_head(_runtime_identity_section(identity))
-            runtime=getattr(engines,'runtime',None)
-            if runtime is None or runtime.ready is not True:return None
-            started=time.perf_counter()
-            # Straight to the runtime: chat_completion would record this one-token read as a partial chat test.
-            with engines.resource_lease(None):
-                runtime.complete([{'role':'system','content':head},{'role':'user','content':'Hi'}],runtime.context,1,0.0,None,
-                                 lambda _t:None,lambda _s:None,allowed_tools=[],reasoning_effort='low')
-            return round((time.perf_counter()-started)*1000)
-        except Exception as exc:
-            logger.info('Prompt head prefill skipped: %s',exc);return None
+        return prefill_prompt_head(backend,engines)
     def _warm_chat_model(self,after_voice=False):
         """Load the chat model in the background shortly after start, so the first answer starts at once.
         Skipped when turned off (Settings ▸ model_warm_start), in Low RAM mode, while busy, when a model is

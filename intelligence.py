@@ -1339,6 +1339,19 @@ def numeric_word_problem(text: str) -> bool:
     return len(_WP_NUMBER.findall(t)) >= 2 and bool(_WP_ASK.search(t))
 
 
+
+_FOLLOW_UP = re.compile(r"^\s*(?:and|but|so|ok(?:ay)?|now|what\s+if|then|if)\b|\b(?:instead|also|another|more|less|fewer|extra|then)\b", re.I)
+
+
+def numeric_follow_up(text: str, earlier_user_texts) -> bool:
+    """A follow-up that changes a word problem from a recent turn: "And if I also buy one more pen, how much change then?".
+    It has fewer than two digits, so numeric_word_problem misses it, and without the calculator the model did the
+    arithmetic itself and got it wrong (₹298 instead of ₹305, Live Voice on 20261129v, 2026-12-01)."""
+    t = str(text or "")
+    if not t.strip() or len(t) > 300 or _WP_EXCLUDE.search(t) or not _WP_ASK.search(t) or not _FOLLOW_UP.search(t):
+        return False
+    return any(numeric_word_problem(str(u or "")) for u in list(earlier_user_texts or [])[-3:])
+
 _STEP_WORDS = re.compile(r"\b(?:then|after\s+that|afterwards|next|finally)\b|\bhalf\s+of\s+(?:what|the\s+rest|them|those)\b|"
                          r"\bwhat(?:'s|\s+is)\s+left\b|\bthe\s+rest\b|\bremaining\b", re.I)
 
