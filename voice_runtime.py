@@ -63,6 +63,11 @@ def sanitize_spoken_text(text):
     text = re.sub(r'(?:(?<=\s)|(?<=[.!?:]))#{1,6}\s+', '. ' , text)
     text = re.sub(r'([.!?])?\s*\. (?=\S)', lambda m: (m.group(1) or '.') + ' ', text)
     text = re.sub(r'<[^>]+>', '', text)
+    # Live Voice 2026-11-30: the calculator's "Calculation: 2 + 2 = 4" was read out with its label. Say the sum
+    # as a person would; operators are spoken only between spaced numbers, so "2025-26" or "a-b" stay as they are.
+    text = re.sub(r'(?m)^\s*Calculation:\s*', '', text)
+    spoken = {'+': 'plus', '-': 'minus', '−': 'minus', '*': 'times', '×': 'times', '/': 'divided by', '÷': 'divided by', '=': 'equals'}
+    text = re.sub(r'(?<=[\d)]) ([-+*/=×÷−]) (?=[-\d(])', lambda m: f' {spoken[m.group(1)]} ', text)
     text = re.sub(r'[*_`~]+', '', text)
     return normalize_speech_text(text.strip())
 
@@ -601,6 +606,215 @@ def voice_catalog(asset_dir):
 
 
 
+# Owner 2026-11-30 ("fastest possible live voice"): the shipped Kokoro model is dynamically quantized, and ONNX
+# Runtime has no fast CPU kernel for its ConvInteger nodes (83% of run time; RTF ~1.0 on the i7-14650HX, so a
+# one-word reply took ~0.9 s to synthesize). The speech worker rewrites each quantized convolution as a float
+# Conv with the same int8 weights dequantized and the original float bias, and keeps everything else. Only the
+# activation rounding goes away, so the result is closer to the original float model, not further from it.
+# Measured: 3x faster ("Two plus two is four." 1.47 s -> 0.47 s), same durations, transcribed identically. Done
+# at the protobuf wire level, so no new dependency; any unexpected graph shape leaves that node as it was.
+KOKORO_FLOAT_CONV_VERSION = 1
+
+
+def _pb_varint(buf, i):
+    shift = value = 0
+    while True:
+        b = buf[i]; i += 1
+        value |= (b & 0x7F) << shift
+        if b < 0x80:
+            return value, i
+        shift += 7
+
+
+def _pb_enc_varint(v):
+    out = bytearray()
+    while True:
+        b = v & 0x7F; v >>= 7
+        if not v:
+            out.append(b); return bytes(out)
+        out.append(b | 0x80)
+
+
+def _pb_fields(buf):
+    """Protobuf message as [(field, wire type, value)]; length-delimited values stay memoryviews."""
+    out = []; i = 0; n = len(buf)
+    while i < n:
+        key, i = _pb_varint(buf, i); f, w = key >> 3, key & 7
+        if w == 0:
+            v, i = _pb_varint(buf, i)
+        elif w == 2:
+            ln, i = _pb_varint(buf, i); v = buf[i:i + ln]; i += ln
+        elif w == 5:
+            v = buf[i:i + 4]; i += 4
+        elif w == 1:
+            v = buf[i:i + 8]; i += 8
+        else:
+            raise ValueError('unsupported protobuf wire type %d' % w)
+        out.append((f, w, v))
+    return out
+
+
+def _pb_enc(fields):
+    parts = []
+    for f, w, v in fields:
+        parts.append(_pb_enc_varint((f << 3) | w))
+        if w == 0:
+            parts.append(_pb_enc_varint(v))
+        elif w == 2:
+            v = bytes(v); parts.append(_pb_enc_varint(len(v))); parts.append(v)
+        else:
+            parts.append(bytes(v))
+    return b''.join(parts)
+
+
+def _pb_strings(fields, number):
+    return [bytes(v).decode('utf-8') for f, w, v in fields if f == number and w == 2]
+
+
+def _onnx_tensor(fields):
+    """(name, numpy array or None) for an ONNX TensorProto with raw data or int32/float lists."""
+    import numpy as np
+    types = {1: np.float32, 2: np.uint8, 3: np.int8, 6: np.int32, 7: np.int64}
+    dims = []; dtype = None; raw = None; name = ''; ints = []; floats = []
+    for f, w, v in fields:
+        if f in (1, 5):
+            target = dims if f == 1 else ints
+            if w == 0:
+                target.append(v)
+            else:
+                j = 0
+                while j < len(v):
+                    d, j = _pb_varint(v, j); target.append(d)
+        elif f == 2:
+            dtype = v
+        elif f == 8:
+            name = bytes(v).decode('utf-8')
+        elif f == 9:
+            raw = bytes(v)
+        elif f == 4:
+            floats.extend(np.frombuffer(bytes(v), dtype='<f4').tolist())
+    kind = types.get(dtype)
+    if kind is None:
+        return name, None
+    if raw is not None:
+        arr = np.frombuffer(raw, dtype=kind)
+    elif dtype == 1:
+        arr = np.array(floats, dtype=np.float32)
+    else:
+        arr = np.array(ints, dtype=np.int64).astype(kind)
+    count = int(np.prod(dims)) if dims else 1
+    if arr.size != count:
+        return name, None
+    return name, arr.reshape(dims) if dims else arr.reshape(())
+
+
+def float_conv_model(model_bytes):
+    """(new model bytes, number of ConvInteger chains rewritten as float Conv) for a dynamically quantized model."""
+    import numpy as np
+    top = _pb_fields(memoryview(model_bytes))
+    gi = next(k for k, (f, _w, _v) in enumerate(top) if f == 7)
+    graph = _pb_fields(top[gi][2])
+    nodes = []; inits = {}; init_at = {}
+    for k, (f, _w, v) in enumerate(graph):
+        if f == 1:
+            fs = _pb_fields(v)
+            nodes.append({'pos': k, 'fs': fs, 'in': _pb_strings(fs, 1), 'out': _pb_strings(fs, 2), 'op': (_pb_strings(fs, 4) or [''])[0]})
+        elif f == 5:
+            name, arr = _onnx_tensor(_pb_fields(v)); inits[name] = arr; init_at[k] = name
+    producer = {o: n for n in nodes for o in n['out']}
+    consumers = {}
+    for n in nodes:
+        for name in n['in']:
+            consumers.setdefault(name, []).append(n)
+    graph_outputs = {(_pb_strings(_pb_fields(v), 1) or [''])[0] for f, _w, v in graph if f == 12}
+    replaced = {}; dropped = set(); new_inits = []
+    for n in nodes:
+        if n['op'] != 'ConvInteger' or len(n['in']) < 4:
+            continue
+        xq, wq, _xzp, wzp = n['in'][:4]
+        quant = producer.get(xq)
+        if not quant or quant['op'] != 'DynamicQuantizeLinear' or inits.get(wq) is None or inits.get(wzp) is None:
+            continue
+        users = consumers.get(n['out'][0], []); bias = None; extra = set()
+        if len(users) == 1 and users[0]['op'] == 'Add':
+            # Quantized bias: Add(conv, Reshape(Cast(Floor(Div(bias, x_scale * w_scale))))). Conv takes the float bias.
+            add = users[0]; other = next((i for i in add['in'] if i != n['out'][0]), None)
+            chain = [producer.get(other)]
+            for _ in range(3):
+                chain.append(producer.get(chain[-1]['in'][0]) if chain[-1] else None)
+            if [c['op'] if c else None for c in chain] != ['Reshape', 'Cast', 'Floor', 'Div'] or inits.get(chain[3]['in'][0]) is None:
+                continue
+            bias = chain[3]['in'][0]; extra = {add['pos']}; users = consumers.get(add['out'][0], [])
+        if len(users) != 1 or users[0]['op'] != 'Cast':
+            continue
+        cast = users[0]; users = consumers.get(cast['out'][0], [])
+        if len(users) != 1 or users[0]['op'] != 'Mul':
+            continue
+        mul = users[0]; scale = producer.get(next((i for i in mul['in'] if i != cast['out'][0]), None))
+        if not scale or scale['op'] != 'Mul' or len(quant['out']) < 2 or quant['out'][1] not in scale['in']:
+            continue
+        w_scale = next((i for i in scale['in'] if inits.get(i) is not None), None)
+        if w_scale is None:
+            continue
+        weights = inits[wq].astype(np.float32); zero = inits[wzp].astype(np.float32); step = inits[w_scale].astype(np.float32)
+        per_channel = (-1,) + (1,) * (weights.ndim - 1)
+        zero = zero.reshape(per_channel) if zero.size > 1 else zero
+        step = step.reshape(per_channel) if step.size > 1 else step
+        dense = np.ascontiguousarray((weights - zero) * step, dtype=np.float32); dense_name = wq + '_float'
+        new_inits.append(_pb_enc([(1, 2, b''.join(_pb_enc_varint(d) for d in dense.shape)), (2, 0, 1), (8, 2, dense_name.encode()), (9, 2, dense.tobytes())]))
+        inputs = [quant['in'][0], dense_name] + ([bias] if bias else [])
+        replaced[n['pos']] = ({'in': inputs, 'out': [mul['out'][0]]}, _pb_enc([(1, 2, i.encode()) for i in inputs] + [(2, 2, mul['out'][0].encode()),
+            (3, 2, ((_pb_strings(n['fs'], 3) or ['conv'])[0] + '_float').encode()), (4, 2, b'Conv')] + [x for x in n['fs'] if x[0] == 5]))
+        dropped.update({cast['pos'], mul['pos']} | extra)
+    if not replaced:
+        return bytes(model_bytes), 0
+    io = lambda n: replaced[n['pos']][0] if n['pos'] in replaced else n
+    alive = [n for n in nodes if n['pos'] not in dropped]
+    while True:  # drop the quantize/scale/bias nodes nothing reads any more
+        used = set(graph_outputs).union(*(io(n)['in'] for n in alive))
+        keep = [n for n in alive if any(o and o in used for o in io(n)['out'])]
+        if len(keep) == len(alive):
+            break
+        alive = keep
+    alive_at = {n['pos'] for n in alive}
+    out = []; first_init = None
+    for k, (f, w, v) in enumerate(graph):
+        if f == 1:
+            if k in alive_at:
+                out.append((1, 2, replaced[k][1] if k in replaced else v))
+            continue
+        if f == 5:
+            first_init = len(out) if first_init is None else first_init
+            if init_at.get(k) not in used:
+                continue
+        out.append((f, w, v))
+    at = len(out) if first_init is None else first_init
+    out[at:at] = [(5, 2, t) for t in new_inits]
+    top[gi] = (7, 2, _pb_enc(out))
+    return _pb_enc(top), len(replaced)
+
+
+def kokoro_float_conv_path(source, cache_dir):
+    """The float-convolution copy of the int8 Kokoro model, built once into cache_dir; None when it cannot be made."""
+    try:
+        source = Path(source); stat = source.stat(); folder = Path(cache_dir)
+        target = folder / f'kokoro-floatconv-v{KOKORO_FLOAT_CONV_VERSION}-{stat.st_size}-{int(stat.st_mtime)}.onnx'
+        if target.is_file() and target.stat().st_size > 0:  # written whole, then renamed into place
+            return target
+        data, converted = float_conv_model(source.read_bytes())
+        if not converted:
+            return None
+        folder.mkdir(parents=True, exist_ok=True)
+        partial = target.with_name(target.name + '.partial')
+        partial.write_bytes(data); os.replace(partial, target)
+        for old in folder.glob('kokoro-floatconv-*.onnx'):
+            if old != target:
+                old.unlink(missing_ok=True)
+        return target
+    except Exception:
+        return None
+
+
 def worker_main(asset_dir, cache_dir=None):
 
     """Dedicated offline speech worker process; reuses ONNX session across requests."""
@@ -670,18 +884,63 @@ def worker_main(asset_dir, cache_dir=None):
     print_lock = threading.Lock()
     executor = ThreadPoolExecutor(max_workers=POOL_SIZE)
     model_load_ms = 0
+    # Owner 2026-11-30 (barge-in): stopping speech dropped the old reply's results, but its two chunks kept
+    # synthesizing, so the answer to the interruption waited ~3 s for a free session. A cancel now skips the
+    # stopped reply's queued chunks and aborts the ones running (ONNX Runtime RunOptions.terminate).
+    import collections
+    cancelled = collections.deque(maxlen=64)
+    jobs = {}
+    jobs_lock = threading.Lock()
+    local = threading.local()
     assets = Path(asset_dir).resolve()
     output_root = Path(cache_dir).resolve() if cache_dir else (assets / 'cache').resolve()
 
+    def cancellable(kokoro):
+        original = kokoro.sess.run
+        def run(output_names, inputs, run_options=None):
+            job = getattr(local, 'job', None)
+            if job is None:
+                return original(output_names, inputs, run_options)
+            options = ort.RunOptions()
+            job['options'] = options
+            try:
+                if job['id'] in cancelled:
+                    raise RuntimeError('Speech request cancelled.')
+                return original(output_names, inputs, options)
+            finally:
+                job['options'] = None
+        kokoro.sess.run = run
+        return kokoro
+    def cancel(request_id):
+        with jobs_lock:
+            cancelled.append(request_id)
+            for job in jobs.values():
+                options = job.get('options')
+                if job['id'] == request_id and options is not None:
+                    options.terminate = True
+    model_lock = threading.Lock()
+    fast_model = []  # [path or None] once decided; see KOKORO_FLOAT_CONV_VERSION
+    def model_path():
+        with model_lock:
+            if not fast_model:
+                fast_model.append(kokoro_float_conv_path(assets / 'model_quantized.onnx', output_root))
+            return fast_model[0]
     def load_session():
         options = ort.SessionOptions()
         options.intra_op_num_threads = 4
         options.inter_op_num_threads = 1
         options.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
         options.enable_cpu_mem_arena = True
-        return Kokoro.from_session(
-            ort.InferenceSession(str(assets / 'model_quantized.onnx'), sess_options=options, providers=['CPUExecutionProvider']),
-            str(assets / 'voices-v1.0.bin'))
+        quantized = assets / 'model_quantized.onnx'; model = model_path() or quantized
+        try:
+            sess = ort.InferenceSession(str(model), sess_options=options, providers=['CPUExecutionProvider'])
+        except Exception:
+            if model == quantized:
+                raise
+            with model_lock:
+                fast_model[:] = [None]
+            sess = ort.InferenceSession(str(quantized), sess_options=options, providers=['CPUExecutionProvider'])
+        return cancellable(Kokoro.from_session(sess, str(assets / 'voices-v1.0.bin')))
 
     def grow_pool():
         nonlocal pool_count
@@ -712,6 +971,18 @@ def worker_main(asset_dir, cache_dir=None):
             print(json.dumps(result), flush=True)
 
     def synthesize(request):
+        if request.get('id') in cancelled:
+            return
+        job = local.job = {'id': request.get('id'), 'options': None}
+        with jobs_lock:
+            jobs[threading.get_ident()] = job
+        try:
+            _synthesize(request)
+        finally:
+            local.job = None
+            with jobs_lock:
+                jobs.pop(threading.get_ident(), None)
+    def _synthesize(request):
         nonlocal model_load_ms
         try:
             output = Path(request['path']).resolve()
@@ -722,6 +993,8 @@ def worker_main(asset_dir, cache_dir=None):
             lang, request['voice'] = speech_language(request.get('text'), request.get('voice'))
             worker_session = sessions.get()
             try:
+                if request.get('id') in cancelled:
+                    raise RuntimeError('Speech request cancelled.')
                 if request['voice'] not in worker_session.get_voices():
                     raise ValueError('This Kokoro voice is not installed.')
                 phoneme_started = time.perf_counter()
@@ -756,6 +1029,8 @@ def worker_main(asset_dir, cache_dir=None):
                       'phonemization_ms': round(phonemization_ms, 2), 'inference_ms': round(inference_ms, 2),
                       'tts_model_load_ms': round(load_ms, 2)}
         except Exception as exc:
+            if request.get('id') in cancelled:
+                return  # the controller already dropped this reply
             result = {'id': request.get('id'), 'index': request.get('index'), 'error': str(exc)}
         emit(result)
 
@@ -774,9 +1049,13 @@ def worker_main(asset_dir, cache_dir=None):
                 with phoneme_lock:
                     session.tokenizer.phonemize('Hello.', 'en-gb' if voice.startswith('b') else 'en-us')
                 result = {'id': request.get('id'), 'action': 'warmup', 'status': 'warm', 'tts_model_load_ms': round(model_load_ms, 2),
-                          'phonemizer_warmup_ms': round((time.perf_counter() - phoneme_started) * 1000, 2)}
+                          'phonemizer_warmup_ms': round((time.perf_counter() - phoneme_started) * 1000, 2),
+                          'tts_model': 'float-conv' if fast_model and fast_model[0] else 'int8'}
                 model_load_ms = 0
                 emit(result)
+                continue
+            if action == 'cancel':
+                cancel(request.get('id'))
                 continue
             # Unload action under memory pressure: running syntheses finish with the session they hold.
             if action == 'unload':
@@ -2008,9 +2287,9 @@ def make_controller(parent, asset_dir, config, save_config, cache_dir=None, cfg_
             self.ready = []
 
             self.current = None
-
-            # Invalidating token drops any in-flight synthesis responses
-
+            # Invalidating token drops any in-flight synthesis responses; the worker also stops computing them.
+            if self.token and int(self.inflight) > 0:
+                self._cancel_worker(self.token)
             self.token = ''
             self.inflight = 0
             self.next_play = 0
@@ -2032,6 +2311,13 @@ def make_controller(parent, asset_dir, config, save_config, cache_dir=None, cfg_
 
 
 
+        def _cancel_worker(self, token):
+            process = getattr(self, 'process', None)
+            try:
+                if process is not None and process.state() != QProcess.ProcessState.NotRunning:
+                    process.write((json.dumps({'action': 'cancel', 'id': token}) + '\n').encode())
+            except Exception:
+                pass
         def release_memory(self):
 
             """Unload Kokoro session under memory pressure."""
