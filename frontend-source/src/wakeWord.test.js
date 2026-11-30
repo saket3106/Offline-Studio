@@ -57,3 +57,45 @@ test('wake queue keeps short bursts and drops cut-off ones first', async () => {
   q = queueWakeBurst(q, { id: 'hey4', truncated: false });
   assert.deepEqual(q.map(b => b.id), ['hey2', 'hey3', 'hey4']);
 });
+
+test('wake microphone retries back off and cap at 30 s', async () => {
+  const { wakeRetryDelay } = await import('./wakeWord.js');
+  assert.deepEqual([0, 1, 2, 3, 4, 5, 9, 50].map(wakeRetryDelay), [2000, 4000, 8000, 16000, 30000, 30000, 30000, 30000]);
+  assert.equal(wakeRetryDelay(undefined), 2000);
+});
+
+test('wake listener opens the mic without automatic gain control and reports when audio stops', async () => {
+  const { startWakeListener } = await import('./wakeWord.js');
+  let asked = null; const listeners = {};
+  const track = { readyState: 'live', muted: false, stop() { this.readyState = 'ended'; }, addEventListener: (name, fn) => { listeners[name] = fn; } };
+  const stream = { getTracks: () => [track], getAudioTracks: () => [track] };
+  let port = null;
+  class FakeContext {
+    constructor() { this.sampleRate = 16000; this.state = 'running'; this.destination = {}; this.audioWorklet = { addModule: async () => {} }; }
+    createMediaStreamSource() { return { connect() {}, disconnect() {} }; }
+    createGain() { return { gain: { value: 1 }, connect() {}, disconnect() {} }; }
+    close() { return Promise.resolve(); }
+  }
+  const saved = { window: globalThis.window, navigator: globalThis.navigator, AudioWorkletNode: globalThis.AudioWorkletNode, URL: globalThis.URL.createObjectURL };
+  globalThis.window = { AudioContext: FakeContext };
+  Object.defineProperty(globalThis, 'navigator', { value: { mediaDevices: { getUserMedia: async (c) => { asked = c; return stream; } } }, configurable: true });
+  globalThis.AudioWorkletNode = class { constructor() { this.port = { onmessage: null }; port = this.port; } connect() {} disconnect() {} };
+  globalThis.URL.createObjectURL = () => 'blob:x'; const revoke = globalThis.URL.revokeObjectURL; globalThis.URL.revokeObjectURL = () => {};
+  try {
+    let error = null;
+    const listener = await startWakeListener({ onBurst() {}, onError: (e) => { error = e; } });
+    assert.equal(asked.audio.autoGainControl, false);
+    assert.equal(asked.audio.echoCancellation, true);
+    const t0 = performance.now();
+    port.onmessage({ data: new Int16Array(320).buffer });
+    assert.equal(listener.alive(t0 + 1000), true);
+    assert.equal(listener.alive(performance.now() + 7000), false, 'no audio for 7 s');
+    port.onmessage({ data: new Int16Array(320).buffer });
+    track.muted = true; assert.equal(listener.alive(), false, 'muted track');
+    track.muted = false; listeners.ended(); assert.match(error.message, /disconnected/);
+    listener.stop(); assert.equal(listener.alive(), false, 'stopped');
+  } finally {
+    globalThis.window = saved.window; Object.defineProperty(globalThis, 'navigator', { value: saved.navigator, configurable: true });
+    globalThis.AudioWorkletNode = saved.AudioWorkletNode; globalThis.URL.createObjectURL = saved.URL; globalThis.URL.revokeObjectURL = revoke;
+  }
+});

@@ -59,7 +59,7 @@ import {DataControls} from "./dataControls.jsx";
 import {ArtifactPane,openArtifact,canPreview,toggleSidePanel} from "./ArtifactPane.jsx";
 import {AppMenuBar,HelpDialog} from "./menus.jsx";
 import {startBargeInMonitor,smoothLiveState,PcmCarry,resampleInt16} from "./bargeIn.js";
-import {startWakeListener,chunkPcm,pcmToBase64,playChime,queueWakeBurst,WAKE_FOLLOW_UP_MS,WAKE_ERROR_END_MS,LIVE_START_WAIT_MS} from "./wakeWord.js";
+import {startWakeListener,chunkPcm,pcmToBase64,playChime,queueWakeBurst,wakeRetryDelay,WAKE_WATCHDOG_MS,WAKE_FOLLOW_UP_MS,WAKE_ERROR_END_MS,LIVE_START_WAIT_MS} from "./wakeWord.js";
 import {createSpeechOutput} from "./speechOutput.js";
 import {AssistantCards,mergeAssistantCard,EmailSetup,TaskTray} from "./assistantCards.jsx";
 import {AssistantWorkspace,RunCard,mergeRun} from "./assistantWorkspace.jsx";
@@ -5888,6 +5888,7 @@ function App() {
   const voiceModeTransition = useRef(false);
   // "Hey Studio": a background listener while Live Voice is off; see wakeWord.js.
   const [wakeEnabled,setWakeEnabled]=useState(false);
+  const [wakeRestart,setWakeRestart]=useState(0);
   // Live Screen: the Assistant may look at the screen when asked (memory only; off at every launch).
   const [liveScreenOn,setLiveScreenOn]=useState(false);
   const toggleLiveScreen=async()=>{ const r=parse(await call(bridge,"setLiveScreen",!liveScreenOn),{}); if (r && typeof r.enabled==="boolean") setLiveScreenOn(r.enabled); };
@@ -6530,20 +6531,28 @@ function App() {
   // Also while voice shows an error, so "Hey Studio" can recover it.
   const wakeShouldListen = wakeEnabled && (!voiceMode || liveSession.state === "error");
   useEffect(() => {
-    if (!wakeShouldListen || !bridge?.checkWakeWord) { stopWakeListener(); return; }
+    if (!wakeShouldListen || !bridge?.checkWakeWord) { stopWakeListener(); wakeRef.current.failures = 0; return; }
     const w = wakeRef.current; if (w.listener || w.starting) return;
-    w.starting = true; let cancelled = false;
+    w.starting = true; let cancelled = false, retryTimer = null, watchdog = null;
+    // A failed start or a microphone that went away retries with backoff instead of leaving the wake word deaf.
+    const retry = () => { if (cancelled) return; stopWakeListener(); window.clearTimeout(retryTimer); retryTimer = window.setTimeout(() => { if (!cancelled) setWakeRestart(n => n + 1); }, wakeRetryDelay((w.failures = (w.failures || 0) + 1) - 1)); };
     (async () => {
       try {
         const cfg = parse(await call(bridge, "getSettings"), {}) || {};
-        const listener = await startWakeListener({ deviceId: cfg.voice_device || "", onBurst: sendWakeBurst, onError: () => { stopWakeListener(); } });
+        const listener = await startWakeListener({ deviceId: cfg.voice_device || "", onBurst: sendWakeBurst, onError: retry });
         if (cancelled || !w.starting) { listener.stop(); return; }
         w.listener = listener;
-      } catch { /* microphone unavailable: the wake word stays idle until it is turned on again */ }
+        // Audio stopped arriving (track muted or ended, audio graph stalled): reopen the microphone. A heard phrase
+        // stops the listener; if the call then failed to open, nothing else would start it again.
+        watchdog = window.setInterval(() => {
+          if (w.listener === listener) { if (listener.alive?.() === false) retry(); else w.failures = 0; }
+          else if (!w.listener && !w.starting && !voiceModeTransition.current) setWakeRestart(n => n + 1);
+        }, WAKE_WATCHDOG_MS);
+      } catch { retry(); }
       finally { w.starting = false; }
     })();
-    return () => { cancelled = true; stopWakeListener(); };
-  }, [wakeShouldListen, bridge]);
+    return () => { cancelled = true; window.clearTimeout(retryTimer); window.clearInterval(watchdog); stopWakeListener(); };
+  }, [wakeShouldListen, bridge, wakeRestart]);
   useEffect(() => {
     if (!bridge?.setWakeWord) return;
     let active = true;

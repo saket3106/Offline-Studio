@@ -78,9 +78,13 @@ export function pcmToBase64(pcm) {
 }
 
 /** Opens the microphone (echo cancellation on) and calls onBurst(burst) for each speech burst.
- *  Resolves to {stop(), take()}: take() returns and clears the audio recorded since the last burst. */
+ *  Resolves to {stop(), take(), alive()}: take() returns and clears the audio recorded since the last burst;
+ *  alive() is false once audio has stopped arriving or the microphone track has ended or gone muted. */
 export async function startWakeListener({ deviceId = "", onBurst, onError } = {}) {
-  const audio = { channelCount: { ideal: 1 }, sampleRate: { ideal: 16000 }, echoCancellation: true, noiseSuppression: true, autoGainControl: true };
+  // No automatic gain control (DECISIONS 2026-12-01): on Windows, Chromium's AGC moves the Windows microphone level
+  // itself. This listener runs all day, so the owner's mic array kept sliding down to 51% and 30%, and quiet bursts
+  // then stayed under the segmenter's threshold. Live Voice and barge-in already open the mic without it.
+  const audio = { channelCount: { ideal: 1 }, sampleRate: { ideal: 16000 }, echoCancellation: true, noiseSuppression: true, autoGainControl: false };
   if (deviceId) audio.deviceId = { exact: deviceId };
   const stream = await navigator.mediaDevices.getUserMedia({ audio, video: false });
   const Context = window.AudioContext || window.webkitAudioContext;
@@ -100,6 +104,7 @@ export async function startWakeListener({ deviceId = "", onBurst, onError } = {}
     sink = context.createGain(); sink.gain.value = 0;
     node.port.onmessage = (event) => {
       if (stopped) return;
+      debug.frames = (debug.frames || 0) + 1; debug.lastFrameAt = performance.now();
       const pcm = new Int16Array(event.data); const rate = context.sampleRate;
       const burst = segmenter.push(pcm, rate);
       if (segmenter.burst) tail.clear(); else tail.push(pcm, rate);
@@ -112,9 +117,14 @@ export async function startWakeListener({ deviceId = "", onBurst, onError } = {}
     stream.getTracks().forEach((t) => t.stop()); context.close().catch(() => {}); if (url) URL.revokeObjectURL(url);
     throw error;
   }
-  stream.getAudioTracks()[0]?.addEventListener?.("ended", () => { if (!stopped) onError?.(new Error("The microphone was disconnected.")); });
+  const track = stream.getAudioTracks()[0];
+  track?.addEventListener?.("ended", () => { if (!stopped) onError?.(new Error("The microphone was disconnected.")); });
   return {
     rate: context.sampleRate,
+    alive(now = performance.now(), quietMs = 6000) {
+      if (stopped || !track || track.readyState === "ended" || track.muted) return false;
+      return now - (debug.lastFrameAt || debug.startedAt) < quietMs;
+    },
     take() { const chunks = tail.chunks; const rate = tail.rate; tail.clear(); return { chunks, rate }; },
     stop() {
       if (stopped) return; stopped = true;
@@ -136,6 +146,15 @@ export function playChime(kind = "wake") {
     setTimeout(() => ctx.close().catch(() => {}), 700);
   } catch { /* sound is a courtesy */ }
 }
+
+/** How long to wait before reopening the wake microphone after it failed or went quiet: 2 s, 4 s, 8 s ... 30 s.
+ *  Before this, a disconnect (sleep/resume, a driver reset, another app taking the device) left "Hey Studio" deaf
+ *  until the setting was turned off and on again. */
+export function wakeRetryDelay(attempt) {
+  return Math.min(30000, 2000 * 2 ** Math.max(0, Math.min(10, attempt | 0)));
+}
+// How often the wake microphone is checked for audio still arriving.
+export const WAKE_WATCHDOG_MS = 5000;
 
 /** Follow-up window: after an answer, end the wake session if the person says nothing for this long. */
 export const WAKE_FOLLOW_UP_MS = 8000;
