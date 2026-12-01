@@ -11,6 +11,22 @@ NVIDIA, AMD, Intel or no graphics card
 
 ---
 
+## What's new in 1.3
+
+- **Transcribe recordings on your PC.** Attach a meeting, lecture, voice note or video (MP3, M4A, WAV, MP4 and more)
+  and get a timestamped transcript plus a summary with decisions and action items, or ask anything about it. The
+  recording never leaves your computer.
+- **See every time the app went online.** Settings ▸ Internet & privacy now shows whether anything left this PC in the
+  last 7 days, and if so where, why (web search, update check, model download) and when. It records the place, never
+  what was sent.
+- **Spreadsheet analysis.** Ask about a CSV or Excel file ("total sales by region", "top 5 customers") and the answer is
+  calculated from every row, not guessed from an excerpt.
+- **Chat from your phone on home Wi-Fi** (off until you turn it on in Settings ▸ Desktop & startup). Pair once with a
+  six-digit code; answers run on your PC's model.
+- **Long chats remember their beginning.** Older turns are condensed instead of dropped, and very long chats open fast.
+- **Type while it answers.** A message you send during an answer waits and goes as soon as the answer finishes.
+- **Tray icon** with New chat, Voice conversation and Quit, and an optional check for new versions (off by default).
+
 ## What's new in 1.2
 
 - **Runs on any Windows PC.** Offline Studio detects your processor, memory and graphics card and picks the fastest
@@ -47,8 +63,9 @@ The full list is in the [release notes](https://github.com/saket3106/Offline-Stu
 | Area | What it does |
 |---|---|
 | **Chat** | Streaming answers from local models (Qwen3.5, Gemma 4, GPT-OSS 20B and any GGUF file), projects, conversation history and file attachments |
-| **Documents** | Reads PDF, Word and text files and answers with page-level citations |
-| **Web, on request** | Searches the web only when you ask, and cites the pages it used |
+| **Documents** | Reads PDF, Word and text files and answers with page-level citations; analyses CSV and Excel sheets with exact calculations |
+| **Recordings** | Transcribes meetings, lectures, voice notes and videos with timestamps, then summarizes or answers questions about them |
+| **Web, when needed** | Searches only when a question needs current facts (it asks first unless you allow it), and cites the pages it used; set it to Never in Settings |
 | **Vision** | Describes, reads and answers questions about images with the chat model itself |
 | **Image Studio** | Text-to-image, photo editing and restyling with FLUX.2 Klein, plus 4x upscaling |
 | **Live Voice** | Talk naturally: speech recognition with Whisper, spoken replies with Kokoro, interruptions, live transcripts, English / Hindi / Marathi |
@@ -102,8 +119,9 @@ Get-FileHash .\OfflineStudio-1.2.0-Setup-x64.exe -Algorithm SHA256
 
 ## Privacy
 
-Everything runs locally. Nothing is sent anywhere unless you ask for a web search, send an email or message, or download
-a model. Chats, settings, the email password (encrypted with Windows DPAPI), generated images and diagnostics stay in
+Everything runs locally. Nothing is sent anywhere unless a web search runs (it asks first by default), you send an email
+or message, download a model, or turn on the update check. Settings ▸ Internet & privacy ▸ Network activity lists every
+time the app or one of its helpers reached outside your PC and home network. Chats, settings, the email password (encrypted with Windows DPAPI), generated images and diagnostics stay in
 `UserData\` on your PC.
 
 ## How it works
