@@ -7,7 +7,7 @@ import { Popover } from "@base-ui/react/popover";
 import {
   BookOpen, Bot, Check, ChevronDown, ChevronRight, CircleUserRound, Cpu, FolderOpen, Globe, House, ImagePlus, Images,
   Info, Keyboard, Library, MessageCircleDashed, Moon, Paperclip, PanelLeftOpen, PowerOff, Search, Server,
-  Settings2, ShieldCheck, Sun, Volume2, WandSparkles, X, Activity, Gauge, FileText,
+  Settings2, ShieldCheck, Sun, Volume2, WandSparkles, X, Activity, Gauge, FileText, AudioLines,
 } from "lucide-react";
 import { measuredGiB } from "./presentation.js";
 import { formatModelName } from "./uiLogic.js";
@@ -196,7 +196,7 @@ export function PlusMenuList({ items, onClose }) {
   </div>;
 }
 
-export const PLUS_ICONS = { Paperclip, ImagePlus, Globe, FolderOpen, WandSparkles, Volume2, BookOpen };
+export const PLUS_ICONS = { Paperclip, ImagePlus, Globe, FolderOpen, WandSparkles, Volume2, BookOpen, AudioLines };
 
 /* ---------- Effort --------------------------------------------------------------------------------------------- */
 

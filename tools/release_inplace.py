@@ -49,6 +49,7 @@ NEW_FILES = [
     'imaging/residency.py',
     # Phone access on the home network (opt-in; reviewed runtime package).
     'companion/__init__.py', 'companion/server.py',
+    'recordings/__init__.py', 'recordings/transcript.py', 'recordings/decode.py',
 ]
 
 

@@ -4731,6 +4731,7 @@ function Composer({ autoRead = false, onAutoReadChange, bridge, chatId, busy, bu
             {attachPresence.mounted && <>{attachMenuOpen && <button className="menu-dismiss" aria-label="Close attachment menu" onClick={() => setAttachMenuOpen(false)} />}<div id="composer-attachment-menu" className={"attach-menu plus-menu-panel" + (attachPresence.closing ? " is-closing" : "")} role="menu" aria-label="Add files and tools" {...attachPresence.props}>
               <PlusMenuList onClose={() => { setAttachMenuOpen(false); input.current?.focus(); }} items={[
                 {id:"files",label:"Add photos & files",description:"Pictures, PDFs and documents",Icon:PLUS_ICONS.Paperclip,run:()=>chooseFile("all")},
+                {id:"recording",label:"Transcribe a recording",description:"Meetings, lectures, voice notes, videos",Icon:PLUS_ICONS.AudioLines,run:()=>chooseFile("audio")},
                 {id:"image",label:"Create image",description:"Make a picture on this PC",Icon:PLUS_ICONS.ImagePlus,run:()=>{setAttachMenuOpen(false);setTool("image");input.current?.focus();}},
                 {id:"web",label:"Web search",description:"Look it up and cite sources",Icon:PLUS_ICONS.Globe,run:()=>{setAttachMenuOpen(false);setTool("web");input.current?.focus();}},
                 {id:"project",label:"Work in a project",description:"Open your projects",Icon:PLUS_ICONS.FolderOpen,run:()=>{setAttachMenuOpen(false);window.dispatchEvent(new CustomEvent("studio:navigate",{detail:"projects"}));}},

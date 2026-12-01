@@ -218,6 +218,7 @@ from integrated_runtime import (quiet_child_errors, stage_voice_audio, default_d
 from model_runtime import message_visible_text,engine_visible_text
 
 
+from recordings.transcript import is_audio
 from document_tools import (apply_document_operations, create_document_from_markdown, extract_document,
                             parse_document_command, run_document_command,
                             extract_document_cached, literal_document_request,
@@ -2253,18 +2254,20 @@ class WhisperTranscriptionWorker(QThread):
             boundary='----OfflineGPT'+uuid.uuid4().hex
             from live_voice import whisper_prompt
             # Fallback re-decodes only when the first pass looks unreliable (it looped "R. R. R." on far speech).
-            fields={'response_format':'verbose_json' if auto_language else 'json','temperature':'0.0','temperature_inc':'0.2' if self.metrics.get('selectedBackend')=='cuda' else '0.0','language':language}
+            keep=getattr(self,'keep_segments',False)  # a recording: segment timestamps for the transcript
+            fields={'response_format':'verbose_json' if auto_language or keep else 'json','temperature':'0.0','temperature_inc':'0.2' if self.metrics.get('selectedBackend')=='cuda' else '0.0','language':language}
             try:
                 import pc_control
                 from live_voice import app_names_from_windows
                 automatic=app_names_from_windows(pc_control.win_list_windows())+list(pc_control.RECENT_APP_NAMES)
             except Exception:
                 automatic=[]
-            vocabulary=whisper_prompt(self.cfg,automatic)
+            vocabulary='' if keep else whisper_prompt(self.cfg,automatic)
             from live_voice import decode_prompt,DECODE_BEAM
             context=str(getattr(self,'context','') or '')
             prompt=decode_prompt(context,vocabulary)
             if prompt:fields['prompt']=prompt  # the previous reply, then the person's names and words; see live_voice.py
+            if keep:fields['no_timestamps']='false'  # the shared server starts with --no-timestamps (voice latency)
             if self.metrics.get('selectedBackend')=='cuda':fields.update(beam_size=str(DECODE_BEAM),best_of=str(DECODE_BEAM))
             self.metrics['decode']={'beam':DECODE_BEAM if 'beam_size' in fields else 1,'context':bool(context)}
             body=self._multipart(fields,wav_data,boundary)
@@ -2273,7 +2276,7 @@ class WhisperTranscriptionWorker(QThread):
             # One POST, no proxy/TLS initialization and no ambiguous replay.
             duration=max(0,len(wav_data)-44)/32000
             raw=transcribe_request(port,body,f'multipart/form-data; boundary={boundary}',
-                                   self.cancel_event,timeout=min(180,max(30,duration*8)))
+                                   self.cancel_event,timeout=min(1200 if keep else 180,max(30,duration*8)))
             if self.cancel_event.is_set():return
             stages['STT_INFERENCE_MS']=round((time.perf_counter()-inference_started)*1000,2)
             post_started=time.perf_counter()
@@ -2287,14 +2290,15 @@ class WhisperTranscriptionWorker(QThread):
                 if chosen!=heard:
                     # Whisper's first guess was another language (Marathi heard as Persian, short English as Welsh):
                     # decode once more in the language that was most likely among English, Hindi and Marathi.
-                    fields.update(language=chosen,response_format='json')
+                    fields.update(language=chosen,response_format='verbose_json' if keep else 'json')
                     raw=transcribe_request(port,self._multipart(fields,wav_data,boundary),f'multipart/form-data; boundary={boundary}',
-                                           self.cancel_event,timeout=min(180,max(30,duration*8)))
+                                           self.cancel_event,timeout=min(1200 if keep else 180,max(30,duration*8)))
                     if self.cancel_event.is_set():return
                     try:result=json.loads(raw)
                     except Exception:result={'text':raw}
                     stages['STT_LANGUAGE_RETRY_MS']=round((time.perf_counter()-post_started)*1000,2)
             if not isinstance(result,dict):result={'text':str(result)}
+            self.segments=result.get('segments') if isinstance(result.get('segments'),list) else []
             text=str(result.get('text','')).strip()
             if not text and isinstance(result.get('segments'),list):text=' '.join(str(part.get('text','')).strip() for part in result['segments']).strip()
             if vocabulary or context:
@@ -4159,6 +4163,51 @@ class VisionWorker(CancelableWorker):
             else:self.failed.emit(str(exc))
 
 
+class RecordingWorker(CancelableWorker):
+    """An attached recording (voice memo, lecture, meeting, video) becomes a timestamped transcript on this PC: the
+    bundled Qt Multimedia decodes it, the local Whisper server transcribes it in ~2-minute pieces cut at pauses, and
+    the transcript is saved under generated/transcripts. The document path then answers about it (DECISIONS 2026-12-01)."""
+    done=Signal(str);failed=Signal(str);cancelled=Signal();progress=Signal(str)
+    NO_SPEECH=('did not detect speech','No speech was captured')
+    def __init__(self,path,engine):
+        super().__init__();self.path=path;self.engine=engine;self.whisper=None
+    def cancel(self):
+        super().cancel()
+        worker=self.whisper
+        if worker is not None:worker.cancel()
+    def run(self):
+        from recordings.decode import decode_audio
+        from recordings.transcript import RATE,chunk_bounds,clock,transcript_markdown,transcript_path
+        self.operation_started=time.perf_counter()
+        try:
+            name=Path(self.path).name
+            self.progress.emit(f'Reading {name}…')
+            pcm=decode_audio(self.path,self.cancel_event)
+            duration=len(pcm)/2/RATE;pieces=[];cfg=load_config()
+            for start,end in chunk_bounds(pcm):
+                if self.cancel_event.is_set():break
+                self.progress.emit(f'Transcribing {name} on this PC: {clock(start/RATE)} of {clock(duration)}…')
+                worker=WhisperTranscriptionWorker(pcm[start*2:end*2],RATE,cfg);worker.engine=self.engine;worker.keep_segments=True
+                out={}
+                worker.completed.connect(lambda text,o=out:o.__setitem__('text',text),Qt.DirectConnection)
+                worker.failed.connect(lambda error,o=out:o.__setitem__('error',error),Qt.DirectConnection)
+                self.whisper=worker
+                try:worker.run()
+                finally:self.whisper=None
+                error=out.get('error','')
+                if error and not any(part in error for part in self.NO_SPEECH):raise RuntimeError(error)
+                pieces.append((start/RATE,'' if error else out.get('text',''),[] if error else getattr(worker,'segments',[])))
+            if self.cancel_event.is_set():self.cancelled.emit();return
+            folder=DATA_DIR/'generated'/'transcripts';folder.mkdir(parents=True,exist_ok=True)
+            path=transcript_path(folder,self.path)
+            path.write_text(transcript_markdown(name,pieces,duration),encoding='utf-8')
+            logger.info('Recording transcribed: %.0f s of audio in %.1f s, %d pieces',duration,time.perf_counter()-self.operation_started,len(pieces))
+            self.done.emit(str(path))
+        except Exception as exc:
+            if self.cancel_event.is_set():self.cancelled.emit()
+            else:self.failed.emit(str(exc))
+
+
 class DocumentWorker(CancelableWorker):
     token=Signal(str);partial=Signal(str);activity=Signal(dict);metrics=Signal(dict)
     done=Signal(str);failed=Signal(str);cancelled=Signal();progress=Signal(str);modelReady=Signal(str)
@@ -5705,6 +5754,7 @@ class App(QMainWindow):
             from conversation_memory import memory_intent
             recent=[{'role':r[0],'content':r[1],'metrics':r[3] if len(r)>3 else {}} for r in self.store.messages(self.current)[-11:-1]]
             if memory_intent(text,recent).get('historyOnly'):self.answer(text);return
+        if att and is_audio(att):self.recording(text,att);return
         if att and is_document(att):self.document(text,att,replacement);return
         # P0: STRUCTURED IMAGE OPERATION SELECTOR
         from image_pipeline import select_image_operation, ImageOperation
@@ -7212,10 +7262,27 @@ class App(QMainWindow):
         b=self.bubble('assistant','Checking local vision…');self.operation_bubble=b
         thr=QThread();w=VisionWorker(self.model,text,att,self.engines);w.paths=getattr(self,'request_image_paths',[]) if att in getattr(self,'request_image_paths',[]) else [att];w.moveToThread(thr);thr.started.connect(w.run);w.progress.connect(self.on_worker_progress);w.token.connect(self.on_chat_token)
         self.register_worker('vision',thr,w,[(w.done,self.vision_done),(w.failed,self.vision_failed),(w.cancelled,self.worker_cancelled)]);thr.start()
-    def document(self,text,path,replacement=''):
+    def recording(self,text,path):
+        """Transcribe an attached recording, then answer about the transcript in the same reply."""
+        self._recording_transcript=''
+        self.operation_event_id=str(uuid.uuid4());self.emit_frontend({'type':'chat','id':self.operation_event_id,'message':{'id':self.operation_event_id,'role':'assistant','status':'Reading the recording…'}})
+        b=self.bubble('assistant','Reading the recording…');self.operation_bubble=b;self.response_started=False
+        thr=QThread();w=RecordingWorker(path,self.engines);w.moveToThread(thr);thr.started.connect(w.run);w.progress.connect(self.on_worker_progress)
+        self.register_worker('recording',thr,w,[(w.done,lambda transcript,question=text:self.recording_done(question,transcript)),(w.failed,self.recording_failed),(w.cancelled,self.worker_cancelled)]);thr.start()
+    def recording_done(self,text,transcript):
+        from recordings.transcript import recording_prompt
+        if not self.busy or self.stopping:return
+        self._recording_transcript=transcript;event_id=self.operation_event_id
+        QTimer.singleShot(0,lambda:self.document(recording_prompt(text),transcript,event_id=event_id) if self.busy and not self.stopping else None)
+    def recording_failed(self,error):
+        self._recording_transcript=''
+        message='Recording error: '+error;b=self.operation_bubble or self.find_bubble_last();self.set_busy(False,'Recording error')
+        if b:b.setText(message)
+        self.store_notice(message)
+    def document(self,text,path,replacement='',event_id=''):
         # Exact local edits can run without loading the chat model. The worker only
         # asks the model for ambiguous edits and document questions.
-        self.operation_event_id=str(uuid.uuid4());self.emit_frontend({'type':'chat','id':self.operation_event_id,'message':{'id':self.operation_event_id,'role':'assistant','status':'Reading the attached document…'}})
+        self.operation_event_id=event_id or str(uuid.uuid4());self.emit_frontend({'type':'chat','id':self.operation_event_id,'message':{'id':self.operation_event_id,'role':'assistant','status':'Reading the attached document…'}})
         b=self.bubble('assistant','Reading the attached document…');self.operation_bubble=b;self.response_started=False
         active_model=(self.store.get_chat_model(self.current) if getattr(self,'current','') else '') or self.model
         thr=QThread();w=DocumentWorker(active_model,text,path,replacement,self.engines);w.extra_paths=[f for f in getattr(self,'request_files',[]) if f and f!=path];w.retry_task_results=getattr(self.store,'retry_task_results',{});w.moveToThread(thr);thr.started.connect(w.run);w.progress.connect(self.on_worker_progress);w.modelReady.connect(self.model_ready);w.token.connect(self.on_chat_token);w.partial.connect(self.on_chat_partial);w.activity.connect(self.on_chat_activity);w.metrics.connect(self.on_chat_metrics)
@@ -7247,7 +7314,9 @@ class App(QMainWindow):
             output_mode_str = "PDF_EXPORT" if pdf_created else "FILE_EXPORT"
         else:
             msg=obj.get('content','The local document analysis returned no text.')
-            self.store.add(self.current,'assistant',msg,attachment='',metrics=self.completed_metrics())
+            # A transcribed recording: the answer carries the saved transcript so it can be opened and asked about.
+            transcript=getattr(self,'_recording_transcript','');self._recording_transcript=''
+            self.store.add(self.current,'assistant',msg,attachment=transcript if transcript and Path(transcript).is_file() else '',metrics=self.completed_metrics())
             pdf_created = False
             output_mode_str = "CHAT"
         if output_mode_str == "CHAT":
@@ -9278,9 +9347,10 @@ class DesktopBridge(QObject):
         filters={
             'image':'Images (*.png *.jpg *.jpeg *.webp *.bmp)',
             'document':'Documents (*.pdf *.docx *.pptx *.xlsx *.csv *.html *.htm *.txt *.md *.rtf)',
-            'all':'Supported files (*.png *.jpg *.jpeg *.webp *.bmp *.pdf *.docx *.pptx *.xlsx *.csv *.html *.htm *.txt *.md *.rtf);;All files (*)',
+            'audio':'Recordings (*.mp3 *.wav *.m4a *.aac *.ogg *.opus *.flac *.wma *.mp4 *.mov *.mkv *.webm *.avi *.wmv)',
+            'all':'Supported files (*.png *.jpg *.jpeg *.webp *.bmp *.pdf *.docx *.pptx *.xlsx *.csv *.html *.htm *.txt *.md *.rtf *.mp3 *.wav *.m4a *.aac *.ogg *.opus *.flac *.wma *.mp4 *.mov *.mkv *.webm *.avi *.wmv);;All files (*)',
         }
-        paths,_=QFileDialog.getOpenFileNames(self.window,'Attach files','',filters.get(kind,'Supported files (*.png *.jpg *.jpeg *.webp *.bmp *.pdf *.docx *.pptx *.xlsx *.csv *.html *.htm *.txt *.md *.rtf);;All files (*)'))
+        paths,_=QFileDialog.getOpenFileNames(self.window,'Attach files','',filters.get(kind,filters['all']))
         from agent_workspace import TEXT_TYPES,IMAGE_TYPES
         supported=[p for p in paths if Path(p).suffix.casefold() in TEXT_TYPES|IMAGE_TYPES|{'.pdf','.docx'}]
         if supported:self.agent.grant_attachments(supported)

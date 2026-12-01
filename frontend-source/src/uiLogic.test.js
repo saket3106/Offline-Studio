@@ -155,3 +155,9 @@ test("spokenPrefix reveals whole words in step with the voice", async () => {
   assert.equal(spokenPrefix(text, 10, 0), text);
   assert.equal(spokenPrefix("", 3, 9), "");
 });
+
+test('a recording attached without words asks for a summary with timestamps', async () => {
+  const {attachmentOnlyPrompt}=await import('./uiLogic.js');
+  assert.match(attachmentOnlyPrompt([{path:'C:/x/team call.m4a'}]), /^Summarize this recording/);
+  assert.equal(attachmentOnlyPrompt([{path:'C:/x/report.pdf'}]), 'Summarize this file.');
+});

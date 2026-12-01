@@ -396,6 +396,7 @@ export function errorRecovery(text = "") {
 }
 
 const IMAGE_FILE = /\.(png|jpe?g|webp|bmp|gif)$/i;
+const AUDIO_FILE = /\.(mp3|wav|m4a|aac|ogg|oga|opus|flac|wma|webm|mp4|m4v|mkv|mov|avi|wmv)$/i;
 // Sending a file or photo with no text (as in other desktop assistants): the message gets a short, visible request
 // instead of the Send button staying disabled.
 export function attachmentOnlyPrompt(attachments = []) {
@@ -403,6 +404,7 @@ export function attachmentOnlyPrompt(attachments = []) {
   if (!files.length) return "";
   const images = files.every((file) => IMAGE_FILE.test(String(file.path || file.name || "")));
   if (images) return files.length === 1 ? "Describe this image." : "Describe these images.";
+  if (files.length === 1 && AUDIO_FILE.test(String(files[0].path || files[0].name || ""))) return "Summarize this recording: the main points, decisions, action items and open questions, with timestamps for the key moments.";
   return files.length === 1 ? "Summarize this file." : "Summarize these files.";
 }
 
