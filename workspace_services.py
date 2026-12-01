@@ -7,6 +7,7 @@ from __future__ import annotations
 import ast
 import hashlib
 import json
+import functools
 import os
 import re
 import sqlite3
@@ -1034,11 +1035,17 @@ def library_asset_key(path,base):
     return os.path.normcase(str((p if p.is_absolute() else Path(base)/p).resolve()))
 
 
+@functools.lru_cache(maxsize=8192)
+def resolved_path_key(path):
+    """normcase(resolve(path)), remembered per path string (the Library list resolved every image on each open)."""
+    return os.path.normcase(str(Path(path).resolve()))
+
+
 def group_library_aliases(images):
     """Presentation only. Keep all IDs and metadata; no DB/file mutation."""
     grouped={}
     for image in images:
-        key=os.path.normcase(str(Path(image['path']).resolve()))
+        key=resolved_path_key(str(image['path']))
         grouped.setdefault(key,[]).append(image)
     result=[]
     for members in grouped.values():
