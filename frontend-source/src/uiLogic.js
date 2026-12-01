@@ -278,6 +278,38 @@ export function chatRunReply(run) {
   return {content: lines.join("\n\n") || "Done.", final: true};
 }
 
+// Live web-search steps before the answer starts, folded from the backend's intelligenceProgress events
+// (owner 2026-12-02: show the searching like online assistants do). Only sites and the search text are kept.
+const siteOf = (url) => { try { return new URL(String(url)).hostname.replace(/^www\./, ""); } catch { return ""; } };
+export function researchStep(state, event) {
+  const s = state || { stage: "", queries: [], sites: [], read: 0 };
+  const read = Math.max(s.read, Number(event?.counts?.analyzed) || 0);
+  switch (event?.stage) {
+    case "LOCAL_RETRIEVAL": return { ...s, stage: s.stage || "local", read };
+    case "SEARCHING": case "GAP_SEARCH": {
+      const q = String(event.detail || "").trim();
+      const queries = q && !/^Deep research:|table values missing/i.test(q) && !s.queries.includes(q) ? [...s.queries, q].slice(-4) : s.queries;
+      return { ...s, stage: "searching", queries, read };
+    }
+    case "READING": {
+      const site = siteOf(event.detail);
+      return { ...s, stage: "reading", sites: site && !s.sites.includes(site) ? [...s.sites, site].slice(0, 8) : s.sites, read };
+    }
+    case "ANALYZED": case "SOURCE_FAILED": return { ...s, stage: s.stage === "searching" ? "reading" : s.stage || "reading", read };
+    case "READY_FOR_SYNTHESIS": return { ...s, stage: "writing", read };
+    default: return { ...s, read };
+  }
+}
+export function researchLabel(r) {
+  if (!r) return "";
+  const web = r.queries.length || r.sites.length;
+  if (r.stage === "local") return "Checking saved knowledge";
+  if (r.stage === "searching") return "Searching the web";
+  if (r.stage === "reading") return r.read ? `Reading sources · ${r.read} read` : "Reading sources";
+  if (r.stage === "writing" && web) { const n = r.read || r.sites.length; return `Writing the answer from ${n} source${n === 1 ? "" : "s"}`; }
+  return "";
+}
+
 // Seconds the local model spent reasoning before its first visible word (0 when it did not reason).
 export function thoughtSeconds(metrics) {
   const ms = Number(metrics?.first_visible_token_ms);
@@ -295,7 +327,7 @@ export function markMath(markdown = "") {
   return String(markdown).split(/(```[\s\S]*?(?:```|$)|`[^`\n]*`)/).map((part, i) => i % 2 ? part : part
     .replace(/\$\$([\s\S]+?)\$\$|\\\[([\s\S]+?)\\\]/g, (_, a, b) => "\n\n```math\n" + String(a ?? b).trim() + "\n```\n\n")
     .replace(/\\\(([\s\S]+?)\\\)/g, (_, a) => inline(a))
-    .replace(/(^|[^\\$\w])\$([^$\n]{1,200}?)\$(?![\w$])/g, (m, pre, a) => /\\[A-Za-z]|[\^_=]/.test(a) && !/^\d+([.,]\d+)?$/.test(a.trim()) ? pre + inline(a) : m)
+    .replace(/(^|[^\\$\w])\$([^$\n]{1,200}?)\$(?![\w$])/g, (m, pre, a) => (/\\[A-Za-z]|[\^_=]/.test(a) || /^[A-Za-z]'?$/.test(a)) && !/^\d+([.,]\d+)?$/.test(a.trim()) ? pre + inline(a) : m)
   ).join("");
 }
 

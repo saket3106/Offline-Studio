@@ -32,6 +32,10 @@ test("math becomes typeset blocks and inline spans; code and prices stay as writ
   assert.equal(markMath("when $a_1 = 2$ holds"), "when `" + MATH_MARK + "a_1 = 2` holds");
   assert.equal(markMath("```\n$$x$$\n```"), "```\n$$x$$\n```");
   assert.equal(markMath("`$x^2$`"), "`$x^2$`");
+  // A lone variable ($f$, $b$) is math too (recording 2026-12-02 showed "$f$ the frame rate" left raw).
+  assert.equal(markMath("$f$ the frame rate"), "`" + MATH_MARK + "f` the frame rate");
+  assert.equal(markMath("from $A to $B"), "from $A to $B");
+  assert.equal(markMath("$US$ dollars"), "$US$ dollars");
 });
 
 test("tables copy as Markdown and CSV", () => {

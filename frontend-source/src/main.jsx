@@ -1,6 +1,6 @@
 import {createDesktopAdapter,desktopCall,CONTRACT_ERROR_EVENT,actionLabel} from "./dataAccess.js";
 import {installDiagnostics,diagNav} from "./diagnostics.js";
-import {spokenPrefix,attachmentOnlyPrompt,errorRecovery,chatRunReply,collapseDraftChats,formatModelName,linkCitations,shouldShowSources,usedMemorySources,memorySourceLabel,protectDunders,readableMath,stabilizeStreamingMarkdown,thoughtSeconds,markMath,MATH_MARK,tableToMarkdown,tableToCsv,codeFileName,isLongPaste,formatFileSize,lastEditableUserIndex,sidePanelItems,supportsThinking,CHAT_RENDER_WINDOW,chatRenderStart,canQueueMessage} from "./uiLogic.js";
+import {spokenPrefix,attachmentOnlyPrompt,errorRecovery,chatRunReply,collapseDraftChats,formatModelName,linkCitations,shouldShowSources,usedMemorySources,memorySourceLabel,protectDunders,readableMath,stabilizeStreamingMarkdown,thoughtSeconds,researchStep,researchLabel,markMath,MATH_MARK,tableToMarkdown,tableToCsv,codeFileName,isLongPaste,formatFileSize,lastEditableUserIndex,sidePanelItems,supportsThinking,CHAT_RENDER_WINDOW,chatRenderStart,canQueueMessage} from "./uiLogic.js";
 import {useUIState,useVirtualGrid,applyLocalDisplay,readUI,writeUI} from "./uiState.js";
 import {ResponseDrawer,DiagnosticValue,SourceChip,ThemeSegment,PanelResizeHandle,AboutDialog,VirtualChatList} from "./upgrade.jsx";
 import React, { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -67,6 +67,8 @@ import {AssistantWorkspace,RunCard,mergeRun} from "./assistantWorkspace.jsx";
 import {ChatBulkBar,ChatRenameInput} from "./sidebarControls.jsx";
 import {Rail,ProfileMenu,StatusChip,ToolChip,COMPOSER_TOOLS,applyComposerTool,PlusMenuList,PLUS_ICONS,EffortMenu,ProjectsSection,HoverTooltips,useFeedback,initFeedback,writeFeedback,MessageCircleDashed} from "./shell.jsx";
 import {ThumbsUp,ThumbsDown} from "lucide-react";
+import { DiagramBlock } from "./diagramView.jsx";
+import "./diagram.css";
 import "./parity.css";
 import "./home.css";
 import "./chat-surface.css";
@@ -3111,7 +3113,12 @@ function TableBlock({ node, bridge, ...props }) {
   </div>;
 }
 
+// Length of the Markdown still being streamed (0 once the answer is complete).
+const StreamingTailContext = React.createContext(0);
+
 function CodeBlock({ node, children, bridge, ...props }) {
+
+  const streamingTail = React.useContext(StreamingTailContext);
 
   const [copied, setCopied] = useState(false);
 
@@ -3184,6 +3191,8 @@ function CodeBlock({ node, children, bridge, ...props }) {
 
 
   if (lang.toLowerCase() === "math") return <MathView tex={source.replace(/\n$/, "")} display />;
+  // A diagram still being written shows a placeholder; finished ones are drawn offline (diagram.js).
+  if (lang.toLowerCase() === "mermaid") return <DiagramBlock source={source.replace(/\n$/, "")} streaming={!!streamingTail && (node?.position?.end?.offset ?? 0) >= streamingTail - 4} onCopy={(text) => copyLocalText(bridge, text)} onSave={(name, text) => saveText(bridge, name, text)} />;
   const langLabel = lang ? lang.toUpperCase() : "CODE";
   const lineCount = source.replace(/\n$/, "").split("\n").length;
   const numbered = lineCount > 15 && !wrapped;
@@ -3324,6 +3333,9 @@ const highlightPlugins = [rehypeHighlight];
 
 const AssistantMarkdown = React.memo(function AssistantMarkdown({ content, bridge, streaming = false }) {
 
+  const markdown = protectDunders(content);
+  // While streaming, a code block that reaches the end of the text may be unfinished (a half-written diagram).
+  const streamingTail = streaming ? markdown.length : 0;
   const components = useMemo(() => ({
 
     pre: (props) => <CodeBlock {...props} bridge={bridge} />,
@@ -3336,7 +3348,7 @@ const AssistantMarkdown = React.memo(function AssistantMarkdown({ content, bridg
 
   }), [bridge]);
 
-  return <ReactMarkdown urlTransform={url=>url.startsWith("offlinegpt://")?url:/^(https?:|mailto:|#)/i.test(url)?url:""} remarkPlugins={markdownPlugins} rehypePlugins={streaming ? undefined : highlightPlugins} components={components}>{protectDunders(content)}</ReactMarkdown>;
+  return <StreamingTailContext.Provider value={streamingTail}><ReactMarkdown urlTransform={url=>url.startsWith("offlinegpt://")?url:/^(https?:|mailto:|#)/i.test(url)?url:""} remarkPlugins={markdownPlugins} rehypePlugins={streaming ? undefined : highlightPlugins} components={components}>{markdown}</ReactMarkdown></StreamingTailContext.Provider>;
 
 });
 
@@ -5811,6 +5823,7 @@ function App() {
   const [busyChatId, setBusyChatId] = useState(null);
 
   const [status, setStatus] = useState("Local models idle");
+  const [research, setResearch] = useState(null);  // live web-search steps before the answer starts
   const [assistantCards, setAssistantCards] = useState([]);
   const [assistantRuns, setAssistantRuns] = useState(readAssistantHistory);
   // Finished Assistant conversations survive a restart; live runs are never stored.
@@ -5947,8 +5960,7 @@ function App() {
 
   const scrollViewport = useRef(null);
 
-  const keepAtBottom = useRef(true);
-  const pendingScrollRestore = useRef(null);
+  const keepAtBottom = useRef(true);  const pendingScrollRestore = useRef(null);
 
   const scrollToBottom = () => {
 
@@ -6795,6 +6807,8 @@ function App() {
       if (ownDictation && event.type === "voiceState" && ["completed", "error", "idle"].includes(event.value)) dictationRef.current = false;
       if (!ownDictation && event.type?.startsWith("voice") && Object.prototype.hasOwnProperty.call(event,"chatId") && event.chatId !== (currentChatRef.current || "")) return;
 
+      if (event.type === "intelligenceProgress" && (!event.chatId || !currentChatRef.current || event.chatId === currentChatRef.current)) setResearch((r) => researchStep(r, event));
+
       if (["chat", "append", "status", "messageUpdate", "activity"].includes(event.type)) {
 
         if (event.chatId && currentChatRef.current && event.chatId !== currentChatRef.current) return;
@@ -6850,7 +6864,8 @@ function App() {
 
         if (!isBusy && bridge?.getAgentStatus) agentRequest("getAgentStatus").then(setAgentInfo);
 
-        if (isBusy && !taskStartedAt.current) { taskStartedAt.current = Date.now(); renderClock.current = {started: performance.now()}; completedDuration.current = null; setElapsedSeconds(0); }
+        if (isBusy && !taskStartedAt.current) { taskStartedAt.current = Date.now(); renderClock.current = {started: performance.now()}; completedDuration.current = null; setElapsedSeconds(0); setResearch(null); }
+        if (!isBusy) setResearch(null);
 
         if (!isBusy && taskStartedAt.current) {
 
@@ -7891,14 +7906,18 @@ function App() {
       ) : activeView === "models" ? <section className="workspace-view models-workspace"><div className="workspace-heading"><h1>Models</h1><p>Choose the intelligence that runs on your computer.</p></div><ModelManager bridge={bridge} busy={busy||voiceMode} onHealth={setModelHealth} onSelection={refreshModelHealth}/></section> : activeView === "projects" ? <ProjectWorkspace bridge={bridge} chatId={chatId} onSelectChat={loadChat} requestedProject={requestedProject}/> : activeView === "documents" ? <DocumentWorkspace view={documentsView} bridge={bridge} onPrompt={openImagePrompt} onAttach={async()=>{const files=parse(await call(bridge,"pickAttachment","document"),[]);setAttachment(Array.isArray(files)?files:[]);setActiveView("chat")}}/> : activeView === "images" ? <ImagesPage images={libraryImages} busy={busy} detail={imageDetail} onPreview={handleOpenLightbox} onOpenStudio={()=>setActiveView("studio")} onLibrary={()=>{setActiveView("library");loadLibrary(false);}} onGenerate={async(prompt,options)=>{if(busy)return;await newChat();studioOptionsRef.current=options&&(options.seed!=null||options.negative||options.brief)?options:null;setComposerAutoSend(true);setComposerPrefill(prompt);}} onEdit={async(image,request)=>{if(busy)return;await newChat();try{await materializeChat();}catch(e){showToast(e.message);return;}const r=parse(request.kind==="region"?await call(bridge,"editImageRegion",image.id,request.prompt,request.mask,request.feather||0):await call(bridge,"imageVariation",image.id,request.prompt,"edit"),{});if(!r?.ok)showToast(r?.error||"The edit could not start.");else keepAtBottom.current=true;}} onUploadPhoto={uploadPhotoToChat}/> : activeView === "studio" ? <div className="studio-with-references"><ImageStudio detail={imageDetail} images={libraryImages} busy={busy} status={studioStatus} onPreview={handleOpenLightbox} onPrompt={openImagePrompt} onSettings={()=>openSettings("Image Generation")} onLibrary={()=>{setActiveView("library");loadLibrary();}}/><details className="studio-references"><summary>Web references <span>Find reference photos for a real subject and use one as an edit image</span></summary><KnowledgeWorkspace referencesOnly bridge={bridge} busy={busy||voiceMode} onPrompt={openImagePrompt} onAttach={(path,prompt)=>{setAttachment([path]);openImagePrompt(prompt);setActiveView("chat")}}/></details></div> : <section className={"chat-workspace "+(messages.length?"is-active":"is-empty")}>
         {messages.length>0&&<section className="conversation">
 
-        <div className="conversation-scroll"><div ref={scrollViewport} onScroll={(event) => { const el = event.currentTarget; const dist = el.scrollHeight - el.scrollTop - el.clientHeight; keepAtBottom.current = dist < 120; setShowScrollBottom(dist > 200); if (currentChatRef.current && pendingScrollRestore.current == null) { if (dist < 120) chatScrollPositions.delete(currentChatRef.current); else chatScrollPositions.set(currentChatRef.current, el.scrollTop); } }} className="conversation-viewport"><div className="conversation-inner">
+        <div className="conversation-scroll"><div ref={scrollViewport} onScroll={(event) => { const el = event.currentTarget; const dist = el.scrollHeight - el.scrollTop - el.clientHeight; keepAtBottom.current = dist < 120;setShowScrollBottom(dist > 200); if (currentChatRef.current && pendingScrollRestore.current == null) { if (dist < 120) chatScrollPositions.delete(currentChatRef.current); else chatScrollPositions.set(currentChatRef.current, el.scrollTop); } }} className="conversation-viewport"><div className="conversation-inner">
 
           {renderStart > 0 && <div className="earlier-messages"><button type="button" className="secondary-button" onClick={showEarlierMessages}>Show earlier messages ({renderStart})</button></div>}
           {shownMessages.map((message, index) => index < renderStart ? null : <Message key={message.id} message={message} bridge={bridge} voiceMode={voiceMode} editRequest={editRequest.id === message.id ? editRequest.nonce : 0} onSwitchBranch={busy ? null : switchBranch} onEdit={!busy && !voiceMode && message.role === "user" && Number.isFinite(Number(message.sourceMessageId ?? message.id)) && index < messages.length-1 ? onEditMessage : null} onOpenLightbox={handleOpenLightbox} canRegenerate={!busy && message === messages[messages.length-1]} onRegenerate={!busy && !agentMode && message === messages.at(-1) && message.role === "assistant" && bridge?.retryLastMessageStyled ? regenerateLatest : null} onRedo={!busy && !agentMode && message.role === "assistant" && message === messages[messages.length-1] ? redoLatest : null} renderClock={message === messages[messages.length-1] ? renderClock.current : null} elapsedSeconds={message.status ? elapsedSeconds : 0} onPrefillPrompt={openImagePrompt} />)}
 
           {bridge?.approveAgent && <AgentLiveSteps bridge={bridge} chatId={chatId} request={agentRequest} />}
 
-          {busy && !messages.some((m) => m.status || (m.streaming && String(m.content || "").trim())) && <div className="thinking" role="status"><i className="thinking-orb" aria-hidden="true" /><small className="shimmer-text">{slowReply ? `${replyPhase(status)} · taking longer than usual…` : replyPhase(status) + "…"}</small>{slowReply && <button type="button" className="text-action" onClick={() => bridge?.stop?.()}>Stop</button>}{elapsedSeconds >= 2 && <time>{formatDuration(elapsedSeconds)}</time>}</div>}
+          {busy && !messages.some((m) => m.status || (m.streaming && String(m.content || "").trim())) && <div className="thinking" role="status"><i className="thinking-orb" aria-hidden="true" /><small className="shimmer-text">{slowReply ? `${researchLabel(research) || replyPhase(status)} · taking longer than usual…` : (researchLabel(research) || replyPhase(status)) + "…"}</small>{slowReply && <button type="button" className="text-action" onClick={() => bridge?.stop?.()}>Stop</button>}{elapsedSeconds >= 2 && <time>{formatDuration(elapsedSeconds)}</time>}</div>}
+          {busy && research && (research.queries.length > 0 || research.sites.length > 0) && !messages.some((m) => m.status || (m.streaming && String(m.content || "").trim())) && <div className="research-live" aria-live="polite">
+            {research.queries.length > 0 && <div className="research-live-query"><Search size={13} aria-hidden="true" /><span>{research.queries[research.queries.length - 1]}</span></div>}
+            {research.sites.length > 0 && <ul className="research-live-sites" aria-label="Sources being read">{research.sites.map((site) => <li key={site}><Globe size={12} aria-hidden="true" />{site}</li>)}</ul>}
+          </div>}
 
         </div></div></div>
 

@@ -1,0 +1,56 @@
+/* Offline diagrams (```mermaid → diagram.js). Theme-aware through the app tokens; the canvas stays the reply's own
+   background (pure black in dark), only the boxes are raised. */
+.diagram-block {
+  --dg-canvas: rgb(var(--code-bg, 12 12 12));
+  --dg-node-bg: var(--bg-surface-1, #191919);
+  --dg-stroke: var(--border-control, #474747);
+  --dg-edge: var(--text-muted, #9c9c9c);
+  --dg-text: var(--text-primary, #ececec);
+  --dg-soft-text: var(--text-secondary, #bcbcbc);
+  --dg-note-bg: var(--bg-surface-2, #222);
+}
+.assistant-markdown .diagram-block .diagram-tag { display: inline-flex; align-items: center; gap: 6px; }
+.assistant-markdown .diagram-scroll {
+  background: var(--dg-canvas); overflow-x: auto; overflow-y: hidden; padding: 14px 10px 10px;
+  display: flex; justify-content: center; outline-offset: -2px;
+}
+.diagram-svg { display: block; height: auto; flex: 0 0 auto; font-family: var(--font-sans); overflow: visible; }
+.diagram-svg text { font-size: 13px; fill: var(--dg-text); }
+.diagram-svg .dg-label { font-weight: 500; }
+.diagram-svg .dg-node { fill: var(--dg-node-bg); stroke: var(--dg-stroke); stroke-width: 1.2; }
+.diagram-svg .dg-diamond .dg-node, .diagram-svg .dg-hexagon .dg-node { fill: var(--bg-surface-2, #222); }
+.diagram-svg .dg-node-line { fill: none; stroke: var(--dg-stroke); stroke-width: 1.2; }
+.diagram-svg .dg-edge { fill: none; stroke: var(--dg-edge); stroke-width: 1.5; }
+.diagram-svg .dg-thick { stroke-width: 3; }
+.diagram-svg .dg-dotted { stroke-dasharray: 5 4; }
+.diagram-svg .dg-arrowhead { fill: var(--dg-edge); stroke: none; }
+.diagram-svg .dg-edge-label-bg { fill: var(--dg-canvas); }
+.diagram-svg .dg-edge-label, .diagram-svg .dg-message { font-size: 12.5px; fill: var(--dg-soft-text); }
+.diagram-svg .dg-lifeline { stroke: var(--dg-stroke); stroke-width: 1; stroke-dasharray: 4 4; }
+.diagram-svg .dg-actor { fill: var(--bg-surface-2, #222); }
+.diagram-svg .dg-actor-label { font-weight: 600; }
+.diagram-svg .dg-note { fill: var(--dg-note-bg); stroke: var(--dg-stroke); stroke-width: 1; }
+.diagram-svg .dg-note-text { font-size: 12.5px; }
+.diagram-svg .dg-block-frame { fill: none; stroke: var(--dg-stroke); stroke-width: 1; }
+.diagram-svg .dg-block-divider { stroke: var(--dg-stroke); stroke-dasharray: 4 4; }
+.diagram-svg .dg-block-kind { font-size: 11.5px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; fill: var(--dg-soft-text); }
+.diagram-svg .dg-block-label { font-size: 12px; font-weight: 500; text-transform: none; letter-spacing: 0; fill: var(--dg-soft-text); }
+.assistant-markdown .diagram-placeholder {
+  display: flex; align-items: center; gap: 10px; min-height: 96px; justify-content: center;
+  color: var(--text-muted); font-size: 13px; background: var(--dg-canvas);
+}
+.assistant-markdown .diagram-note { padding: 8px 14px; font-size: 12.5px; color: var(--text-muted); border-bottom: 1px solid var(--border-hairline); }
+@media print { .diagram-scroll { overflow: visible; } }
+
+/* Live web-search steps under the "Searching the web…" line (uiLogic researchStep). */
+.research-live { display: grid; gap: 6px; margin: -2px 0 14px 22px; max-width: 640px; font-size: 13px; color: var(--text-muted); }
+.research-live-query { display: flex; align-items: center; gap: 7px; min-width: 0; }
+.research-live-query span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-secondary); }
+.research-live-sites { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.research-live-sites li {
+  display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 9px; border-radius: 12px;
+  background: var(--bg-surface-1); border: 1px solid var(--border-hairline); color: var(--text-secondary); font-size: 12px;
+  animation: research-chip-in var(--motion-fast, 160ms) var(--ease-out, ease-out);
+}
+@keyframes research-chip-in { from { opacity: 0; transform: translateY(2px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .research-live-sites li { animation: none; } }

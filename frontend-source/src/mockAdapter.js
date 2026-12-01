@@ -1,4 +1,5 @@
 // Imported only by Vite DEV with ?mock. Never contacts native tools or the network.
+import { RICH_ANSWER, DIAGRAM_GALLERY } from "./fixtures/richAnswer.js";
 const signal = () => {
   const listeners = new Set();
   return {
@@ -333,7 +334,10 @@ export function createMockAdapter({
         }, 1200);
         return;
       }
-      const words = (
+      // "mock:rich" streams the sample answer that exercises every block the answer renderer draws.
+      // "mock:search" first plays the live research steps the real engine emits (intelligenceProgress), then that answer.
+      const searching = /^mock:search\b/.test(text);
+      const words = /^mock:(?:rich|search)\b/.test(text) ? RICH_ANSWER.split(" ") : /^mock:diagrams\b/.test(text) ? DIAGRAM_GALLERY.split(" ") : (
         "This response is streamed by the development mock adapter. No model or tool is running. " +
         text +
         " "
@@ -342,6 +346,27 @@ export function createMockAdapter({
         .split(" ");
       let i = 0;
       const owner = current;
+      if (searching) {
+        event.emit(encode({ type: "busy", chatId: owner, value: true, status: "Preparing research and local knowledge…" }));
+        const steps = [
+          ["LOCAL_RETRIEVAL", "", { analyzed: 0 }],
+          ["SEARCHING", "AV1 hardware decoding support 2026", { analyzed: 0 }],
+          ["READING", "https://www.example.org/av1-support", { analyzed: 0 }],
+          ["READING", "https://docs.example.com/codecs/av1", { analyzed: 1 }],
+          ["READING", "https://news.example.net/gpu-av1-encode", { analyzed: 2 }],
+          ["ANALYZED", "", { analyzed: 3 }],
+          ["READY_FOR_SYNTHESIS", "", { analyzed: 3 }],
+        ];
+        let step = 0;
+        timer = setInterval(() => {
+          const [stage, detail, counts] = steps[step++];
+          event.emit(encode({ type: "intelligenceProgress", runId: "mock-run", chatId: owner, stage, detail, counts, elapsedMs: step * 700 }));
+          if (step >= steps.length) { clearInterval(timer); timer = setTimeout(startReply, 700); }
+        }, 700);
+        return;
+      }
+      startReply();
+      function startReply() {
       const replyId = ++sequence + 5000;
       live = { owner, message: { id: replyId, role: "assistant", content: "", streaming: true } };
       event.emit(encode({ type: "chat", chatId: owner, id: replyId, message: { ...live.message } }));
@@ -360,6 +385,7 @@ export function createMockAdapter({
           event.emit(encode({ type: "busy", chatId: owner, value: false, status: "Ready" }));
         }
       }, pace);
+      }
     },
     // Long paste fixture: answers after a short delay so the chip shows its progress state.
     attachPastedText: (text, cb) => setTimeout(() => reply(cb, { ok: true, file: { path: "C:/mock/pasted-text-" + Date.now() + ".txt", name: "pasted-text.txt", kind: "Pasted text", size: new Blob([String(text)]).size, lines: String(text).split("\n").length, chars: String(text).length } }), 600),
