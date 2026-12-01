@@ -4291,10 +4291,19 @@ def with_tool_note(messages,note):
     else:out=[{'role':'system','content':note}]+out
     return out
 
-def prefill_prompt_head(backend,engines):
+# Tools every Live Voice turn offers, so each voice prompt starts the same way (DECISIONS 2026-12-01). Qwen3.5's
+# template writes the tool list first, ahead of the system prompt: a spoken word problem that added the calculator
+# made llama-server re-read the whole ~1750-token prompt (1.0 s, cache_n 0), and the next plain turn did it again.
+VOICE_TOOLS=('calculator',)
+def voice_tool_list(tools):
+    """Live Voice tool list: VOICE_TOOLS first, in a fixed order, then any other tools this turn needs."""
+    return list(dict.fromkeys([*VOICE_TOOLS,*(tools or [])]))
+
+def prefill_prompt_head(backend,engines,tools=()):
     """Read the fixed opening of the system prompt once (one output token) so the next reply reuses it from the
     server's cache instead of reading about 900-1050 tokens. Used after the typed warm start and after the Live
-    Voice model loads (owner 2026-11-30: fastest possible first voice reply). Returns ms, or None."""
+    Voice model loads (owner 2026-11-30: fastest possible first voice reply). tools: the tool list the next replies
+    will offer (it comes first in the prompt). Returns ms, or None."""
     try:
         from intelligence import _runtime_identity_section,shared_prompt_head
         identity=backend._chat_runtime_identity(getattr(backend,'model',None))
@@ -4305,7 +4314,7 @@ def prefill_prompt_head(backend,engines):
         # Straight to the runtime: chat_completion would record this one-token read as a partial chat test.
         with engines.resource_lease(None):
             runtime.complete([{'role':'system','content':head},{'role':'user','content':'Hi'}],runtime.context,1,0.0,None,
-                             lambda _t:None,lambda _s:None,allowed_tools=[],reasoning_effort='low')
+                             lambda _t:None,lambda _s:None,allowed_tools=list(tools),reasoning_effort='low')
         return round((time.perf_counter()-started)*1000)
     except Exception as exc:
         logger.info('Prompt head prefill skipped: %s',exc);return None
@@ -7675,6 +7684,7 @@ class ChatWorker(CancelableWorker):
                 relevant_tools=[name for name in (relevant_tools or []) if name!='memory_search']
             forced_tools=requested_tools(prompt_text)|({'calculator'} if self.analysis.get('calculator_first') else set())
             if forced_tools:relevant_tools=list(dict.fromkeys((relevant_tools or [])+sorted(forced_tools)))
+            if self.analysis.get('voice_mode') and isinstance(relevant_tools,list):relevant_tools=voice_tool_list(relevant_tools)
             if isinstance(relevant_tools,list):
                 # Policy-filtered discovery: the model is only offered capabilities that are registered, available now
                 # and allowed in chat; why the others were left out goes to diagnostics.
@@ -15176,6 +15186,20 @@ class App(QMainWindow):
         self.voice_chat_after_whisper=False
         if worker is not None:worker.deleteLater()
 
+    def prefill_voice_head(self):
+        """The chat model stayed loaded for Live Voice (one model for typed chat and voice): read the prompt opening
+        with the voice tool list in the background, so the first spoken reply does not (typed chat cached it without)."""
+        engines=getattr(self,'engines',None);runtime=getattr(engines,'runtime',None)
+        if runtime is None or getattr(runtime,'ready',None) is not True or getattr(self,'busy',False):return False
+        try:voice=engines.voice_chat_model() if getattr(engines,'voice_session_active',False) else None
+        except Exception:voice=None
+        if isinstance(voice,str) and voice!=getattr(runtime,'model_path',''):return False
+        def run():
+            if not getattr(self,'voice_mode_active',False) or getattr(self,'busy',False):return
+            ms=prefill_prompt_head(self,engines,VOICE_TOOLS)
+            if ms is not None:logger.info('Live Voice prompt head read in %d ms',ms)
+        threading.Thread(target=run,name='voice-head-prefill',daemon=True).start()
+        return True
     def preload_voice_chat(self,fit_limit_mb=None):
         """Load the chat model in the background (after Whisper, so it is fitted around Whisper's GPU memory)."""
         engines=getattr(self,'engines',None)
@@ -15184,7 +15208,10 @@ class App(QMainWindow):
         try:voice=engines.voice_chat_model() if getattr(engines,'voice_session_active',False) else None
         except Exception:voice=None
         # Already loaded is enough, unless Live Voice uses its own model (Gemma) and another one is loaded.
-        if getattr(runtime,'ready',False) and (not isinstance(voice,str) or voice==getattr(runtime,'model_path','')):return False
+        if getattr(runtime,'ready',False) and (not isinstance(voice,str) or voice==getattr(runtime,'model_path','')):
+            # The loaded model holds typed chat's prompt opening, read without the voice tool list.
+            if getattr(self,'voice_mode_active',False):self.prefill_voice_head()
+            return False
         def preload_chat():
             if fit_limit_mb:engines.voice_fit_limit_mb=int(fit_limit_mb)
             try:engines.ensure_chat()
@@ -15193,7 +15220,7 @@ class App(QMainWindow):
                 if fit_limit_mb:engines.voice_fit_limit_mb=None
             # The first reply of a call would read the ~1000-token prompt opening itself (about 1 s on Gemma).
             if getattr(self,'voice_mode_active',False) and not getattr(self,'busy',False):
-                ms=prefill_prompt_head(self,engines)
+                ms=prefill_prompt_head(self,engines,VOICE_TOOLS)
                 if ms is not None:logger.info('Live Voice prompt head read in %d ms',ms)
         threading.Thread(target=preload_chat,name='voice-chat-preload',daemon=True).start()
         return True

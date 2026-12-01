@@ -158,7 +158,8 @@ class VoiceSessionWiringTests(unittest.TestCase):
         app = (SRC / 'app.py').read_text(encoding='utf-8')
         self.assertIn('engines.voice_vram_reserve_mb=0;engines.voice_session_active=True', app)
         self.assertIn('engines.voice_vram_reserve_mb=0;engines.voice_session_active=False', app)
-        self.assertIn("voice==getattr(runtime,'model_path','')):return False", app)
+        self.assertIn("voice==getattr(runtime,'model_path','')):", app)
+        self.assertIn("if getattr(self,'voice_mode_active',False):self.prefill_voice_head()\n            return False", app.replace('\r\n', '\n'))
         self.assertIn('model = self._voice_model_for(model)', (SRC / 'integrated_runtime.py').read_text(encoding='utf-8'))
 
     rt = (SRC / 'integrated_runtime.py').read_text(encoding='utf-8')

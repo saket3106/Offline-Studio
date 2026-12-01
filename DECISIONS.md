@@ -660,3 +660,32 @@ Owner: "Hey Studio" is not working, and the laptop's Microphone Array keeps drop
   WhatsApp or Discord calls) can still lower it while they use the mic; the owner sets it back in Sound settings.
 - Test-harness note: the synthetic-mic harness replaces getUserMedia until the page reloads. After a harness run the
   wake listener only hears the synthetic stream, so always reload the page after live voice tests.
+
+## 2026-12-01 — One model for chat, Live Voice and the Assistant: Qwen3.5-9B with Whisper large-v3-turbo; voice turns always offer the calculator (20261129y, 20261129z)
+Owner: Live Voice is for normal chats too, not only the Assistant, and Whisper + Gemma E4B + Qwen 9B do not fit
+together. Owner's decision: keep Whisper turbo, drop Gemma, and make chat and Live Voice as fast as possible, accepting
+some Hindi errors.
+- Measured on the RTX 4060 Laptop (8188 MiB): Qwen3.5-9B alone uses 6167 MiB. With turbo beside it, 7061 MiB and
+  101-181 ms per transcription. With large-v3, 7653 MiB and 341-682 ms. Qwen decoded at 39 tok/s in all three cases.
+- Language check, synthetic Kokoro clips, language forced (character error rate): turbo hi 0.117, mr 0.174, median 273 ms;
+  large-v3 hi 0.175, mr 0.111, median 617 ms. With auto-detect both sometimes wrote Marathi in Persian/Urdu script.
+  Earlier far-field test: turbo 29-30/70 against large-v3 38-39/70 (near-field 59 against 60-61).
+- Set in the owner's UserData config, not as an install default: `assistant_model` is empty (the Assistant and Live
+  Voice use the chat model, so nothing swaps and nothing reloads after a call), and `voice_model_path` is the turbo
+  file. Backup of the earlier config: scratchpad `config-before-qwen-voice-20261201.json`.
+- First Qwen + turbo Live Voice run (20261129x, Temporary chat, synthetic mic, muted output): Listening 2.3 s after
+  start; replies right (greeting, Paris, ₹323, ₹305). Time from the end of speech to the reply's first audio: 1.5 s for
+  "capital of France", 4.7 s for the notebooks word problem, 3.4 s for its follow-up. The word problem lost 1.0 s
+  because llama-server re-read all 1,744 prompt tokens (cache_n 0).
+- Cause: Qwen3.5's chat template writes the tool list at the very top of the prompt, before the system prompt. A
+  voice turn that added the calculator therefore shared no prefix with the plain turn before it, and the next plain
+  turn re-read everything again. Live Voice turns now always offer the calculator first (`VOICE_TOOLS`,
+  `voice_tool_list`), and the prompt opening is read with that same tool list when a call starts with the chat model
+  already loaded (`prefill_voice_head`, from `preload_voice_chat`; 20261129y hooked it where it never ran, z fixed
+  that) or after it loads for the call.
+- Live on 20261129z, same run (plain, plain, word problem, plain, follow-up), end of speech to first reply audio:
+  1.67 s, 1.49 s, 2.91 s, 1.04 s, 3.35 s (before: 1.7, 1.5, 4.7, -, 3.4). Every request after the first reused
+  1,598-1,720 cached tokens, including the plain turn right after a tool turn. The first turn reused 628 and read 974
+  (632 ms; the rest of the voice system prompt is built per turn). Answers right: Paris, ₹323, ₹305.
+- Left as is: the tool call itself is about 43 tokens (1.1 s at 37 tok/s) before the calculator runs. Typed chat
+  still offers tools per message (the same re-read happens when a typed chat switches between tool and plain turns).

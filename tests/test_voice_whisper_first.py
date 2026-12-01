@@ -83,6 +83,10 @@ class ChatAfterWhisperTests(unittest.TestCase):
     def test_preload_skips_a_ready_model(self):
         engines = SimpleNamespace(ensure_chat=Mock(), runtime=SimpleNamespace(ready=True))
         self.assertFalse(app.App.preload_voice_chat(SimpleNamespace(engines=engines)))
+        # In a call, the loaded model re-reads the prompt opening with the voice tool list (DECISIONS 2026-12-01).
+        host = SimpleNamespace(engines=engines, voice_mode_active=True, prefill_voice_head=Mock())
+        self.assertFalse(app.App.preload_voice_chat(host))
+        host.prefill_voice_head.assert_called_once_with()
         engines.runtime.ready = False
         self.assertTrue(app.App.preload_voice_chat(SimpleNamespace(engines=engines)))
         for thread in threading.enumerate():
