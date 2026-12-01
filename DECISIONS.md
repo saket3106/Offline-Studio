@@ -866,3 +866,22 @@ Owner: "it should run on any pc laptop ... standalone ... configuring itself". P
   makes no file outside the release set; the other 127 files (2.26 GB: engines, CUDA, Kokoro data, Vulkan engine, UCRT
   forwarders) are runtime bundle runtime-6715446f2a71 (1.47 GB zip, Releases/, not uploaded). Build + bundle = the
   same 1,617 files; its installer installed, all four engines started, the app opened in 540 ms with no errors.
+
+## 2026-12-01 — Public CI, first-run fixes and the 1.2.0 release (20261129zm)
+- Owner approved: runtime bundle uploaded as pre-release runtime-6715446f2a71 (never Latest), main pushed, CI watched,
+  release-windows.yml dispatched. CI on GitHub needed: Python 3.12.10 (newest 3.12 with a Windows build), a long-form
+  TEMP in run_suite (runners use the 8.3 name C:\Users\RUNNER~1, resolve() expands it), command_risk accepting a
+  folder named through its short name (product fix), node from PATH in two tests, an empty/partial agent test result
+  read as no result. Failing files' full output now goes to unit-suite-summary-failures.txt for CI.
+- A first run in a clean demo profile (diagnostics) found: the default GPT-OSS 20B was warm-started at launch (free RAM
+  383 MB) and the switch to the welcome's recommended model then took 49 s; the sd-cli probe froze the window 900 ms;
+  assistantPlan reported every ordinary chat message as ok:false (a bridge error in diagnostics). Fixed: the launch warm
+  start waits while the welcome is pending (ui_welcome not done and no chat message, the page's own rule) and runs when
+  the welcome is finished; the probe runs on its own thread first; no card is ok:true. Re-checked on zm with a fresh
+  profile: no model loaded, 0 freezes, no errors. Real profile on zm: backend 444 ms, 0 freezes, no errors.
+- The first release run stopped adding the runtime bundle: the runner's Python ships UCRT forwarders the build PC's
+  does not. runtime_bundle keeps the build's own copy of Microsoft C runtime files only (api-ms-win-*, ucrtbase,
+  vcomp/vcruntime/msvcp/concrt 140) directly in Application/; any other existing file still stops the install.
+  That run's disk at the peak: C 28.1 GB free, D 144.5 GB free (the 14 GB worry did not apply).
+- README rewritten for 1.2 with six screenshots from the demo profile (docs/ is ignored; the reviewed files were added
+  explicitly). Release notes written from the DECISIONS entries since v1.1.0.
