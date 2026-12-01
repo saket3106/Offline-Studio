@@ -21,11 +21,9 @@ import wave
 from pathlib import Path
 
 
-
 PREVIEW_TEXT = "Hello! I'm Offline Studio. I can read your answers aloud with a natural voice."
 
 SPEEDS = (.75, 1., 1.25, 1.5, 1.75, 2.)
-
 
 
 # Bounded audio cache configuration
@@ -36,9 +34,6 @@ PARTIAL_MAX_AGE_SECONDS = 600  # abandoned synthesis temp files from a killed wo
 MAX_CACHE_BYTES = 50 * 1024 * 1024  # 50 MB
 
 TARGET_CACHE_BYTES = 35 * 1024 * 1024  # 35 MB
-
-
-
 
 
 def sanitize_spoken_text(text):
@@ -86,9 +81,6 @@ def normalize_speech_text(text):
     emoji_pattern = re.compile('[\U00010000-\U0010ffff]', flags=re.UNICODE)
 
     text = emoji_pattern.sub('', text)
-
-
-
     # Common spoken abbreviations
 
     text = re.sub(r'\be\.g\.,?\s*', 'for example, ', text, flags=re.I)
@@ -104,21 +96,12 @@ def normalize_speech_text(text):
     text = re.sub(r'\bw/\b', 'with', text, flags=re.I)
 
     text = re.sub(r'\bw/o\b', 'without', text, flags=re.I)
-
-
-
     # Currency ($50 -> 50 dollars)
 
     text = re.sub(r'\$(\d+(?:\.\d+)?)', r'\1 dollars', text)
-
-
-
     # Decimals: 1.5 -> 1 point 5 (prevents improper sentence splitting on decimal point)
 
     text = re.sub(r'(\d+)\.(\d+)', r'\1 point \2', text)
-
-
-
     # Units (after numbers)
 
     text = re.sub(r'(\d+)\s*(?:GB|gigabytes?)\b', r'\1 gigabytes', text, flags=re.I)
@@ -134,9 +117,6 @@ def normalize_speech_text(text):
     text = re.sub(r'(\d+)\s*°C\b', r'\1 degrees Celsius', text)
 
     text = re.sub(r'(\d+)\s*°F\b', r'\1 degrees Fahrenheit', text)
-
-
-
     # Hardware & architecture terms
 
     text = re.sub(r'\bCPU\b', 'C P U', text)
@@ -146,17 +126,11 @@ def normalize_speech_text(text):
     text = re.sub(r'\bVRAM\b', 'V-RAM', text)
 
     text = re.sub(r'(?<![vV]-)\bRAM\b', 'ram', text)
-
-
-
     # Clean redundant whitespace
 
     text = re.sub(r'\s+', ' ', text).strip()
 
     return text
-
-
-
 
 
 def cache_key_for(text, voice, speed, model_version="v1.0"):
@@ -168,9 +142,6 @@ def cache_key_for(text, voice, speed, model_version="v1.0"):
     raw = f"{model_version}:{voice}:{float(speed):.2f}:{cleaned}".encode('utf-8')
 
     return hashlib.sha256(raw).hexdigest()[:24]
-
-
-
 
 
 def wav_duration_ms(path):
@@ -190,9 +161,6 @@ def wav_duration_ms(path):
     except Exception:
 
         return 0.0
-
-
-
 
 
 def prune_voice_cache(cache_dir, max_bytes=MAX_CACHE_BYTES, target_bytes=TARGET_CACHE_BYTES, max_files=MAX_CACHE_FILES, protected=()):
@@ -277,9 +245,6 @@ def prune_voice_cache(cache_dir, max_bytes=MAX_CACHE_BYTES, target_bytes=TARGET_
     except Exception:
 
         pass
-
-
-
 
 
 # Hindi and Marathi: Kokoro v1.0 ships Hindi voices (hf_alpha, hf_beta, hm_omega, hm_psi) and the
@@ -393,17 +358,11 @@ def speech_chunks(text, first_limit=120, limit=120):
     if not raw_text:
 
         return []
-
-
-
     words = raw_text.split()
 
     if not words:
 
         return []
-
-
-
     # First, split into sentence units (. ! ? \n)
 
     sentences = [p.strip() for p in re.split(r'(?<=[.!?])\s+|(?<=[\u0964\u0965])\s*|\n+', raw_text) if p.strip()]
@@ -411,9 +370,6 @@ def speech_chunks(text, first_limit=120, limit=120):
     if not sentences:
 
         sentences = [raw_text]
-
-
-
     # Sub-split long sentences at clauses (; : - — ,) if they exceed threshold
 
     units = []
@@ -455,9 +411,6 @@ def speech_chunks(text, first_limit=120, limit=120):
                     units.append(s)
 
             first_budget = 0
-
-
-
     chunks = []
 
     current_words = []
@@ -465,9 +418,6 @@ def speech_chunks(text, first_limit=120, limit=120):
     current_len = 0
 
     cap = first_limit
-
-
-
     def flush():
 
         nonlocal current_words, current_len, cap
@@ -481,9 +431,6 @@ def speech_chunks(text, first_limit=120, limit=120):
             current_len = 0
 
             cap = limit
-
-
-
     for u in units:
 
         u_words = u.split()
@@ -493,9 +440,6 @@ def speech_chunks(text, first_limit=120, limit=120):
             continue
 
         u_len = sum(len(w) for w in u_words) + len(u_words) - 1
-
-
-
         if not current_words:
 
             if u_len <= cap:
@@ -565,15 +509,9 @@ def speech_chunks(text, first_limit=120, limit=120):
                         if current_len >= 50:
 
                             flush()
-
-
-
     flush()
 
     return chunks
-
-
-
 
 
 def voice_catalog(asset_dir):
@@ -601,9 +539,6 @@ def voice_catalog(asset_dir):
              'label': n[3:].replace('_', ' ').title() + ' · ' + ('American' if n[0] == 'a' else 'British') + ' · ' + ('Female' if n[1] == 'f' else 'Male')}
 
             for n in names if re.fullmatch(r'[ab][fm]_[a-z_]+', n)]
-
-
-
 
 
 # Owner 2026-11-30 ("fastest possible live voice"): the shipped Kokoro model is dynamically quantized, and ONNX
@@ -828,9 +763,6 @@ def worker_main(asset_dir, cache_dir=None):
     socket.socket.connect = deny_network
 
     socket.create_connection = deny_network
-
-
-
     # Windowed PyInstaller deliberately sets stdio to None; use inherited handles
 
     if sys.stdin is None or sys.stdout is None:
@@ -856,9 +788,6 @@ def worker_main(asset_dir, cache_dir=None):
         if sys.stderr is None:
 
             sys.stderr = open(Path(asset_dir) / 'speech-worker.log', 'a', encoding='utf-8')
-
-
-
     import numpy as np
 
     import onnxruntime as ort
@@ -866,9 +795,6 @@ def worker_main(asset_dir, cache_dir=None):
     ort.disable_telemetry_events()
 
     from kokoro_onnx import Kokoro
-
-
-
     import queue, threading
     from concurrent.futures import ThreadPoolExecutor
 
@@ -1079,9 +1005,6 @@ def worker_main(asset_dir, cache_dir=None):
         emit(result)
 
 
-
-
-
 # Set by the desktop bridge: callable(payload: dict) that forwards audio to the web UI.
 WEB_AUDIO_SINK = None
 WEB_AUDIO_TIMEOUT_MS = 2500
@@ -1094,9 +1017,6 @@ def make_controller(parent, asset_dir, config, save_config, cache_dir=None, cfg_
     from PySide6.QtCore import QObject, Signal, QProcess, QProcessEnvironment, QTimer, QUrl
 
     from PySide6.QtMultimedia import QMediaPlayer, QAudioOutput
-
-
-
     class HybridPlayer(QObject):
         """QMediaPlayer-compatible output that plays through the web UI when it can.
 
@@ -1192,15 +1112,9 @@ def make_controller(parent, asset_dir, config, save_config, cache_dir=None, cfg_
             elif kind == 'error':
                 self.web_failures += 1; self._play_qt()
             return True
-
-
-
     class SpeechController(QObject):
 
         changed = Signal(dict)
-
-
-
         def __init__(self):
 
             super().__init__(parent)
@@ -1258,9 +1172,6 @@ def make_controller(parent, asset_dir, config, save_config, cache_dir=None, cfg_
             self.paused = False
 
             self.preview = False
-
-
-
             # Media player setup
 
             self.player = HybridPlayer(self)
@@ -1276,9 +1187,6 @@ def make_controller(parent, asset_dir, config, save_config, cache_dir=None, cfg_
             self.player.playbackStateChanged.connect(self._playback_state_changed)
 
             self.player.errorOccurred.connect(lambda *_: self._fail(self.player.errorString()))
-
-
-
             # Idle timer: 5 minutes before safely unloading warm worker
 
             self.idle = QTimer(self)
@@ -1290,15 +1198,9 @@ def make_controller(parent, asset_dir, config, save_config, cache_dir=None, cfg_
             self.pressure_timer=QTimer(self);self.pressure_timer.setInterval(2000)
 
             self.pressure_timer.timeout.connect(self._memory_pressure);self.pressure_timer.start()
-
-
-
             if self.provider == 'sapi':
 
                 self._sapi()
-
-
-
         def _memory_pressure(self):
 
             if not self.process:return
@@ -1312,9 +1214,6 @@ def make_controller(parent, asset_dir, config, save_config, cache_dir=None, cfg_
                 if self.token:self._fail('Speech stopped because available memory is critically low. Retry after memory is available.')
 
                 self._release()
-
-
-
         def _sapi(self):
 
             if self.sapi:
@@ -1340,9 +1239,6 @@ def make_controller(parent, asset_dir, config, save_config, cache_dir=None, cfg_
                     self.sapi.setVoice(voice)
 
                     break
-
-
-
         def _sapi_state(self, state):
 
             self.state = state.name.lower()
@@ -1354,17 +1250,11 @@ def make_controller(parent, asset_dir, config, save_config, cache_dir=None, cfg_
                 self.error = str(detail or 'Windows speech failed.')
 
             self.emit()
-
-
-
         def _sapi_position(self, position):
 
             self.position = position
 
             self.emit()
-
-
-
         def snapshot(self):
 
             catalog = self.catalog if self.provider == 'kokoro' else [{'id': v.name(), 'label': v.name()} for v in self.sapi.availableVoices()] if self.sapi else []
@@ -1410,15 +1300,9 @@ def make_controller(parent, asset_dir, config, save_config, cache_dir=None, cfg_
                 'kokoroInstalled': bool(self.catalog)
 
             }
-
-
-
         def emit(self):
 
             self.changed.emit(self.snapshot())
-
-
-
         def _persist_voice_config(self):
             """Save only the voice keys on top of the freshest config, never a stale snapshot."""
             getter = self._cfg_getter
@@ -1464,9 +1348,6 @@ def make_controller(parent, asset_dir, config, save_config, cache_dir=None, cfg_
                 self.emit()
 
                 return
-
-
-
             self.stop()
 
             provider = values.get('provider', self.provider)
@@ -1490,9 +1371,6 @@ def make_controller(parent, asset_dir, config, save_config, cache_dir=None, cfg_
             if speed not in SPEEDS:
 
                 raise ValueError('Choose one of the supported speech speeds.')
-
-
-
             self.provider = provider
 
             self.speed = speed
@@ -1524,9 +1402,6 @@ def make_controller(parent, asset_dir, config, save_config, cache_dir=None, cfg_
             self._persist_voice_config()
 
             self.emit()
-
-
-
         def warmup(self):
             """Initialize once, with an acknowledged result and recoverable failure."""
             if self.provider != 'kokoro' or not self.catalog:return
@@ -1539,9 +1414,6 @@ def make_controller(parent, asset_dir, config, save_config, cache_dir=None, cfg_
                     raise RuntimeError('Could not queue local speech preparation.')
             except Exception as exc:
                 self.warmup_id='';self._fail(str(exc))
-
-
-
         def speak(self, message_id, text, preview=False):
 
             if not preview:
@@ -1567,17 +1439,11 @@ def make_controller(parent, asset_dir, config, save_config, cache_dir=None, cfg_
             self.last_request = (self.message_id, text, preview)
 
             self.preview = preview
-
-
-
             clean_text = normalize_speech_text(text)
 
             if not clean_text.strip():
 
                 raise ValueError('This response has no readable text.')
-
-
-
             if self.provider == 'sapi':
 
                 self._sapi()
@@ -1589,15 +1455,9 @@ def make_controller(parent, asset_dir, config, save_config, cache_dir=None, cfg_
                 self.emit()
 
                 return
-
-
-
             if not self.catalog:
 
                 raise ValueError('Kokoro assets are unavailable; choose Windows voice in Settings.')
-
-
-
             self.token = str(uuid.uuid4())
 
             self.state = 'loading'
@@ -1643,9 +1503,6 @@ def make_controller(parent, asset_dir, config, save_config, cache_dir=None, cfg_
             self.emit()
 
             QTimer.singleShot(0, self._request_next)
-
-
-
         def start_stream(self, message_id, voice=None, speed=None):
 
             """Begin a new streaming speech turn. Text chunks are pushed incrementally as LLM generates."""
@@ -1671,9 +1528,6 @@ def make_controller(parent, asset_dir, config, save_config, cache_dir=None, cfg_
             self.last_request = None
 
             self.preview = False
-
-
-
             if voice:
 
                 self.voice = voice
@@ -1689,9 +1543,6 @@ def make_controller(parent, asset_dir, config, save_config, cache_dir=None, cfg_
             else:
 
                 self.speed = float(self.cfg.get('speech_speed', 1))
-
-
-
             self.provider = self.cfg.get('speech_engine', 'kokoro' if self.catalog else 'sapi')
 
             if not self.catalog and self.provider == 'kokoro':
@@ -1701,9 +1552,6 @@ def make_controller(parent, asset_dir, config, save_config, cache_dir=None, cfg_
             if self.provider == 'sapi':
 
                 self._sapi()
-
-
-
             self.token = str(uuid.uuid4())
 
             self.state = 'loading'
@@ -1746,9 +1594,6 @@ def make_controller(parent, asset_dir, config, save_config, cache_dir=None, cfg_
             }
 
             self.emit()
-
-
-
         def push_stream_chunk(self, delta_text):
             """Process incremental text chunks; extract completed sentences/clauses for instant synthesis."""
             if not self.token or not getattr(self, 'streaming', False):
@@ -1903,9 +1748,6 @@ def make_controller(parent, asset_dir, config, save_config, cache_dir=None, cfg_
             process.setArguments(arguments)
 
             process.start()
-
-
-
         def _speak_sapi_chunks(self):
             """Windows SAPI path for streamed chunks; never starts the Kokoro worker."""
             try:
@@ -1939,17 +1781,11 @@ def make_controller(parent, asset_dir, config, save_config, cache_dir=None, cfg_
             if len(self.ready) + (1 if self.current else 0) + int(self.inflight) >= 4:
 
                 return
-
-
-
             i = self.next_index
 
             self.next_index += 1
 
             text = self.chunks[i]
-
-
-
             # Content-addressable cache check
 
             if self.preview:
@@ -1961,17 +1797,11 @@ def make_controller(parent, asset_dir, config, save_config, cache_dir=None, cfg_
                 key = cache_key_for(text, self.voice, self.speed)
 
                 cache_name = f'preview-chunk-{key}.wav'
-
-
-
             cache_dir = self.cache_dir
 
             cache_dir.mkdir(parents=True, exist_ok=True)
 
             path = cache_dir / cache_name
-
-
-
             # Check if chunk is already cached
 
             if path.is_file() and path.stat().st_size > 44:
@@ -2005,9 +1835,6 @@ def make_controller(parent, asset_dir, config, save_config, cache_dir=None, cfg_
                     self._chunk(chunk_res)
 
                     return
-
-
-
             # Request synthesis from warm worker
 
             request = {
@@ -2079,9 +1906,6 @@ def make_controller(parent, asset_dir, config, save_config, cache_dir=None, cfg_
                     return
 
                 self._chunk(result)
-
-
-
         def _chunk(self, result):
 
             if result.get('id') != self.token:
@@ -2099,15 +1923,9 @@ def make_controller(parent, asset_dir, config, save_config, cache_dir=None, cfg_
             self.ready.append(result)
             self.ready.sort(key=lambda c: c.get('index', 0))
             self.metrics['chunk_queue_depth'] = len(self.ready)
-
-
-
             # Evict old cache entries if directory exceeds bound
 
             prune_voice_cache(self.cache_dir, protected=[c['path'] for c in self.ready] + ([self.current['path']] if self.current else []))
-
-
-
             can_start = bool(self.ready)
 
             if not self.current and not self.paused and can_start:
@@ -2115,9 +1933,6 @@ def make_controller(parent, asset_dir, config, save_config, cache_dir=None, cfg_
                 self._play_next()
 
             self._request_next()
-
-
-
         def _play_next(self):
 
             if not self.ready or self.ready[0].get('index', 0) != getattr(self, 'next_play', 0):
@@ -2133,9 +1948,6 @@ def make_controller(parent, asset_dir, config, save_config, cache_dir=None, cfg_
             self.player.play()
 
             self.emit()
-
-
-
         def _playback_state_changed(self, state):
 
             if state == QMediaPlayer.PlaybackState.PlayingState and not self.first_audio and self.started > 0:
@@ -2161,9 +1973,6 @@ def make_controller(parent, asset_dir, config, save_config, cache_dir=None, cfg_
                         self.idle.start(300000)
 
                         self.emit()
-
-
-
         def _position(self, ms):
 
             if not self.current or not self.token:
@@ -2183,9 +1992,6 @@ def make_controller(parent, asset_dir, config, save_config, cache_dir=None, cfg_
             self.position = min(len(self.text), sum(len(x) + 1 for x in self.chunks[:i]) + int(len(self.chunks[i]) * fraction))
 
             self.emit()
-
-
-
         def _media_status(self, status):
 
             if status != QMediaPlayer.MediaStatus.EndOfMedia or not self.current:
@@ -2219,9 +2025,6 @@ def make_controller(parent, asset_dir, config, save_config, cache_dir=None, cfg_
                 self.emit()
 
             self._request_next()
-
-
-
         def control(self, action):
 
             if action == 'stop':
@@ -2269,9 +2072,6 @@ def make_controller(parent, asset_dir, config, save_config, cache_dir=None, cfg_
             else:
 
                 raise ValueError('Unknown playback control.')
-
-
-
         def stop(self):
 
             """Immediately halt audio output and drop queued chunks while keeping worker warm in RAM."""
@@ -2308,9 +2108,6 @@ def make_controller(parent, asset_dir, config, save_config, cache_dir=None, cfg_
             self.idle.start(300000)
 
             self.emit()
-
-
-
         def _cancel_worker(self, token):
             process = getattr(self, 'process', None)
             try:
@@ -2327,9 +2124,6 @@ def make_controller(parent, asset_dir, config, save_config, cache_dir=None, cfg_
             self.idle.stop()
 
             self._release()
-
-
-
         def _release(self):
 
             """Terminate worker process to free RAM."""
@@ -2346,25 +2140,16 @@ def make_controller(parent, asset_dir, config, save_config, cache_dir=None, cfg_
                 process.finished.connect(process.deleteLater)
 
                 process.kill()
-
-
-
         def _process_error(self, process):
 
             if process is self.process and (self.token or getattr(self,'warmup_id','')):
 
                 self._fail(process.errorString())
-
-
-
         def _process_exit(self, process, code):
 
             if process is self.process and ((self.token and self.inflight) or getattr(self,'warmup_id','')):
 
                 self._fail('Local voice worker exited: ' + bytes(process.readAllStandardError()).decode('utf-8', 'replace')[-600:])
-
-
-
         def _fail(self, error):
 
             self.stop()
@@ -2375,9 +2160,6 @@ def make_controller(parent, asset_dir, config, save_config, cache_dir=None, cfg_
             self.state = 'error'
 
             self.emit()
-
-
-
         def shutdown(self):
 
             """Clean exit when closing Offline GPT window."""
@@ -2387,8 +2169,4 @@ def make_controller(parent, asset_dir, config, save_config, cache_dir=None, cfg_
             self.idle.stop()
 
             self._release()
-
-
-
     return SpeechController()
-
