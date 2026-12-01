@@ -181,6 +181,9 @@ class IntelligenceHost(QObject):
                 and not _NAMES_DOCUMENTS.search(text)):return False
         grant=self.grant(query,research['force_web']) if research['force_web'] or needs_web(query,mode) else None
         backend=self.backend;backend.operation_event_id=uuid.uuid4().hex;backend.operation_bubble=None;backend._intelligence_packet=None
+        # Evidence is sized for the chat window the answer will have (owner lifted the fixed 4096, 2026-12-02).
+        try:cfg['evidence_context']=int(backend.engines.expected_chat_context())
+        except Exception:pass
         worker=PreparationWorker(backend.store.workspace,cfg,text,backend.current,self.project(),grant,backend.engines,research);thread=QThread();worker.moveToThread(thread);thread.started.connect(worker.run);worker.progress.connect(self.progress)
         backend.set_busy(True,'Preparing research and local knowledge…');backend.register_worker('intelligence',thread,worker,[(worker.done,self.prepared),(worker.failed,self.failed)]);thread.start();return True
     @Slot(str)
