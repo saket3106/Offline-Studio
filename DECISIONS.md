@@ -839,3 +839,21 @@ Owner: "it should run on any pc laptop ... standalone ... configuring itself". P
   from the zip contents alone with only System32 on PATH (--list-devices: RTX 4060 and Intel graphics over Vulkan).
   So a PC gets the CUDA engine on NVIDIA, Vulkan on AMD/Intel graphics or a CPU without AVX2, and the processor
   otherwise, with no extra download; nvidia_pack_installed() now only catches a damaged install (message: reinstall).
+
+## 2026-12-01 — Phase 6: installer, runtime bundle, CI and draft-release workflows
+- Owner asked for an Inno Setup installer and GitHub Actions (CI on push/PR; release from v* tags or by hand, as a
+  DRAFT only, with SHA256SUMS.txt), built and tested locally, nothing pushed, tagged or published.
+- build/installer.iss + tools/build_installer.py: OfflineStudio-<v>-Setup-x64.exe, per-user (PrivilegesRequired=lowest,
+  %LOCALAPPDATA%\Programs\OfflineStudio), lzma2/max solid (2.3 min, 1.32 GB for 2.9 GB raw). Setup never writes
+  UserData and never uninstalls it or downloaded models; the uninstall asks (default No, silent never deletes).
+  UserData is created so the app keeps data there; an old portable folder with data inside Application is left as is.
+  Start Menu shortcut, optional desktop shortcut, Add/Remove Programs entry. Staging uses hard links and a short folder
+  (ISCC cannot read paths of 260+ characters; the first build failed on that).
+- Upgrade test found a running copy ignored the Restart Manager, so setup aborted (safely). The app now closes on
+  WM_ENDSESSION through the close-button path without the "stop the task?" question (SessionEndFilter), and
+  CloseApplications=force ends what has no window (QtWebEngine helpers).
+- The engines, NVIDIA/Vulkan libraries and voice data are prebuilt (no recorded source), so the release workflow builds
+  the app with PyInstaller and adds tools/runtime_bundle.py's archive, pinned by size and SHA-256 in
+  build/runtime.lock.json; install refuses a different archive, paths outside the folder and overwriting built files.
+  requirements-build-windows-py312.txt pins the build environment's exact versions. tests/run_suite.py now exits 1 on
+  any failure so CI fails.

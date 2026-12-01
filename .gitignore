@@ -87,7 +87,10 @@ __pycache__/
 .coverage*
 htmlcov/
 coverage/
-/build/
+# build/: PyInstaller work folders stay ignored; the installer script and the runtime bundle lock are tracked.
+/build/*
+!/build/installer.iss
+!/build/runtime.lock.json
 /dist/
 /ui/
 /frontend-source/dist/

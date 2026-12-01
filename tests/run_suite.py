@@ -34,3 +34,5 @@ for test in sorted((ROOT / 'tests').glob('test_*.py')):
     rows.append(f'{status:8} {test.stem:55} ran={ran:<4} fail={fail} err={err} {time.time()-started:5.1f}s ' + '; '.join(names[:6]))
     out_path.write_text('\n'.join(rows) + f'\n\nTOTAL {totals}\n', encoding='utf-8')
 print(out_path.read_text(encoding='utf-8'))
+# Non-zero when anything failed, so CI (.github/workflows/ci.yml) fails too.
+sys.exit(1 if totals['failed'] or totals['errors'] or totals['timeouts'] else 0)

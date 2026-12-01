@@ -6,13 +6,15 @@ Writes one file (default out_dir: OfflineGPT/Releases), OfflineStudio-<version>-
 PC as it is (owner, 2026-12-01: no optional packs). It carries the NVIDIA libraries, the Vulkan chat engine for AMD and
 Intel graphics and processors without AVX2, and the Visual C++ part the image engine needs; the app picks what suits the
 PC when it starts and falls back to the processor when a graphics engine cannot start. GitHub allows 2 GiB per file.
---dry-run prints what would be packed; --stage DIR copies the same files to DIR instead of zipping (to test them)."""
-import fnmatch, shutil, sys, zipfile
+--dry-run prints what would be packed; --stage DIR copies the same files to DIR instead of zipping (to test them, and
+for tools/build_installer.py). --root DIR reads Application and Models from DIR instead of OfflineGPT/ (the release
+workflow assembles them there from a PyInstaller build and the pinned runtime bundle)."""
+import fnmatch, os, shutil, sys, zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]  # OfflineGPT/ (this file is OfflineGPT/Source/tools/)
 APP = ROOT / 'Application'
-sys.path.insert(0, str(ROOT / 'Source'))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this repository (CI checks it out without OfflineGPT/)
 from model_library import NVIDIA_PACK  # noqa: E402  the app checks the same list
 
 TOP = 'OfflineStudio'
@@ -91,13 +93,14 @@ def skipped(rel: Path) -> bool:
     return any(fnmatch.fnmatch(rel.name, pattern) for pattern in EXCLUDE_FILES) and len(rel.parts) == 1
 
 
-def files():
+def files(root=ROOT):
     """(source, path inside OfflineStudio/) for everything in the download, and the bytes of Qt parts left out."""
+    app, vulkan = root / 'Application', root / VULKAN.relative_to(ROOT)
     rows, trim = [], 0
-    for path in sorted(APP.rglob('*')):
+    for path in sorted(app.rglob('*')):
         if not path.is_file():
             continue
-        rel = path.relative_to(APP)
+        rel = path.relative_to(app)
         if rel.as_posix().lower() not in PACK and skipped(rel):
             trim += path.stat().st_size if trimmed(rel) else 0
         else:
@@ -107,27 +110,31 @@ def files():
     if missing:
         raise SystemExit('NVIDIA files missing from Application: ' + ', '.join(sorted(missing)))
     for rel, path in PACK_RUNTIME.items():
+        if (app / rel).is_file():
+            continue  # already in the folder (a runtime bundle carries it)
         if not path.is_file():
             raise SystemExit(f'{path} is missing on this PC; the image engine needs it in the download.')
         rows.append((path, 'Application/' + rel))
-    engine = [p for p in sorted(VULKAN.glob('*')) if p.is_file() and any(fnmatch.fnmatch(p.name.lower(), k) for k in VULKAN_KEEP)]
+    engine = [p for p in sorted(vulkan.glob('*')) if p.is_file() and any(fnmatch.fnmatch(p.name.lower(), k) for k in VULKAN_KEEP)]
     if not any(p.name.lower() == 'llama-server.exe' for p in engine):
-        raise SystemExit(f'The Vulkan chat engine is missing: {VULKAN}')
-    rows += [(p, f'Models/Engines/{VULKAN.name}/{p.name}') for p in engine]
+        raise SystemExit(f'The Vulkan chat engine is missing: {vulkan}')
+    rows += [(p, f'Models/Engines/{vulkan.name}/{p.name}') for p in engine]
     return rows, trim
 
 
 def main(argv):
     args = [a for a in argv if not a.startswith('--')]
     DRY = '--dry-run' in argv
-    STAGE = Path(argv[argv.index('--stage') + 1]) if '--stage' in argv else None
-    if STAGE is not None:
-        args.remove(str(argv[argv.index('--stage') + 1]))
+    value = lambda flag: Path(argv[argv.index(flag) + 1]) if flag in argv else None
+    STAGE, root = value('--stage'), value('--root') or ROOT
+    for flag in ('--stage', '--root'):
+        if flag in argv:
+            args.remove(argv[argv.index(flag) + 1])
     version = args[0]
     out_dir = Path(args[1]) if len(args) > 1 else ROOT / 'Releases'
 
     START_HERE = START_HERE_TEMPLATE.replace('<version>', version)
-    rows, trim = files()
+    rows, trim = files(root)
     group = lambda test: sum(p.stat().st_size for p, name in rows if test(name)) / 1e9
     nvidia = lambda name: name.lower().removeprefix('application/') in PACK
     print(f'{len(rows)} files {group(lambda n: True):.2f} GB (NVIDIA {group(nvidia):.2f} GB, '
@@ -140,10 +147,15 @@ def main(argv):
             raise SystemExit(f'{top} already exists; choose an empty folder.')
         for path, name in rows:
             (top / name).parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(path, top / name)
+            try:
+                os.link(path, top / name)  # same drive: no second copy of 2.9 GB (the CI runner's disk is small)
+            except OSError:
+                shutil.copy2(path, top / name)
         for group_name in MODEL_GROUPS:
             (top / 'Models' / group_name).mkdir(parents=True, exist_ok=True)
         (top / 'UserData').mkdir(exist_ok=True)
+        (top / 'Models' / 'README.txt').write_text(MODELS_README, encoding='utf-8')
+        (top / 'START HERE.txt').write_text(START_HERE, encoding='utf-8')
         print(f'staged at {top}')
         return
 

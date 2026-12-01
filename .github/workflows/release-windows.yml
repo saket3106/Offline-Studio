@@ -1,0 +1,120 @@
+# Windows release: version tags (v1.2.0) or a manual run. Builds the app with PyInstaller, adds the pinned runtime
+# bundle (engines, NVIDIA and Vulkan libraries, voice data; build/runtime.lock.json), then makes
+#   OfflineStudio-<version>-Setup-x64.exe   Inno Setup installer
+#   OfflineStudio-<version>-win64.zip       portable copy
+#   SHA256SUMS.txt
+# and uploads them to a DRAFT GitHub release. Nothing is published until someone reviews the draft and publishes it.
+name: Release (Windows)
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version without the v, for example 1.2.0'
+        required: true
+
+permissions:
+  contents: write  # create the draft release and read the runtime bundle release
+
+concurrency:
+  group: release-windows
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 120
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REQUESTED: ${{ github.event_name == 'workflow_dispatch' && inputs.version || github.ref_name }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Version
+        run: |
+          $v = "$env:REQUESTED" -replace '^v', ''
+          if ($v -notmatch '^\d+\.\d+\.\d+([.-][0-9A-Za-z.-]+)?$') { throw "Not a version: $env:REQUESTED" }
+          "VERSION=$v" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "TAG=v$v" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Inno Setup compiler
+        run: |
+          $iscc = @("${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe", "$env:ProgramFiles\Inno Setup 6\ISCC.exe") |
+            Where-Object { Test-Path $_ } | Select-Object -First 1
+          if (-not $iscc) {
+            # Only when the runner image no longer ships it. Chocolatey checks the installer's published checksum.
+            choco install innosetup --version 6.7.3 --no-progress -y
+            $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          }
+          if (-not (Test-Path $iscc)) { throw 'Inno Setup 6 is not available' }
+          Write-Host "Using $iscc"
+          "ISCC=$iscc" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12.16.1
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12.14'
+
+      - name: Build the page
+        working-directory: frontend-source
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm exec vite build
+
+      - name: Install Python dependencies (exact versions)
+        run: python -m pip install --disable-pip-version-check --no-cache-dir -r requirements-build-windows-py312.txt
+
+      - name: Build the app (PyInstaller)
+        run: python -m PyInstaller --noconfirm --distpath "$env:RUNNER_TEMP\dist" --workpath "$env:RUNNER_TEMP\pyi" "Offline GPT.spec"
+
+      - name: Fetch and check the pinned runtime bundle
+        run: |
+          $tag = python tools/runtime_bundle.py show tag
+          $file = python tools/runtime_bundle.py show file
+          gh release download $tag --repo "${{ github.repository }}" --pattern $file --dir "$env:RUNNER_TEMP\bundle"
+          $root = "$env:RUNNER_TEMP\r"
+          New-Item -ItemType Directory -Force $root | Out-Null
+          Move-Item "$env:RUNNER_TEMP\dist\Offline Studio" "$root\Application"
+          python tools/runtime_bundle.py install "$env:RUNNER_TEMP\bundle\$file" $root
+          "ROOT=$root" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Free disk space before packaging
+        run: |
+          Remove-Item -Recurse -Force "$env:RUNNER_TEMP\bundle", "$env:RUNNER_TEMP\pyi", "$env:RUNNER_TEMP\dist" -ErrorAction SilentlyContinue
+          Remove-Item -Recurse -Force frontend-source\node_modules -ErrorAction SilentlyContinue
+          python -m pip cache purge 2>$null
+          Get-PSDrive -PSProvider FileSystem | Format-Table Name, @{n='FreeGB';e={[math]::Round($_.Free/1GB,1)}}
+          $global:LASTEXITCODE = 0  # an empty pip cache is not a failure
+
+      - name: Installer and portable zip
+        run: |
+          python tools/build_installer.py $env:VERSION "$env:RUNNER_TEMP\out" --root $env:ROOT --zip --compression lzma2/max
+
+      - name: Checksums
+        working-directory: ${{ runner.temp }}/out
+        run: |
+          $files = Get-ChildItem -File -Filter "OfflineStudio-$env:VERSION-*" | Where-Object { $_.Extension -in '.exe', '.zip' }
+          $files | ForEach-Object { "{0}  {1}" -f (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower(), $_.Name } |
+            Set-Content -Encoding ascii SHA256SUMS.txt
+          Get-Content SHA256SUMS.txt
+          $files | ForEach-Object { if ($_.Length -ge 2GB) { throw "$($_.Name) is over the 2 GiB release limit" } }
+
+      - name: Draft release (not published)
+        working-directory: ${{ runner.temp }}/out
+        run: |
+          gh release create $env:TAG --repo "${{ github.repository }}" --draft --target "${{ github.sha }}" `
+            --title "Offline Studio $env:VERSION" `
+            --notes "Draft built by the release workflow from ${{ github.sha }}. Review, then publish." `
+            "OfflineStudio-$env:VERSION-Setup-x64.exe" "OfflineStudio-$env:VERSION-win64.zip" SHA256SUMS.txt
