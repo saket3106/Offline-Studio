@@ -804,3 +804,9 @@ Owner: "it should run on any pc laptop ... standalone ... configuring itself". P
   with a message naming the download, and Settings > Models recommends it ("needsCpuEngine").
 - Measured for U4: the install is 2,831 MB, of which 1,804 MB is NVIDIA-only (cublasLt 643, Whisper ggml-cuda 543,
   image ggml-cuda 323, chat ggml-cuda 136, cublas 108, nvrtc 47). Core without them: 1,027 MB.
+- U6 (same day): the first-run welcome has a "This PC" step between Look and Ready (only when the bridge can read
+  hardware). It shows the processor, memory and what chat runs on, then the starter set for this tier in the order it is
+  needed: the chat engine (when the PC needs it), the typed-chat model, the Live Voice model (hears speech) and speech
+  recognition. Each row is Download / Use / In use from the saved settings. Downloads still ask natively per file; on a
+  PC with nothing chosen yet, a finished download is put straight to its use (chat selection still asks). New model
+  library op useAssistant sets assistant_model, only for an installed model that hears speech (with its vision part).

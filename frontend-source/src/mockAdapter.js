@@ -446,7 +446,7 @@ export function createMockAdapter({
           value = {
             hardware: { cpu: { name: "Synthetic 8-core CPU", cores: 8 }, ram: { total: 16 * GB, available: 7 * GB }, disk: { free: 120 * GB },
               gpus: [{ name: "Synthetic GPU", vendor: "NVIDIA", vramBytes: 8 * GB, integrated: false }] },
-            tier: { label: "Mid-range graphics card", engine: "NVIDIA graphics card (CUDA)", image: { ok: true, reason: "Your NVIDIA graphics card can make images." } },
+            tier: { label: "Mid-range graphics card", engine: "NVIDIA graphics card (CUDA)", chat: "qwen3.5-9b", voiceChat: "gemma-4-e4b", voice: "whisper-large-v3", image: { ok: true, reason: "Your NVIDIA graphics card can make images." } },
             models: [
               row("qwen3.5-4b", "chat", "Qwen3.5 4B", 2.6, ["chat", "vision", "reasoning"], gpu),
               row("qwen3.5-9b", "chat", "Qwen3.5 9B", 5.3, ["chat", "vision", "reasoning", "coding"], gpu, { installed: true, path: "fixture://0", extrasMissing: [], downloadBytes: 0, recommended: true }),

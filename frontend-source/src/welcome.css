@@ -60,6 +60,20 @@
 .welcome-machine dt { color: var(--text-muted); }
 .welcome-machine dd { margin: 0; color: var(--text-primary); font-variant-numeric: tabular-nums; }
 
+/* "This PC" (2026-12-01): the starter models for this computer. */
+.welcome-tier { margin-left: 10px; color: var(--text-muted); font: 500 12px/1 var(--font-sans); }
+.welcome-setup { display: flex; flex-direction: column; gap: 6px; margin: 10px 0 0; padding: 0; list-style: none; }
+.welcome-setup li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px; border-radius: 12px; background: var(--accent-soft); }
+.welcome-setup-name { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.welcome-setup-name strong { font: 600 13px/1.3 var(--font-sans); }
+.welcome-setup-name small { color: var(--text-muted); font-size: 12px; line-height: 1.4; }
+.welcome-setup-action { flex: none; height: 30px; padding: 0 14px; border: 1px solid var(--border-subtle); border-radius: 999px; background: transparent; color: var(--text-primary); font: 500 13px/1 var(--font-sans); cursor: pointer; }
+.welcome-setup-action:hover:not(:disabled) { background: var(--accent-soft); }
+.welcome-setup-action:disabled { opacity: .5; cursor: default; }
+.welcome-setup-state { flex: none; display: inline-flex; align-items: center; gap: 5px; color: var(--text-secondary); font-size: 12px; }
+.welcome-note { margin: 8px 0 0; color: var(--text-secondary); font-size: 12px; line-height: 1.45; }
+.welcome-note.is-error { color: var(--danger-text, #C46A62); }
+
 .welcome-actions { display: flex; align-items: center; justify-content: space-between; }
 .welcome-back, .welcome-next { display: inline-flex; align-items: center; gap: 6px; height: 36px; padding: 0 16px; border-radius: 999px; font: 500 14px/1 var(--font-sans); cursor: pointer; }
 .welcome-back { border: 0; background: transparent; color: var(--text-secondary); padding-left: 8px; }

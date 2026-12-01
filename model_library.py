@@ -154,6 +154,15 @@ class ModelLibrary:
             if not callable(save_settings):raise RuntimeError('Settings persistence unavailable.')
             save_settings({'voice_model_path':entry['file']})
             return {'voiceModel':entry['file'],'committed':True}
+        if op=='useAssistant':
+            # U6 (2026-12-01): Live Voice and the Assistant use a model that hears speech (setting assistant_model).
+            entry=catalog_entry(args.get('id',''))
+            path=installed_path(entry)
+            if entry['kind']!='chat' or 'hearing' not in (entry.get('caps') or ()):raise ValueError('This model cannot hear speech.')
+            if not path or not all(extra_installed(x) for x in extra_entries(entry)):raise ValueError('Download this model first.')
+            if not callable(save_settings):raise RuntimeError('Settings persistence unavailable.')
+            save_settings({'assistant_model':str(path)})
+            return {'assistantModel':str(path),'committed':True}
         raise ValueError('Unsupported model library operation.')
 
 

@@ -246,6 +246,18 @@ class ApprovalTests(unittest.TestCase):
             ml.ModelLibrary(MagicMock()).action({'operation': 'useVoice', 'id': 'whisper-small-en'}, MagicMock(), None, None, save_settings=saved.update)
         self.assertEqual(saved, {'voice_model_path': 'ggml-small.en-q5_1.bin'})
 
+    def test_use_assistant_sets_the_live_voice_model_only_for_models_that_hear(self):
+        # U6 (2026-12-01): the welcome's "This PC" step points Live Voice at the downloaded Gemma 4.
+        saved = {}
+        with patch.object(ml, 'installed_path', return_value='M/gemma-4-E4B-it-Q4_K_M.gguf'), patch.object(ml, 'extra_installed', return_value=True):
+            ml.ModelLibrary(MagicMock()).action({'operation': 'useAssistant', 'id': 'gemma-4-e4b'}, MagicMock(), None, None, save_settings=saved.update)
+            self.assertEqual(saved, {'assistant_model': 'M/gemma-4-E4B-it-Q4_K_M.gguf'})
+            with self.assertRaises(ValueError):
+                ml.ModelLibrary(MagicMock()).action({'operation': 'useAssistant', 'id': 'qwen3.5-9b'}, MagicMock(), None, None, save_settings=saved.update)
+        with patch.object(ml, 'installed_path', return_value='M/gemma.gguf'), patch.object(ml, 'extra_installed', return_value=False):
+            with self.assertRaises(ValueError):
+                ml.ModelLibrary(MagicMock()).action({'operation': 'useAssistant', 'id': 'gemma-4-e4b'}, MagicMock(), None, None, save_settings=saved.update)
+
 
 class EngineChoiceTests(unittest.TestCase):
     def test_vulkan_only_on_amd_or_intel_unless_forced(self):

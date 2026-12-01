@@ -2,7 +2,8 @@
 import React from 'react';
 import {describe,it,expect,afterEach,vi} from 'vitest';
 import {render,screen,cleanup,fireEvent} from '@testing-library/react';
-import {WelcomeDialog,shouldWelcome} from './welcome.jsx';
+import {WelcomeDialog,shouldWelcome,setupRows,setupAction} from './welcome.jsx';
+import {waitFor} from '@testing-library/react';
 afterEach(cleanup);
 
 const GB = 1024 ** 3;
@@ -45,5 +46,69 @@ describe('WelcomeDialog', () => {
     fireEvent.click(screen.getByRole('button', {name: 'Skip'}));
     expect(JSON.parse(b.saveAppearancePreferences.mock.calls[0][0])).toEqual({ui_welcome: 'done'});
     expect(onClose).toHaveBeenCalled();
+  });
+});
+
+// U6 (2026-12-01): "This PC" offers the starter set that suits the computer.
+const info = {
+  hardware: {cpu: {name: 'Test CPU'}, ram: {total: 16 * GB}},
+  tier: {label: 'Mid-range graphics card', engine: 'Processor', chat: 'qwen3.5-9b', voiceChat: 'gemma-4-e4b', voice: 'whisper-large-v3-turbo', needsCpuEngine: false},
+  models: [
+    {id: 'qwen3.5-9b', kind: 'chat', name: 'Qwen3.5 9B', file: 'Qwen3.5-9B-Q4_K_M.gguf', installed: true, path: 'M/Qwen3.5-9B-Q4_K_M.gguf', extrasMissing: [], enoughDisk: true, bytes: 5 * GB},
+    {id: 'gemma-4-e4b', kind: 'chat', name: 'Gemma 4 E4B', file: 'gemma-4-E4B-it-Q4_K_M.gguf', installed: false, extrasMissing: ['vision'], enoughDisk: true, bytes: 5 * GB, downloadBytes: 6 * GB},
+    {id: 'whisper-large-v3-turbo', kind: 'voice', name: 'Whisper turbo', file: 'ggml-large-v3-turbo-q5_0.bin', installed: true, extrasMissing: [], enoughDisk: true, bytes: GB},
+    {id: 'qwen3.5-27b', kind: 'chat', name: 'Qwen3.5 27B', file: 'x.gguf', installed: false, extrasMissing: [], enoughDisk: false, bytes: 17 * GB},
+  ],
+};
+
+describe('This PC step', () => {
+  it('lists engine, chat, Live Voice and speech in order, without unrelated models', () => {
+    const withEngine = {...info, models: [...info.models, {id: 'llama-vulkan', kind: 'engine', name: 'Engine', installed: false, extrasMissing: [], enoughDisk: true, bytes: GB}]};
+    expect(setupRows(withEngine).map(r => [r.id, r.role])).toEqual([['llama-vulkan', 'engine'], ['qwen3.5-9b', 'chat'], ['gemma-4-e4b', 'voiceChat'], ['whisper-large-v3-turbo', 'voice']]);
+    expect(setupRows(null)).toEqual([]);
+  });
+
+  it('offers download, use or in use from the saved settings', () => {
+    const [chat, live, voice] = setupRows(info);
+    expect(setupAction(chat, {gpt_oss_gguf: 'C:/Models/Qwen3.5-9B-Q4_K_M.gguf'})).toEqual({label: 'In use'});
+    expect(setupAction(chat, {})).toEqual({op: 'useChat', label: 'Use'});
+    expect(setupAction(live, {})).toEqual({op: 'download', label: 'Download'});
+    expect(setupAction({...live, installed: true, extrasMissing: []}, {assistant_model: 'D:/x/gemma-4-E4B-it-Q4_K_M.gguf'})).toEqual({label: 'In use'});
+    expect(setupAction({...live, installed: true, extrasMissing: []}, {})).toEqual({op: 'useAssistant', label: 'Use'});
+    expect(setupAction(voice, {voice_model_path: 'ggml-large-v3-turbo-q5_0.bin'})).toEqual({label: 'In use'});
+    expect(setupAction({...info.models[3], role: 'chat'}, {})).toEqual({label: 'Not enough disk space'});
+    expect(setupAction({kind: 'engine', role: 'engine', installed: true, extrasMissing: []})).toEqual({label: 'Ready'});
+  });
+
+  it('reads the PC, shows four steps and downloads only through the model library', async () => {
+    const listeners = new Set(), sent = [];
+    const b = {
+      ...bridge(),
+      getSettings: cb => cb(JSON.stringify({gpt_oss_gguf: 'Qwen3.5-9B-Q4_K_M.gguf'})),
+      event: {connect: f => listeners.add(f), disconnect: f => listeners.delete(f)},
+      workspaceRequest: (action, raw, cb) => {
+        const args = JSON.parse(raw), requestId = 'r' + sent.length; sent.push([action, args]);
+        cb(JSON.stringify({ok: true, requestId}));
+        const value = args.operation === 'hardware' ? info : {id: args.id, name: 'x'};
+        setTimeout(() => listeners.forEach(f => f(JSON.stringify({type: 'workspaceResult', requestId, ok: true, value}))), 0);
+      },
+    };
+    render(<WelcomeDialog open bridge={b} onTheme={() => {}} theme="dark"/>);
+    expect(screen.getByRole('list', {name: /Step 1 of 4/})).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', {name: /Continue/}));
+    fireEvent.click(screen.getByRole('button', {name: /Continue/}));
+    expect(screen.getByText(/Set up this PC/)).toBeTruthy();
+    await waitFor(() => expect(screen.getByText('Gemma 4 E4B')).toBeTruthy());
+    expect(screen.getByText('Mid-range graphics card')).toBeTruthy();
+    expect(screen.queryByText('Qwen3.5 27B')).toBeNull();
+    await waitFor(() => expect(screen.getAllByText('In use').length).toBe(1));
+    fireEvent.click(screen.getByRole('button', {name: 'Download'}));
+    await waitFor(() => expect(sent.some(([, a]) => a.operation === 'download' && a.id === 'gemma-4-e4b')).toBe(true));
+    expect(sent.every(([action]) => action === 'modelLibrary')).toBe(true);
+  });
+
+  it('keeps three steps when the bridge cannot read hardware', () => {
+    render(<WelcomeDialog open bridge={bridge()}/>);
+    expect(screen.getByRole('list', {name: /Step 1 of 3/})).toBeTruthy();
   });
 });
