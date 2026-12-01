@@ -12,6 +12,8 @@ offline_gpt_config*.json
 .env.*
 !.env.example
 *.pem
+# Public root certificates the app distrusts (bundled TLS policy, no private key).
+!/codex-rejected-cas.pem
 *.key
 *.pfx
 *.p12
