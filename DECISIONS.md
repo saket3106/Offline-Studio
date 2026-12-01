@@ -818,3 +818,7 @@ Owner: "it should run on any pc laptop ... standalone ... configuring itself". P
   the app never loads: *.debug.pak/.bin, Chromium locales except en-US.pak, Qt .qm translations, qml/ (161 MB). Loose
   top-level .md notes in Application are never packed (assistant_system_prompt.md is). Measured dry run: core 0.92 GB raw
   (was 2.83 GB). --stage DIR copies the exact core set for a launch test.
+- Same day, owner saw a "cudart64_12.dll" box from sd-cli.exe while the core package was tested: app.quiet_child_errors()
+  sets SEM_FAILCRITICALERRORS|SEM_NOOPENFILEERRORBOX at start, so no engine the app starts can show a Windows error box
+  (it exits at once instead; the probe had waited out 10 s, a UI freeze). sd_cli_capabilities runs once per process
+  under a lock and not at all without the NVIDIA pack; making an image without the pack says so before chat is unloaded.

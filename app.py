@@ -174,6 +174,23 @@ _DLL_DIRECTORY_HANDLES=[]
 _DLL_DIRECTORIES=[APP_DIR,APP_DIR/'_internal',APP_DIR/'PySide6',APP_DIR/'_internal'/'PySide6',APP_DIR/'shiboken6',APP_DIR/'_internal'/'shiboken6']
 
 
+def quiet_child_errors():
+    """No Windows "file not found / DLL missing" boxes from engines the app starts (2026-12-01): an engine missing a
+    DLL (sd-cli without the NVIDIA pack showed "cudart64_12.dll was not found") blocked until someone clicked OK, and the
+    caller waited out its timeout (a 10 s UI freeze). Child processes inherit this error mode, so such an engine now exits
+    at once with an error code. Crash reporting (SEM_NOGPFAULTERRORBOX) is left as it is."""
+    if os.name!='nt':return None
+    try:
+        import ctypes
+        kernel=ctypes.windll.kernel32;previous=kernel.SetErrorMode(0)
+        kernel.SetErrorMode(previous|0x0001|0x8000)  # SEM_FAILCRITICALERRORS | SEM_NOOPENFILEERRORBOX
+        return previous|0x0001|0x8000
+    except (OSError,AttributeError):return None
+
+
+quiet_child_errors()
+
+
 for _dll_directory in _DLL_DIRECTORIES:
     if _dll_directory.is_dir() and hasattr(os,'add_dll_directory'):
         try:_DLL_DIRECTORY_HANDLES.append(os.add_dll_directory(str(_dll_directory)))
@@ -4560,6 +4577,9 @@ class FluxWorker(CancelableWorker):
                     final=self._target(cfg,'upscaled')
                     self._finish_enhancement(self.path,final,target_size,cfg)
                     self._finish_profile('success');self.done.emit(str(final));return
+            from model_library import nvidia_pack_installed
+            if not nvidia_pack_installed():
+                raise RuntimeError('Making images needs the NVIDIA pack. Unzip the Offline Studio NVIDIA pack into the Offline Studio folder and restart. Nothing was changed.')
             self.progress.emit('Freeing memory · releasing chat engine…')
             handoff_started=time.perf_counter()
             stop_warm_whisper()

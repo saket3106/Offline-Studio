@@ -71,5 +71,45 @@ class ReleasePackageTests(unittest.TestCase):
             self.assertTrue(tool.skipped(P(private)), private)
 
 
+
+class MissingDllTests(unittest.TestCase):
+    """2026-12-01, owner saw it: "cudart64_12.dll" box from sd-cli.exe on the core package (no NVIDIA pack); the status
+    probe waited 10 s for it on the UI thread."""
+
+    def test_engines_started_by_the_app_never_show_windows_error_boxes(self):
+        import os
+        import app
+        if os.name != 'nt':
+            self.skipTest('Windows only')
+        import ctypes
+        mode = ctypes.windll.kernel32.GetErrorMode()
+        self.assertTrue(mode & 0x0001 and mode & 0x8000, hex(mode))
+        self.assertEqual(app.quiet_child_errors() & 0x8001, 0x8001)
+
+    def test_sd_cli_is_not_started_without_the_pack_and_only_once_with_it(self):
+        from unittest.mock import patch
+        import integrated_runtime as ir
+        with tempfile.TemporaryDirectory() as folder:
+            cli = Path(folder) / 'sd-cli.exe'; cli.write_bytes(b'x')
+            ir._SD_CLI_CAPABILITIES.clear()
+            with patch.object(ml, 'nvidia_pack_installed', return_value=False), patch.object(ir.subprocess, 'run') as run:
+                self.assertEqual(ir.sd_cli_capabilities(cli), set())
+            run.assert_not_called()
+            ir._SD_CLI_CAPABILITIES.clear()
+            done = ir.subprocess.CompletedProcess([], 0, '--auto-fit --init-img', '')
+            with patch.object(ml, 'nvidia_pack_installed', return_value=True), patch.object(ir.subprocess, 'run', return_value=done) as run:
+                import threading
+                threads = [threading.Thread(target=ir.sd_cli_capabilities, args=(cli,)) for _ in range(4)]
+                [t.start() for t in threads]; [t.join() for t in threads]
+                self.assertEqual(ir.sd_cli_capabilities(cli), {'--auto-fit', '--init-img'})
+            self.assertEqual(run.call_count, 1)
+            ir._SD_CLI_CAPABILITIES.clear()
+
+    def test_making_an_image_without_the_pack_explains_before_unloading_chat(self):
+        source = (SOURCE / 'app.py').read_text(encoding='utf-8')
+        gate = source.index("raise RuntimeError('Making images needs the NVIDIA pack.")
+        self.assertLess(gate, source.index("self.progress.emit('Freeing memory · releasing chat engine…')"))
+
+
 if __name__ == '__main__':
     unittest.main()

@@ -498,6 +498,7 @@ def process_working_set(pid):
 
 
 _SD_CLI_CAPABILITIES = {}
+_SD_CLI_LOCK = threading.Lock()
 
 
 def sd_cli_capabilities(cli):
@@ -506,18 +507,28 @@ def sd_cli_capabilities(cli):
     Kept per process (not per EngineManager) so the launch warm-up can read them off the UI
     thread before the first agent/intelligence status asks (DECISIONS "UI-thread stalls")."""
     cli = Path(cli); info = cli.stat(); key = (str(cli.resolve()), info.st_size, info.st_mtime_ns)
-    cached = _SD_CLI_CAPABILITIES.get(key)
-    if cached is not None:
-        return set(cached)
+    # One probe per process: a status call that arrives during the launch warm-up waits for it instead of starting a
+    # second sd-cli (2026-12-01: both ran, and the UI-thread one froze 10 s).
+    with _SD_CLI_LOCK:
+        cached = _SD_CLI_CAPABILITIES.get(key)
+        if cached is not None:
+            return set(cached)
+        flags = _probe_sd_cli(cli)
+        _SD_CLI_CAPABILITIES[key] = frozenset(flags)
+        return set(flags)
+
+
+def _probe_sd_cli(cli):
+    from model_library import nvidia_pack_installed
+    if not nvidia_pack_installed(APP_DIR):
+        return set()  # its stable-diffusion.dll links the CUDA libraries of the NVIDIA pack; it cannot start without them
     try:
         result = subprocess.run([str(cli), '--help'], cwd=cli.parent, capture_output=True, text=True, encoding='utf-8', errors='replace',
                                 timeout=10, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         text = result.stdout + result.stderr if result.returncode == 0 else ''
     except (OSError, subprocess.TimeoutExpired):
         text = ''
-    flags = {flag for flag in ('--auto-fit', '--sage-attn', '-r', '--ref-image', '--ip-adapter-image', '--init-img') if flag in text}
-    _SD_CLI_CAPABILITIES[key] = frozenset(flags)
-    return set(flags)
+    return {flag for flag in ('--auto-fit', '--sage-attn', '-r', '--ref-image', '--ip-adapter-image', '--init-img') if flag in text}
 
 
 _GPU_STATUS = {"at": None, "used": None, "free": None, "busy": False}
