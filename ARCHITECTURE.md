@@ -154,7 +154,7 @@ Detailed notes per area live in `docs/` (MAIN_APPLICATION.md, MODEL_RUNTIME.md, 
 | `routeMessage` | text: str, has_files: bool | json | One smart chat box: 'agent' for multi-step file/project/code jobs, else 'chat' (web research is decided per qu |
 | `saveAppearancePreferences` | raw: str (JSON) | json |  |
 | `saveAssistantSettings` | raw: str (JSON) | json |  |
-| `saveDesktopPreferences` | raw: str (JSON) | json | Turn the summon shortcut, start at sign-in or the automatic update check on or off. |
+| `saveDesktopPreferences` | raw: str (JSON) | json | Turn the summon shortcut, start at sign-in, the automatic update check or phone access on or off; phone_new_code issues a new pairing code. |
 | `saveImage` | path: str | none |  |
 | `savePromptDraft` | cid: str, raw: str (JSON) | json |  |
 | `saveSettings` | raw: str (JSON) | none |  |

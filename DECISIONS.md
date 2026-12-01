@@ -912,3 +912,10 @@ Owner: "it should run on any pc laptop ... standalone ... configuring itself". P
   Before searching stays Ask each time, and the start-up engine warm-up never runs when Internet access is Never.
   Existing configs keep their own provider. Verified already present, not rebuilt: Think effort per chat, MoE models
   with CPU expert offload, side-panel previews, voice endpointing, automatic memory (AUTO_MEMORY on by default).
+- Phone access on home Wi-Fi (opt-in, off by default): Settings ▸ Desktop & startup ▸ Phone serves a small chat page on
+  this PC's private address only (RFC 1918; documentation/CGNAT ranges refused). A phone pairs with a 6-digit code
+  (5 wrong tries lock for a minute); HttpOnly SameSite=Strict cookie plus an X-Studio header (CSRF); Host header must be
+  the served address (DNS rebinding); strict CSP; bodies, messages and lengths bounded; a new code signs every phone
+  out. Replies run on the PC's loaded model through the engine lease (they queue behind a PC answer). It is LAN-only,
+  so Internet access = Never does not switch it off. Phone chats stay in the phone tab (not saved on the PC) and request
+  content is never logged. New package companion/ (not a root module), added to the spec and release_inplace lists.

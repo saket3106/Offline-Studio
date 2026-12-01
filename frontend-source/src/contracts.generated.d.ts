@@ -142,7 +142,7 @@ export interface BridgeMethods {
   routeMessage(text: string, has_files: boolean, done?: (result: string) => void): void;
   saveAppearancePreferences(raw: string, done?: (result: string) => void): void;
   saveAssistantSettings(raw: string, done?: (result: string) => void): void;
-  /** Turn the summon shortcut, start at sign-in or the automatic update check on or off. */
+  /** Turn the summon shortcut, start at sign-in, the automatic update check or phone access on or off; phone_new_code issues a new pairing code. */
   saveDesktopPreferences(raw: string, done?: (result: string) => void): void;
   saveImage(path: string, done?: () => void): void;
   savePromptDraft(cid: string, raw: string, done?: (result: string) => void): void;

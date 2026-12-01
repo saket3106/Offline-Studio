@@ -413,6 +413,13 @@ export function DesktopPreferences({ bridge }) {
         <PrefRow label="Check automatically" hint="Once a day at most, while Offline Studio is open. Off by default: the app stays fully offline unless you turn this on.">
           <PrefSwitch label="Check automatically" checked={!!prefs?.update_check} onChange={on => save({ update_check: on })} />
         </PrefRow>
+        <h3 className="pref-group">Phone</h3>
+        <PrefRow label="Use from my phone on this Wi-Fi" hint={prefs?.phone_error && !prefs?.phone_access ? prefs.phone_error : 'Chat with the model on this PC from a phone on the same home network. Nothing goes through the internet. Off by default.'}>
+          <PrefSwitch label="Use from my phone on this Wi-Fi" checked={!!prefs?.phone_access} onChange={on => save({ phone_access: on })} />
+        </PrefRow>
+        {prefs?.phone_access && prefs.phone_url && <PrefRow label={`Open ${prefs.phone_url} on your phone`} hint={`Pairing code ${prefs.phone_code}. A new code signs out every paired phone. If Windows asks, allow Offline Studio on private networks.`}>
+          <button type="button" className="secondary-button" onClick={() => save({ phone_new_code: true })}>New code</button>
+        </PrefRow>}
       </fieldset>
       {error && <p role="alert" className="settings-feedback is-error">{error}</p>}
     </section>

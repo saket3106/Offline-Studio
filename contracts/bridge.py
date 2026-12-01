@@ -163,7 +163,7 @@ METHODS = (
     M('pickKnowledgeSources', (P('folder', 'bool'),), returns='json'),
     M('openIntelligenceSource', (P('run_id', 'str'), P('source_id', 'str')), returns='json'),
     M('getDesktopPreferences', (), returns='json', doc='Summon shortcut, start at sign-in (read from the Run key of this user).'),
-    M('saveDesktopPreferences', (P('raw', 'str', json=True),), returns='json', doc='Turn the summon shortcut, start at sign-in or the automatic update check on or off.'),
+    M('saveDesktopPreferences', (P('raw', 'str', json=True),), returns='json', doc='Turn the summon shortcut, start at sign-in, the automatic update check or phone access on or off; phone_new_code issues a new pairing code.'),
     M('checkForUpdates', (), returns='json', doc='Ask GitHub for the latest release now; the answer arrives as an updateCheck event.'),
     M('reportDiagnostics', (P('raw', 'str', json=True),), returns='json', doc='Run diagnostics from the page: screens, button names, long tasks, page errors, bridge timings (never message text).'),
     M('getDiagnostics', (), returns='json', doc="Settings > Diagnostics: on/off, this run's error/slowdown counts and where the reports are."),

@@ -7706,6 +7706,7 @@ class DesktopBridge(QObject):
         QTimer.singleShot(4000,lambda:self._assistant_host())  # warm the installed-app index before the first request
         QTimer.singleShot(2500,self._warm_chat_model)  # PARITY A1: the first answer should not wait for the model load
         QTimer.singleShot(60000,self._automatic_update_check)  # opt-in, at most once a day; after start-up has settled
+        QTimer.singleShot(3000,self._phone_access_at_start)  # opt-in (Settings > Desktop & startup > Phone)
         import voice_runtime as _voice_runtime
         _voice_runtime.WEB_AUDIO_SINK=(lambda payload:self.event.emit(json.dumps(payload))) if str(load_config().get('speech_output','web')).lower()!='qt' else None
         self.speech_pending=None;self.speech_prepare_thread=None
@@ -9385,7 +9386,7 @@ class DesktopBridge(QObject):
     def saveDesktopPreferences(self,raw):
         try:
             if len(raw)>1024:raise ValueError('Desktop request too large')
-            return json.dumps({'ok':True,'preferences':save_desktop_preferences(json.loads(raw))})
+            return json.dumps({'ok':True,'preferences':save_desktop_preferences(json.loads(raw),self.backend.engines)})
         except (ValueError,TypeError,OSError) as exc:return json.dumps({'ok':False,'error':str(exc)})
     @Slot(result=str)
     @checked
@@ -9399,6 +9400,10 @@ class DesktopBridge(QObject):
             try:self.event.emit(json.dumps({'type':'updateCheck','manual':manual,'result':result}))
             except Exception:swallowed()
         threading.Thread(target=run,name='update-check',daemon=True).start()
+    def _phone_access_at_start(self):
+        try:
+            if load_config().get('phone_access') is True:start_phone_access(self.backend.engines)
+        except Exception:swallowed()
     def _automatic_update_check(self):
         try:
             if update_check_due(load_config()):DesktopBridge._start_update_check(self,manual=False)
@@ -10389,11 +10394,38 @@ def desktop_preferences():
             'summon_active':bool(shortcut and shortcut.registered),'summon_error':shortcut.error if shortcut else '',
             'start_at_login':start_at_login_enabled(),'start_at_login_available':bool(login_launch_command()),
             'update_check':config.get('update_check') is True,'app_version':APP_VERSION,
-            'update_last':last if isinstance(last,dict) else None,'internet_never':internet_blocked(config)}
+            'update_last':last if isinstance(last,dict) else None,'internet_never':internet_blocked(config),
+            'phone_access':bool(_phone_access and _phone_access.running),'phone_url':_phone_access.url if _phone_access else '',
+            'phone_code':_phone_access.code if _phone_access and _phone_access.running else '',
+            'phone_error':_phone_access.error if _phone_access else ''}
 
 
-def save_desktop_preferences(values):
-    if not isinstance(values,dict) or set(values)-{'summon_shortcut','start_at_login','update_check'}:raise ValueError('Unknown desktop preference.')
+# Settings > Desktop & startup > Phone: chat from a phone on the same home Wi-Fi (companion.server). Off by default.
+_phone_access=None
+PHONE_SYSTEM=('You are Offline Studio, a helpful assistant running entirely on the owner\'s PC. The owner is writing from '
+              'their phone over the home network. Answer clearly and concisely, in Markdown-free plain text suited to a '
+              'small screen. You cannot see the PC screen, files or earlier PC chats from here.')
+
+
+def phone_answer(engines):
+    """One phone reply on the model loaded on this PC (the engine's lease queues it behind a PC answer)."""
+    def answer(messages,on_token,cancel_event):
+        engines.chat_completion([{'role':'system','content':PHONE_SYSTEM}]+list(messages),on_token=on_token,
+                                cancel_event=cancel_event,max_tokens=1500,temperature=0.6)
+    return answer
+
+
+def start_phone_access(engines):
+    global _phone_access
+    if _phone_access is None:
+        from companion.server import PhoneAccess
+        _phone_access=PhoneAccess(phone_answer(engines),port=int(load_config().get('phone_port',47615) or 47615))
+    _phone_access.start()
+    return _phone_access
+
+
+def save_desktop_preferences(values,engines=None):
+    if not isinstance(values,dict) or set(values)-{'summon_shortcut','start_at_login','update_check','phone_access','phone_new_code'}:raise ValueError('Unknown desktop preference.')
     for name,value in values.items():
         if type(value) is not bool:raise ValueError(f'{name} must be on or off.')
     if 'summon_shortcut' in values:
@@ -10403,6 +10435,13 @@ def save_desktop_preferences(values):
     if 'start_at_login' in values:set_start_at_login(values['start_at_login'])
     if 'update_check' in values:
         config=load_config();config['update_check']=values['update_check'];save_config(config)
+    if 'phone_access' in values:
+        config=load_config();config['phone_access']=values['phone_access'];save_config(config)
+        if values['phone_access']:
+            if engines is None:raise ValueError('Phone access needs the running app.')
+            start_phone_access(engines)
+        elif _phone_access is not None:_phone_access.stop()
+    if values.get('phone_new_code') and _phone_access is not None and _phone_access.running:_phone_access.new_code()
     return desktop_preferences()
 
 
