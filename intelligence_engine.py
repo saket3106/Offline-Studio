@@ -316,6 +316,7 @@ def _named_weather_place(text):
 
 _ITEM_END=(r"(?=\s*(?:[:;,?.!(]|$)|\s+(?:specs?|specifications?|features|prices?|cost|performance|battery|batteries|display|screen|cameras?|chips?|processors?|mileage|speed|size|weight|benchmarks?|in\s+terms\s+of|on|for|by|across|regarding|side\s+by\s+side|which|and\s+(?:tell|say|explain|show)|from\s+the|"
          r"(?:in|as|into|with|using)\s+(?:a\s+|the\s+form\s+of\s+(?:a\s+)?)?(?:tabular|tables?|charts?|grid|detail|brief|short|points|bullets?|bullet\s+points|list)|"
+         r"(?:without|no)\s+(?:a\s+|any\s+)?(?:tables?|charts?|diagrams?)|"
          r"briefly|in\s+brief|detailed|quick(?:ly)?|tabular(?:ly)?|(?:a\s+)?(?:detailed\s+|full\s+|quick\s+|brief\s+|complete\s+)?comparison)\b)")
 
 
@@ -921,9 +922,16 @@ TABLE_ASK=re.compile(r'\b(?:tables?|tabular|tabulated?|tabulate[ds]|spreadsheet|
 
 
 def table_requested(query):
-    """True when the user asked for a table. A comparison is answered in prose otherwise, like online assistants do
-    (owner 2026-11-15: a table on every comparison read as unpolished; tables only when asked)."""
-    return bool(TABLE_ASK.search(str(query or '')))
+    """True when a comparison answer carries a table: the user asked for one, or it compares items and the user neither
+    ruled tables out ("no table", "plain text") nor asked for a brief answer. Owner 2026-12-02 ("answers like chatgpt …
+    structured", premium presentation spec: professional tables) replaces 2026-11-15's tables-only-when-asked."""
+    from intelligence import _rules_out  # lazy: intelligence imports this module lazily too
+    value = str(query or '')
+    if _rules_out(value, 'table'):
+        return False
+    if TABLE_ASK.search(value):
+        return True
+    return bool(comparison_items(value)) and not brief_requested(value)
 
 
 PROSE_COMPARISON=(' The user did not ask for a table: do NOT write a table and do not use "|" characters. Open with 2-3 sentences that answer '

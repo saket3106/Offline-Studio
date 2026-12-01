@@ -340,10 +340,12 @@ class ProseComparisonTests(unittest.TestCase):
         return packet
 
     def test_table_words_are_detected(self):
+        # Owner 2026-12-02: comparisons are tables by default; prose only when tables are ruled out or the answer is brief.
         for query in ('Compare A and B in a table', 'A vs B in tabular form', 'Tabulate the specs of A and B', 'Give a comparison chart of A vs B',
-                      'Show A and B side by side'):
+                      'Show A and B side by side', 'Compare A and B', 'A vs B detailed comparison', 'Which is better, A or B?'):
             self.assertTrue(ie.table_requested(query), query)
-        for query in ('Compare A and B', 'A vs B detailed comparison', 'Compare A and B briefly', 'Which is better, A or B?', 'Explain the tablet market'):
+        for query in ('Compare A and B briefly', 'Compare A and B without a table', 'Compare A and B, no table', 'Compare A and B in plain text',
+                      'Explain the tablet market'):
             self.assertFalse(ie.table_requested(query), query)
 
     def test_format_words_are_not_part_of_item_names(self):
@@ -354,14 +356,14 @@ class ProseComparisonTests(unittest.TestCase):
         self.assertEqual(ie.comparison_items('Tabulate the specs of Volta EV and Zeta EV'), ['Volta EV', 'Zeta EV'])
 
     def test_prose_request_gets_the_figures_as_lines_and_no_table(self):
-        packet = self.packet(self.QUERY)
+        packet = self.packet(self.QUERY + ' without a table')
         self.assertIn('- Battery: Volta EV 45 kWh [Ka1234567890abcde]; Zeta EV 50.3 kWh [Kb1234567890abcde]', packet['context'])
         self.assertNotIn('| Battery |', packet['context'])
         self.assertIn('do NOT write a table', packet['context'])
         self.assertFalse(packet['factTable']['placed'])
 
     def test_prose_answer_keeps_no_table_even_if_the_model_wrote_one(self):
-        packet = self.packet(self.QUERY)
+        packet = self.packet(self.QUERY + ' without a table')
         model = '\n'.join(['The Zeta EV has the bigger pack [Kb1234567890abcde].', '', '| Spec | Volta EV | Zeta EV |', '|---|---|---|',
                            '| Battery | 45 kWh [Ka1234567890abcde] | 50.3 kWh [Kb1234567890abcde] |', '', '### Which to choose',
                            'Pick the Zeta EV for range.'])
@@ -419,8 +421,9 @@ class VersionAndBriefTests(unittest.TestCase):
         self.assertIn('under about 120 words', brief)
         self.assertNotIn('### How they compare', brief)
         self.assertNotIn('Format: brief', ie.answer_shape('Briefly compare the Arto 5 and the Belo 7'))
-        detailed = ie.comparison_instruction('Give a detailed comparison of the Arto 5 and the Belo 7')
+        detailed = ie.comparison_instruction('Give a detailed comparison of the Arto 5 and the Belo 7 without a table')
         self.assertIn('### How they compare', detailed)
+        self.assertIn('Markdown table with one column per item', ie.comparison_instruction('Give a detailed comparison of the Arto 5 and the Belo 7'))
         self.assertIn('Format: brief', ie.answer_shape('Give me a brief summary of the Arto 5 launch'))
 
     def test_every_comparison_keeps_figures_to_one_version(self):

@@ -48,7 +48,9 @@ class InstructionTests(unittest.TestCase):
         plain, _ = citation_context(self.SOURCES, query="how big is the Pixel 9 battery")
         self.assertNotIn("Markdown table", plain)
         self.assertNotIn("Markdown table", citation_context(self.SOURCES)[0])
-        prose, _ = citation_context(self.SOURCES, query="compare the iPhone 16 and Pixel 9 battery")
+        prose, _ = citation_context(self.SOURCES, query="compare the iPhone 16 and Pixel 9 battery without a table")
+        table, _ = citation_context(self.SOURCES, query="compare the iPhone 16 and Pixel 9 battery")
+        self.assertIn("Markdown table with one column per item (iPhone 16, Pixel 9)", table)
         self.assertIn("do NOT write a table", prose)
         self.assertIn("### How they compare", prose)
 
@@ -56,7 +58,7 @@ class InstructionTests(unittest.TestCase):
 class EvidenceTests(unittest.TestCase):
     def test_instruction_comes_after_the_sources(self):
         context, _ = citation_context(InstructionTests.SOURCES, query="iPhone 16 vs Pixel 9 battery")
-        self.assertGreater(context.index("How they compare"), context.index("[End of source 1]"))
+        self.assertGreater(context.index("Markdown table"), context.index("[End of source 1]"))
 
     def test_spec_table_rows_survive_as_blocks(self):
         text = "Display\n6.1 inches\nBattery\n3561 mAh\nChip\nA18\n" + "A long paragraph of prose that easily exceeds forty characters."
