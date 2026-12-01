@@ -1,0 +1,9 @@
+{
+  "tag": "runtime-6715446f2a71",
+  "file": "OfflineStudio-runtime-6715446f2a71.zip",
+  "sha256": "6715446f2a711312c9c5011e23525a7c8dc6e470c227ecd8216a201f783a9a8c",
+  "bytes": 1469508823,
+  "files": 127,
+  "url": "https://github.com/saket3106/Offline-Studio/releases/download/runtime-6715446f2a71/OfflineStudio-runtime-6715446f2a71.zip",
+  "note": "Written by tools/runtime_bundle.py pack. The workflow refuses any other archive."
+}

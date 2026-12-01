@@ -857,3 +857,12 @@ Owner: "it should run on any pc laptop ... standalone ... configuring itself". P
   build/runtime.lock.json; install refuses a different archive, paths outside the folder and overwriting built files.
   requirements-build-windows-py312.txt pins the build environment's exact versions. tests/run_suite.py now exits 1 on
   any failure so CI fails.
+- Measured (same day): installer 1.32 GB (lzma2/max, 2.1-2.3 min). Tests on scratch folders, never the owner's
+  Programs folder: fresh install (UserData created, Start Menu, Add/Remove Programs 1.1.0); upgrade 1.1.0 -> 1.1.1 over
+  a running pre-fix copy (force-closed, as expected) and 1.1.1 -> 1.1.2 over a running fixed copy (it closed itself,
+  "normal exit" 1 s after setup asked); every planted chat/image/model/engine file byte-identical, 0 files lost, stale
+  page files removed; silent uninstall kept UserData and downloaded models, removed program, shortcut and entry;
+  reinstall onto that data reopened it. Release rehearsal: the plain "Offline GPT.spec" PyInstaller build (2.6 min)
+  makes no file outside the release set; the other 127 files (2.26 GB: engines, CUDA, Kokoro data, Vulkan engine, UCRT
+  forwarders) are runtime bundle runtime-6715446f2a71 (1.47 GB zip, Releases/, not uploaded). Build + bundle = the
+  same 1,617 files; its installer installed, all four engines started, the app opened in 540 ms with no errors.
