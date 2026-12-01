@@ -7655,6 +7655,18 @@ class WorkspaceTask(QObject):
         result['durationMs']=round((time.perf_counter()-started)*1000,2);self.done.emit(json.dumps(result,ensure_ascii=False,allow_nan=False))
 
 
+def _first_run_pending(cfg,store):
+    """The first-run welcome is about to open (same rule as the page's shouldWelcome: ui_welcome not "done" and no
+    chat holds a message yet). The person picks a model that suits this PC there, so the launch warm start must not load
+    the default one first (first-run diagnostics 2026-12-01: GPT-OSS 20B took free RAM to 383 MB, then the switch to the
+    recommended model took 49 s)."""
+    if store is None or str(cfg.get('ui_welcome','pending')).lower()=='done':return False
+    try:
+        with store.lock:return store.con.execute('SELECT 1 FROM messages LIMIT 1').fetchone() is None
+    except Exception:
+        swallowed();return False
+
+
 class DesktopBridge(QObject):
     historyChanged=Signal();event=Signal(str);statusChanged=Signal(str);filesDropped=Signal(str);fileDragState=Signal(bool)
     workspaceThreadFinished=Signal(str)
@@ -7696,6 +7708,7 @@ class DesktopBridge(QObject):
             cfg=load_config();backend=self.backend;engines=getattr(backend,'engines',None)
             if engines is None or str(cfg.get('model_warm_start','on')).lower()=='off':return 'off'
             if str(cfg.get('model_lifecycle_mode','balanced')).lower()=='low_ram':return 'low_ram'
+            if not after_voice and _first_run_pending(cfg,getattr(backend,'store',None)):return 'welcome'
             if backend.busy or getattr(backend,'voice_mode_active',False):return 'busy'
             runtime=getattr(engines,'runtime',None)
             if getattr(engines,'loaded_model',None) or getattr(runtime,'ready',False):
@@ -9369,6 +9382,8 @@ class DesktopBridge(QObject):
             self.event.emit(json.dumps({'type':'appearancePreferences','preferences':preferences}))
             titlebar=globals().get('apply_windows_titlebar_theme')
             if 'theme' in values and titlebar:titlebar(getattr(self,'window',None),preferences.get('theme')!='light')
+            # The launch warm start waited for the welcome; load the model picked there now (same checks apply).
+            if values.get('ui_welcome')=='done':QTimer.singleShot(1500,self._warm_chat_model)
             return json.dumps({'ok': True,'preferences':preferences})
         except (ValueError,TypeError,OSError) as exc:
             return json.dumps({'ok':False,'error':str(exc)})

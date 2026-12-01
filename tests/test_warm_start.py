@@ -67,6 +67,27 @@ class WarmStartTests(unittest.TestCase):
         self.assertEqual(self.run_warm(self.bridge(ready=True)), 'resident')
         self.assertEqual(self.run_warm(self.bridge(), available=2 * 1024**3), 'memory')
 
+    def store(self, messages):
+        import sqlite3
+        con = sqlite3.connect(':memory:'); self.addCleanup(con.close)
+        con.execute('CREATE TABLE messages(id INTEGER PRIMARY KEY, chat_id TEXT, role TEXT, content TEXT)')
+        for n in range(messages): con.execute("INSERT INTO messages(chat_id,role,content) VALUES('c','user','x')")
+        return SimpleNamespace(lock=threading.Lock(), con=con)
+
+    def test_waits_for_the_first_run_welcome_then_loads_the_model_picked_there(self):
+        # A fresh profile: the welcome is about to offer a model that suits this PC, so the default one is not loaded first.
+        bridge = self.bridge(); bridge.backend.store = self.store(0)
+        self.assertEqual(self.run_warm(bridge, {}), 'welcome')
+        self.assertEqual(self.run_warm(bridge, {'ui_welcome': 'pending'}), 'welcome')
+        self.assertIsNone(bridge.backend.engines.loaded_model)
+        # Welcome finished: the warm start runs as before.
+        self.assertEqual(self.run_warm(bridge, {'ui_welcome': 'done'}), 'loading')
+        # An upgraded profile that never saved the flag but already has chats sees no welcome, so it is not held back.
+        bridge = self.bridge(); bridge.backend.store = self.store(2)
+        self.assertEqual(self.run_warm(bridge, {}), 'loading')
+        source = (Path(app.__file__).resolve().parent / 'app.py').read_text(encoding='utf-8')
+        self.assertIn("if values.get('ui_welcome')=='done':QTimer.singleShot(1500,self._warm_chat_model)", source)
+
     def test_scheduled_at_start_and_exposed_in_settings(self):
         root = Path(app.__file__).resolve().parent
         self.assertIn('QTimer.singleShot(2500,self._warm_chat_model)', (root / 'app.py').read_text(encoding='utf-8'))
