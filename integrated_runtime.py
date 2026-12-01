@@ -6020,10 +6020,11 @@ class _LocalLlamaServer:
 
 
 
-            if stream_error:
-
-
-
+            if stream_error and cancel_event is not None and cancel_event.is_set():
+                # Stop/voice interrupt closed the socket (WinError 10053) and the reader's
+                # "done" arrived before the loop saw the cancel: a user stop, not a fault.
+                _runtime_logger.info("Local stream stopped by the user after %d visible characters", len(answer))
+            elif stream_error:
                 _runtime_logger.warning("Local GPT-OSS stream ended after producing %d safe visible characters: %s", len(answer), stream_error[:240])
 
 
@@ -9267,6 +9268,14 @@ class EngineManager:
                     logging.getLogger(__name__).warning('Vision projector %s does not match %s; using %s',projector.name,model.name,candidate.name)
 
                     self.cfg['vision_projector']=str(candidate)
+                    # Keep the correction: the mismatch was re-detected and logged at every launch.
+                    try:
+                        # Only when the saved setting is this very mismatched file (never a test's
+                        # temporary engine, and never over a setting the owner changed meanwhile).
+                        saved=load_config();chosen=str(saved.get('vision_projector') or '')
+                        if chosen and resolve_path(chosen)==projector:
+                            saved['vision_projector']=str(candidate);save_config(saved)
+                    except Exception:pass
 
                     return candidate
 

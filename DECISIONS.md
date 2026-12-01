@@ -744,3 +744,23 @@ then two UI freezes of 650-850 ms in `getAgentStatus` and `getModelStatus`, both
   EngineManager to read image flags. Those flags are now kept per process (`sd_cli_capabilities`, keyed by path, size
   and write time) and read by the warm-up too, which reports itself as the `startup.status_warmup` span so the next
   report shows whether it finished before the first status call (20261129zd).
+
+## 2026-12-01 — Diagnostics round 2: Library discovery off the UI thread, log warnings that were not faults (20261129ze)
+Owner: "fix everything in the application with the help of diagnostics autonomously … keep improving".
+- The only flag left on 20261129zd was `Store.auto_discover_historical_images` (150-230 ms on the UI thread at
+  launch). The app's Store now runs it on a `library-discovery` daemon thread (`Store(background_discovery=True)`;
+  tests and other callers keep the synchronous call). The Store lock is held only to read message and Library rows
+  and to write the new rows in one batch; file checks, thumbnails and path keys run outside it, so UI-thread Store
+  calls (chat list at launch) never wait for them. Existing Library paths are skipped before any work (path is
+  UNIQUE, the insert was ignored anyway), but their thumbnails are still restored when deleted.
+- app.log: "Vision projector mmproj-F16.gguf does not match Qwen3VL-8B…" 99 times, once per launch, because the
+  matching projector was only kept in memory. The correction is now saved, only when the saved setting is that very
+  mismatched file (a test's temporary engine or a setting changed meanwhile is never overwritten).
+- app.log: 11 "Local GPT-OSS stream ended … [WinError 10053]". 10053 is our own socket close: Stop or a voice
+  interrupt closes the connection after setting the cancel flag, and the reader's "done" can arrive before the loop
+  checks the flag. That case is now an info line ("stopped by the user"); routing it to the cancel path would force-
+  stop llama-server and reload the model. Real stream errors still warn.
+- The first `getSpeechStatus` (82 ms, building the speech controller) now finds voice_runtime already imported by
+  the launch warm-up.
+- Checked, no change: the 337 ms freeze on 20261129zd had no Python frame (Qt native work while idle, 8 s before the
+  window went inactive); turn_trace shows answers since 2026-11-29 at ensure 15 ms and first token ~200 ms.
