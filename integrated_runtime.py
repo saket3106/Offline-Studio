@@ -3683,6 +3683,29 @@ class _LocalLlamaServer:
 
 
 
+    def health_snapshot(self, max_age=2.0):
+        """Last /health answer for status calls, refreshed on a daemon thread.
+
+        chat_status ran _is_healthy (an HTTP request, timeout 1.5 s) on the UI thread for every
+        model-status poll; while the server is busy that request waits (DECISIONS "Diagnostics
+        round 3"). A dead process is reported at once; a new process is never judged by an
+        answer from the old one."""
+        process = getattr(self, "process", None)
+        if not self.ready or not process or process.poll() is not None:
+            return False
+        now = time.monotonic(); snap = getattr(self, "_health_snap", None)
+        if snap is not None and snap[0] != process.pid:
+            snap = None
+        if (snap is None or now - snap[1] > max_age) and not getattr(self, "_health_busy", False):
+            self._health_busy = True
+            def refresh(pid=process.pid):
+                try:
+                    value = self._is_healthy()
+                except Exception:
+                    value = False
+                self._health_snap = (pid, time.monotonic(), value); self._health_busy = False
+            threading.Thread(target=refresh, name="llama-health", daemon=True).start()
+        return True if snap is None else snap[2]
     def _is_healthy(self):
 
 
@@ -10070,7 +10093,7 @@ class EngineManager:
 
 
 
-        bundled_server_running = bool(runtime and runtime._is_healthy()) if backend == "bundled" else False
+        bundled_server_running = bool(runtime and (runtime.health_snapshot() if callable(getattr(type(runtime), "health_snapshot", None)) else runtime._is_healthy())) if backend == "bundled" else False
 
 
 
