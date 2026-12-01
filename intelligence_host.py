@@ -32,11 +32,42 @@ def ask_on_top(parent,title,message,always=False):
 # A spoken request that refers to the user's own files or saved knowledge.
 _NAMES_DOCUMENTS=re.compile(r"\b(?:documents?|docs?|files?|pdfs?|notes|knowledge|uploaded|attachments?|sources?)\b",re.I)
 
+def judge_web_need(engines,text,cancel,timeout=3.0):
+    """The resident chat model's yes/no on whether `text` needs the web; None when it cannot judge in time.
+
+    Only an already loaded bundled model is used (no load, no tools, no thinking). The caller holds resource_lock."""
+    import logging,time
+    from intelligence_engine import WEB_JUDGE_SYSTEM,WEB_JUDGE_SCHEMA,parse_web_judgement
+    runtime=getattr(engines,'runtime',None)
+    if not runtime or not getattr(runtime,'ready',False) or getattr(engines,'cfg',{}).get('chat_backend','bundled')!='bundled':return None
+    started=time.monotonic();stop=threading.Event();owned=False;verdict=None
+    watch=threading.Thread(target=lambda:(cancel.wait(timeout),stop.set()),daemon=True);watch.start()
+    try:
+        with engines.lock:
+            if engines.runtime is not runtime:return None
+            engines._cancel_idle_timer();engines._active_inference_count+=1;owned=True
+        system=WEB_JUDGE_SYSTEM.format(today=time.strftime('%d %B %Y'))
+        answer=runtime.complete([{'role':'system','content':system},{'role':'user','content':str(text)[:400]}],context=runtime.context,max_tokens=16,temperature=0,
+                                cancel_event=stop,on_token=lambda _:None,progress=lambda _:None,allowed_tools=[],reasoning_effort='low',response_schema=WEB_JUDGE_SCHEMA)
+        if not stop.is_set():verdict=parse_web_judgement(answer)
+        return verdict
+    except Exception as exc:
+        logging.getLogger('offline_studio').info('Web need judgement unavailable: %s',type(exc).__name__);return None
+    finally:
+        stop.set()
+        if owned:
+            with engines.lock:
+                engines._active_inference_count=max(0,engines._active_inference_count-1);engines._last_request_time=time.monotonic();engines._schedule_idle_unload()
+        logging.getLogger('offline_studio').info('Web need judged by the chat model: search=%s in %d ms',verdict,round((time.monotonic()-started)*1000))
+
+
 class PreparationWorker(QObject):
     done=Signal(object);failed=Signal(str);progress=Signal(str)
-    def __init__(self,workspace,config,text,chat,project,grant,engines=None,research=None):
+    def __init__(self,workspace,config,text,chat,project,grant,engines=None,research=None,judge=False):
         super().__init__();self.workspace=workspace;self.config=config;self.text=text;self.chat_id=chat;self.project=project;self.grant=grant;self.cancel_event=threading.Event()
         self.engines=engines
+        # Automatic mode: the chat model decides the questions the search rules leave open (owner 2026-12-02).
+        self.judge=judge
         # text stays the user's own message; research carries what is searched when it refers to an earlier subject.
         self.research=research or {'query':text,'subject':'','force_web':False}
     def cancel(self):self.cancel_event.set()
@@ -47,6 +78,9 @@ class PreparationWorker(QObject):
                 while not self.engines.resource_lock.acquire(timeout=.2):
                     if self.cancel_event.is_set():raise InterruptedError('Research cancelled while waiting for local resources.')
                 acquired=True
+            if self.judge and self.grant is None and not self.cancel_event.is_set():
+                if judge_web_need(self.engines,self.research['query'],self.cancel_event):
+                    self.grant=NetworkGrant.issue(uuid.uuid4().hex,self.research['query']);self.research=dict(self.research,force_web=True)
             packet=IntelligenceEngine(self.workspace,self.config).prepare(self.research['query'],project=self.project,chat=self.chat_id,grant=self.grant,cancel=self.cancel_event,emit=lambda event:self.progress.emit(json.dumps(event)),
                                                                           request=self.text,subject=self.research.get('subject',''),force_web=bool(self.research.get('force_web')))
             if acquired:self.engines.resource_lock.release();acquired=False
@@ -180,11 +214,16 @@ class IntelligenceHost(QObject):
         if (getattr(self.backend,'voice_mode_active',False) and not research.get('force_web') and not needs_web(query,mode)
                 and not _NAMES_DOCUMENTS.search(text)):return False
         grant=self.grant(query,research['force_web']) if research['force_web'] or needs_web(query,mode) else None
+        # Questions the rules leave open go to the chat model on the worker thread. It can only add a search, and only
+        # where searching needs no question to the user (Settings > Internet & privacy: Always allow).
+        from intelligence_engine import web_judge_candidate
+        judge=bool(grant is None and engine.config.get('research_permission')=='always' and engine.config.get('research_provider','none')!='none'
+                   and not getattr(self.backend,'voice_mode_active',False) and web_judge_candidate(query,mode))
         backend=self.backend;backend.operation_event_id=uuid.uuid4().hex;backend.operation_bubble=None;backend._intelligence_packet=None
         # Evidence is sized for the chat window the answer will have (owner lifted the fixed 4096, 2026-12-02).
         try:cfg['evidence_context']=int(backend.engines.expected_chat_context())
         except Exception:pass
-        worker=PreparationWorker(backend.store.workspace,cfg,text,backend.current,self.project(),grant,backend.engines,research);thread=QThread();worker.moveToThread(thread);thread.started.connect(worker.run);worker.progress.connect(self.progress)
+        worker=PreparationWorker(backend.store.workspace,cfg,text,backend.current,self.project(),grant,backend.engines,research,judge);thread=QThread();worker.moveToThread(thread);thread.started.connect(worker.run);worker.progress.connect(self.progress)
         backend.set_busy(True,'Preparing research and local knowledge…');backend.register_worker('intelligence',thread,worker,[(worker.done,self.prepared),(worker.failed,self.failed)]);thread.start();return True
     @Slot(str)
     def progress(self,raw):

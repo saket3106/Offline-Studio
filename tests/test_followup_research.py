@@ -8,7 +8,7 @@ import research_network; research_network._LOCAL_SEARCH.update(ok=False, checked
 from intelligence import detail_requested, response_plan
 from intelligence_engine import (DEFAULTS, IntelligenceEngine, NetworkGrant, citation_context, compact_query, deep_queries, fan_out,
                                  followup_subject, named_product, product_fact_context, research_depth, research_request,
-                                 topic_query, with_subject)
+                                 needs_web, topic_query, with_subject)
 from memory_manager import calculate_dynamic_context_budget
 
 WEB = {"intelligence": {"counts": {"queries": 3}, "subject": "Pixel 9a"}}
@@ -241,11 +241,14 @@ class PrepareTests(unittest.TestCase):
 
     def test_earlier_evidence_is_reused_only_for_the_same_subject(self):
         self.first()
-        same = self.engine().prepare("what is Zircon X9 range", chat="c1", request="what is its range", subject="Zircon X9")
+        same = self.engine().prepare("explain Zircon X9 battery care", chat="c1", request="explain its battery care", subject="Zircon X9")
         self.assertTrue(same.get("cachedConversationEvidence"))
-        other = self.engine().prepare("what is Basalt M2 range", chat="c1", request="what is its range", subject="Basalt M2")
+        other = self.engine().prepare("explain Basalt M2 battery care", chat="c1", request="explain its battery care", subject="Basalt M2")
         self.assertFalse(other.get("cachedConversationEvidence"))
         self.assertEqual(len(Client.calls), 1)  # neither follow-up used the network
+        # Owner 2026-12-02: a product question ("what is Zircon X9 range") searches afresh in Automatic, as online
+        # assistants do, instead of reusing the earlier pages.
+        self.assertTrue(needs_web("what is Zircon X9 range", "hybrid"))
 
     def test_carry_over_needs_a_grant_and_never_runs_offline(self):
         with self.assertRaises(PermissionError):

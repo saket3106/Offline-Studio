@@ -179,6 +179,6 @@ class NetworkTests(unittest.TestCase):
         with self.assertRaises(InterruptedError):SafeWebClient(NetworkGrant.issue('x','q'),event).check()
         with self.assertRaises(TimeoutError):SafeWebClient(NetworkGrant.issue('x','q'),deadline=time.monotonic()-1).check()
     def test_hybrid_math_offline_and_current_routing(self):
-        self.assertFalse(needs_web('2+2','hybrid'));self.assertFalse(needs_web('latest price','offline'));self.assertFalse(needs_web('latest price','hybrid'));self.assertTrue(needs_web('latest price','web'));self.assertTrue(needs_web('latest price, search the web','hybrid'));self.assertFalse(needs_web('explain recursion','hybrid'))
+        self.assertFalse(needs_web('2+2','hybrid'));self.assertFalse(needs_web('latest price','offline'));self.assertTrue(needs_web('latest price','hybrid'));self.assertTrue(needs_web('latest price','web'));self.assertTrue(needs_web('latest price, search the web','hybrid'));self.assertFalse(needs_web('explain recursion','hybrid'))
 
 if __name__=='__main__':unittest.main()

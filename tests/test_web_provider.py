@@ -154,9 +154,10 @@ class WebProviderTests(unittest.TestCase):
         self.assertEqual({r['provider'] for r in rows}, {'bingnews', 'wikimedia'})
 
     def test_fresh_and_hybrid_routing(self):
-        # Owner rule 2026-11-09: Automatic researches only when asked (or live weather / a pasted link); Always search researches all.
+        # Owner rule 2026-12-02 (replacing 2026-11-09 "only when asked"): Automatic searches anything current, as online
+        # assistants do; Always search researches all.
         for q in ['what are the best open source LLM models right now', 'top 5 phones under 30000', 'who won IPL 2026', 'how much does an iPhone 17 cost', 'who is the current prime minister of Japan', 'latest Nvidia drivers']:
-            self.assertFalse(needs_web(q, 'hybrid'), q)
+            self.assertTrue(needs_web(q, 'hybrid'), q)
             self.assertTrue(needs_web(q, 'web'), q)
             self.assertTrue(needs_web('search the web: ' + q, 'hybrid'), q)
         self.assertTrue(needs_web('weather in Pune today', 'hybrid'))

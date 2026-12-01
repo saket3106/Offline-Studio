@@ -63,9 +63,11 @@ class WebRouteTests(unittest.TestCase):
                      'take a reference from web for indian car bike model for image generation'):
             self.assertTrue(needs_web(text, 'hybrid'), text)
         for text in ('Write a sick leave email to principal@example.com and schedule it to send today at 9 am',
-                     'what is the latest iphone', 'get the net amount after tax', 'find the bug in this code',
+                     'get the net amount after tax', 'find the bug in this code',
                      'generate an image of a red indian motorbike'):
             self.assertFalse(needs_web(text, 'hybrid'), text)
+        # Owner 2026-12-02: anything current is searched in Automatic without being asked.
+        self.assertTrue(needs_web('what is the latest iphone', 'hybrid'))
 
     def test_saying_no_web_skips_it(self):
         for text in ("latest iphone price, don't search the web", 'current ceo of openai from what you know',
