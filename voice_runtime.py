@@ -1005,6 +1005,170 @@ def worker_main(asset_dir, cache_dir=None):
         emit(result)
 
 
+_BACKGROUND_PROCESS = None
+
+
+def background_process_class():
+    """A QProcess-shaped worker process that is created off the UI thread (2026-12-02, diagnostics run 7adfb873:
+    QProcess.start for the speech worker held the window 3.2 s while memory was low and Windows created processes
+    slowly). It offers only what SpeechController uses: setProgram, setArguments, setProcessEnvironment, start, state,
+    write (queued until the process exists), readAllStandardOutput/Error, kill, errorString, and the
+    readyReadStandardOutput, errorOccurred and finished signals, always delivered on the owner's thread."""
+    global _BACKGROUND_PROCESS
+    if _BACKGROUND_PROCESS is not None:
+        return _BACKGROUND_PROCESS
+    import queue
+    import subprocess
+    import threading
+    from PySide6.QtCore import QObject, Signal, QProcess
+
+    class BackgroundProcess(QObject):
+        readyReadStandardOutput = Signal()
+        errorOccurred = Signal(object)
+        finished = Signal(int, object)
+        _relay = Signal(str, object)
+        STDERR_KEEP = 65536
+
+        def __init__(self, parent=None):
+            super().__init__(parent)
+            self._program, self._arguments, self._environment = '', [], None
+            self._popen, self._error, self._killed = None, '', False
+            self._state = QProcess.ProcessState.NotRunning
+            self._out, self._err, self._lock = bytearray(), bytearray(), threading.Lock()
+            self._writes = queue.Queue()
+            self._relay.connect(self._on_relay)
+
+        def setProgram(self, program):
+            self._program = str(program)
+
+        def setArguments(self, arguments):
+            self._arguments = [str(argument) for argument in arguments]
+
+        def setProcessEnvironment(self, environment):
+            self._environment = {key: environment.value(key) for key in environment.keys()}
+
+        def state(self):
+            return self._state
+
+        def errorString(self):
+            return self._error or 'The local voice worker stopped.'
+
+        def start(self):
+            if self._state != QProcess.ProcessState.NotRunning or self._popen is not None:
+                return
+            self._state = QProcess.ProcessState.Starting
+            threading.Thread(target=self._run, name='OfflineGPT-worker-start', daemon=True).start()
+
+        def write(self, data):
+            if self._state == QProcess.ProcessState.NotRunning:
+                return -1
+            data = bytes(data)
+            self._writes.put(data)
+            return len(data)
+
+        def readAllStandardOutput(self):
+            with self._lock:
+                data = bytes(self._out)
+                self._out.clear()
+            return data
+
+        def readAllStandardError(self):
+            with self._lock:
+                return bytes(self._err)
+
+        def kill(self):
+            self._killed = True
+            self._writes.put(None)
+            popen = self._popen
+            if popen is not None and popen.poll() is None:
+                try:
+                    popen.kill()
+                except OSError:
+                    pass
+
+        def _send(self, kind, value=None):
+            try:
+                self._relay.emit(kind, value)
+            except RuntimeError:
+                pass  # the owner deleted this object after kill(); nothing is listening
+
+        def _run(self):
+            try:
+                popen = subprocess.Popen([self._program, *self._arguments], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                         stderr=subprocess.PIPE, env=self._environment,
+                                         creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+            except Exception as exc:
+                self._send('error', str(exc))
+                return
+            self._popen = popen
+            if self._killed:
+                self.kill()
+            self._send('started')
+            pumps = [threading.Thread(target=self._pump, args=(popen.stdout, True), daemon=True),
+                     threading.Thread(target=self._pump, args=(popen.stderr, False), daemon=True)]
+            for pump in pumps:
+                pump.start()
+            threading.Thread(target=self._feed, args=(popen,), daemon=True).start()
+            code = popen.wait()
+            for pump in pumps:
+                pump.join(5)  # every line the worker printed arrives before 'finished'
+            self._writes.put(None)
+            self._send('finished', code)
+
+        def _pump(self, stream, standard_output):
+            try:
+                while True:
+                    chunk = stream.read1(65536)
+                    if not chunk:
+                        return
+                    with self._lock:
+                        if standard_output:
+                            self._out.extend(chunk)
+                        else:
+                            self._err.extend(chunk)
+                            del self._err[:-self.STDERR_KEEP]
+                    if standard_output:
+                        self._send('ready')
+            except (OSError, ValueError):
+                return
+            finally:
+                try:
+                    stream.close()
+                except (OSError, ValueError):
+                    pass
+
+        def _feed(self, popen):
+            while True:
+                data = self._writes.get()
+                if data is None or popen.poll() is not None:
+                    break
+                try:
+                    popen.stdin.write(data)
+                    popen.stdin.flush()
+                except (OSError, ValueError):
+                    break
+            try:
+                popen.stdin.close()
+            except (OSError, ValueError):
+                pass
+
+        def _on_relay(self, kind, value):
+            if kind == 'ready':
+                self.readyReadStandardOutput.emit()
+            elif kind == 'started':
+                if self._state == QProcess.ProcessState.Starting:
+                    self._state = QProcess.ProcessState.Running
+            elif kind == 'error':
+                self._state, self._error = QProcess.ProcessState.NotRunning, value
+                self.errorOccurred.emit(QProcess.ProcessError.FailedToStart)
+            elif kind == 'finished':
+                self._state = QProcess.ProcessState.NotRunning
+                self.finished.emit(int(value), QProcess.ExitStatus.NormalExit)
+
+    _BACKGROUND_PROCESS = BackgroundProcess
+    return BackgroundProcess
+
+
 # Set by the desktop bridge: callable(payload: dict) that forwards audio to the web UI.
 WEB_AUDIO_SINK = None
 WEB_AUDIO_TIMEOUT_MS = 2500
@@ -1713,7 +1877,7 @@ def make_controller(parent, asset_dir, config, save_config, cache_dir=None, cfg_
 
                 return
 
-            self.process = QProcess(self)
+            self.process = background_process_class()(self)  # created off the UI thread; see background_process_class
 
             self.buffer = b''
 
