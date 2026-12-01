@@ -113,6 +113,38 @@ class LaunchWarmupTests(unittest.TestCase):
         source = Path(app.__file__).read_text(encoding='utf-8')
         self.assertIn("threading.Thread(target=warm_status_calls,name='status-warmup',daemon=True).start()", source)
 
+    def test_sd_cli_flags_are_remembered_across_launches(self):
+        # Live diagnostics 2026-12-02: the first getAgentStatus waited 1.7 s on the UI thread for `sd-cli --help`.
+        import model_library
+        with tempfile.TemporaryDirectory() as folder:
+            cli = Path(folder) / 'sd-cli.exe'; cli.write_bytes(b'x'); store = Path(folder) / 'cache' / 'sd_cli_flags.json'
+            done = type('R', (), {'returncode': 0, 'stdout': 'usage --ref-image -r', 'stderr': ''})()
+            try:
+                integrated_runtime.configure_sd_cli_cache(store)
+                with patch.object(model_library, 'nvidia_pack_installed', return_value=True), \
+                     patch.object(integrated_runtime.subprocess, 'run', return_value=done) as run:
+                    integrated_runtime._SD_CLI_CAPABILITIES.clear()
+                    self.assertEqual(integrated_runtime.sd_cli_capabilities(cli), {'--ref-image', '-r'})
+                    integrated_runtime._SD_CLI_CAPABILITIES.clear()  # next launch
+                    self.assertEqual(integrated_runtime.sd_cli_capabilities(cli), {'--ref-image', '-r'})
+                    self.assertEqual(run.call_count, 1)
+                    cli.write_bytes(b'xy')  # a new sd-cli build is probed again
+                    integrated_runtime._SD_CLI_CAPABILITIES.clear()
+                    integrated_runtime.sd_cli_capabilities(cli)
+                    self.assertEqual(run.call_count, 2)
+                    store.write_text('{damaged', encoding='utf-8'); integrated_runtime._SD_CLI_CAPABILITIES.clear()
+                    self.assertEqual(integrated_runtime.sd_cli_capabilities(cli), {'--ref-image', '-r'})
+                    self.assertEqual(run.call_count, 3)
+                failed = type('R', (), {'returncode': 1, 'stdout': '', 'stderr': 'missing dll'})()
+                store.unlink(); cli.write_bytes(b'xyz'); integrated_runtime._SD_CLI_CAPABILITIES.clear()
+                with patch.object(model_library, 'nvidia_pack_installed', return_value=True), \
+                     patch.object(integrated_runtime.subprocess, 'run', return_value=failed):
+                    self.assertEqual(integrated_runtime.sd_cli_capabilities(cli), set())
+                self.assertFalse(store.exists())  # a failed start is not remembered
+            finally:
+                integrated_runtime.configure_sd_cli_cache(None); integrated_runtime._SD_CLI_CAPABILITIES.clear()
+        self.assertIn("configure_sd_cli_cache(DATA_DIR/'cache'/'sd_cli_flags.json')", Path(app.__file__).read_text(encoding='utf-8'))
+
 
 class GpuStatusSnapshotTests(unittest.TestCase):
     def setUp(self):

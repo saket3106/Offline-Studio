@@ -557,6 +557,42 @@ def process_working_set(pid):
 
 _SD_CLI_CAPABILITIES = {}
 _SD_CLI_LOCK = threading.Lock()
+_SD_CLI_CACHE_FILE = None
+
+
+def configure_sd_cli_cache(path):
+    """Remember sd-cli flags across launches in this JSON file (None: memory only). Live diagnostics 2026-12-02:
+    the first getAgentStatus waited 1.7 s on the UI thread for the launch probe (`sd-cli --help` loads the CUDA
+    libraries) although sd-cli had not changed since 2026-11-10."""
+    global _SD_CLI_CACHE_FILE
+    with _SD_CLI_LOCK:
+        _SD_CLI_CACHE_FILE = Path(path) if path else None
+
+
+def _sd_cli_disk_key(key):
+    return '|'.join(str(part) for part in key)
+
+
+def _sd_cli_disk_read(key):
+    if _SD_CLI_CACHE_FILE is None:
+        return None
+    try:
+        row = json.loads(_SD_CLI_CACHE_FILE.read_text(encoding='utf-8')).get(_sd_cli_disk_key(key))
+    except (OSError, ValueError, AttributeError):
+        return None
+    return frozenset(str(flag) for flag in row) if isinstance(row, list) and row else None
+
+
+def _sd_cli_disk_write(key, flags):
+    if _SD_CLI_CACHE_FILE is None or not flags:
+        return  # an empty result (no NVIDIA pack, a failed start) is probed again next launch
+    try:
+        _SD_CLI_CACHE_FILE.parent.mkdir(parents=True, exist_ok=True)
+        temp = _SD_CLI_CACHE_FILE.with_name(_SD_CLI_CACHE_FILE.name + '.tmp')
+        temp.write_text(json.dumps({_sd_cli_disk_key(key): sorted(flags)}), encoding='utf-8')
+        os.replace(temp, _SD_CLI_CACHE_FILE)
+    except (OSError, TypeError, ValueError):
+        pass
 
 
 def sd_cli_capabilities(cli):
@@ -571,8 +607,13 @@ def sd_cli_capabilities(cli):
         cached = _SD_CLI_CAPABILITIES.get(key)
         if cached is not None:
             return set(cached)
+        remembered = _sd_cli_disk_read(key)
+        if remembered is not None:
+            _SD_CLI_CAPABILITIES[key] = remembered
+            return set(remembered)
         flags = _probe_sd_cli(cli)
         _SD_CLI_CAPABILITIES[key] = frozenset(flags)
+        _sd_cli_disk_write(key, flags)
         return set(flags)
 
 

@@ -10726,8 +10726,9 @@ if __name__=='__main__':
         # Status calls run on the UI thread: GGUF headers are remembered per file identity
         # across launches and GPU memory is read in the background (DECISIONS "UI-thread stalls").
         import model_inspection
-        from integrated_runtime import gpu_status_snapshot
+        from integrated_runtime import gpu_status_snapshot,configure_sd_cli_cache
         model_inspection.configure_cache(DATA_DIR/'cache'/'gguf_inspection.json')
+        configure_sd_cli_cache(DATA_DIR/'cache'/'sd_cli_flags.json')  # sd-cli --help once per sd-cli build, not every launch
         gpu_status_snapshot()
         threading.Thread(target=warm_status_calls,name='status-warmup',daemon=True).start()
     except Exception:logger.warning('Status caches unavailable',exc_info=True)
