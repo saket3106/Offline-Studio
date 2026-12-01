@@ -207,10 +207,23 @@ def _handler(access: PhoneAccess):
         def _body(self):
             if self.headers.get('X-Studio') != '1' or not self.headers.get('Content-Type', '').startswith('application/json'):
                 raise PermissionError('This request did not come from the Offline Studio page.')
-            length = int(self.headers.get('Content-Length') or 0)
-            if length <= 0 or length > MAX_BODY:
+            if not self._raw:
                 raise ValueError('The request is empty or too large.')
-            return json.loads(self.rfile.read(length).decode('utf-8'))
+            return json.loads(self._raw.decode('utf-8'))
+
+        def _read_raw(self):
+            """Read the whole body before any reply: on Windows, closing a socket with unread data resets the
+            connection, so the phone would see a dropped connection instead of the 401 or 403."""
+            try:
+                length = int(self.headers.get('Content-Length') or 0)
+            except ValueError:
+                length = -1
+            if 0 < length <= MAX_BODY:
+                self._raw = self.rfile.read(length)
+            else:
+                self._raw = b''
+                if length:
+                    self.close_connection = True  # an oversized or bad length is never read; drop the connection
 
         def do_GET(self):
             if not self._guard():
@@ -223,6 +236,7 @@ def _handler(access: PhoneAccess):
             self.wfile.write(body)
 
         def do_POST(self):
+            self._read_raw()
             if not self._guard():
                 return
             try:
