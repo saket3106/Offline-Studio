@@ -38,7 +38,7 @@ jobs:
 
       - uses: actions/setup-python@v5
         with:
-          python-version: '3.12.14'
+          python-version: '3.12.10'  # newest 3.12 with a Windows build on the runners (local build env: 3.12.14)
           cache: pip
           cache-dependency-path: requirements-build-windows-py312.txt
 
