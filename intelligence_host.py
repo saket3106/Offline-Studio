@@ -52,13 +52,18 @@ def judge_web_need(engines,text,cancel,timeout=3.0):
         if not stop.is_set():verdict=parse_web_judgement(answer)
         return verdict
     except Exception as exc:
-        logging.getLogger('offline_studio').info('Web need judgement unavailable: %s',type(exc).__name__);return None
+        logging.getLogger('offline_gpt').info('Web need judgement unavailable: %s',type(exc).__name__);return None
     finally:
         stop.set()
         if owned:
             with engines.lock:
                 engines._active_inference_count=max(0,engines._active_inference_count-1);engines._last_request_time=time.monotonic();engines._schedule_idle_unload()
-        logging.getLogger('offline_studio').info('Web need judged by the chat model: search=%s in %d ms',verdict,round((time.monotonic()-started)*1000))
+        # Run diagnostics: the decision and its time only, never the question.
+        try:
+            from thread_diagnostics import DIAG
+            elapsed=round((time.monotonic()-started)*1000)
+            DIAG.breadcrumb('state',f'web search judged by the chat model: search={verdict} in {elapsed} ms')
+        except Exception:pass
 
 
 class PreparationWorker(QObject):

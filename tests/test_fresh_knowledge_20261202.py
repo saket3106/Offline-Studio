@@ -108,6 +108,13 @@ class JudgeWebNeedTests(unittest.TestCase):
         self.assertEqual((kw['allowed_tools'], kw['reasoning_effort'], kw['response_schema'], kw['temperature']), ([], 'low', WEB_JUDGE_SCHEMA, 0))
         self.assertEqual(engines._active_inference_count, 0); self.assertEqual(engines.unloads, 1)
 
+    def test_diagnostics_get_the_decision_and_time_never_the_question(self):
+        import thread_diagnostics
+        with mock.patch.object(thread_diagnostics.DIAG, 'breadcrumb') as crumb:
+            self.judge(_Engines(_Runtime('{"search": false}')), 'who owns twitter', threading.Event())
+        kind, detail = crumb.call_args.args
+        self.assertEqual(kind, 'state'); self.assertIn('search=False', detail); self.assertNotIn('twitter', detail)
+
     def test_no_model_loaded_or_a_failure_means_no_judgement(self):
         runtime = _Runtime(); runtime.ready = False
         self.assertIsNone(self.judge(_Engines(runtime), 'q', threading.Event()))
