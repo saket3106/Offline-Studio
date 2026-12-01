@@ -16,6 +16,8 @@ env['PYTHONPATH'] = os.pathsep.join(filter(None, [str(ROOT), str(ROOT / 'tests')
 if os.name == 'nt':
     import ctypes
     ctypes.windll.kernel32.SetErrorMode(ctypes.windll.kernel32.SetErrorMode(0) | 0x0001 | 0x8000)
+# Full output of every failing file, so a CI failure can be read without rerunning it.
+details_path = out_path.with_name(out_path.stem + '-failures.txt'); details = []
 rows = []; totals = {'ran': 0, 'failed': 0, 'errors': 0, 'timeouts': 0}
 for test in sorted((ROOT / 'tests').glob('test_*.py')):
     started = time.time()
@@ -27,11 +29,15 @@ for test in sorted((ROOT / 'tests').glob('test_*.py')):
         fail = int((re.search(r'failures=(\d+)', text) or [0, 0])[1]); err = int((re.search(r'errors=(\d+)', text) or [0, 0])[1])
         status = 'OK' if proc.returncode == 0 else 'FAIL'
         names = re.findall(r'^(?:FAIL|ERROR): (\S+ \([^)]*\))', text, re.M)
+        if status != 'OK':
+            details.append(f'===== {test.stem} =====\n{text[-20000:]}')
     except subprocess.TimeoutExpired:
         ran, fail, err, status, names = 0, 0, 0, 'TIMEOUT', []
         totals['timeouts'] += 1
     totals['ran'] += ran; totals['failed'] += fail; totals['errors'] += err
     rows.append(f'{status:8} {test.stem:55} ran={ran:<4} fail={fail} err={err} {time.time()-started:5.1f}s ' + '; '.join(names[:6]))
+    if details:
+        details_path.write_text('\n\n'.join(details), encoding='utf-8')
     out_path.write_text('\n'.join(rows) + f'\n\nTOTAL {totals}\n', encoding='utf-8')
 print(out_path.read_text(encoding='utf-8'))
 # Non-zero when anything failed, so CI (.github/workflows/ci.yml) fails too.

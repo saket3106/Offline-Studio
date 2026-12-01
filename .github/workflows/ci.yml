@@ -61,5 +61,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: unit-suite-summary
-          path: ${{ runner.temp }}/unit-suite-summary.txt
+          path: |
+            ${{ runner.temp }}/unit-suite-summary.txt
+            ${{ runner.temp }}/unit-suite-summary-failures.txt
           if-no-files-found: ignore
