@@ -66,7 +66,7 @@ class LibraryPathKeyTests(unittest.TestCase):
         store.auto_discover_historical_images = lambda: store.calls.append(time.monotonic()) or 0
         started = time.monotonic()
         app.Store.start_background_discovery(store, delay=0.2).join(5)
-        self.assertGreaterEqual(store.calls[0] - started, 0.19)
+        self.assertGreaterEqual(store.calls[0] - started, 0.15)  # Windows clock ticks ~16 ms
         self.assertGreaterEqual(app.LIBRARY_DISCOVERY_DELAY_S, 5)
         self.assertIn('self.start_background_discovery(delay=LIBRARY_DISCOVERY_DELAY_S)', Path(app.__file__).read_text(encoding='utf-8'))
 
