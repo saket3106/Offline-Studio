@@ -2,7 +2,7 @@ import {commandMatches,commandActionKey,usedMemorySources,formatModelName} from 
 import {applyLocalDisplay,readUI,useUIState,writeUI} from "./uiState.js";
 import {PanelResizeHandle} from "./upgrade.jsx";
 import {DETAIL_LEVELS} from "./Intelligence.jsx";
-import React, { useState, useEffect, useLayoutEffect, useRef, useMemo } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useRef, useMemo, useCallback } from 'react';
 import { Dialog } from '@base-ui/react/dialog';
 import { boundedNumber, measuredGiB, recentStudioImages } from './presentation.js';
 import { plainError } from './errorCard.jsx';
@@ -32,6 +32,7 @@ import {
   MessageSquare,
   SquarePen,
   FolderOpen,
+  Clipboard,
   BookOpen,
   Library,
   Palette,
@@ -383,6 +384,77 @@ export function DesktopPreferences({ bridge }) {
         <h3 className="pref-group">Notifications</h3>
         <PrefRow label="Notify when a long reply finishes" hint="A Windows notification when an answer or task took 30 seconds or more.">
           <PrefSwitch label="Notify when a long reply finishes" checked={notify} onChange={toggleNotify} />
+        </PrefRow>
+      </fieldset>
+      {error && <p role="alert" className="settings-feedback is-error">{error}</p>}
+    </section>
+  );
+}
+
+// Settings ▸ Diagnostics: this run's report (UserData/diagnostics). On by default; the button copies the summary so it
+// can be pasted to an assistant. Counts refresh every 3 s while the section is open.
+function diagnosticsRequest(bridge, method, ...args) {
+  return new Promise((resolve, reject) => {
+    if (!bridge?.[method]) return reject(new Error('Diagnostics need the desktop app.'));
+    const timer = setTimeout(() => reject(new Error('Diagnostics did not answer.')), 8000);
+    try {
+      bridge[method](...args, raw => {
+        clearTimeout(timer);
+        try { const r = JSON.parse(raw); r?.ok === false ? reject(new Error(r.error || 'That didn’t work.')) : resolve(r); }
+        catch { reject(new Error('Diagnostics answered in an unexpected way.')); }
+      });
+    } catch (e) { clearTimeout(timer); reject(e); }
+  });
+}
+const plural = (n, one, many = one + 's') => `${n} ${n === 1 ? one : many}`;
+export function DiagnosticsPreferences({ bridge }) {
+  const [diag, setDiag] = useState(null);
+  const [error, setError] = useState('');
+  const [pending, setPending] = useState(false);
+  const [copied, setCopied] = useState('');
+  const alive = useRef(true);
+  const refresh = useCallback(() => diagnosticsRequest(bridge, 'getDiagnostics').then(r => alive.current && setDiag(r.diagnostics)).catch(e => alive.current && setError(e.message)), [bridge]);
+  useEffect(() => {
+    alive.current = true; refresh();
+    const timer = setInterval(refresh, 3000);
+    return () => { alive.current = false; clearInterval(timer); };
+  }, [refresh]);
+  const toggle = async on => {
+    setPending(true); setError('');
+    try { const r = await diagnosticsRequest(bridge, 'setDiagnosticsEnabled', on); if (alive.current) setDiag(r.diagnostics); }
+    catch (e) { if (alive.current) setError(e.message); }
+    finally { if (alive.current) setPending(false); }
+  };
+  const exportReport = async () => {
+    setPending(true); setError(''); setCopied('');
+    try { const r = await diagnosticsRequest(bridge, 'exportDiagnostics'); if (alive.current) setCopied(r.path || ''); showToast('Diagnostics copied — paste them to your assistant'); }
+    catch (e) { if (alive.current) setError(e.message); }
+    finally { if (alive.current) setPending(false); }
+  };
+  const openFolder = () => diagnosticsRequest(bridge, 'openDiagnosticsFolder').catch(e => alive.current && setError(e.message));
+  const on = !!diag?.enabled;
+  const minutes = Math.floor((diag?.duration_s || 0) / 60);
+  const slow = (diag?.slow_ops || 0) + (diag?.ui_blocks || 0);
+  const freezes = (diag?.ui_freezes || 0) + (diag?.frontend_long_tasks || 0);
+  return (
+    <section className="appearance-workbench" aria-label="Diagnostics">
+      <fieldset disabled={!diag || pending} className="pref-list">
+        <h3 className="pref-group">This run</h3>
+        <PrefRow label="Record run diagnostics" hint="Slow steps, freezes, memory spikes and errors are written to a report on this computer. Never message text, prompts or chat titles.">
+          <PrefSwitch label="Record run diagnostics" checked={on} onChange={toggle} />
+        </PrefRow>
+        {on && <PrefRow label="Status" hint={`Recording for ${minutes ? plural(minutes, 'minute') : 'under a minute'}${diag?.screen ? ` · now on ${diag.screen}` : ''}${diag?.tasks?.length ? ` · running: ${diag.tasks.join(', ')}` : ''}`}>
+          <span className="diag-counts" aria-live="polite">
+            {plural(diag?.errors || 0, 'error')} · {plural(diag?.warnings || 0, 'warning')} · {plural(slow, 'slow step')} · {plural(freezes, 'freeze')} · {plural(diag?.resource_spikes || 0, 'spike')}
+          </span>
+        </PrefRow>}
+        {on && <PrefRow label="Memory" hint={`App peak ${diag?.peak_ram_mb || 0} MB, model helpers peak ${diag?.peak_helpers_mb || 0} MB${diag?.gpu ? ` · GPU ${diag.gpu.used_mb}/${diag.gpu.total_mb} MiB` : ''}`} />}
+        <h3 className="pref-group">Report</h3>
+        <PrefRow label="Copy diagnostics for Claude" hint={copied ? `Copied. Also saved at ${copied}` : 'Writes the report now and copies it with its folder, ready to paste into a conversation.'}>
+          <button type="button" className="primary-button diag-export" disabled={!on} onClick={exportReport}><Clipboard size={15} aria-hidden="true" /> Copy</button>
+        </PrefRow>
+        <PrefRow label="Open diagnostics folder" hint="The last 10 runs are kept. latest_run always holds the newest report.">
+          <button type="button" className="secondary-button diag-open" onClick={openFolder}><FolderOpen size={15} aria-hidden="true" /> Open</button>
         </PrefRow>
       </fieldset>
       {error && <p role="alert" className="settings-feedback is-error">{error}</p>}

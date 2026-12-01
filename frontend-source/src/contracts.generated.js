@@ -519,6 +519,11 @@ export const METHODS = {
   "required": 1,
   "returns": "json"
  },
+ "exportDiagnostics": {
+  "params": [],
+  "required": 0,
+  "returns": "json"
+ },
  "exportResponsePdf": {
   "params": [
    [
@@ -583,6 +588,11 @@ export const METHODS = {
   "returns": "json"
  },
  "getDesktopPreferences": {
+  "params": [],
+  "required": 0,
+  "returns": "json"
+ },
+ "getDiagnostics": {
   "params": [],
   "required": 0,
   "returns": "json"
@@ -883,6 +893,11 @@ export const METHODS = {
   "required": 1,
   "returns": "json"
  },
+ "openDiagnosticsFolder": {
+  "params": [],
+  "required": 0,
+  "returns": "json"
+ },
  "openDocumentSource": {
   "params": [
    [
@@ -1116,6 +1131,17 @@ export const METHODS = {
    ]
   ],
   "required": 2,
+  "returns": "json"
+ },
+ "reportDiagnostics": {
+  "params": [
+   [
+    "raw",
+    "str",
+    true
+   ]
+  ],
+  "required": 1,
   "returns": "json"
  },
  "resetAppearancePreferences": {
@@ -1353,6 +1379,17 @@ export const METHODS = {
    ]
   ],
   "required": 2,
+  "returns": "json"
+ },
+ "setDiagnosticsEnabled": {
+  "params": [
+   [
+    "enabled",
+    "bool",
+    false
+   ]
+  ],
+  "required": 1,
   "returns": "json"
  },
  "setImageDetail": {

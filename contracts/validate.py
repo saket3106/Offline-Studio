@@ -11,6 +11,7 @@ import json
 import logging
 import os
 import sys
+import time
 
 from .bridge import METHOD_BY_NAME, EVENT_BY_TYPE
 
@@ -105,6 +106,10 @@ def report(problem):
         raise ContractError(problem)
 
 
+# Run diagnostics (thread_diagnostics.DIAG) set this to observer(method, elapsed_ms, result) to time every bridge call.
+OBSERVER = None
+
+
 def checked(fn):
     """Validate the call against contracts.bridge before running the slot body."""
     spec = METHOD_BY_NAME.get(fn.__name__)
@@ -119,7 +124,18 @@ def checked(fn):
         if problem:
             report(problem)
             return json.dumps({'ok': False, 'error': HUMAN_ERROR, 'contractError': True, 'detail': problem}) if spec.returns == 'json' else None
-        return fn(self, *args, **kwargs)
+        observer = OBSERVER
+        if observer is None:
+            return fn(self, *args, **kwargs)
+        start = time.perf_counter(); result = None
+        try:
+            result = fn(self, *args, **kwargs)
+            return result
+        finally:
+            try:
+                observer(fn.__name__, (time.perf_counter() - start) * 1000, result)
+            except Exception:
+                pass
 
     wrapper.__contract__ = spec
     return wrapper

@@ -252,6 +252,11 @@ export function createMockAdapter({
     retryLastMessage: () => { (window.__mockRetries ||= []).push("retry"); },
     retryLastMessageStyled: (style, cb) => { (window.__mockRetries ||= []).push(style); reply(cb, { ok: true }); },
     listSystemFonts: (cb) => reply(cb, { ok: true, fonts: ["Arial", "Calibri", "Cambria", "Cascadia Code", "Consolas", "Georgia", "Segoe UI", "Times New Roman", "Verdana"] }),
+    reportDiagnostics: (raw, cb) => { (window.__mockDiagnostics ||= []).push(JSON.parse(raw)); reply(cb, { ok: true, enabled: window.__mockDiagOn !== false }); },
+    getDiagnostics: (cb) => reply(cb, { ok: true, diagnostics: window.__mockDiagOn === false ? { enabled: false } : { enabled: true, session_id: "a1b2c3d4", duration_s: 754, errors: 2, warnings: 5, unique_issues: 4, slow_ops: 3, ui_blocks: 1, ui_freezes: 1, frontend_long_tasks: 2, resource_spikes: 0, peak_ram_mb: 612, peak_helpers_mb: 7140, gpu: { used_mb: 6120, total_mb: 8188 }, screen: "settings/Diagnostics", tasks: [] } }),
+    setDiagnosticsEnabled: (on, cb) => { window.__mockDiagOn = on; bridge.getDiagnostics(cb); },
+    exportDiagnostics: (cb) => { window.__mockDiagExports = (window.__mockDiagExports || 0) + 1; reply(cb, { ok: true, path: "C:/fixture/UserData/diagnostics/latest_run/summary.md", folder: "C:/fixture/UserData/diagnostics/latest_run", characters: 4200 }); },
+    openDiagnosticsFolder: (cb) => reply(cb, { ok: true, folder: "C:/fixture/UserData/diagnostics/latest_run" }),
     getDesktopPreferences: (cb) => reply(cb, { ok: true, preferences: (window.__mockDesktop ||= { summon_shortcut: true, summon_label: "Ctrl+Alt+Space", summon_active: true, summon_error: "", start_at_login: false, start_at_login_available: true }) }),
     saveDesktopPreferences: (raw, cb) => {
       const d = (window.__mockDesktop ||= { summon_shortcut: true, summon_label: "Ctrl+Alt+Space", summon_active: true, summon_error: "", start_at_login: false, start_at_login_available: true });

@@ -31,6 +31,9 @@ id_ed25519
 /generated/
 /thumbnails/
 /diagnostics/
+# Run diagnostics written by the app (UserData/diagnostics/runs, latest_run) wherever a data folder sits
+**/diagnostics/runs/
+**/diagnostics/latest_run/
 /profiles/
 /test-profiles/
 /test-results/

@@ -51,6 +51,8 @@ export interface BridgeMethods {
   emptyTrash(done?: (result: string) => void): void;
   exportChat(cid: string, done?: (result: string) => void): void;
   exportChats(raw_ids: string, done?: (result: string) => void): void;
+  /** Writes this run's summary now and copies it (with the folder) to the clipboard, ready to paste to an assistant. */
+  exportDiagnostics(done?: (result: string) => void): void;
   exportResponsePdf(content: string, done?: (result: string) => void): void;
   getAgentArtifacts(done?: (result: string) => void): void;
   getAgentHistory(done?: (result: string) => void): void;
@@ -63,6 +65,8 @@ export interface BridgeMethods {
   getChats(done?: (result: string) => void): void;
   /** Summon shortcut, start at sign-in (read from the Run key of this user). */
   getDesktopPreferences(done?: (result: string) => void): void;
+  /** Settings > Diagnostics: on/off, this run's error/slowdown counts and where the reports are. */
+  getDiagnostics(done?: (result: string) => void): void;
   getImageDetail(done?: (result: string) => void): void;
   getIntelligenceState(done?: (result: string) => void): void;
   /** Running and recently finished long jobs, so a reloaded window can resubscribe. */
@@ -103,6 +107,8 @@ export interface BridgeMethods {
   newChatWithModel(model: string, done?: (result: string) => void): void;
   notifyTaskComplete(message: string, done?: () => void): void;
   openDataFolder(key: string, done?: (result: string) => void): void;
+  /** Opens UserData/diagnostics/latest_run (or the diagnostics folder) in File Explorer. */
+  openDiagnosticsFolder(done?: (result: string) => void): void;
   openDocumentSource(document_id: string, page: number, done?: (result: string) => void): void;
   openFile(path: string, done?: () => void): void;
   openImage(path: string, done?: () => void): void;
@@ -123,6 +129,8 @@ export interface BridgeMethods {
   recordVoiceTiming(raw: string, done?: () => void): void;
   refreshLibrary(force: boolean, done?: (result: string) => void): void;
   renameChat(cid: string, title: string, done?: (result: string) => void): void;
+  /** Run diagnostics from the page: screens, button names, long tasks, page errors, bridge timings (never message text). */
+  reportDiagnostics(raw: string, done?: (result: string) => void): void;
   resetAppearancePreferences(done?: (result: string) => void): void;
   retryLastMessage(done?: () => void): void;
   /** Regenerate menu: Shorter / Longer answer the same question again as a new version of the latest reply. */
@@ -149,6 +157,8 @@ export interface BridgeMethods {
   /** Effort chip / Ctrl+Shift+M. Without a chat yet, the level is kept for the chat the next message creates. */
   setChatEffort(cid: string, level: string, done?: (result: string) => void): void;
   setChatModel(cid: string, model: string, done?: (result: string) => void): void;
+  /** Turns run diagnostics on (a new run starts now) or off (this run's report is finished and kept). */
+  setDiagnosticsEnabled(enabled: boolean, done?: (result: string) => void): void;
   /** Detail picker: saved at once; the next new image uses it. */
   setImageDetail(level: string, done?: (result: string) => void): void;
   setIntelligenceSettings(raw: string, done?: (result: string) => void): void;

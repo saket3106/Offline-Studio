@@ -1,4 +1,5 @@
 import {createDesktopAdapter,desktopCall,CONTRACT_ERROR_EVENT,actionLabel} from "./dataAccess.js";
+import {installDiagnostics,diagNav} from "./diagnostics.js";
 import {spokenPrefix,attachmentOnlyPrompt,errorRecovery,chatRunReply,collapseDraftChats,formatModelName,linkCitations,shouldShowSources,usedMemorySources,memorySourceLabel,protectDunders,readableMath,stabilizeStreamingMarkdown,thoughtSeconds,markMath,MATH_MARK,tableToMarkdown,tableToCsv,codeFileName,isLongPaste,formatFileSize,lastEditableUserIndex,sidePanelItems,supportsThinking} from "./uiLogic.js";
 import {useUIState,useVirtualGrid,applyLocalDisplay,readUI,writeUI} from "./uiState.js";
 import {ResponseDrawer,DiagnosticValue,SourceChip,ThemeSegment,PanelResizeHandle,AboutDialog,VirtualChatList} from "./upgrade.jsx";
@@ -52,7 +53,7 @@ import { settingsMatches, imageDisplayName, humanImageTitle, imageMetaLine, libr
 import {groupVersionFamilies,libraryViewState} from "./libraryView.js";
 import {ImagesPage,ImageTemplateStrip,StyleChip,imageBriefOptions,warmTemplateThumbs} from "./images.jsx";
 import {ErrorCard} from "./errorCard.jsx";
-import {WorkspaceMenu,PresentationContext,usePresentation,preferenceRequest,AppearancePreferences,DesktopPreferences,readNotifyDone,ContextInspector,CommandPalette,ImageStudio,HeaderTelemetry,ToastHost,showToast,ShortcutsDialog,timeGreeting,homeGreeting} from "./product.jsx";
+import {WorkspaceMenu,PresentationContext,usePresentation,preferenceRequest,AppearancePreferences,DesktopPreferences,DiagnosticsPreferences,readNotifyDone,ContextInspector,CommandPalette,ImageStudio,HeaderTelemetry,ToastHost,showToast,ShortcutsDialog,timeGreeting,homeGreeting} from "./product.jsx";
 import { SpeechEndpoint, acceptsSession, voiceDeadline, endpointOptions } from "./voiceCapture.js";
 import {VoiceBar,VoiceInputMeter,VoiceOrb,voiceLevels,useVoiceSessionCues} from "./VoiceSession.jsx";
 import {DataControls} from "./dataControls.jsx";
@@ -245,7 +246,9 @@ const SETTINGS_SECTIONS = [
 
   ["Appearance", "Appearance", Sun, "Make this workspace comfortable to use."],
 
-  ["Desktop", "Desktop & startup", Monitor, "A shortcut from anywhere, starting at sign-in, and notifications."]
+  ["Desktop", "Desktop & startup", Monitor, "A shortcut from anywhere, starting at sign-in, and notifications."],
+
+  ["Diagnostics", "Run diagnostics", Activity, "A report of slow steps, freezes and errors in this run, ready to copy for an assistant."]
 
 ];
 
@@ -254,7 +257,7 @@ const SETTINGS_GROUPS = [
   ["Voice & memory", ["Voice Input", "Read Aloud", "Memory"]],
   ["Creation", ["Image Generation", "Enhancement"]],
   ["Accounts & privacy", ["Email", "Internet"]],
-  ["Application & data", ["Appearance", "Desktop", "Data", "Backup & Diagnostics"]],
+  ["Application & data", ["Appearance", "Desktop", "Data", "Backup & Diagnostics", "Diagnostics"]],
 ].map(([group, keys]) => [group, keys.map(key => SETTINGS_SECTIONS.find(([id]) => id === key))]);
 const SETTINGS_OPTIONS = SETTINGS_GROUPS.flatMap(([, rows]) => rows.map(([id, label]) => [id, label]));
 
@@ -350,6 +353,7 @@ function useDesktopBridge() {
     init();
     return () => { mounted = false; };
   }, []);
+  useEffect(() => { if (bridge) installDiagnostics(bridge); }, [bridge]);
 
   return bridge;
 }
@@ -5176,6 +5180,7 @@ const SettingsDialog = memo(function SettingsDialog({ bridge, open, setOpen, the
   const [settingsReload, setSettingsReload] = useState(0);
 
   const [activeSection, setActiveSection] = useState("Chat");
+  useEffect(() => { if (open) diagNav("settings/" + activeSection); }, [activeSection, open]);
 
   const [memories, setMemories] = useState([]);
 
@@ -5663,6 +5668,7 @@ const SettingsDialog = memo(function SettingsDialog({ bridge, open, setOpen, the
             {activeSection === "Data" && <DataControls bridge={bridge} busy={busy} onOpenChat={onOpenChat}/>}
 
             {activeSection === "Desktop" && <DesktopPreferences bridge={bridge} />}
+            {activeSection === "Diagnostics" && <DiagnosticsPreferences bridge={bridge} />}
             {activeSection === "Appearance" && <><AppearancePreferences bridge={bridge} themeControl={<ThemeSegment bare tiles onTheme={r=>{setTheme(r);writeTheme(r);themeAtOpen.current=r;preferenceRequest(bridge,"saveAppearancePreferences",JSON.stringify({theme:r})).catch(()=>{});}}/>} onSaved={p=>{setSettings(v=>({...v,...p}));if(settingsSavedSnapshot.current!==null){try{settingsSavedSnapshot.current=JSON.stringify({...JSON.parse(settingsSavedSnapshot.current),...p});}catch{}}if(["dark","light"].includes(p.theme)&&readUI("themeMode",null)!=="auto"){writeUI("themeMode",p.theme);window.dispatchEvent(new Event("offline-studio-display"));}setTheme(p.theme);writeTheme(p.theme);themeAtOpen.current=p.theme;}}/></>}
 
             </fieldset>
@@ -5826,6 +5832,7 @@ function App() {
   const [activeView, setActiveView] = useUIState("route","chat");
 
   const activeViewRef=useRef("chat");activeViewRef.current=activeView;
+  useEffect(()=>{if(!settingsOpen)diagNav("view:"+activeView);},[activeView,settingsOpen]);
   useEffect(()=>{if(activeView==="studio"||activeView==="images")loadLibrary(false);},[activeView,bridge]);
   useEffect(()=>{if(activeView!=="assistant")return;call(bridge,"assistantSettings").then(raw=>{const s=parse(raw,{});if(s&&typeof s==="object")setAssistantSettings({autoLowRisk:s.autoLowRisk!==false,speakReplies:s.speakReplies!==false});});},[activeView]);
 

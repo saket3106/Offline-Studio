@@ -689,3 +689,33 @@ some Hindi errors.
   (632 ms; the rest of the voice system prompt is built per turn). Answers right: Paris, ₹323, ₹305.
 - Left as is: the tool call itself is about 43 tokens (1.1 s at 37 tok/s) before the calculator runs. Typed chat
   still offers tools per message (the same re-read happens when a typed chat switches between tool and plain turns).
+
+## 2026-12-01 — Run diagnostics: every run writes a report that can be pasted to an assistant (20261129za)
+Owner: "everytime i run the app it logs all things in diagnostics so i can copy and give it to you", to find and fix
+problems from real use instead of guesses.
+- Engine `RunDiagnostics` (`DIAG`) in `thread_diagnostics.py`. It lives there because the release only ships
+  existing root modules. On by default; Settings > Run diagnostics turns it off (config `diagnostics_enabled`).
+- Output: `UserData/diagnostics/runs/<YYYYMMDD-HHMMSS>_<session>/` with `summary.md`, `events.jsonl` (one JSON per
+  line, linked by `trace_id`) and `run.json`, mirrored to `diagnostics/latest_run/`. Last 10 runs kept. summary.md is
+  rewritten every minute, when the window goes inactive (at most every 30 s), on an uncaught error, on Copy and at
+  exit, so a crash or kill still leaves a recent one. The next run reports an unclean previous exit; `native_crash.txt`
+  holds faulthandler output for a native fault.
+- Collected: every bridge call (`contracts.validate.OBSERVER`), Store methods (db), EngineManager loads and
+  completions, worker `run()` (also the running task), startup steps. On the UI thread over 100 ms is a block and over
+  16.7 ms a frame overrun. Off the UI thread, per-kind limits (1 s generic, longer for model, LLM and image work). A
+  100 ms Qt heartbeat counts late beats; a watchdog thread catches gaps over 300 ms as freezes, with the UI thread's
+  stack. RAM, CPU and helper processes are sampled every 5 s and nvidia-smi every 30 s; spikes are recorded with the
+  screen and tasks. Errors from sys.excepthook (via fatal_handler), thread and unraisable hooks, WARNING+ logging, Qt
+  warnings, bridge answers `{"ok": false}`, and page errors, rejections, render failures and console lines. Errors
+  are grouped by type, place and message shape, with a count, first and last time, and up to 5 trace_ids. The last
+  50 breadcrumbs (screens, control classes, state changes) are kept.
+- Page side `frontend-source/src/diagnostics.js`: long tasks, bridge round trips and call bursts (15 per second;
+  audio streaming excluded), JS heap, screens. Sent in batches every 3 s and on pagehide.
+- Privacy: no message text, prompts, chat titles or call arguments. Log records keep their template, not their
+  arguments (except the bridge contract checker). Clicks are named by tag, role and CSS classes, because button
+  labels can contain chat titles (`Actions for <title>`). Exception messages are kept as Python or the page wrote them
+  (cut to 400 characters), so they can name a file path. Local files only.
+- Cost: a perf_counter pair and a dict update per timed call; one writer thread (1 s queue drain, 25 MB cap per run)
+  and one watchdog thread (100 ms wake).
+- CLAUDE.md (Documents) gained a "Diagnostic-Driven Debugging Workflow": read `latest_run/summary.md` first, then grep
+  `events.jsonl` by trace_id.

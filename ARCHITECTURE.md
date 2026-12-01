@@ -33,7 +33,7 @@ Detailed notes per area live in `docs/` (MAIN_APPLICATION.md, MODEL_RUNTIME.md, 
   disagree, or when a method or event is missing here.
 
 <!-- BEGIN GENERATED BRIDGE CONTRACT -->
-### Methods (151)
+### Methods (156)
 
 | Method | Arguments | Returns | Notes |
 |---|---|---|---|
@@ -79,6 +79,7 @@ Detailed notes per area live in `docs/` (MAIN_APPLICATION.md, MODEL_RUNTIME.md, 
 | `emptyTrash` | - | json | Permanently deletes every conversation in Recently deleted. |
 | `exportChat` | cid: str | json |  |
 | `exportChats` | raw_ids: str (JSON) | json |  |
+| `exportDiagnostics` | - | json | Writes this run's summary now and copies it (with the folder) to the clipboard, ready to paste to an assistant. |
 | `exportResponsePdf` | content: str | json |  |
 | `getAgentArtifacts` | - | json |  |
 | `getAgentHistory` | - | json |  |
@@ -89,6 +90,7 @@ Detailed notes per area live in `docs/` (MAIN_APPLICATION.md, MODEL_RUNTIME.md, 
 | `getChatModel` | cid: str | json |  |
 | `getChats` | - | json |  |
 | `getDesktopPreferences` | - | json | Summon shortcut, start at sign-in (read from the Run key of this user). |
+| `getDiagnostics` | - | json | Settings > Diagnostics: on/off, this run's error/slowdown counts and where the reports are. |
 | `getImageDetail` | - | json |  |
 | `getIntelligenceState` | - | json |  |
 | `getJobs` | - | json | Running and recently finished long jobs, so a reloaded window can resubscribe. |
@@ -123,6 +125,7 @@ Detailed notes per area live in `docs/` (MAIN_APPLICATION.md, MODEL_RUNTIME.md, 
 | `newChatWithModel` | model: str | json |  |
 | `notifyTaskComplete` | message: str | none |  |
 | `openDataFolder` | key: str | json |  |
+| `openDiagnosticsFolder` | - | json | Opens UserData/diagnostics/latest_run (or the diagnostics folder) in File Explorer. |
 | `openDocumentSource` | document_id: str, page: int | json |  |
 | `openFile` | path: str | none |  |
 | `openImage` | path: str | none |  |
@@ -142,6 +145,7 @@ Detailed notes per area live in `docs/` (MAIN_APPLICATION.md, MODEL_RUNTIME.md, 
 | `recordVoiceTiming` | raw: str (JSON) | none |  |
 | `refreshLibrary` | force: bool | json |  |
 | `renameChat` | cid: str, title: str | json |  |
+| `reportDiagnostics` | raw: str (JSON) | json | Run diagnostics from the page: screens, button names, long tasks, page errors, bridge timings (never message text). |
 | `resetAppearancePreferences` | - | json |  |
 | `retryLastMessage` | - | none |  |
 | `retryLastMessageStyled` | style: str | json | Regenerate menu: Shorter / Longer answer the same question again as a new version of the latest reply. |
@@ -161,6 +165,7 @@ Detailed notes per area live in `docs/` (MAIN_APPLICATION.md, MODEL_RUNTIME.md, 
 | `setAssistantVoiceMode` | enabled: bool | json |  |
 | `setChatEffort` | cid: str, level: str | json | Effort chip / Ctrl+Shift+M. Without a chat yet, the level is kept for the chat the next message creates. |
 | `setChatModel` | cid: str, model: str | json |  |
+| `setDiagnosticsEnabled` | enabled: bool | json | Turns run diagnostics on (a new run starts now) or off (this run's report is finished and kept). |
 | `setImageDetail` | level: str | json | Detail picker: saved at once; the next new image uses it. |
 | `setIntelligenceSettings` | raw: str (JSON) | json |  |
 | `setLiveScreen` | enabled: bool | json | Live Screen on or off: the Assistant may look at the screen when asked (memory only, never saved; tray icon while on; off at launch). |

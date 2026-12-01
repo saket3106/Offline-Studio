@@ -40,6 +40,12 @@ function checkedSignal(native, signal) {
   };
 }
 
+// Run diagnostics (diagnostics.js) times every bridge round trip: observer(method, ms) when the answer arrives,
+// observer(method, null) for a call without an answer.
+let ipcObserver = null;
+export function setIpcObserver(fn) { ipcObserver = typeof fn === "function" ? fn : null; }
+const now = () => (globalThis.performance?.now?.() ?? Date.now());
+
 const adapters = new WeakMap();
 export function createDesktopAdapter(native) {
   if (!native) return null;
@@ -58,7 +64,10 @@ export function createDesktopAdapter(native) {
           if (problem) reportContract(target, problem, { direction: "call", method: key });
           // The backend refused a call that broke the contract: tell the user (the backend already logged it).
           const done = args[args.length - 1];
+          const timed = !!ipcObserver, started = timed ? now() : 0;
+          if (ipcObserver && typeof done !== "function") { try { ipcObserver(key, null); } catch { /* diagnostics never block a call */ } }
           if (typeof done === "function") args[args.length - 1] = (result, ...rest) => {
+            if (timed && ipcObserver) { try { ipcObserver(key, now() - started); } catch { /* diagnostics never block a call */ } }
             if (typeof result === "string" && result.includes('"contractError": true')) { try { globalThis.dispatchEvent?.(new CustomEvent(CONTRACT_ERROR_EVENT, { detail: { problem: key + " refused by the backend", action: key, retry: () => member.apply(target, args) } })); } catch { /* no window */ } }
             return done(result, ...rest);
           };

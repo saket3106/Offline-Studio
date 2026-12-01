@@ -23658,8 +23658,73 @@ class DesktopBridge(QObject):
     def logFrontendError(self,details):
         """POLISH P0: a page that fails to render writes its error and component stack to the app log (no content)."""
         text=str(details or '')[:8000]
-        logger.error('Frontend view failed: %s',text)
+        logger.error('Frontend view failed: %s',text,extra={'diag_skip':True})
+        try:
+            from thread_diagnostics import DIAG
+            if text.startswith('{'):
+                info=json.loads(text);DIAG.error(kind=str(info.get('kind') or 'contract')+'_error',message=str(info.get('message') or ''),place='dataAccess.js',source='frontend')
+            else:
+                lines=[line.strip() for line in text.splitlines() if line.strip()]
+                stack=[line for line in lines[1:] if '@' in line or line.startswith('at ') or '.js' in line][:25]
+                component=next((line for line in lines if line.startswith('at ') and '.js' not in line),'')
+                DIAG.error(kind='render_error',message=lines[0] if lines else 'render failed',stack=stack,
+                           place=(component or (stack[0] if stack else 'view'))[:160],source='frontend')
+        except Exception:pass
         return json.dumps({'ok':True})
+
+    @Slot(str,result=str)
+    @checked
+    def reportDiagnostics(self,raw):
+        """Run diagnostics from the page: screens, button names, long tasks, page errors, bridge timings (never message text)."""
+        from thread_diagnostics import DIAG
+        try:DIAG.frontend_report(json.loads(raw or '{}'))
+        except (ValueError,TypeError):pass
+        return json.dumps({'ok':True,'enabled':DIAG.enabled})
+
+    @Slot(result=str)
+    @checked
+    def getDiagnostics(self):
+        """Settings ▸ Diagnostics: on/off, this run's error/slowdown counts and where the reports are."""
+        from thread_diagnostics import DIAG
+        status=DIAG.status();status['root']=str(DATA_DIR/'diagnostics');status['latest']=str(DATA_DIR/'diagnostics'/'latest_run'/'summary.md')
+        return json.dumps({'ok':True,'diagnostics':status})
+
+    @Slot(bool,result=str)
+    @checked
+    def setDiagnosticsEnabled(self,enabled):
+        """Turns run diagnostics on (a new run starts now) or off (this run's report is finished and kept)."""
+        from thread_diagnostics import DIAG
+        try:
+            save_config({**load_config(),'diagnostics_enabled':bool(enabled)})
+            if enabled and not DIAG.enabled:start_run_diagnostics()
+            elif not enabled and DIAG.enabled:DIAG.set_enabled(False)
+        except Exception as exc:return json.dumps({'ok':False,'error':str(exc)})
+        return self.getDiagnostics()
+
+    @Slot(result=str)
+    @checked
+    def exportDiagnostics(self):
+        """Writes this run's summary now and copies it (with the folder) to the clipboard, ready to paste to an assistant."""
+        from thread_diagnostics import DIAG
+        try:path,text=DIAG.export()
+        except Exception as exc:return json.dumps({'ok':False,'error':str(exc)})
+        latest=DATA_DIR/'diagnostics'/'latest_run'
+        clip=(f'Offline Studio run diagnostics. Read summary first; grep events.jsonl by trace_id for details.\n'
+              f'Summary: {latest/"summary.md"}\nEvents: {latest/"events.jsonl"}\nThis run: {path.parent}\n\n{text}')
+        try:QApplication.clipboard().setText(clip)
+        except Exception as exc:return json.dumps({'ok':False,'error':'Could not copy: '+str(exc)})
+        return json.dumps({'ok':True,'path':str(latest/'summary.md'),'folder':str(latest),'characters':len(clip)})
+
+    @Slot(result=str)
+    @checked
+    def openDiagnosticsFolder(self):
+        """Opens UserData/diagnostics/latest_run (or the diagnostics folder) in File Explorer."""
+        folder=DATA_DIR/'diagnostics'/'latest_run'
+        if not folder.is_dir():folder=DATA_DIR/'diagnostics'
+        if not folder.is_dir():return json.dumps({'ok':False,'error':'No diagnostics have been written yet.'})
+        try:os.startfile(str(folder.resolve()))
+        except (OSError,AttributeError) as exc:return json.dumps({'ok':False,'error':str(exc)})
+        return json.dumps({'ok':True,'folder':str(folder)})
 
     @Slot(result=str)
     @checked
@@ -26555,6 +26620,11 @@ def fatal_handler(exc_type, exc_value, exc_tb):
 
 
         output.write(''.join(traceback.format_exception(exc_type,exc_value,exc_tb))+'\n')
+    try:
+        from thread_diagnostics import DIAG
+        if exc_value is not None and exc_value.__traceback__ is None:exc_value=exc_value.with_traceback(exc_tb)
+        DIAG.error(exc_value,kind='uncaught',fatal=True)  # summary.md is rewritten within a second
+    except Exception:pass
 
 
 
@@ -26764,6 +26834,44 @@ def bring_window_forward(window):
     except Exception:logger.debug('Bring window forward failed',exc_info=True)
 
 
+def diagnostics_build_label():
+    """Which build wrote a diagnostics run: the installed exe's date, or 'source' for a run from source."""
+    if not getattr(sys,'frozen',False):return 'source'
+    try:return 'installed build of '+time.strftime('%Y-%m-%d %H:%M',time.localtime(Path(sys.executable).stat().st_mtime))
+    except OSError:return 'installed build'
+def diagnostics_models():
+    """Model file names (no paths, no settings) for the run's header."""
+    cfg=load_config();out={}
+    for key,label in (('chat_model','chat_model'),('voice_model_path','voice_model'),('assistant_model','assistant_model'),('vision_model','vision_model')):
+        value=str(cfg.get(key) or '').strip()
+        if value:out[label]=Path(value).name if ('\\' in value or value.endswith('.gguf') or value.endswith('.bin')) else value
+    return out
+DIAGNOSTIC_STREAMING_CALLS={'pushLiveVoiceAudio','markLiveVoiceSpeech','checkWakeWord','reportDiagnostics','getDiagnostics','stopLiveVoiceInput'}
+DIAGNOSTIC_WORKER_LIMITS={'ChatWorker':90000,'DocumentWorker':90000,'CreateDocumentWorker':90000,'FluxWorker':240000,'ImageTurnWorker':240000,
+                          'VisionWorker':60000,'WhisperTranscriptionWorker':20000}
+def diagnostics_observe_bridge(method,ms,result):
+    from thread_diagnostics import DIAG
+    if not DIAG.enabled:return
+    # pushLiveVoiceAudio etc. are called for every audio chunk: timed, but never counted as repeated calls.
+    DIAG.record_span('bridge.'+method,'bridge',ms,burst=method not in DIAGNOSTIC_STREAMING_CALLS)
+    DIAG.bridge_result(method,result)
+def start_run_diagnostics(application=None):
+    """Settings ▸ Diagnostics (on by default): this run's slow steps, freezes and errors go to UserData/diagnostics."""
+    from thread_diagnostics import DIAG
+    import contracts.validate as contract_validation
+    DIAG.start(DATA_DIR/'diagnostics',app_version=diagnostics_build_label(),source_root=None if getattr(sys,'frozen',False) else APP_DIR,
+               extra_meta=diagnostics_models())
+    DIAG.install_hooks();DIAG.attach_qt(application or QApplication.instance())
+    contract_validation.OBSERVER=diagnostics_observe_bridge
+    if not getattr(start_run_diagnostics,'instrumented',False):
+        start_run_diagnostics.instrumented=True
+        DIAG.instrument(Store,category='db')
+        DIAG.instrument(EngineManager,['ensure_chat','reload','prepare_speech','prepare_image_engine','release_image_engine','shutdown'],category='model')
+        DIAG.instrument(EngineManager,['chat_completion','vision_completions'],category='llm')
+        for worker in (WhisperTranscriptionWorker,RouterWorker,MemoryContextWorker,ChatWorker,ImagePromptWorker,ModelHealthWorker,VisionHealthWorker,
+                       VisionWorker,DocumentWorker,CreateDocumentWorker,FluxWorker,ImageTurnWorker,VoiceIntentWorker):
+            DIAG.instrument(worker,['run'],category='worker',threshold_ms=DIAGNOSTIC_WORKER_LIMITS.get(worker.__name__),task=True)
+    return DIAG
 if __name__=='__main__':
 
 
@@ -26788,6 +26896,12 @@ if __name__=='__main__':
     app=QApplication(sys.argv)
     if _thread_diagnostics_session is not None:
         app.aboutToQuit.connect(_thread_diagnostics_session.close)
+    try:
+        if load_config().get('diagnostics_enabled',True) is not False:
+            import atexit
+            atexit.register(lambda:__import__('thread_diagnostics').DIAG.close('exited without quitting the window'))
+            start_run_diagnostics(app)
+    except Exception:logger.warning('Run diagnostics unavailable',exc_info=True)
 
 
 
@@ -26819,8 +26933,13 @@ if __name__=='__main__':
 
         try:stop_orphaned_helpers(APP_DIR)  # servers left by a crashed or force-closed instance hold GPU memory
         except Exception:pass
-        backend=App();backend.hide();w=DesktopWindow(backend);_main_window.append(w)
+        from thread_diagnostics import DIAG as _diag
+        with _diag.span('startup.backend','startup',5000):backend=App()
+        backend.hide()
+        with _diag.span('startup.window','startup',5000):w=DesktopWindow(backend)
+        _main_window.append(w)
         w.showMinimized() if '--minimized' in sys.argv else w.show()  # --minimized: started at Windows sign-in
+        _diag.record_span('startup.launch_to_window','startup',(time.monotonic()-_diag.started_mono)*1000,main=False,threshold_ms=8000)
         try:
             _summon_shortcut=GlobalShortcut(lambda:summon_window(w));app.installNativeEventFilter(_summon_shortcut)
             if load_config().get('summon_shortcut',True) is not False and not _summon_shortcut.register():
@@ -26838,9 +26957,8 @@ if __name__=='__main__':
 
 
         fatal_handler(*sys.exc_info())
-
-
-
+        try:__import__('thread_diagnostics').DIAG.close('crashed at startup')
+        except Exception:pass
         sys.exit(1)
 
 
