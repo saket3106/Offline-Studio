@@ -6085,18 +6085,26 @@ class App(QMainWindow):
         history_msgs=[]
         # History is trimmed rarely and in large jumps, so the server reuses the cached prefix for many turns.
         selected_rows=[] if compact else token_stable_history_window(rows[:-1],context_limit//2,lambda row:estimate_tokens(str(row[1] or ''))+4)
-        for r,c,a,*_ in selected_rows:
-            if r=='assistant':
-                if analysis.get('memory_request') and _:
-                    from conversation_memory import metrics_dict
-                    if metrics_dict(_[0]).get('memory_sources'):continue
-                c=message_visible_text(c,_[0] if _ else None)
-                if not c:continue
-            history_msgs.append({'role':r,'content':c})
+        # Turns the window trimmed still reach the model as one-line gists (earlier_turns_digest below): without
+        # them a long chat forgot its opening (names, the project, the first request) once the window moved.
+        window_dropped=[] if compact else rows[:-1][:len(rows)-1-len(selected_rows)]
+        def visible_turns(source):
+            turns=[]
+            for r,c,a,*_ in source:
+                if r=='assistant':
+                    if analysis.get('memory_request') and _:
+                        from conversation_memory import metrics_dict
+                        if metrics_dict(_[0]).get('memory_sources'):continue
+                    c=message_visible_text(c,_[0] if _ else None)
+                    if not c:continue
+                turns.append({'role':r,'content':c})
+            return turns
+        history_msgs=visible_turns(selected_rows)
+        earlier=visible_turns(window_dropped)
         dynamic_output_tokens, kept_history = calculate_dynamic_context_budget(
             category=budget_category,
             prompt_text=current_text,
-            system_text=system,
+            system_text=system+('\n\n'+earlier_turns_digest(earlier) if earlier else ''),  # the digest is at most 800 characters
             history_messages=history_msgs,
             rag_text="",
             total_context=context_limit,
@@ -6130,7 +6138,7 @@ class App(QMainWindow):
         computed=' '.join(part for part in (computed,word_problem_steps(text)) if part)  # the steps note never changes the effort choice above
         if computed and planned_text==current_text and not (analysis.get('constraints') or {}).get('json'):
             planned_text=current_text+'\n\n(Offline Studio note, not written by the user: '+computed+')'
-        dropped=history_msgs[:len(history_msgs)-len(kept_history)] if len(kept_history)<len(history_msgs) else []
+        dropped=earlier+(history_msgs[:len(history_msgs)-len(kept_history)] if len(kept_history)<len(history_msgs) else [])
         digest=earlier_turns_digest(dropped) if dropped and not compact else ''
         msgs=[{'role':'system','content':system+('\n\n'+digest if digest else '')}] + kept_history + [{'role':'user','content':planned_text}]
         analysis['prompt_assembly_ms']=round((time.perf_counter()-assembly_started)*1000,2)

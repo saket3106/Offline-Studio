@@ -422,3 +422,14 @@ export function spokenPrefix(text, spoken, spokenLength) {
   cut = next < 0 ? value.length : cut + next;
   return value.slice(0, cut);
 }
+
+// Long chats mount their most recent messages first. The window never starts on an assistant reply whose question
+// is hidden, so the first visible message is always one the person sent.
+export const CHAT_RENDER_WINDOW = 80;
+export function chatRenderStart(messages, count = CHAT_RENDER_WINDOW) {
+  const list = messages || [];
+  let start = Math.max(0, list.length - Number(count));
+  if (!Number.isFinite(start)) return 0;
+  while (start > 0 && list[start]?.role !== "user") start--;
+  return start;
+}

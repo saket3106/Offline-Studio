@@ -1,6 +1,6 @@
 import {createDesktopAdapter,desktopCall,CONTRACT_ERROR_EVENT,actionLabel} from "./dataAccess.js";
 import {installDiagnostics,diagNav} from "./diagnostics.js";
-import {spokenPrefix,attachmentOnlyPrompt,errorRecovery,chatRunReply,collapseDraftChats,formatModelName,linkCitations,shouldShowSources,usedMemorySources,memorySourceLabel,protectDunders,readableMath,stabilizeStreamingMarkdown,thoughtSeconds,markMath,MATH_MARK,tableToMarkdown,tableToCsv,codeFileName,isLongPaste,formatFileSize,lastEditableUserIndex,sidePanelItems,supportsThinking} from "./uiLogic.js";
+import {spokenPrefix,attachmentOnlyPrompt,errorRecovery,chatRunReply,collapseDraftChats,formatModelName,linkCitations,shouldShowSources,usedMemorySources,memorySourceLabel,protectDunders,readableMath,stabilizeStreamingMarkdown,thoughtSeconds,markMath,MATH_MARK,tableToMarkdown,tableToCsv,codeFileName,isLongPaste,formatFileSize,lastEditableUserIndex,sidePanelItems,supportsThinking,CHAT_RENDER_WINDOW,chatRenderStart} from "./uiLogic.js";
 import {useUIState,useVirtualGrid,applyLocalDisplay,readUI,writeUI} from "./uiState.js";
 import {ResponseDrawer,DiagnosticValue,SourceChip,ThemeSegment,PanelResizeHandle,AboutDialog,VirtualChatList} from "./upgrade.jsx";
 import React, { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -5771,6 +5771,9 @@ function App() {
   const [trashedChats, setTrashedChats] = useState([]);
 
   const [messages, setMessages] = useState([]);
+  // Long chats mount only their most recent messages; "Show earlier messages" adds more (each one is a full
+  // markdown render, so a 600-message chat no longer parses all of them on open).
+  const [renderCount, setRenderCount] = useState(CHAT_RENDER_WINDOW);
 
   const [query, setQuery] = useState("");
   const [filterOpen, setFilterOpen] = useState(false); // E4: the sidebar filter opens from the search icon only
@@ -6663,6 +6666,7 @@ function App() {
       setBranchHint(null);
       setAttachment([]);
       setChatId(id);
+      setRenderCount(CHAT_RENDER_WINDOW);
       setMessages(result);
       setActiveView("chat");
       return true;
@@ -6677,6 +6681,7 @@ function App() {
   const scrollToSourceMessage = useCallback((messageId, attempt = 0) => {
     const target = document.querySelector(`[data-source-message="${Number(messageId)}"]`);
     if (!target) {
+      if (attempt === 0) setRenderCount(Infinity);  // the result may be older than the rendered window
       if (attempt < 30) requestAnimationFrame(() => scrollToSourceMessage(messageId, attempt + 1));
       return;
     }
@@ -6860,7 +6865,7 @@ function App() {
 
       }
 
-      if (event.type === "chatChanged") { navigationEpoch.current++; chatNavigationPending.current=false; bridge?.controlSpeech?.("stop"); currentChatRef.current=event.id; completedDuration.current = null; { const saved = chatScrollPositions.get(event.id); keepAtBottom.current = saved == null; pendingScrollRestore.current = saved ?? null; } setChatId(event.id); setMessages(event.messages || []); setAttachment([]); }
+      if (event.type === "chatChanged") { navigationEpoch.current++; chatNavigationPending.current=false; bridge?.controlSpeech?.("stop"); currentChatRef.current=event.id; completedDuration.current = null; { const saved = chatScrollPositions.get(event.id); keepAtBottom.current = saved == null; pendingScrollRestore.current = saved ?? null; } setChatId(event.id); setRenderCount(CHAT_RENDER_WINDOW); setMessages(event.messages || []); setAttachment([]); }
 
       if ((event.type === "image" || event.type === "error") && event.chatId && currentChatRef.current && event.chatId !== currentChatRef.current) return;
 
@@ -7715,6 +7720,14 @@ function App() {
     return () => clearTimeout(t);
   }, [activeView]);
   const sideItems = useMemo(() => sidePanelItems(shownMessages), [shownMessages]);
+  const renderStart = chatRenderStart(shownMessages, renderCount);
+  const showEarlierMessages = () => {
+    const viewport = scrollViewport.current; const height = viewport?.scrollHeight || 0, top = viewport?.scrollTop || 0;
+    keepAtBottom.current = false;
+    setRenderCount(count => count + CHAT_RENDER_WINDOW);
+    // Keep the message the person was reading in place while older ones appear above it.
+    requestAnimationFrame(() => { if (viewport) viewport.scrollTop = viewport.scrollHeight - height + top; });
+  };
   const composerProps = { autoRead, onAutoReadChange: setAutoRead, bridge, chatId, busy, busyElsewhere: !!(busy && busyChatId && chatId && busyChatId !== chatId), onSend: send, attachment, setAttachment, voiceState, voicePartial, voiceEvent, voiceError, voiceMode, liveVoiceState, liveSession, onLiveControl:liveControl, onLiveVoiceToggle:toggleLiveVoiceMode, clearVoiceError: () => setVoiceError(""), onVoiceInserted: () => setVoiceEvent(null), onVoiceToggle: toggleVoiceCapture, dragActive, reasoningModel: supportsThinking(modelHealth?.modelName || modelHealth?.modelPath || ""), onEditLast: () => { if (busy || voiceMode) return false; const index = lastEditableUserIndex(shownMessages); if (index < 0) return false; setEditRequest(r => ({ id: shownMessages[index].id, nonce: r.nonce + 1 })); return true; }, initialText: composerPrefill, autoSendPrefill: composerAutoSend, onPrefillConsumed: () => { setComposerPrefill(""); setComposerAutoSend(false); }, showImageStrip: !messages.length, imageLevel: imageDetail?.level || "standard", agentMode, agentInfo, onAgentModeChange: null, toolbarExtras: null };
 
   const renderProfile = expanded => <ProfileMenu theme={theme} onTheme={setThemeTo} onSettings={()=>openSettings("Chat")} onModels={()=>openSettings("Model Manager")} onShortcuts={()=>setShortcutsOpen(true)} onAbout={()=>setAboutOpen(true)} onMcp={()=>setMcpManagerOpen(true)} onRuntime={()=>openSettings("Model Status")} onAgentDesk={openAgentDesk} agentAvailable={agentInfo?.available===true} name={userName||""} expanded={expanded}/>;
@@ -7860,7 +7873,8 @@ function App() {
 
         <div className="conversation-scroll"><div ref={scrollViewport} onScroll={(event) => { const el = event.currentTarget; const dist = el.scrollHeight - el.scrollTop - el.clientHeight; keepAtBottom.current = dist < 120; setShowScrollBottom(dist > 200); if (currentChatRef.current && pendingScrollRestore.current == null) { if (dist < 120) chatScrollPositions.delete(currentChatRef.current); else chatScrollPositions.set(currentChatRef.current, el.scrollTop); } }} className="conversation-viewport"><div className="conversation-inner">
 
-          {shownMessages.map((message, index) => <Message key={message.id} message={message} bridge={bridge} voiceMode={voiceMode} editRequest={editRequest.id === message.id ? editRequest.nonce : 0} onSwitchBranch={busy ? null : switchBranch} onEdit={!busy && !voiceMode && message.role === "user" && Number.isFinite(Number(message.sourceMessageId ?? message.id)) && index < messages.length-1 ? onEditMessage : null} onOpenLightbox={handleOpenLightbox} canRegenerate={!busy && message === messages[messages.length-1]} onRegenerate={!busy && !agentMode && message === messages.at(-1) && message.role === "assistant" && bridge?.retryLastMessageStyled ? regenerateLatest : null} onRedo={!busy && !agentMode && message.role === "assistant" && message === messages[messages.length-1] ? redoLatest : null} renderClock={message === messages[messages.length-1] ? renderClock.current : null} elapsedSeconds={message.status ? elapsedSeconds : 0} onPrefillPrompt={openImagePrompt} />)}
+          {renderStart > 0 && <div className="earlier-messages"><button type="button" className="secondary-button" onClick={showEarlierMessages}>Show earlier messages ({renderStart})</button></div>}
+          {shownMessages.map((message, index) => index < renderStart ? null : <Message key={message.id} message={message} bridge={bridge} voiceMode={voiceMode} editRequest={editRequest.id === message.id ? editRequest.nonce : 0} onSwitchBranch={busy ? null : switchBranch} onEdit={!busy && !voiceMode && message.role === "user" && Number.isFinite(Number(message.sourceMessageId ?? message.id)) && index < messages.length-1 ? onEditMessage : null} onOpenLightbox={handleOpenLightbox} canRegenerate={!busy && message === messages[messages.length-1]} onRegenerate={!busy && !agentMode && message === messages.at(-1) && message.role === "assistant" && bridge?.retryLastMessageStyled ? regenerateLatest : null} onRedo={!busy && !agentMode && message.role === "assistant" && message === messages[messages.length-1] ? redoLatest : null} renderClock={message === messages[messages.length-1] ? renderClock.current : null} elapsedSeconds={message.status ? elapsedSeconds : 0} onPrefillPrompt={openImagePrompt} />)}
 
           {bridge?.approveAgent && <AgentLiveSteps bridge={bridge} chatId={chatId} request={agentRequest} />}
 

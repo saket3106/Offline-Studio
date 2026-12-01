@@ -896,3 +896,8 @@ Owner: "it should run on any pc laptop ... standalone ... configuring itself". P
   Internet access = Never blocks both checks with no connection. APP_VERSION in integrated_runtime.py is the version;
   the release workflow refuses a tag that differs from it. Optional code signing in the release workflow runs only when
   the repository has WINDOWS_SIGNING_PFX_BASE64/PASSWORD secrets (app exe before packaging, Setup.exe before checksums).
+- Long chats: the history window (token_stable_history_window) trimmed old turns with no trace, so a long chat forgot
+  its opening; only turns cut by the final budget step got the one-line digest. Every trimmed turn now feeds the
+  digest (at most 800 characters, counted in the budget; it changes only when the window jumps, so the cached prefix
+  holds between jumps). chat_context stays 4096. The page mounts the latest 80 messages of a chat and adds 80 more per
+  "Show earlier messages", keeping the reading position; a search jump to an older message shows the whole chat.

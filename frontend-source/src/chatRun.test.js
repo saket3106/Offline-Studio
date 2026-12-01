@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {chatRunReply} from './uiLogic.js';
+import {chatRunReply,chatRenderStart,CHAT_RENDER_WINDOW} from './uiLogic.js';
 
 test('a finished PC command is answered in chat', () => {
   const r = chatRunReply({status: 'done', reply: '', steps: [{tool: 'volume', status: 'done', message: 'Volume set to about 30%.'}]});
@@ -20,4 +20,15 @@ test('waiting, running, errors and skips read naturally', () => {
   assert.match(chatRunReply({status: 'error', error: 'No access'}).content, /No access/);
   assert.match(chatRunReply({status: 'done', reply: 'Done.', steps: [{tool: 'sleep_pc', status: 'skipped'}]}).content, /Skipped: sleep pc/);
   assert.equal(chatRunReply({status: 'cancelled'}).final, true);
+});
+
+test('long chats render a recent window that can grow to the whole chat', () => {
+  const chat = n => Array.from({length: n}, (_, i) => ({role: i % 2 ? 'assistant' : 'user'}));
+  assert.equal(chatRenderStart(chat(10)), 0);
+  assert.equal(chatRenderStart(chat(CHAT_RENDER_WINDOW)), 0);
+  assert.equal(chatRenderStart(chat(600)), 600 - CHAT_RENDER_WINDOW);
+  assert.equal(chatRenderStart(chat(601)), 600 - CHAT_RENDER_WINDOW);  // never opens on a reply without its question
+  assert.equal(chatRenderStart(chat(600), 600 + 80), 0);
+  assert.equal(chatRenderStart(chat(600), Infinity), 0);
+  assert.equal(chatRenderStart([]), 0);
 });
