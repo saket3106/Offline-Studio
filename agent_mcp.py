@@ -387,7 +387,11 @@ def run_approved_tests(access, args):
         if not cleanup_verified:raise RuntimeError('Test descendant cleanup could not be verified; no passing result is accepted.')
         result={}
         if result_path.is_file() and result_path.stat().st_size<8192:
-            result=json.loads(result_path.read_text(encoding='utf-8'))
+            # A worker stopped for too much output or time can be ended while writing: an empty or partial file is
+            # no result (never a pass), the same as a missing one.
+            try:result=json.loads(result_path.read_text(encoding='utf-8'))
+            except ValueError:result={}
+            if not isinstance(result,dict):result={}
         count=result.get('testsRun')
         valid=type(count) is int and 0<count<100000 and all(type(result.get(k)) is int and result[k]>=0 for k in ('failures','errors','skipped','expectedFailures','unexpectedSuccesses'))
         passed=bool(process.returncode==0 and valid and count>result['skipped']+result['expectedFailures'] and result['failures']==result['errors']==result['unexpectedSuccesses']==0 and not timed_out and not overflow.is_set())
