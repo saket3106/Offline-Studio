@@ -89,6 +89,8 @@ jobs:
           Move-Item "$env:RUNNER_TEMP\dist\Offline Studio" "$root\Application"
           python tools/runtime_bundle.py install "$env:RUNNER_TEMP\bundle\$file" $root
           "ROOT=$root" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          Write-Host 'Disk at the peak (bundle zip + build + installed runtime):'
+          Get-PSDrive -PSProvider FileSystem | Format-Table Name, @{n='UsedGB';e={[math]::Round($_.Used/1GB,1)}}, @{n='FreeGB';e={[math]::Round($_.Free/1GB,1)}}
 
       - name: Free disk space before packaging
         run: |
@@ -101,6 +103,11 @@ jobs:
       - name: Installer and portable zip
         run: |
           python tools/build_installer.py $env:VERSION "$env:RUNNER_TEMP\out" --root $env:ROOT --zip --compression lzma2/max
+
+      - name: Disk after packaging
+        if: always()
+        run: |
+          Get-PSDrive -PSProvider FileSystem | Format-Table Name, @{n='UsedGB';e={[math]::Round($_.Used/1GB,1)}}, @{n='FreeGB';e={[math]::Round($_.Free/1GB,1)}}
 
       - name: Checksums
         working-directory: ${{ runner.temp }}/out
