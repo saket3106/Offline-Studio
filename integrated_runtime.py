@@ -177,6 +177,10 @@ DEFAULT_CONFIG = {
 
     # One smart chat box: research only when a message needs it (the first search still asks).
     "intelligence_mode": "hybrid",
+    # Automatic needs something to search with: without a provider it could only read pasted links (fresh installs
+    # 2026-12-01). The built-in web search falls back to DuckDuckGo Lite, news and Wikipedia when this PC has no local
+    # engine. Before searching stays "Ask each time" (research_permission) until the person chooses otherwise.
+    "research_provider": "web",
     "flux_cfg_scale": 4.0,
     "flux_threads": 4,
     "flux_backend": "auto",

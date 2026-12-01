@@ -906,3 +906,9 @@ Owner: "it should run on any pc laptop ... standalone ... configuring itself". P
   numbers parsed from 1,234.50 / $12 / (40) / 12%, up to 200k rows); the chat calculator gets bounded native table
   helpers (total, average, count_by, sum_by, top, where=...) and the sheet's schema; count/total/ranking questions must
   call it first. Still no exec, imports, files or network, and no new dependency (no pandas). 200k rows group in ~25 ms.
+- Automatic web search on fresh installs: Internet access defaults to Automatic, but research_provider defaulted to
+  none, so a new install could only read pasted links while the setting promised searching when needed. The default
+  provider is now the built-in web search (local engine when present, else DuckDuckGo Lite, news and Wikipedia);
+  Before searching stays Ask each time, and the start-up engine warm-up never runs when Internet access is Never.
+  Existing configs keep their own provider. Verified already present, not rebuilt: Think effort per chat, MoE models
+  with CPU expert offload, side-panel previews, voice endpointing, automatic memory (AUTO_MEMORY on by default).

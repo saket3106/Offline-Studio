@@ -44,6 +44,18 @@ class NoNetworkWhenNeverTests(unittest.TestCase):
         for wire in self.tripwires: wire.start(); self.addCleanup(wire.stop)
         CALLS.clear()
 
+    def test_fresh_installs_can_search_when_automatic_but_ask_first(self):
+        # Automatic promised "searches the web when a question needs current facts", but a fresh install had no
+        # provider (2026-12-01). The default is the built-in web search; each search still asks before going online.
+        from integrated_runtime import DEFAULT_CONFIG
+        from intelligence_engine import settings
+        values = settings(DEFAULT_CONFIG)
+        self.assertEqual(values['intelligence_mode'], 'hybrid')
+        self.assertEqual(values['research_provider'], 'web')
+        self.assertEqual(values['research_permission'], 'ask')
+        source = (Path(__file__).resolve().parents[1] / 'intelligence_host.py').read_text(encoding='utf-8')
+        self.assertIn("config.get('research_provider')=='web' and config.get('intelligence_mode','hybrid')!='offline'", source)
+
     def test_needs_web_is_false_in_never_mode(self):
         for question in self.QUESTIONS:
             self.assertFalse(needs_web(question, 'offline'), question)

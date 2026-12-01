@@ -62,7 +62,8 @@ class IntelligenceHost(QObject):
         # The local search engine takes several seconds to start; start it now so the first web answer does not wait.
         try:
             from integrated_runtime import load_config
-            if load_config().get('research_provider')=='web':
+            config=load_config()
+            if config.get('research_provider')=='web' and config.get('intelligence_mode','hybrid')!='offline':
                 from research_network import warm_local_search
                 warm_local_search()
         except Exception:pass
