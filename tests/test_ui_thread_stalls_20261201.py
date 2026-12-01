@@ -84,6 +84,17 @@ class InspectionCacheTests(unittest.TestCase):
             self.assertEqual(read.call_count, 1)  # the second name is the same file: already remembered
 
 
+class LaunchWarmupTests(unittest.TestCase):
+    def test_warmup_reads_headers_then_imports_the_agent_status_modules(self):
+        import sys
+        with patch.object(app, 'warm_model_inspections') as headers:
+            app.warm_status_calls()
+        headers.assert_called_once_with()
+        self.assertIn('agent_mcp', sys.modules); self.assertIn('intelligence_host', sys.modules)
+        source = Path(app.__file__).read_text(encoding='utf-8')
+        self.assertIn("threading.Thread(target=warm_status_calls,name='status-warmup',daemon=True).start()", source)
+
+
 class GpuStatusSnapshotTests(unittest.TestCase):
     def setUp(self):
         saved = dict(integrated_runtime._GPU_STATUS)

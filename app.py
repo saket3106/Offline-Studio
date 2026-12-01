@@ -26865,6 +26865,13 @@ def warm_model_inspections(config=None):
                 model_inspection.inspect_gguf(path);warmed+=1
         except Exception:pass
     return warmed
+def warm_status_calls():
+    """Launch warm-up off the UI thread: model headers, then the modules the first
+    getAgentStatus imports (agent_mcp pulls asyncio and the intelligence engine, ~150 ms)."""
+    warm_model_inspections()
+    for name in ('agent_mcp','intelligence_host'):
+        try:__import__(name)
+        except Exception:pass
 def start_run_diagnostics(application=None):
     """Settings ▸ Diagnostics (on by default): this run's slow steps, freezes and errors go to UserData/diagnostics."""
     from thread_diagnostics import DIAG
@@ -26919,7 +26926,7 @@ if __name__=='__main__':
         from integrated_runtime import gpu_status_snapshot
         model_inspection.configure_cache(DATA_DIR/'cache'/'gguf_inspection.json')
         gpu_status_snapshot()
-        threading.Thread(target=warm_model_inspections,name='gguf-warmup',daemon=True).start()
+        threading.Thread(target=warm_status_calls,name='status-warmup',daemon=True).start()
     except Exception:logger.warning('Status caches unavailable',exc_info=True)
 
 
