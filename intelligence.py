@@ -121,8 +121,8 @@ def _comparison_guide(value: str) -> str:
         return ("Comparison: start with the key difference in a sentence, then one \"- **Aspect:**\" bullet per aspect compared, "
                 "and end with a reasoned recommendation for the user's situation.")
     return ("Comparison: start with the key difference in one or two sentences, then a Markdown table with one column per item "
-            "and one row per aspect (short cells, a header row and a separator row), then a few bullets on what the table "
-            "cannot show, and end with a reasoned recommendation for the user's situation.")
+            "and one row per aspect (short cells), then bullets on when each one is the better pick, and end with a "
+            "**Bottom line:** recommendation for the user's situation. Never comment on the table itself.")
 
 
 def diagram_requested(text: str) -> bool:
@@ -359,7 +359,8 @@ def response_plan(text: str, analysis: dict[str, Any] | None = None, history_tur
     if _EXPLAIN.search(value) or category in {"writing", "summarization"} or words > 40:
         return plan("explanation", "detailed",
                     "Explanation: open with a direct one or two sentence answer, then organize the important detail "
-                    "(short sections or a list where it helps) with one concrete example, and close with the practical takeaway.")
+                    "(short sections or a list where it helps) with one concrete example, and close with one plain sentence on why "
+                    "it matters to the user.")
     if category in {"factual", "normal"} and words <= 20:
         return plan("factual", "short",
                     "Simple question: answer in one to three sentences, with the key fact first. Add one useful detail at most.")
