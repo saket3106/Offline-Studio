@@ -266,7 +266,7 @@ CATALOG=(
      'bytes':59721011,'sha256':'4baf70dd0d7c4247ba2b81fafd9c01005ac77c2f9ef064e00dcf195d0e2fdd2f','ram':1,'vram':0,'blurb':'Fastest voice input, for slower processors'},
     {'id':'llama-vulkan','kind':'engine','name':'AMD and Intel graphics support','file':'llama-b12780-bin-win-vulkan-x64.zip','folder':'llama-vulkan-b12780',
      'url':'https://github.com/ggml-org/llama.cpp/releases/download/b12780/llama-b12780-bin-win-vulkan-x64.zip',
-     'bytes':39192861,'sha256':'113ab081025931f43f63e5adee78eccdecb2019dbe874a34a6a3e85e468db647','ram':0,'vram':0,'blurb':'Runs chat on AMD or Intel graphics cards (llama.cpp Vulkan build b12780)'},
+     'bytes':39192861,'sha256':'113ab081025931f43f63e5adee78eccdecb2019dbe874a34a6a3e85e468db647','ram':0,'vram':0,'blurb':'Runs chat on AMD or Intel graphics cards and on processors without AVX2 (llama.cpp Vulkan build b12780)'},
 )
 KIND_FOLDER={'chat':'Chat','voice':'Whisper','engine':'Engines'}
 DOWNLOAD_HOSTS=('huggingface.co','.huggingface.co','.hf.co','github.com','.githubusercontent.com')
@@ -318,6 +318,18 @@ def _gpus():
     return found
 
 
+def cpu_has_avx2():
+    """True when the processor can run the bundled chat engine: its single CPU library needs AVX2, FMA and F16C
+    (ggml_cpu_has_* of Application/ggml-cpu.dll, 2026-12-01), i.e. Intel 2013+ / AMD 2015+. Many Celeron, Pentium
+    Silver/Gold and Atom laptops lack AVX2; they need the official engine, which picks among 15 CPU builds."""
+    if os.name!='nt':return True
+    try:
+        import ctypes
+        return bool(ctypes.windll.kernel32.IsProcessorFeaturePresent(40))  # PF_AVX2_INSTRUCTIONS_AVAILABLE
+    except (OSError,AttributeError):
+        return True
+
+
 def _cpu():
     name='';cores=None;threads=os.cpu_count() or 1
     if os.name=='nt':
@@ -337,7 +349,7 @@ def _cpu():
                 # SYSTEM_LOGICAL_PROCESSOR_INFORMATION.Relationship 0 = RelationProcessorCore
                 cores=sum(1 for start in range(0,length.value-size+1,size) if int.from_bytes(bytes(buffer[start+offset:start+offset+4]),'little')==0) or None
         except (OSError,AttributeError,ValueError):pass
-    return {'name':name or 'Unknown processor','cores':cores or max(1,threads//2),'threads':threads}
+    return {'name':name or 'Unknown processor','cores':cores or max(1,threads//2),'threads':threads,'avx2':cpu_has_avx2()}
 
 
 _HARDWARE_CACHE={}
@@ -458,7 +470,8 @@ def hardware_tier(hw):
     gpu_name=next((g['name'] for g in gpus if g['vramBytes']==vram),'') if vram else ''
     engine={'cuda':'NVIDIA graphics card (CUDA)','vulkan':'AMD or Intel graphics card (Vulkan)','cpu':'Processor'}[accelerator]
     return {'tier':tier,'label':label,'accelerator':accelerator,'engine':engine,'gpu':gpu_name,'vramBytes':vram,'ramBytes':ram,
-            'chat':chat,'voiceChat':voice_chat,'voice':voice,'image':image,'needsVulkanEngine':accelerator=='vulkan'}
+            'chat':chat,'voiceChat':voice_chat,'voice':voice,'image':image,'needsVulkanEngine':accelerator=='vulkan',
+            'needsCpuEngine':(hw.get('cpu') or {}).get('avx2') is False}
 
 
 def recommendations(hw=None,root=None):
@@ -467,7 +480,7 @@ def recommendations(hw=None,root=None):
     ram=tier['ramBytes'];vram=tier['vramBytes']
     rows=[]
     for entry in CATALOG:
-        if entry['kind']=='engine' and not tier['needsVulkanEngine']:continue
+        if entry['kind']=='engine' and not (tier['needsVulkanEngine'] or tier.get('needsCpuEngine')):continue
         path=installed_path(entry,root)
         fit=fit_for(entry,tier)
         fits=fit['level']!='too-large' if fit else (not ram or entry['ram']*GIB<=ram*1.05) and (not entry['vram'] or vram>=entry['vram']*GIB*.9)
@@ -616,10 +629,15 @@ def _install_engine(entry,archive,folder):
 
 
 
-def chosen_chat_engine(choice='auto',gpu_layers='auto',hw=None):
-    """The approved Vulkan llama-server to run instead of the bundled CUDA one, or None.
-    Automatic: only when this PC's usable graphics card is AMD or Intel (no NVIDIA)."""
+def chosen_chat_engine(choice='auto',gpu_layers='auto',hw=None,*,multimodal=False,avx2=None):
+    """The approved official llama-server to run instead of the bundled CUDA one, or None.
+    Automatic: when this PC's usable graphics card is AMD or Intel (no NVIDIA), and always when the processor has no
+    AVX2 (the bundled engine would crash there; the official one picks a CPU build that fits)."""
     choice=str(choice or 'auto').strip().lower()
+    if not (cpu_has_avx2() if avx2 is None else avx2):
+        server=vulkan_engine_path()
+        return str(server) if server else None
+    if multimodal:return None
     if choice in {'bundled','cuda'} or gpu_layers in (0,'0'):return None
     server=vulkan_engine_path()
     if not server:return None

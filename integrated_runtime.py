@@ -1492,11 +1492,16 @@ class _LocalLlamaServer:
         # Phase 2: AMD/Intel graphics run the approved Vulkan build of llama.cpp (Model Manager download).
         try:
             from model_library import chosen_chat_engine
-            alternate = None if projector or audio else chosen_chat_engine(load_config().get("chat_engine", "auto"), layers)
+            alternate = chosen_chat_engine(load_config().get("chat_engine", "auto"), layers, multimodal=bool(projector or audio))
         except Exception:
             alternate = None
         if alternate:
             server = Path(alternate)
+        else:
+            from model_library import cpu_has_avx2
+            if not cpu_has_avx2():
+                raise RuntimeError("This processor has no AVX2, which the built-in chat engine needs. Download "
+                                   "'AMD and Intel graphics support' in Settings ▸ Models: it also runs on older processors.")
         if not Path(target).is_file():
             raise RuntimeError(f"The chat model {Path(str(target)).name} was not found at {target}. Fix in Settings ▸ Models.")
         if audio and not Path(audio).is_file():

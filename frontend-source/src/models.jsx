@@ -51,6 +51,7 @@ export function HardwarePanel({info,models,status,voice,disabled,onRun,progress=
     <dt>Chat runs on</dt><dd>{tier.engine}</dd>
     <dt>Free disk</dt><dd>{hw.disk?.free!=null?gib(hw.disk.free):'Unknown'}</dd>
    </dl>
+   {tier.needsCpuEngine&&<p className="model-manager-guidance">This processor has no AVX2, which the built-in chat engine needs. Download “AMD and Intel graphics support” below: it also runs chat on older processors.</p>}
    <p className="model-manager-guidance">{tier.image.reason}</p>
   </section>
   <section className="model-recommended" aria-label="Recommended for this PC">

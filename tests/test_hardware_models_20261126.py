@@ -290,7 +290,7 @@ class EngineChoiceTests(unittest.TestCase):
     def test_runtime_uses_the_choice(self):
         import integrated_runtime
         source = Path(integrated_runtime.__file__).read_text(encoding='utf-8')
-        self.assertIn('chosen_chat_engine(load_config().get("chat_engine", "auto"), layers)', source)
+        self.assertIn('chosen_chat_engine(load_config().get("chat_engine", "auto"), layers, multimodal=bool(projector or audio))', source)
         self.assertIn('command = adapt_server_command(command, server_flags(server))', source)
         self.assertEqual(integrated_runtime.load_config().get('chat_engine') in {'auto', 'bundled', 'vulkan'}, True)
 

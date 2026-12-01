@@ -789,3 +789,18 @@ Owner: "fix everything in the application with the help of diagnostics autonomou
   and launch Library discovery starts 8 s after the Store (`LIBRARY_DISCOVERY_DELAY_S`) so it no longer competes with
   startup for the Store lock and disk. The model-load health timeout ("Private model health transport", expected
   while llama-server reads the model) is now an info line.
+
+## 2026-12-01 — Any-PC plan started: code clean-up, processors without AVX2 (20261129zh)
+Owner: "it should run on any pc laptop ... standalone ... configuring itself". Plan: docs/UNIVERSAL_PC_PLAN_20261201.md
+(docs/ is git-ignored; the plan lives there with the stage-0 documents).
+- U1, no behaviour change: padding blank lines removed from app.py (26,706 -> 10,400 lines), integrated_runtime.py
+  (12,080 -> 3,799) and voice_runtime.py; each file was written only when ast.dump was identical (blank lines inside
+  strings such as SQL were kept). The 43 `except Exception:pass` blocks in app.py now call swallowed(): the error is
+  counted once per place in run diagnostics (source "swallowed") instead of vanishing.
+- U2: the bundled chat engine (custom llama.cpp 0.5.0-dev a25c986) ships ONE ggml-cpu.dll compiled with AVX2/FMA/F16C
+  (read from its ggml_cpu_has_* exports). Processors without AVX2 (many Celeron/Pentium/Atom laptops) would crash.
+  model_library.cpu_has_avx2() (IsProcessorFeaturePresent 40) now routes every chat load, including image and audio
+  models, to the official engine (llama-vulkan-b12780, 15 CPU builds) when it is installed; without it the load stops
+  with a message naming the download, and Settings > Models recommends it ("needsCpuEngine").
+- Measured for U4: the install is 2,831 MB, of which 1,804 MB is NVIDIA-only (cublasLt 643, Whisper ggml-cuda 543,
+  image ggml-cuda 323, chat ggml-cuda 136, cublas 108, nvrtc 47). Core without them: 1,027 MB.
