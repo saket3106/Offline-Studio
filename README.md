@@ -1,73 +1,110 @@
 # Offline Studio
 
-**A private AI assistant for Windows that runs entirely on your own PC.** Chat, voice, vision, image generation and an
-email assistant, with no cloud account, subscription or data leaving the machine (web search runs only when you ask).
+**A private AI studio for Windows that runs entirely on your own PC.** Chat, live voice conversation, image
+understanding, image generation and a hands-free assistant, with no account, no subscription and nothing leaving the
+machine. The web is used only when you ask for it.
 
-> Formerly *OfflineGPT*. The repository name is kept for existing links.
+[**Download the latest release**](https://github.com/saket3106/Offline-Studio/releases/latest) · Windows 10 / 11, 64-bit ·
+NVIDIA, AMD, Intel or no graphics card
+
+![Offline Studio chat: a local model answers with a formatted comparison table](docs/screenshots/chat.png)
 
 ---
+
+## What's new in 1.2
+
+- **Runs on any Windows PC.** Offline Studio detects your processor, memory and graphics card and picks the fastest
+  engine on its own: NVIDIA (CUDA), then any other graphics card (Vulkan), then the processor. If a model fails to load
+  on the graphics card, it falls back automatically instead of stopping.
+- **A one-click installer.** `OfflineStudio-1.2.0-Setup-x64.exe` installs for your user account with no administrator
+  prompt. Upgrades keep your chats, settings and models, and uninstalling never deletes them.
+- **A first-run welcome that sets up your PC.** It shows what your computer can do and recommends models that suit it.
+  You download them from inside the app: each download asks first and shows its size and time left.
+- **Live Voice.** A natural spoken conversation: replies are spoken word by word, you can interrupt at any time, words
+  appear while you talk, and it understands English, Hindi and Marathi. "Hey Studio" wakes the Assistant, which also
+  lowers your music while it listens.
+- **The chat model can see.** Attach a photo and ask about it, or restyle it from a template gallery in Image Studio.
+- **A refined, pure-black interface.** An AMOLED-black theme, a redesigned Appearance page (theme, accent, fonts,
+  density) and Data controls for storage, export and clean-up.
+- **Faster and steadier.** Models load memory-mapped, the window no longer stalls during start-up, and built-in run
+  diagnostics record any slowdown so it can be fixed.
+
+The full list is in the [release notes](https://github.com/saket3106/Offline-Studio/releases/latest).
+
+## Screenshots
+
+| | |
+|---|---|
+| ![Home screen in the pure-black theme](docs/screenshots/home.png) | ![The welcome's "Set up this PC" step with recommended models](docs/screenshots/welcome-this-pc.png) |
+| **Home.** Ask anything, attach files, or start Live Voice. | **Welcome.** Recommends models that suit your hardware. |
+| ![Model library with hardware summary and model catalog](docs/screenshots/model-library.png) | ![Image Studio template gallery](docs/screenshots/images.png) |
+| **Model library.** Your PC, your models, and a catalog that tells you how each one will run. | **Images.** Generate, edit, restyle and upscale pictures locally. |
+
+![Appearance settings with theme tiles, accents and fonts](docs/screenshots/appearance.png)
 
 ## Features
 
 | Area | What it does |
 |---|---|
-| **Chat** | Streaming answers from local GGUF models (GPT-OSS 20B, Qwen 3 / 3.5), conversation history, projects, file attachments |
-| **Documents** | Reads PDFs, Word and text files; answers with page-level citations |
-| **Web on request** | Searches the web only when you ask, and cites the pages it used |
-| **Agent mode** | Carries out multi-step tasks in a workspace folder you choose, with a permission prompt for each risky step |
-| **Vision** | Describe, read or answer questions about images (Qwen3-VL) |
-| **Image Studio** | Text-to-image and image editing with FLUX.2 Klein, plus 4x upscaling |
-| **Voice** | Speech-to-text with Whisper Large v3 Turbo on the GPU; spoken replies with Kokoro |
-| **Assistant actions** | "Email my father at 7:30 tomorrow saying …": drafts, schedules and sends it by itself. It can also open apps, send WhatsApp messages, and shut down or restart the PC (it asks first) |
-| **Interface** | AMOLED-black desktop UI, a command palette, a Tasks tab and small toasts for finished background jobs |
+| **Chat** | Streaming answers from local models (Qwen3.5, Gemma 4, GPT-OSS 20B and any GGUF file), projects, conversation history and file attachments |
+| **Documents** | Reads PDF, Word and text files and answers with page-level citations |
+| **Web, on request** | Searches the web only when you ask, and cites the pages it used |
+| **Vision** | Describes, reads and answers questions about images with the chat model itself |
+| **Image Studio** | Text-to-image, photo editing and restyling with FLUX.2 Klein, plus 4x upscaling |
+| **Live Voice** | Talk naturally: speech recognition with Whisper, spoken replies with Kokoro, interruptions, live transcripts, English / Hindi / Marathi |
+| **Assistant** | "Email my father at 7:30 tomorrow saying …", "send this on WhatsApp", "open Spotify": it drafts, shows you a card and acts once you confirm |
+| **Agent mode** | Carries out multi-step tasks in a folder you choose; it asks before anything risky, or you can grant full access |
+| **Run diagnostics** | Records slow operations, freezes and errors on your PC only, with a one-click copy for bug reports |
 
 ## Requirements
 
-- Windows 10 or 11, 64-bit
-- **NVIDIA GPU with 8 GB+ VRAM recommended** (tested on an RTX 4060 Laptop, 8 GB). An up-to-date NVIDIA driver is
-  needed; the CUDA 12 runtime is included, so there is nothing else to install. CPU-only works, but it is slow.
-- 16 GB RAM (32 GB for GPT-OSS 20B)
-- Disk: about 3.5 GB for the app, plus your models (5–25 GB depending on which you choose)
+- Windows 10 or 11, 64-bit.
+- **Any graphics card, or none.** An NVIDIA card with 6 GB or more of video memory is the fastest (tested on an RTX
+  4060 Laptop, 8 GB). AMD and Intel graphics run through Vulkan. Without a graphics card, chat runs on the processor
+  with smaller models, more slowly. Image generation needs an NVIDIA card with about 6 GB of video memory.
+- 16 GB of RAM is recommended. The welcome suggests lighter models on PCs with less.
+- Disk: about 3 GB for the app, plus the models you choose (roughly 1 to 12 GB each).
+
+Everything the engines need (CUDA and Vulkan runtimes included) is in the package; there is nothing else to install.
 
 ## Install
 
-1. Download **`OfflineStudio-<version>-win64.zip`** from the [latest release](https://github.com/saket3106/OfflineGPT/releases/latest).
-2. Right-click it, choose **Extract All…**, and extract it somewhere with space, e.g. `D:\OfflineStudio`.
-   You will get:
-   ```
-   OfflineStudio\
-   ├── Application\          the program only (open "Offline Studio.exe")
-   ├── Models\               put model files here: Chat\  Vision\  Image\  Whisper\
-   └── UserData\             your chats, settings, images and logs (created and filled by the app)
-   ```
-3. Download the models you want (below) into the matching `Models` folder.
-4. Open `Application\Offline Studio.exe`. If Windows SmartScreen appears, choose **More info → Run anyway**: the app
-   is not code-signed.
+**Installer (recommended).** Download `OfflineStudio-<version>-Setup-x64.exe` from the
+[latest release](https://github.com/saket3106/Offline-Studio/releases/latest) and run it. No administrator rights are
+needed; it installs to `%LOCALAPPDATA%\Programs\OfflineStudio` and adds a Start menu entry. Windows SmartScreen may warn
+because the app is not code-signed: choose **More info → Run anyway**.
 
-Your chats, settings and generated images are stored in `UserData\`, separate from the program, so updating or
-replacing `Application\` never touches them. Back up `UserData\` to keep your history.
+**Portable.** Download `OfflineStudio-<version>-win64.zip`, right-click it, choose **Extract All…**, and open
+`Application\Offline Studio.exe`.
 
-## Models
+Either way you get the same layout:
 
-The app finds models **by file name**, so keep the names shown here. You only need the chat model to start; add the others for
-the features you want.
+```
+OfflineStudio\
+├── Application\   the program, replaced on every upgrade
+├── Models\        your downloaded models and the bundled engines; never deleted by an upgrade or uninstall
+└── UserData\      chats, settings, images, logs and diagnostics; never touched by setup
+```
 
-| Folder | File | Size | Used for |
-|---|---|---|---|
-| `Models\Chat` | `Qwen3.5-9B-Q4_K_M.gguf` *(recommended for 8 GB GPUs)* | 5.3 GB | Chat |
-| `Models\Chat` | `gpt-oss-20b-MXFP4.gguf` *(strongest, needs 32 GB RAM)* | 12 GB | Chat |
-| `Models\Chat` | `Qwen3-4B-Q4_K_M.gguf` *(fast, light)* | 2.4 GB | Chat |
-| `Models\Vision` | `Qwen3VL-8B-Instruct-Q4_K_M.gguf` + `mmproj-Qwen3VL-8B-Instruct-F16.gguf` | 4.7 + 1.1 GB | Understanding images |
-| `Models\Image` | `flux-2-klein-base-9b-Q4_K_M.gguf` | 5.6 GB | Image generation |
-| `Models\Image` | `Qwen3-8B-Q4_K_S.gguf` | 4.5 GB | Text encoder for FLUX.2 |
-| `Models\Image` | `flux2-vae.safetensors` | 321 MB | FLUX.2 VAE |
-| `Models\Image` | `4x-UltraSharp.pth` | 64 MB | Upscaling |
-| `Models\Whisper` | `ggml-large-v3-turbo-q5_0.bin` | 548 MB | Voice input |
+To check a download, compare its SHA-256 with `SHA256SUMS.txt` on the release page:
 
-Where to get them: search the file name on [Hugging Face](https://huggingface.co/models). The Whisper model is in
-[ggerganov/whisper.cpp](https://huggingface.co/ggerganov/whisper.cpp/tree/main) and Qwen3-VL in
-[Qwen/Qwen3-VL-8B-Instruct-GGUF](https://huggingface.co/Qwen/Qwen3-VL-8B-Instruct-GGUF). Any other GGUF chat
-model can be added from **Settings → Models**. Check each model's license before you use it.
+```powershell
+Get-FileHash .\OfflineStudio-1.2.0-Setup-x64.exe -Algorithm SHA256
+```
+
+## First run
+
+1. The welcome asks how you like the app to look, then shows **This PC**: your processor, memory, graphics card and
+   which engine chat will use.
+2. Pick the recommended models. Each download asks first, shows its size, and keeps going if you close the welcome.
+3. Start chatting. You can change or add models any time in **Settings → Model library**, including any GGUF file you
+   already have (**Add a model file**).
+
+## Privacy
+
+Everything runs locally. Nothing is sent anywhere unless you ask for a web search, send an email or message, or download
+a model. Chats, settings, the email password (encrypted with Windows DPAPI), generated images and diagnostics stay in
+`UserData\` on your PC.
 
 ## How it works
 
@@ -75,7 +112,7 @@ model can be added from **Settings → Models**. Check each model's license befo
 flowchart LR
     UI["React UI<br/>(frontend-source → ui/)"] <-->|Qt WebChannel| APP["app.py<br/>PySide6 desktop host"]
     APP --> ROUTER["router.py / intelligence_*<br/>intent + tool routing"]
-    ROUTER --> CHAT["model_runtime.py<br/>llama-server (GGUF, CUDA)"]
+    ROUTER --> CHAT["model_runtime.py<br/>llama-server (CUDA / Vulkan / CPU)"]
     ROUTER --> AGENT["agent_runtime.py<br/>workspace + permissions + MCP"]
     ROUTER --> DOCS["document_tools / rag_engine<br/>PDF + file retrieval"]
     ROUTER --> WEB["research_network.py<br/>web search on request"]
@@ -85,32 +122,16 @@ flowchart LR
     APP --> DB[("SQLite<br/>chats, memory, settings")]
 ```
 
-- **Desktop host**: `app.py` creates the Qt window, serves the built React UI and exposes a WebChannel bridge (`assistantPlan`,
-  `assistantExecute`, `saveAssistantSettings`, …) that the UI calls.
-- **Native engines**: these run as local child processes. `llama-server.exe` (llama.cpp) handles chat and vision,
-  `whisper-server.exe` handles speech and `sd-cli.exe` handles images. CUDA libraries sit in the `Application` root,
-  which is added to their `PATH`.
-- **Model lookup**: `integrated_runtime.py` resolves each configured model by file name in `..\Models\<Chat|Vision|Image|Whisper>`.
-- **Email assistant**: SMTP with automatic server discovery (MX lookup) and an app password stored with Windows DPAPI.
-  Emails with a time are scheduled and sent by a background outbox, even after a restart.
+- **Desktop host:** `app.py` creates the Qt window, serves the built React UI and exposes the WebChannel bridge the UI
+  calls.
+- **Native engines** run as local child processes: `llama-server` (llama.cpp) for chat and vision, whisper.cpp for
+  speech and `sd-cli` (stable-diffusion.cpp) for images. `model_library.py` reads the hardware and recommends models;
+  `integrated_runtime.py` starts the chat engine on CUDA, Vulkan or the processor and falls back when one fails.
+- **Models** are found by file name under `Models\`; the in-app catalog checks each download against the publisher's
+  checksum.
 
-More detail is in [`docs/`](docs/): `AGENT_MODE.md`, `MODEL_RUNTIME.md`, `MODEL_MANAGER.md` and `RUNTIME_COMPATIBILITY.md`.
-
-## Repository layout
-
-```
-app.py                     desktop host + UI bridge
-integrated_runtime.py      configuration, model paths, engine processes
-router.py, intelligence_*  intent routing and tool selection
-agent_*.py                 Agent mode (workspace, permissions, MCP, memory)
-assistant_*.py             email, app launching and other assistant actions
-image_pipeline.py          Image Studio
-voice_*.py, live_voice.py  speech in/out
-frontend-source/           React + Vite UI source (builds into ui/)
-tests/                     Python unit tests        qa/   in-app test scripts
-tools/release_inplace.py   build + install a new release
-docs/                      design notes
-```
+More detail is in [`docs/`](docs/): `AGENT_MODE.md`, `MODEL_RUNTIME.md`, `MODEL_MANAGER.md` and
+`RUNTIME_COMPATIBILITY.md`.
 
 ## Developing
 
@@ -119,7 +140,7 @@ Requires Python 3.12, Node 20+ and pnpm.
 ```powershell
 python -m venv .venv
 .\.venv\Scripts\python -m pip install -r requirements.txt -r requirements-agent.txt
-cd frontend-source; pnpm install --frozen-lockfile; pnpm build; cd ..   # builds ui/
+cd frontend-source; pnpm install --frozen-lockfile; pnpm exec vite build; cd ..   # builds ui/
 $env:OFFLINE_GPT_DATA_DIR = "$env:LOCALAPPDATA\OfflineStudio-dev"   # keep test data away from real chats
 .\.venv\Scripts\python app.py
 ```
@@ -127,35 +148,23 @@ $env:OFFLINE_GPT_DATA_DIR = "$env:LOCALAPPDATA\OfflineStudio-dev"   # keep test 
 Tests:
 
 ```powershell
-python -X utf8 -m unittest discover -s tests -p "test_*.py"     # backend
-cd frontend-source; npx vitest run; node --test src/*.test.js    # frontend
+python -B tests/run_suite.py                                   # backend, one process per file
+cd frontend-source; npx vitest run; node --test src/*.test.js  # frontend
 ```
 
-The source checkout does not include the native engines (`llama-server`, whisper, stable-diffusion, CUDA DLLs). For a
-complete working app, use the release zip, or copy those engines from it next to `app.py`.
+The source checkout does not include the native engines. For a complete working app, use a release, or copy
+`Application\` engines and `Models\Engines\` from one.
 
-## Publishing an update (maintainer notes)
+## Releases
 
-After a major improvement:
-
-```powershell
-cd C:\Users\mesak\Documents\OfflineGPT\Source
-git status                                  # review what changed
-git add -A
-git commit -m "Short description of the improvement"
-git push origin HEAD:main                   # update GitHub
-git tag v1.1.0; git push origin v1.1.0      # optional: mark a new version
-```
-
-To publish a new downloadable package, run `python tools/make_release_zip.py v1.1.0`. It zips the installed `Application`
-(never your data) and writes `OfflineStudio-v1.1.0-win64.zip` into `OfflineGPT\Releases`. Then on GitHub go to **Releases → Draft a new release**. Choose the tag, attach the zip and click **Publish**. Each attached file must be under 2 GB.
-
-## Privacy
-
-Everything runs locally. Nothing is sent anywhere unless you ask for a web search, send an email or open a link. Chats,
-settings, the email password (encrypted with Windows DPAPI) and generated images stay in `UserData\` on your PC.
+Every push runs the unit suite on GitHub Actions ([`ci.yml`](.github/workflows/ci.yml)). Pushing a version tag such as
+`v1.2.0` runs [`release-windows.yml`](.github/workflows/release-windows.yml): it builds the app with PyInstaller, adds
+the pinned engine bundle (`build/runtime.lock.json`), builds the installer with Inno Setup
+([`build/installer.iss`](build/installer.iss)) and the portable zip, and uploads both with `SHA256SUMS.txt` to a draft
+release for review before publishing.
 
 ## License and third-party components
 
-Offline Studio bundles llama.cpp, whisper.cpp and stable-diffusion.cpp (MIT), Qt / PySide6 (LGPL v3), Kokoro and the
-NVIDIA CUDA runtime (redistributable under NVIDIA's EULA). Models are not included and each has its own license.
+Offline Studio bundles llama.cpp, whisper.cpp and stable-diffusion.cpp (MIT), Qt / PySide6 (LGPL v3), Kokoro, the
+NVIDIA CUDA runtime (redistributable under NVIDIA's EULA) and the Inter font (OFL). Models are not included; each has
+its own license; check it before use.
