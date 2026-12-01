@@ -327,9 +327,9 @@ def _gpus():
     return found
 
 
-# U4 (2026-12-01): files only an NVIDIA graphics card uses (1.8 GB of the 2.8 GB install). The public download ships
-# them as a separate pack (tools/make_release_zip.py); every engine loads its GPU backend as a separate DLL, so without
-# them chat, speech and images run on the processor.
+# U4 (2026-12-01): files only an NVIDIA graphics card uses (1.8 GB of the 2.8 GB install). The public download always
+# carries them (owner: no optional packs; tools/make_release_zip.py checks); every engine loads its GPU backend as a
+# separate DLL, so an install missing them still runs chat, speech and images on the processor and says to reinstall.
 NVIDIA_PACK=('ggml-cuda.dll','cublas64_12.dll','cublasLt64_12.dll','cudart64_12.dll','whisper/ggml-cuda.dll',
              'whisper/nvrtc64_120_0.dll','whisper/nvrtc-builtins64_124.dll','stable-diffusion/ggml-cuda.dll')
 
@@ -468,7 +468,7 @@ def hardware_tier(hw):
     """Sort a PC into a tier and pick the chat engine, chat model, voice model and image support for it."""
     ram=(hw.get('ram') or {}).get('total') or 0;ram_gb=ram/GIB
     gpus=hw.get('gpus') or []
-    # Without the NVIDIA pack the card cannot be used: recommend for the processor and say what to add.
+    # Without the NVIDIA files the card cannot be used: recommend for the processor and say to reinstall.
     nvidia=max((g['vramBytes'] for g in gpus if g['vendor']=='NVIDIA'),default=0) if hw.get('cuda') and hw.get('nvidiaPack',True) else 0
     other=max((g['vramBytes'] for g in gpus if g['vendor'] in {'AMD','Intel'} and not g.get('integrated')),default=0) if hw.get('vulkanDriver') else 0
     if nvidia>=2*GIB:accelerator,vram='cuda',nvidia
@@ -493,7 +493,7 @@ def hardware_tier(hw):
     voice=('whisper-large-v3' if vram_gb>=7.5 else 'whisper-large-v3-turbo') if accelerator=='cuda' else ('whisper-small-en' if cores>=6 else 'whisper-base-en')
     if accelerator=='cuda' and vram_gb>=5.5:image={'ok':True,'reason':'Your NVIDIA graphics card can make images.'}
     elif accelerator=='cuda':image={'ok':False,'reason':'Image generation needs an NVIDIA graphics card with about 6 GB of video memory.'}
-    elif hw.get('cuda') and not hw.get('nvidiaPack',True):image={'ok':False,'reason':'Add the NVIDIA pack to make images on your graphics card.'}
+    elif hw.get('cuda') and not hw.get('nvidiaPack',True):image={'ok':False,'reason':'Some of Offline Studio’s NVIDIA files are missing; download it again to make images on your graphics card.'}
     else:image={'ok':False,'reason':'Image generation needs an NVIDIA graphics card; on this PC it is very slow.'}
     gpu_name=next((g['name'] for g in gpus if g['vramBytes']==vram),'') if vram else ''
     engine={'cuda':'NVIDIA graphics card (CUDA)','vulkan':'AMD or Intel graphics card (Vulkan)','cpu':'Processor'}[accelerator]

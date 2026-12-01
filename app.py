@@ -4562,7 +4562,7 @@ class FluxWorker(CancelableWorker):
                     self._finish_profile('success');self.done.emit(str(final));return
             from model_library import nvidia_pack_installed
             if not nvidia_pack_installed():
-                raise RuntimeError('Making images needs the NVIDIA pack. Unzip the Offline Studio NVIDIA pack into the Offline Studio folder and restart. Nothing was changed.')
+                raise RuntimeError('Making images needs Offline Studio’s NVIDIA files, and some are missing from this install. Download Offline Studio again and replace its folder (your chats and settings are kept). Nothing was changed.')
             self.progress.emit('Freeing memory · releasing chat engine…')
             handoff_started=time.perf_counter()
             stop_warm_whisper()

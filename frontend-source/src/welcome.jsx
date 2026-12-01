@@ -110,7 +110,7 @@ export function SetupStep({ bridge, info, onInfo }) {
       {hw.ram?.total ? <div><dt>Memory</dt><dd>{gib(hw.ram.total)}</dd></div> : null}
       <div><dt>Chat runs on</dt><dd>{tier.engine}</dd></div>
     </dl>
-    {tier.needsNvidiaPack && <p className="welcome-note">This PC has an NVIDIA graphics card, but the NVIDIA pack is not installed, so models run on the processor. Unzip the Offline Studio NVIDIA pack into the Offline Studio folder and restart to use the graphics card.</p>}
+    {tier.needsNvidiaPack && <p className="welcome-note">This PC has an NVIDIA graphics card, but some of Offline Studio’s files for it are missing, so models run on the processor. Download Offline Studio again and replace its folder (your chats and settings are kept) to use the graphics card.</p>}
     {tier.needsCpuEngine && <p className="welcome-note">This processor has no AVX2, so chat needs the engine below.</p>}
     <ul className="welcome-setup" aria-label="Recommended for this PC">
       {rows.map(m => { const a = setupAction(m, settings), busy = running === m.id; return <li key={m.id}>

@@ -1,7 +1,8 @@
 """U4 and U8 of docs/UNIVERSAL_PC_PLAN_20261201.md: a smaller download for every PC.
 
-U4: the NVIDIA-only libraries (1.8 GB of the 2.8 GB install) ship as a separate pack; every engine loads its GPU backend
-as a separate DLL, so without them chat, speech and images run on the processor, and the app says what to add.
+U4: the NVIDIA-only libraries (1.8 GB of the 2.8 GB install). Owner, same day: one download for every PC, no optional
+packs, so the package always carries them and the Vulkan engine; an install missing them runs on the processor and says
+to reinstall.
 U8: Qt parts the app never loads (debug .pak files, non-English Chromium locales, Qt translations, QML) are left out."""
 import importlib.util
 import tempfile
@@ -41,7 +42,7 @@ class NvidiaPackTests(unittest.TestCase):
         with_pack, without = ml.hardware_tier(nvidia_pc(True)), ml.hardware_tier(nvidia_pc(False))
         self.assertEqual(with_pack['accelerator'], 'cuda'); self.assertFalse(with_pack['needsNvidiaPack'])
         self.assertEqual(without['accelerator'], 'cpu'); self.assertTrue(without['needsNvidiaPack'])
-        self.assertIn('NVIDIA pack', without['image']['reason'])
+        self.assertIn('NVIDIA files are missing', without['image']['reason'])
         # Older hardware reads without the key keep their meaning.
         legacy = nvidia_pc(True); del legacy['nvidiaPack']
         self.assertEqual(ml.hardware_tier(legacy)['accelerator'], 'cuda')
@@ -55,6 +56,20 @@ class ReleasePackageTests(unittest.TestCase):
     def test_pack_list_is_shared_with_the_package_builder(self):
         tool = release_tool()
         self.assertEqual(tool.PACK, {n.lower() for n in ml.NVIDIA_PACK})
+
+    def test_one_download_carries_nvidia_vulkan_and_the_image_runtime(self):
+        tool = release_tool()
+        if not (tool.APP / 'llama-server.exe').is_file() or not (tool.VULKAN / 'llama-server.exe').is_file():
+            self.skipTest('needs the installed Application and the Vulkan engine')
+        names = {name.lower() for _, name in tool.files()[0]}
+        for name in ml.NVIDIA_PACK:
+            self.assertIn('application/' + name.lower(), names)
+        self.assertIn('application/stable-diffusion/msvcp140_codecvt_ids.dll', names)
+        engine = 'models/engines/' + ml.catalog_entry('llama-vulkan')['folder'] + '/'
+        for name in ('llama-server.exe', 'llama-server-impl.dll', 'ggml-vulkan.dll', 'ggml-cpu-sse42.dll', 'mtmd.dll'):
+            self.assertIn(engine + name, names)
+        self.assertNotIn(engine + 'llama-bench.exe', names)  # demo tools stay out
+        self.assertNotIn('nvidia-pack.zip', (SOURCE / 'tools' / 'make_release_zip.py').read_text(encoding='utf-8'))
 
     def test_unused_qt_parts_are_left_out_and_what_the_app_needs_stays(self):
         tool = release_tool(); P = Path
@@ -107,7 +122,7 @@ class MissingDllTests(unittest.TestCase):
 
     def test_making_an_image_without_the_pack_explains_before_unloading_chat(self):
         source = (SOURCE / 'app.py').read_text(encoding='utf-8')
-        gate = source.index("raise RuntimeError('Making images needs the NVIDIA pack.")
+        gate = source.index("raise RuntimeError('Making images needs Offline Studio’s NVIDIA files")
         self.assertLess(gate, source.index("self.progress.emit('Freeing memory · releasing chat engine…')"))
 
 

@@ -51,7 +51,7 @@ export function HardwarePanel({info,models,status,voice,disabled,onRun,progress=
     <dt>Chat runs on</dt><dd>{tier.engine}</dd>
     <dt>Free disk</dt><dd>{hw.disk?.free!=null?gib(hw.disk.free):'Unknown'}</dd>
    </dl>
-   {tier.needsNvidiaPack&&<p className="model-manager-guidance">This PC has an NVIDIA graphics card, but the NVIDIA pack is not installed, so models run on the processor. Unzip the Offline Studio NVIDIA pack into the Offline Studio folder and restart to use the graphics card.</p>}
+   {tier.needsNvidiaPack&&<p className="model-manager-guidance">This PC has an NVIDIA graphics card, but some of Offline Studio’s files for it are missing, so models run on the processor. Download Offline Studio again and replace its folder (your chats and settings are kept) to use the graphics card.</p>}
    {tier.needsCpuEngine&&<p className="model-manager-guidance">This processor has no AVX2, which the built-in chat engine needs. Download “AMD and Intel graphics support” below: it also runs chat on older processors.</p>}
    <p className="model-manager-guidance">{tier.image.reason}</p>
   </section>
