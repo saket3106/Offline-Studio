@@ -1,6 +1,6 @@
 import {createDesktopAdapter,desktopCall,CONTRACT_ERROR_EVENT,actionLabel} from "./dataAccess.js";
 import {installDiagnostics,diagNav} from "./diagnostics.js";
-import {spokenPrefix,attachmentOnlyPrompt,errorRecovery,chatRunReply,collapseDraftChats,formatModelName,linkCitations,shouldShowSources,usedMemorySources,memorySourceLabel,protectDunders,readableMath,stabilizeStreamingMarkdown,thoughtSeconds,markMath,MATH_MARK,tableToMarkdown,tableToCsv,codeFileName,isLongPaste,formatFileSize,lastEditableUserIndex,sidePanelItems,supportsThinking,CHAT_RENDER_WINDOW,chatRenderStart} from "./uiLogic.js";
+import {spokenPrefix,attachmentOnlyPrompt,errorRecovery,chatRunReply,collapseDraftChats,formatModelName,linkCitations,shouldShowSources,usedMemorySources,memorySourceLabel,protectDunders,readableMath,stabilizeStreamingMarkdown,thoughtSeconds,markMath,MATH_MARK,tableToMarkdown,tableToCsv,codeFileName,isLongPaste,formatFileSize,lastEditableUserIndex,sidePanelItems,supportsThinking,CHAT_RENDER_WINDOW,chatRenderStart,canQueueMessage} from "./uiLogic.js";
 import {useUIState,useVirtualGrid,applyLocalDisplay,readUI,writeUI} from "./uiState.js";
 import {ResponseDrawer,DiagnosticValue,SourceChip,ThemeSegment,PanelResizeHandle,AboutDialog,VirtualChatList} from "./upgrade.jsx";
 import React, { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -4510,6 +4510,23 @@ function Composer({ autoRead = false, onAutoReadChange, bridge, chatId, busy, bu
 
   };
 
+  // Enter while an answer is being written queues the message (text only); it is sent when the answer finishes.
+  const [queued, setQueued] = useState(null);
+  useEffect(() => { setQueued(null); }, [chatId]);
+  useEffect(() => {
+    if (busy || !queued) return;
+    const item = queued; setQueued(null);
+    Promise.resolve(onSend(item.value, [], null)).then(ok => { if (ok === false) setText(current => current || item.value); }).catch(() => setText(current => current || item.value));
+  }, [busy, queued]);
+  const queueMessage = () => {
+    const value = text.trim();
+    if (!canQueueMessage({ busy, busyElsewhere, value, attachments: attachment.length, uploads: uploads.length, tool, queued })) return;
+    setQueued({ value });
+    draft.current = { text: "", attachments: [] }; draftDirty.current = false;
+    bridge?.savePromptDraft?.(chatId || '', JSON.stringify(draft.current));
+    setText("");
+  };
+
   const send = async () => {
 
     if (busyElsewhere) return;
@@ -4700,7 +4717,8 @@ function Composer({ autoRead = false, onAutoReadChange, bridge, chatId, busy, bu
 
       {(attachment.length > 0 || uploads.length > 0) && <div className="attachment-strip">{attachment.map((file) => <FilePill key={file.path} file={file} onRemove={() => setAttachment((files) => files.filter((old) => old.path !== file.path))} />)}{uploads.map((file) => <FilePill key={file.id} file={file} onRemove={() => { cancelledUploads.current.add(file.id); setUploads(items => items.filter(item => item.id !== file.id)); }} />)}</div>}
 
-      <textarea ref={input} value={text} onChange={(e) => { clearVoiceError?.(); if (!voiceActive) voiceRange.current = null; setTranscriptOptions([]); draftDirty.current=true;setText(e.target.value); }} onPaste={handlePaste} onKeyDown={(e) => { if (e.key === "Escape" && tool === "image" && showImageStrip && !stripHidden) { e.preventDefault(); setStripHidden(true); return; } if (e.key === "Backspace" && tool && !text && !e.ctrlKey) { e.preventDefault(); setTool(null); return; } if (e.key === "ArrowUp" && !text && !attachment.length && !uploads.length && !e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey && !e.nativeEvent.isComposing && onEditLast?.()) { e.preventDefault(); return; } const action = composerKeyAction(e); if (action === "send") { e.preventDefault(); if (!busy) send(); } else if (action === "indent") { e.preventDefault(); const textarea = input.current; if (textarea) { const start = textarea.selectionStart ?? 0; const end = textarea.selectionEnd ?? 0; const nextVal = text.substring(0, start) + "    " + text.substring(end); setText(nextVal); requestAnimationFrame(() => { textarea.selectionStart = textarea.selectionEnd = start + 4; }); } } }} placeholder={(tool === "image" && imageStyle ? (attachment.length ? "Add a note for the restyle (optional)…" : "Subject…") : "") || COMPOSER_TOOLS[tool]?.placeholder || (attachment.length ? "Tell Offline Studio what to do with this file…" : "Ask anything")} rows={1} aria-label="Message input" aria-describedby="composer-shortcuts" />
+      {queued && <div className="queued-message" role="status"><span className="queued-message-text">Sends when this answer finishes: {queued.value}</span><button type="button" className="secondary-button" onClick={() => { setText(queued.value); setQueued(null); }}>Edit</button></div>}
+      <textarea ref={input} value={text} onChange={(e) => { clearVoiceError?.(); if (!voiceActive) voiceRange.current = null; setTranscriptOptions([]); draftDirty.current=true;setText(e.target.value); }} onPaste={handlePaste} onKeyDown={(e) => { if (e.key === "Escape" && tool === "image" && showImageStrip && !stripHidden) { e.preventDefault(); setStripHidden(true); return; } if (e.key === "Backspace" && tool && !text && !e.ctrlKey) { e.preventDefault(); setTool(null); return; } if (e.key === "ArrowUp" && !text && !attachment.length && !uploads.length && !e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey && !e.nativeEvent.isComposing && onEditLast?.()) { e.preventDefault(); return; } const action = composerKeyAction(e); if (action === "send") { e.preventDefault(); if (!busy) send(); else queueMessage(); } else if (action === "indent") { e.preventDefault(); const textarea = input.current; if (textarea) { const start = textarea.selectionStart ?? 0; const end = textarea.selectionEnd ?? 0; const nextVal = text.substring(0, start) + "    " + text.substring(end); setText(nextVal); requestAnimationFrame(() => { textarea.selectionStart = textarea.selectionEnd = start + 4; }); } } }} placeholder={(tool === "image" && imageStyle ? (attachment.length ? "Add a note for the restyle (optional)…" : "Subject…") : "") || COMPOSER_TOOLS[tool]?.placeholder || (attachment.length ? "Tell Offline Studio what to do with this file…" : "Ask anything")} rows={1} aria-label="Message input" aria-describedby="composer-shortcuts" />
 
       <div className="composer-toolbar">
 
@@ -6794,6 +6812,7 @@ function App() {
 
       flushStream();
 
+      if (event.type === "trayCommand") { appCommandsRef.current[event.command]?.(); return; }
       if (event.type === "summon") { setActiveView("chat"); requestAnimationFrame(() => document.querySelector('textarea[aria-label="Message input"]')?.focus()); return; }
       if (event.type === "updateCheck") {
         // Settings ▸ Desktop shows the answer; the automatic daily check speaks up only when there is something new.
@@ -7562,7 +7581,7 @@ function App() {
   const toggleStatusBar = () => { const next = !statusBarHidden; setStatusBarHidden(next); preferenceRequest(bridge, "saveAppearancePreferences", JSON.stringify({ ui_status_bar: next ? "hidden" : "shown" })).then(() => window.dispatchEvent(new Event("offline-studio-display"))).catch(e => { setStatusBarHidden(!next); showToast(e.message || "The status bar setting could not be saved."); }); };
   const startNewProject = () => { setActiveView("projects"); requestAnimationFrame(() => requestAnimationFrame(() => document.querySelector('[aria-label="New project name"], .project-new-button, [data-new-project]')?.focus())); };
   const appCommands = {
-    newChat: () => { setActiveView("chat"); newChat(); }, newTemporary: () => { setActiveView("chat"); toggleTemporary(); }, newProject: startNewProject, newImage: () => setActiveView("studio"),
+    newChat: () => { setActiveView("chat"); newChat(); }, voiceConversation: () => { setActiveView("chat"); if (!voiceMode) toggleLiveVoiceMode(); }, newTemporary: () => { setActiveView("chat"); toggleTemporary(); }, newProject: startNewProject, newImage: () => setActiveView("studio"),
     openFolder: () => { if (agentInfo?.available === true) { autoAgentRef.current = false; setAgentMode(true); setActiveView("chat"); setInspectorOpen(true); } else showToast("Open Folder uses the Agent desk, which is not available on this computer."); },
     importData: () => openSettings("Memory"), exportConversation: () => { if (chatId && messages.length) exportConversation(); else showToast("Open a conversation to export it."); },
     closeChat: () => { setActiveView("chat"); newChat(); }, quit: () => bridge?.closeApp?.(),

@@ -396,6 +396,10 @@ export function DesktopPreferences({ bridge }) {
         <PrefRow label="Summon from anywhere" hint={shortcutHint}>
           <PrefSwitch label="Summon from anywhere" checked={!!prefs?.summon_shortcut} onChange={on => save({ summon_shortcut: on })} />
         </PrefRow>
+        <h3 className="pref-group">Tray</h3>
+        <PrefRow label="Icon in the taskbar tray" hint="Right-click it for New chat, Voice conversation or Quit.">
+          <PrefSwitch label="Icon in the taskbar tray" checked={prefs?.tray_icon !== false} onChange={on => save({ tray_icon: on })} />
+        </PrefRow>
         <h3 className="pref-group">Startup</h3>
         <PrefRow label="Start when I sign in" hint={prefs && !prefs.start_at_login_available ? 'Available in the installed app.' : 'Opens minimized when you sign in to Windows, so your first answer comes sooner.'}>
           <PrefSwitch label="Start when I sign in" checked={!!prefs?.start_at_login} onChange={on => prefs?.start_at_login_available && save({ start_at_login: on })} />

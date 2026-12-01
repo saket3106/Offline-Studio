@@ -10298,6 +10298,42 @@ def close_for_session_end(window):
     window.close()
 
 
+TRAY_COMMANDS=('newChat','voiceConversation')
+_tray_window=None
+
+
+def tray_command(window,command):
+    """A tray menu item: bring the window forward and let the page run the app command (same as its menu bar)."""
+    if command not in TRAY_COMMANDS:return
+    bring_window_forward(window)
+    try:window.bridge.event.emit(json.dumps({'type':'trayCommand','command':command}))
+    except Exception:logger.debug('Tray command failed',exc_info=True)
+
+
+def set_main_tray(window,enabled):
+    """The always-there tray icon (Settings > Desktop & startup, on by default): New chat, Voice conversation, Quit.
+    It is also the icon long-reply notifications use, so there is never a second one for those."""
+    global _tray_window
+    _tray_window=window;bridge=window.bridge;icon=getattr(bridge,'completion_tray',None)
+    if not enabled:
+        if icon is not None and getattr(icon,'_main',False):
+            icon.hide();icon.deleteLater();bridge.completion_tray=None
+        return
+    if icon is not None and getattr(icon,'_main',False):return
+    if not QSystemTrayIcon.isSystemTrayAvailable():return
+    from PySide6.QtWidgets import QMenu
+    if icon is not None:icon.hide();icon.deleteLater()
+    icon=QSystemTrayIcon(window.windowIcon(),bridge);icon.setToolTip('Offline Studio')
+    menu=QMenu()
+    menu.addAction('Open Offline Studio',lambda:bring_window_forward(window))
+    menu.addAction('New chat',lambda:tray_command(window,'newChat'))
+    menu.addAction('Voice conversation',lambda:tray_command(window,'voiceConversation'))
+    menu.addSeparator();menu.addAction('Quit Offline Studio',window.close)
+    icon.setContextMenu(menu);icon._menu=menu;icon._main=True
+    icon.activated.connect(lambda reason:bring_window_forward(window) if reason==QSystemTrayIcon.ActivationReason.Trigger else None)
+    icon.show();bridge.completion_tray=icon
+
+
 def summon_window(window):
     bring_window_forward(window)
     try:window.bridge.event.emit(json.dumps({'type':'summon'}))
@@ -10397,7 +10433,8 @@ def desktop_preferences():
             'update_last':last if isinstance(last,dict) else None,'internet_never':internet_blocked(config),
             'phone_access':bool(_phone_access and _phone_access.running),'phone_url':_phone_access.url if _phone_access else '',
             'phone_code':_phone_access.code if _phone_access and _phone_access.running else '',
-            'phone_error':_phone_access.error if _phone_access else ''}
+            'phone_error':_phone_access.error if _phone_access else '',
+            'tray_icon':config.get('tray_icon',True) is not False}
 
 
 # Settings > Desktop & startup > Phone: chat from a phone on the same home Wi-Fi (companion.server). Off by default.
@@ -10425,7 +10462,7 @@ def start_phone_access(engines):
 
 
 def save_desktop_preferences(values,engines=None):
-    if not isinstance(values,dict) or set(values)-{'summon_shortcut','start_at_login','update_check','phone_access','phone_new_code'}:raise ValueError('Unknown desktop preference.')
+    if not isinstance(values,dict) or set(values)-{'summon_shortcut','start_at_login','update_check','phone_access','phone_new_code','tray_icon'}:raise ValueError('Unknown desktop preference.')
     for name,value in values.items():
         if type(value) is not bool:raise ValueError(f'{name} must be on or off.')
     if 'summon_shortcut' in values:
@@ -10441,6 +10478,9 @@ def save_desktop_preferences(values,engines=None):
             if engines is None:raise ValueError('Phone access needs the running app.')
             start_phone_access(engines)
         elif _phone_access is not None:_phone_access.stop()
+    if 'tray_icon' in values:
+        config=load_config();config['tray_icon']=values['tray_icon'];save_config(config)
+        if _tray_window is not None:set_main_tray(_tray_window,values['tray_icon'])
     if values.get('phone_new_code') and _phone_access is not None and _phone_access.running:_phone_access.new_code()
     return desktop_preferences()
 
@@ -10588,6 +10628,8 @@ if __name__=='__main__':
                 logger.info('Summon shortcut not registered: %s',_summon_shortcut.error)
             app.aboutToQuit.connect(_summon_shortcut.unregister)
         except Exception:logger.warning('Summon shortcut unavailable',exc_info=True)
+        try:set_main_tray(w,load_config().get('tray_icon',True) is not False)
+        except Exception:logger.warning('Tray icon unavailable',exc_info=True)
         _session_end=SessionEndFilter(lambda:close_for_session_end(w));app.installNativeEventFilter(_session_end)
         try:apply_windows_titlebar_theme(w,load_config().get('theme','dark')!='light')
         except Exception:swallowed()

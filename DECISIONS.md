@@ -919,3 +919,6 @@ Owner: "it should run on any pc laptop ... standalone ... configuring itself". P
   out. Replies run on the PC's loaded model through the engine lease (they queue behind a PC answer). It is LAN-only,
   so Internet access = Never does not switch it off. Phone chats stay in the phone tab (not saved on the PC) and request
   content is never logged. New package companion/ (not a root module), added to the spec and release_inplace lists.
+- Phone server fix: a 401/403 sent before the request body was read made Windows reset the connection (the phone saw a dropped connection, about 1 run in 5 of the test). The body is now read first, up to the 64 KB limit.
+- Message queued during an answer: Enter while an answer is being written used to do nothing. A plain-text message now waits above the box ("Sends when this answer finishes") and goes when the answer ends; Edit takes it back, and switching chats drops it. One at a time. Attachments, uploads and composer tools still wait for the normal send.
+- Tray icon always there (on by default; Settings ▸ Desktop & startup ▸ Tray turns it off): Open, New chat, Voice conversation, Quit. It is the same icon long-reply notifications use. The wake-word and Live Screen icons stay separate privacy indicators.

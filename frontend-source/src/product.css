@@ -1081,3 +1081,7 @@
   line-height: 1.4;
   color: var(--text-secondary);
 }
+
+/* A message waiting for the current answer (Enter while busy). */
+.queued-message { display: flex; align-items: center; gap: 10px; margin: 0 0 8px; padding: 8px 10px; border: 1px solid var(--border, rgba(127,127,127,.25)); border-radius: 12px; font-size: 13px; }
+.queued-message-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-secondary, inherit); }

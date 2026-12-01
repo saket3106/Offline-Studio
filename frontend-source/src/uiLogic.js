@@ -433,3 +433,9 @@ export function chatRenderStart(messages, count = CHAT_RENDER_WINDOW) {
   while (start > 0 && list[start]?.role !== "user") start--;
   return start;
 }
+
+// A message typed while an answer is being written waits for it (one at a time, text only: attachments, uploads
+// and composer tools are sent the normal way).
+export function canQueueMessage({ busy, busyElsewhere, value, attachments = 0, uploads = 0, tool = null, queued = null }) {
+  return !!(busy && !busyElsewhere && String(value || "").trim() && !attachments && !uploads && !tool && !queued);
+}

@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {chatRunReply,chatRenderStart,CHAT_RENDER_WINDOW} from './uiLogic.js';
+import {chatRunReply,chatRenderStart,CHAT_RENDER_WINDOW,canQueueMessage} from './uiLogic.js';
 
 test('a finished PC command is answered in chat', () => {
   const r = chatRunReply({status: 'done', reply: '', steps: [{tool: 'volume', status: 'done', message: 'Volume set to about 30%.'}]});
@@ -31,4 +31,15 @@ test('long chats render a recent window that can grow to the whole chat', () => 
   assert.equal(chatRenderStart(chat(600), 600 + 80), 0);
   assert.equal(chatRenderStart(chat(600), Infinity), 0);
   assert.equal(chatRenderStart([]), 0);
+});
+
+test('a message typed during an answer is queued only when it is plain text', () => {
+  const base = {busy: true, busyElsewhere: false, value: 'next question'};
+  assert.equal(canQueueMessage(base), true);
+  assert.equal(canQueueMessage({...base, busy: false}), false);  // not busy: send now
+  assert.equal(canQueueMessage({...base, busyElsewhere: true}), false);
+  assert.equal(canQueueMessage({...base, value: '   '}), false);
+  assert.equal(canQueueMessage({...base, attachments: 1}), false);
+  assert.equal(canQueueMessage({...base, tool: 'image'}), false);
+  assert.equal(canQueueMessage({...base, queued: {value: 'first'}}), false);  // one at a time
 });
