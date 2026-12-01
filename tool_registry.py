@@ -62,10 +62,25 @@ class CalculatorTool(BaseTool):
         "required": ["expression"],
     }
 
+    def __init__(self, table: dict | None = None):
+        # An attached spreadsheet: every program runs with the table helpers, over the whole sheet.
+        self.table = table
+        if table is not None:
+            from code_engine import TABLE_HELP
+            self.description = (self.description + f" The attached spreadsheet {table.get('name', '')} is loaded: "
+                                f"{len(table.get('rows') or [])} rows; columns {', '.join(table.get('columns') or [])[:1500]}. "
+                                "Table helpers: " + TABLE_HELP)
+
     def execute(self, expression: str = "", **kwargs) -> str:
         expr = str(expression or "").strip()
         if not expr:
             return "Error: No expression provided to calculate."
+        if self.table is not None:
+            run = run_calculation(expr, table=self.table)
+            if run.success:
+                return "Output:\n" + (run.stdout.strip() or "(no output: end with print() or a final expression)")
+            partial = ("\nOutput before the error:\n" + run.stdout.strip()) if run.stdout.strip() else ""
+            return f"Error: Calculation failed: {run.error_message}{partial}"
         if looks_like_calculation_program(expr):
             # Several statements or a helper call: the bounded calculation interpreter (no exec, imports or I/O).
             run = run_calculation(expr)
@@ -330,11 +345,11 @@ def _decode_json_object(text: str, start: int):
 class ToolRegistry:
     """Registry managing available local tools and parsing tool requests."""
 
-    def __init__(self,memory_search=None,document_search=None,reminder_create=None,file_search_root=None):
+    def __init__(self,memory_search=None,document_search=None,reminder_create=None,file_search_root=None,table=None):
         self.tools: dict[str, BaseTool] = {}
         self.register(MemorySearchTool(memory_search))
         self.register(DocumentSearchTool(document_search));self.register(ReminderTool(reminder_create))
-        self.register(CalculatorTool())
+        self.register(CalculatorTool(table))
         self.register(DateTimeTool())
         self.register(SystemInfoTool())
         self.register(FileSearchTool(file_search_root))

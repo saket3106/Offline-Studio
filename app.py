@@ -221,7 +221,7 @@ from model_runtime import message_visible_text,engine_visible_text
 from document_tools import (apply_document_operations, create_document_from_markdown, extract_document,
                             parse_document_command, run_document_command,
                             extract_document_cached, literal_document_request,
-                            is_document, parse_direct_edit, requested_document_format, resolve_output_mode,
+                            is_document, is_table, read_table, table_prompt, table_question, parse_direct_edit, requested_document_format, resolve_output_mode,
                             OutputMode, CHAT_OVERRIDE_PATTERNS, format_debug_trace,
                             assistant_document_attachment_allowed)
 
@@ -2924,7 +2924,7 @@ class ChatWorker(CancelableWorker):
             workflow=ToolWorkflowBudget(max_tokens)
             workflow_cancel=WorkflowCancellation(self.cancel_event,workflow)
             tool_cache=workflow.cache
-            tool_registry=ToolRegistry(memory_search if recall else None,document_search if getattr(self,'workspace',None) else None,recall.reminder if recall and reminder_allowed else None)
+            tool_registry=ToolRegistry(memory_search if recall else None,document_search if getattr(self,'workspace',None) else None,recall.reminder if recall and reminder_allowed else None,table=getattr(self,'table',None))
             # Unified capability contract: the registry is built from this turn's chat ToolRegistry, every model call
             # goes through the shared dispatcher (catalog, availability, validation, permission, timeout, trace).
             capability_registry=CapabilityRegistry.build(tool_registry,agent=False,assistant=False,specialists=False)
@@ -2944,6 +2944,8 @@ class ChatWorker(CancelableWorker):
                 tool_analysis['task_analyses']=[t for t in self.analysis.get('task_analyses') or [] if normalize_task_id(t['id']) not in precomputed]
             relevant_tools = get_relevant_tools(tool_analysis, prompt_text)
             if reminder_allowed:relevant_tools=list(dict.fromkeys((relevant_tools or [])+['datetime','calculator','reminder_create']))
+            # An attached spreadsheet: the calculator runs programs over the whole sheet (table helpers).
+            if getattr(self,'table',None) is not None:relevant_tools=list(dict.fromkeys((relevant_tools or [])+['calculator']))
             if self.analysis.get('agent_tools'):
                 # The explicit analyzed capability set narrows native tools;
                 # a generic word such as "tool" must not grant the full catalog.
@@ -4335,6 +4337,16 @@ class DocumentWorker(CancelableWorker):
                     analysis,
                     rag_context=doc_context, runtime_identity=(self.engine.chat_identity_context() if hasattr(self.engine,'chat_identity_context') else None),
                 )
+                # Spreadsheets: the model computes over every row with the calculator instead of reading a
+                # truncated text copy (owner 2026-12-01: "code interpreter"). Counting, totals, averages and rankings
+                # must call it before answering.
+                table=None
+                if is_table(self.path):
+                    try:table=read_table(self.path)
+                    except Exception as exc:logger.info('Spreadsheet not loaded as a table: %s',exc)
+                if table is not None:
+                    doc_system+='\n\n'+table_prompt(table)
+                    if table_question(self.text):analysis['calculator_first']=True
                 messages = [
                     {'role': 'system', 'content': doc_system},
                     {'role': 'user', 'content': self.text}
@@ -4342,6 +4354,7 @@ class DocumentWorker(CancelableWorker):
                 logger.info('Request route: target=%s category=%s file_detected=true source=%s source_chars=%s context_chars=%s',
                             analysis.get('route_target'),analysis.get('category'),Path(self.path).name,len(content),len(doc_context))
                 chat_worker=ChatWorker(self.model,messages,self.engine,analysis)
+                if table is not None:chat_worker.table=table
                 chat_worker.cancel_event=self.cancel_event
                 chat_worker.operation_event_id=getattr(self,'operation_event_id',None)
                 answers=[];errors=[]

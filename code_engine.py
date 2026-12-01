@@ -836,6 +836,121 @@ def _calc_helpers():
     }
 
 
+TABLE_HELP = (
+    "count(where=None), total(column, where=None), average(column, where=None), median_of(column, where=None), "
+    "minimum(column, where=None), maximum(column, where=None), distinct(column), count_by(column, where=None), "
+    "sum_by(group_column, value_column, where=None), average_by(group_column, value_column, where=None), "
+    "top(column, n=5, where=None), bottom(column, n=5, where=None), first_rows(n=5), column_values(column, where=None). "
+    "where is a condition such as ('Region', '==', 'West') or a list of them (all must hold); operators: == != > >= < <= "
+    "contains startswith. Grouped results are largest first."
+)
+
+
+def table_helpers(table: dict) -> dict:
+    """Bounded, native helpers over one spreadsheet ({'columns', 'rows', 'numeric'} from document_tools.read_table).
+    They do the per-row work in Python so whole sheets (up to 200k rows) answer exactly; every result is small."""
+    import statistics
+    rows = table.get('rows') or []
+    columns = list(table.get('columns') or [])
+    lookup = {name.casefold(): name for name in columns}
+    ops = {'==': lambda a, b: a == b or str(a).casefold() == str(b).casefold(), '!=': lambda a, b: not (a == b or str(a).casefold() == str(b).casefold()),
+           '>': lambda a, b: a is not None and a > b, '>=': lambda a, b: a is not None and a >= b,
+           '<': lambda a, b: a is not None and a < b, '<=': lambda a, b: a is not None and a <= b,
+           'contains': lambda a, b: str(b).casefold() in str(a or '').casefold(),
+           'startswith': lambda a, b: str(a or '').casefold().startswith(str(b).casefold())}
+
+    def col(name):
+        found = lookup.get(str(name).casefold())
+        if found is None:
+            raise ValueError(f"No column named {name!r}. Columns: {', '.join(columns[:40])}")
+        return found
+
+    def matching(where):
+        if not where:
+            return rows
+        conditions = [where] if isinstance(where, tuple) and len(where) == 3 and isinstance(where[1], str) else list(where)
+        checks = []
+        for condition in conditions:
+            if not (isinstance(condition, (tuple, list)) and len(condition) == 3 and condition[1] in ops):
+                raise ValueError("where needs (column, operator, value), e.g. ('Region', '==', 'West')")
+            checks.append((col(condition[0]), ops[condition[1]], condition[2]))
+
+        def keep(row):
+            for name, op, value in checks:
+                try:
+                    if not op(row.get(name), value):
+                        return False
+                except TypeError:
+                    return False
+            return True
+        return [row for row in rows if keep(row)]
+
+    def numbers(column, where=None):
+        name = col(column)
+        values = [row[name] for row in matching(where) if isinstance(row.get(name), (int, float)) and not isinstance(row.get(name), bool)]
+        return values
+
+    def need(values, what):
+        if not values:
+            raise ValueError(f'{what}: no numeric values (the column may be text, or no row matched)')
+        return values
+
+    def ranked(pairs, n=None):
+        ordered = sorted(pairs.items(), key=lambda item: (-item[1], str(item[0])))
+        return dict(ordered[:min(int(n or 4096), 4096)])
+
+    def group(group_column, value_column, where, reduce):
+        g, v = col(group_column), col(value_column)
+        buckets = {}
+        for row in matching(where):
+            value = row.get(v)
+            if isinstance(value, (int, float)) and not isinstance(value, bool):
+                buckets.setdefault(row.get(g), []).append(value)
+        return ranked({key: reduce(values) for key, values in buckets.items()})
+
+    def pick(column, n, where, reverse):
+        name = col(column)
+        candidates = [row for row in matching(where) if row.get(name) is not None and row.get(name) != '']
+        try:
+            ordered = sorted(candidates, key=lambda row: row[name], reverse=reverse)
+        except TypeError:
+            ordered = sorted(candidates, key=lambda row: str(row[name]), reverse=reverse)
+        return [dict(row) for row in ordered[:max(0, min(int(n), 50))]]
+
+    def round_mean(values):
+        return statistics.fmean(values)
+
+    return {
+        'columns': columns, 'row_count': len(rows), 'numeric_columns': list(table.get('numeric') or []),
+        'count': lambda where=None: len(matching(where)),
+        'total': lambda column, where=None: math_fsum(numbers(column, where)),
+        'average': lambda column, where=None: statistics.fmean(need(numbers(column, where), 'average')),
+        'median_of': lambda column, where=None: statistics.median(need(numbers(column, where), 'median_of')),
+        'minimum': lambda column, where=None: min(need(numbers(column, where), 'minimum')),
+        'maximum': lambda column, where=None: max(need(numbers(column, where), 'maximum')),
+        'distinct': lambda column: sorted({row.get(col(column)) for row in rows if row.get(col(column)) not in (None, '')}, key=str)[:4096],
+        'count_by': lambda column, where=None: ranked(_tally(row.get(col(column)) for row in matching(where))),
+        'sum_by': lambda group_column, value_column, where=None: group(group_column, value_column, where, math_fsum),
+        'average_by': lambda group_column, value_column, where=None: group(group_column, value_column, where, round_mean),
+        'top': lambda column, n=5, where=None: pick(column, n, where, True),
+        'bottom': lambda column, n=5, where=None: pick(column, n, where, False),
+        'first_rows': lambda n=5: [dict(row) for row in rows[:max(0, min(int(n), 50))]],
+        'column_values': lambda column, where=None: [row.get(col(column)) for row in matching(where)][:4096],
+    }
+
+
+def math_fsum(values):
+    import math
+    return math.fsum(values)
+
+
+def _tally(values):
+    counts = {}
+    for value in values:
+        counts[value] = counts.get(value, 0) + 1
+    return counts
+
+
 def _calc_constants():
     import math
     return {'pi': math.pi, 'e': math.e, 'tau': math.tau, 'inf': float('inf')}
@@ -994,9 +1109,13 @@ class _CalcInterpreter(_BoundedInterpreter):
             super().block([n], env)
 
 
-def run_calculation(code: str, timeout_seconds: float = 4.0, max_chars: int = 4000) -> CodeExecutionResult:
-    """Run a short calculation program. The value of a final bare expression is printed, notebook style."""
+def run_calculation(code: str, timeout_seconds: float = 4.0, max_chars: int = 4000, table: dict | None = None) -> CodeExecutionResult:
+    """Run a short calculation program. The value of a final bare expression is printed, notebook style.
+    With `table` (an attached spreadsheet), the table helpers (TABLE_HELP) and its columns/row_count are available."""
     evaluator = _CalcInterpreter(timeout_seconds, max_chars)
+    if table is not None:
+        for name, value in table_helpers(table).items():
+            (evaluator.helpers if callable(value) else evaluator.globals)[name] = value
     try:
         if len(code) > 20000:
             raise ValueError('Calculation is too long')

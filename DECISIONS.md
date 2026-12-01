@@ -901,3 +901,8 @@ Owner: "it should run on any pc laptop ... standalone ... configuring itself". P
   digest (at most 800 characters, counted in the budget; it changes only when the window jumps, so the cached prefix
   holds between jumps). chat_context stays 4096. The page mounts the latest 80 messages of a chat and adds 80 more per
   "Show earlier messages", keeping the reading position; a search jump to an older message shows the whole chat.
+- Spreadsheet analysis ("code interpreter"): a CSV/XLSX question used to see only a text excerpt (3,800 characters of
+  RAG), so totals over a real sheet were guessed. read_table loads the sheet (cells placed by their column reference,
+  numbers parsed from 1,234.50 / $12 / (40) / 12%, up to 200k rows); the chat calculator gets bounded native table
+  helpers (total, average, count_by, sum_by, top, where=...) and the sheet's schema; count/total/ranking questions must
+  call it first. Still no exec, imports, files or network, and no new dependency (no pandas). 200k rows group in ~25 ms.
