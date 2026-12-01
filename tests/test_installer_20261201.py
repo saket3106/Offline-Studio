@@ -92,6 +92,25 @@ class RuntimeBundleTests(unittest.TestCase):
             rb.LOCK.write_text(json.dumps({'sha256': '0' * 64, 'bytes': archive.stat().st_size}))
             with self.assertRaises(SystemExit):  # not the pinned archive
                 rb.install(archive, folder / 'other')
+        # Microsoft's C runtime files the runner's Python build already ships: the build's copy is kept, nothing stops.
+        with tempfile.TemporaryDirectory() as folder:
+            folder = Path(folder); archive = folder / 'r.zip'
+            with zipfile.ZipFile(archive, 'w') as z:
+                for name in ('api-ms-win-core-console-l1-1-0.dll', 'ucrtbase.dll', 'VCOMP140.dll', 'ggml-cpu.dll'):
+                    z.writestr(f'Application/{name}', b'bundle')
+            rb.LOCK = folder / 'lock.json'
+            rb.LOCK.write_text(json.dumps({'sha256': rb.sha256(archive), 'bytes': archive.stat().st_size}))
+            app = folder / 'root' / 'Application'; app.mkdir(parents=True)
+            for name in ('api-ms-win-core-console-l1-1-0.dll', 'ucrtbase.dll', 'VCOMP140.dll'):
+                (app / name).write_bytes(b'build')
+            rb.install(archive, folder / 'root')
+            self.assertEqual((app / 'ucrtbase.dll').read_bytes(), b'build')
+            self.assertEqual((app / 'ggml-cpu.dll').read_bytes(), b'bundle')
+            (app / 'ggml-cpu.dll').write_bytes(b'build')
+            with self.assertRaises(SystemExit):  # an engine file is never replaced, whatever is there
+                rb.install(archive, folder / 'root')
+        self.assertFalse(rb.ucrt_redistributable('Application/ggml/api-ms-win-x.dll'))  # only directly in Application
+        self.assertFalse(rb.ucrt_redistributable('Models/Engines/v/ucrtbase.dll'))
         for bad in ('../x.dll', '/x.dll', 'C:/x.dll', 'UserData/x', 'Application/../../x'):
             with self.assertRaises(SystemExit, msg=bad):
                 rb.safe_name(bad)

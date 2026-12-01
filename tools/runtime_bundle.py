@@ -78,25 +78,43 @@ def safe_name(name):
     return path
 
 
+VC_REDIST = ('vcomp140', 'vcruntime140', 'msvcp140', 'concrt140')
+
+
+def ucrt_redistributable(name):
+    """Microsoft's C runtime redistributables directly in Application/: the Universal C Runtime (api-ms-win-*.dll
+    forwarders, ucrtbase.dll) and the Visual C++ runtime (vcomp140, vcruntime140*, msvcp140*, concrt140). Which ones
+    PyInstaller collects depends on the Python build: GitHub's runner Python ships the UCRT files while the build PC's
+    does not, so the bundle carries copies too. Any copy works; the build's own is kept (release run 46686666280
+    stopped on api-ms-win-core-console-l1-1-0.dll)."""
+    path = PurePosixPath(name)
+    lower = path.name.lower()
+    return (len(path.parts) == 2 and path.parts[0] == 'Application' and lower.endswith('.dll')
+            and (lower.startswith('api-ms-win-') or lower == 'ucrtbase.dll' or lower.startswith(VC_REDIST)))
+
+
 def install(archive, root):
     lock = json.loads(LOCK.read_text(encoding='utf-8'))
     archive, root = Path(archive), Path(root)
     if archive.stat().st_size != lock['bytes'] or sha256(archive) != lock['sha256']:
         raise SystemExit(f'{archive.name} does not match build/runtime.lock.json (size or SHA-256); refusing it.')
-    added = 0
+    added = kept = 0
     with zipfile.ZipFile(archive) as z:
         for info in z.infolist():
             if info.is_dir():
                 continue
             target = root.joinpath(*safe_name(info.filename).parts)
             if target.exists():
+                if ucrt_redistributable(info.filename):
+                    kept += 1
+                    continue
                 raise SystemExit(f'{info.filename} is already in the build; the runtime bundle never overwrites it.')
             target.parent.mkdir(parents=True, exist_ok=True)
             with z.open(info) as source, open(target, 'wb') as out:
                 for block in iter(lambda: source.read(1 << 20), b''):
                     out.write(block)
             added += 1
-    print(f'added {added} runtime files to {root}')
+    print(f'added {added} runtime files to {root}' + (f'; kept the build\'s own copy of {kept} Windows C runtime files' if kept else ''))
 
 
 def main(argv):
