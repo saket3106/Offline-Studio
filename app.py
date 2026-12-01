@@ -8311,7 +8311,9 @@ class DesktopBridge(QObject):
                     # Instant PC controls typed in chat run through the assistant (risk tiers apply).
                     return json.dumps({'ok':True,'run':self._assistant_agent().start(text,'chat')})
         except Exception as exc:return json.dumps({'ok':False,'error':str(exc)[:300]})
-        return json.dumps({'ok':bool(card),'card':card})
+        # No card is the usual answer (an ordinary chat message), not a failure: ok stays true so run diagnostics do not
+        # count every chat send as a bridge error (first-run diagnostics 2026-12-01). The page acts only on a card or run.
+        return json.dumps({'ok':True,'card':card or None})
     @Slot(str,str,str,result=str)
     @checked
     def recordAssistantTurn(self,chat_id,request,reply):

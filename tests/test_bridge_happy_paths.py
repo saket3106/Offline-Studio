@@ -362,6 +362,10 @@ class AgentAndAssistantRest(unittest.TestCase):
         agent.quick.assert_called_with('volume', {'level': 10})
         self.assertTrue(json.loads(B.assistantOpenFile(bridge, 'C:/qa.txt'))['ok'])
         self.assertEqual(json.loads(B.assistantPlan(bridge, 'QA email me'))['card'], {'id': 'card1'})
+        # An ordinary chat message has no card: that is a normal answer, not a bridge failure for run diagnostics.
+        host.plan.return_value = None
+        with patch('pc_control.quick_command', return_value=None):
+            self.assertEqual(json.loads(B.assistantPlan(bridge, 'compare heat pumps')), {'ok': True, 'card': None})
         with patch.object(app.threading, 'Thread') as thread:
             self.assertTrue(json.loads(B.assistantExecute(bridge, 'card1', '{"to": "x"}'))['pending'])
         self.assertEqual(thread.call_args.kwargs['args'], ('card1', {'to': 'x'}))
