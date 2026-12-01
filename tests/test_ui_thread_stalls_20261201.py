@@ -163,6 +163,37 @@ class HistoricalImageDiscoveryTests(unittest.TestCase):
         self.assertEqual(self.rows(), 30)
         self.assertLessEqual(key.call_count, 2 * 30)  # one key per row plus one per file, not rows x files
 
+    def test_background_discovery_does_file_work_without_the_store_lock(self):
+        (self.root / 'generated' / 'flux_new.png').write_bytes(b'png')
+        held = []
+        def thumb(path, thumb_dir=None):
+            held.append(self.store.lock._is_owned()); return ''
+        with patch.object(app, 'ensure_thumbnail', side_effect=thumb):
+            thread = self.store.start_background_discovery(); thread.join(10)
+        self.assertNotEqual(thread, threading.current_thread())
+        self.assertEqual(self.rows(), 31)
+        self.assertTrue(held); self.assertFalse(any(held))
+
+    def test_chat_images_keep_the_asking_prompt_and_known_images_keep_their_thumbnail(self):
+        image = self.root / 'generated' / 'flux_chat.png'
+        with self.store.lock:
+            self.store.con.execute("INSERT INTO chats(id,title,updated) VALUES('c1','t',1)")
+            self.store.con.execute("INSERT INTO messages(chat_id,role,content,attachment,created) VALUES('c1','user','draw a fox','',1)")
+            self.store.con.execute("INSERT INTO messages(chat_id,role,content,attachment,created) VALUES('c1','assistant','done 512x512',?,2)", (str(image),))
+            self.store.con.commit()
+        image.write_bytes(b'png')
+        with patch.object(app, 'ensure_thumbnail', return_value='') as thumb:
+            self.assertEqual(self.store.auto_discover_historical_images(), 1)
+            row = self.store.con.execute('SELECT user_prompt,chat_id,final_dimensions FROM library_images WHERE path=?', (str(image),)).fetchone()
+            self.assertEqual(row, ('draw a fox', 'c1', '512 × 512'))
+            thumb.reset_mock()
+            self.assertEqual(self.store.auto_discover_historical_images(), 0)
+            self.assertIn(str(image), [str(c.args[0]) for c in thumb.call_args_list])  # thumbnail restored if deleted
+
+    def test_the_app_store_discovers_in_the_background(self):
+        source = Path(app.__file__).read_text(encoding='utf-8')
+        self.assertIn('self.store=Store(background_discovery=True)', source)
+
 
 if __name__ == '__main__':
     unittest.main()

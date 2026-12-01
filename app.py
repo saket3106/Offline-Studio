@@ -1376,7 +1376,7 @@ class Store:
 
 
 
-    def __init__(self):
+    def __init__(self,background_discovery=False):
 
 
 
@@ -1536,7 +1536,8 @@ class Store:
 
 
 
-            self.auto_discover_historical_images()
+            if background_discovery:self.start_background_discovery()
+            else:self.auto_discover_historical_images()
 
 
 
@@ -2548,353 +2549,114 @@ class Store:
 
 
     def auto_discover_historical_images(self):
+        """Add generated images that are on disk or in chat answers but missing from the Library.
 
-
-
+        Runs at every launch, on a background thread in the app (Store(background_discovery=True)).
+        The Store lock is held only to read rows and to write the new ones, so the chat list and
+        other UI-thread Store calls never wait for file checks or thumbnails (DECISIONS "UI-thread
+        stalls"). Returns how many Library rows were added."""
+        from workspace_services import library_asset_key
+        config = load_config()
+        candidate_dirs = [
+            DATA_DIR / 'generated',
+            Path(config.get('image_output_directory', '') or '') if config.get('image_output_directory') else None,
+        ]
+        # A separate data profile must not silently ingest another profile's
+        # Library or create thumbnails next to the installed executable.
+        # Keep legacy discovery for the ordinary portable installed profile.
+        if DATA_DIR == APP_DIR:
+            candidate_dirs += [APP_DIR.parent/'Offline GPT'/'generated',
+                               APP_DIR.parent/'source'/'generated',
+                               APP_DIR.parent/'Offline GPT Whisper Local ASR Qt Fixed'/'Offline GPT'/'generated']
+        candidate_dirs = [d for d in candidate_dirs if d and d.is_dir()]
+        disk_files = {}
+        for d in candidate_dirs:
+            for f in d.glob('*.*'):
+                if f.suffix.lower() in ('.png', '.jpg', '.jpeg', '.webp') and not f.name.endswith('_thumb.jpg'):
+                    disk_files[f.name.lower()] = f
         with self.lock:
-
-
-
-            candidate_dirs = [
-
-
-
-                DATA_DIR / 'generated',
-
-
-
-                Path(load_config().get('image_output_directory', '') or '') if load_config().get('image_output_directory') else None,
-
-
-
-            ]
-
-
-
-            # A separate data profile must not silently ingest another profile's
-
-
-
-            # Library or create thumbnails next to the installed executable.
-
-
-
-            # Keep legacy discovery for the ordinary portable installed profile.
-
-
-
-            if DATA_DIR == APP_DIR:
-
-
-
-                candidate_dirs += [APP_DIR.parent/'Offline GPT'/'generated',
-
-
-
-                                   APP_DIR.parent/'source'/'generated',
-
-
-
-                                   APP_DIR.parent/'Offline GPT Whisper Local ASR Qt Fixed'/'Offline GPT'/'generated']
-
-
-
-            candidate_dirs = [d for d in candidate_dirs if d and d.is_dir()]
-
-
-
-            disk_files = {}
-
-
-
-            for d in candidate_dirs:
-
-
-
-                for f in d.glob('*.*'):
-
-
-
-                    if f.suffix.lower() in ('.png', '.jpg', '.jpeg', '.webp') and not f.name.endswith('_thumb.jpg'):
-
-
-
-                        disk_files[f.name.lower()] = f
-
-
-
-
-
-
-
-            cur = self.con.cursor()
-
-
-
-            cur.execute("""
-
-
-
+            rows = self.con.execute("""
                 SELECT m.id, m.chat_id, m.role, m.content, m.attachment, m.metrics, m.created
-
-
-
                 FROM messages m
-
-
-
                 WHERE m.role = 'assistant' AND (
-
-
-
                     m.attachment LIKE '%.png' OR m.attachment LIKE '%.jpg' OR m.attachment LIKE '%.jpeg' OR m.attachment LIKE '%.webp'
-
-
-
                     OR m.content LIKE '%flux_%' OR m.content LIKE '%upscaled_%'
-
-
-
                 )
-
-
-
                 ORDER BY m.id ASC
-
-
-
-            """)
-
-
-
-            rows = cur.fetchall()
-
-
-
-            for r in rows:
-
-
-
-                mid, cid, role, content, att, metrics_raw, created = r
-
-
-
-                path_str = att.strip()
-
-
-
-                target_path = None
-
-
-
-                if path_str and Path(path_str).is_file():
-
-
-
-                    target_path = Path(path_str)
-
-
-
-                elif path_str and Path(path_str).name.lower() in disk_files:
-
-
-
-                    target_path = disk_files[Path(path_str).name.lower()]
-
-
-
-                else:
-
-
-
-                    m = re.search(r'`(flux_[^`]+\.(?:png|jpe?g|webp)|upscaled_[^`]+\.(?:png|jpe?g|webp))`', content)
-
-
-
-                    if m and m.group(1).lower() in disk_files:
-
-
-
-                        target_path = disk_files[m.group(1).lower()]
-
-
-
-                if not target_path or not target_path.is_file():
-
-
-
-                    continue
-
-
-
-
-
-
-
-                clean_content, plan = _read_image_plan(content)
-
-
-
-                user_prompt = ""
-
-
-
-                cur.execute("SELECT content FROM messages WHERE chat_id = ? AND id < ? AND role = 'user' ORDER BY id DESC LIMIT 1", (cid, mid))
-
-
-
-                user_row = cur.fetchone()
-
-
-
-                if user_row: user_prompt = user_row[0]
-
-
-
-
-
-
-
-                metrics = {}
-
-
-
-                if metrics_raw:
-
-
-
-                    try: metrics = json.loads(metrics_raw)
-
-
-
-                    except Exception: pass
-
-
-
-
-
-
-
-                final_dims = metrics.get('final_dimensions') or ""
-
-
-
-                native_dims = metrics.get('native_dimensions') or ""
-
-
-
-                if not final_dims:
-
-
-
-                    dm = re.search(r'(\d+)\s*[×x]\s*(\d+)', clean_content)
-
-
-
-                    if dm: final_dims = f"{dm.group(1)} × {dm.group(2)}"
-
-
-
-
-
-
-
-                upscaled = 1 if (metrics.get('upscaled') or 'upscaled' in target_path.name.lower()) else 0
-
-
-
-                model = 'Real-ESRGAN' if 'upscaled' in target_path.name.lower() else 'FLUX.2 Klein 9B'
-
-
-
-                thumb = ensure_thumbnail(target_path)
-
-
-
-                file_size = target_path.stat().st_size
-
-
-
-                img_id = str(uuid.uuid4())
-
-
-
-                self.con.execute('''INSERT OR IGNORE INTO library_images
-
-
-
-                    (id, path, thumbnail_path, chat_id, message_id, prompt, user_prompt, model, native_dimensions, final_dimensions, created, file_size, seed, steps, upscaled, deleted)
-
-
-
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)''',
-
-
-
-                    (img_id, str(target_path), thumb, cid, mid, plan or metrics.get('prompt', ''), user_prompt, model, native_dims, final_dims, created, file_size, str(metrics.get('seed','')), metrics.get('steps'), upscaled))
-
-
-
-
-
-
-
-            from workspace_services import library_asset_key
-            # One key per Library row, computed once: comparing every file with every row
-            # resolved paths files x rows times (8 s on the UI thread at startup, ~400 images).
-            known={library_asset_key(raw,self.workspace.directory) for (raw,) in self.con.execute('SELECT path FROM library_images')}
-            for fname, fpath in disk_files.items():
-                if not fpath.is_file(): continue
-                key=library_asset_key(fpath,self.workspace.directory)
-                if key not in known:
-                    known.add(key)
-
-
-
-                    thumb = ensure_thumbnail(fpath)
-
-
-
-                    upscaled = 1 if 'upscaled' in fpath.name.lower() else 0
-
-
-
-                    model = 'Real-ESRGAN' if 'upscaled' in fpath.name.lower() else 'FLUX.2 Klein 9B'
-
-
-
-                    img_id = str(uuid.uuid4())
-
-
-
-                    self.con.execute('''INSERT OR IGNORE INTO library_images
-
-
-
-                        (id, path, thumbnail_path, chat_id, message_id, prompt, user_prompt, model, native_dimensions, final_dimensions, created, file_size, seed, steps, upscaled, deleted)
-
-
-
-                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)''',
-
-
-
-                        (img_id, str(fpath), thumb, '', None, '', '', model, '', '', fpath.stat().st_mtime, fpath.stat().st_size, '', None, upscaled))
-
-
-
+            """).fetchall()
+            library_paths = [raw for (raw,) in self.con.execute('SELECT path FROM library_images')]
+        existing = set(library_paths)
+        found = []  # (row, target_path) for chat images not yet in the Library
+        for r in rows:
+            mid, cid, role, content, att, metrics_raw, created = r
+            path_str = (att or '').strip()
+            target_path = None
+            if path_str and Path(path_str).is_file():
+                target_path = Path(path_str)
+            elif path_str and Path(path_str).name.lower() in disk_files:
+                target_path = disk_files[Path(path_str).name.lower()]
+            else:
+                m = re.search(r'`(flux_[^`]+\.(?:png|jpe?g|webp)|upscaled_[^`]+\.(?:png|jpe?g|webp))`', content or '')
+                if m and m.group(1).lower() in disk_files:
+                    target_path = disk_files[m.group(1).lower()]
+            if not target_path or not target_path.is_file():
+                continue
+            thumb = ensure_thumbnail(target_path)  # also restores a deleted thumbnail of a known image
+            if str(target_path) in existing:
+                continue  # path is UNIQUE: the insert would be ignored
+            existing.add(str(target_path))
+            clean_content, plan = _read_image_plan(content)
+            metrics = {}
+            if metrics_raw:
+                try: metrics = json.loads(metrics_raw)
+                except Exception: pass
+            final_dims = metrics.get('final_dimensions') or ""
+            native_dims = metrics.get('native_dimensions') or ""
+            if not final_dims:
+                dm = re.search(r'(\d+)\s*[×x]\s*(\d+)', clean_content)
+                if dm: final_dims = f"{dm.group(1)} × {dm.group(2)}"
+            upscaled = 1 if (metrics.get('upscaled') or 'upscaled' in target_path.name.lower()) else 0
+            model = 'Real-ESRGAN' if 'upscaled' in target_path.name.lower() else 'FLUX.2 Klein 9B'
+            found.append((cid, mid, [str(uuid.uuid4()), str(target_path), thumb, cid, mid, plan or metrics.get('prompt', ''), '', model,
+                                     native_dims, final_dims, created, target_path.stat().st_size, str(metrics.get('seed','')), metrics.get('steps'), upscaled]))
+        # One key per Library row, computed once: comparing every file with every row
+        # resolved paths files x rows times (8 s on the UI thread at startup, ~400 images).
+        known = {library_asset_key(raw, self.workspace.directory) for raw in existing}
+        loose = []
+        for fname, fpath in disk_files.items():
+            if not fpath.is_file(): continue
+            key = library_asset_key(fpath, self.workspace.directory)
+            if key in known: continue
+            known.add(key)
+            upscaled = 1 if 'upscaled' in fpath.name.lower() else 0
+            model = 'Real-ESRGAN' if 'upscaled' in fpath.name.lower() else 'FLUX.2 Klein 9B'
+            info = fpath.stat()
+            loose.append((str(uuid.uuid4()), str(fpath), ensure_thumbnail(fpath), '', None, '', '', model, '', '', info.st_mtime, info.st_size, '', None, upscaled))
+        if not found and not loose:
+            return 0
+        insert = '''INSERT OR IGNORE INTO library_images
+            (id, path, thumbnail_path, chat_id, message_id, prompt, user_prompt, model, native_dimensions, final_dimensions, created, file_size, seed, steps, upscaled, deleted)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)'''
+        with self.lock:
+            before = self.con.total_changes
+            for cid, mid, values in found:
+                user_row = self.con.execute("SELECT content FROM messages WHERE chat_id = ? AND id < ? AND role = 'user' ORDER BY id DESC LIMIT 1", (cid, mid)).fetchone()
+                values[6] = user_row[0] if user_row else ''
+                self.con.execute(insert, values)
+            self.con.executemany(insert, loose)
             self.con.commit()
-
-
-
-
-
-
-
-
-
-
-
+            return self.con.total_changes - before
+    def start_background_discovery(self):
+        """Run auto_discover_historical_images on a daemon thread (launch path)."""
+        def run():
+            try:
+                added = self.auto_discover_historical_images()
+                if added: logger.info('Library discovery added %d images', added)
+            except Exception:
+                logger.warning('Library discovery failed', exc_info=True)
+        self.discovery_thread = threading.Thread(target=run, name='library-discovery', daemon=True)
+        self.discovery_thread.start()
+        return self.discovery_thread
 def embed(text,model=None):
 
 
@@ -15055,7 +14817,7 @@ class App(QMainWindow):
 
 
 
-        super().__init__();self.workerThreadFinished.connect(self._worker_thread_finished);self.voicePartialReady.connect(self._voice_partial_ready,Qt.QueuedConnection);self.voice_partials=None;self._partial_session='';self._partial_live=False;self._partial_language='';self.setWindowTitle('Offline Studio');self.resize(1320,860);self.engines=EngineManager();self.engines.state_listeners=[lambda reason='':self.modelStateChanged.emit(str(reason or ''))];self.modelStateChanged.connect(self._push_model_health,Qt.QueuedConnection);self.store=Store();self.memory=Memory(self.store);self.current='';self.busy=False;self.stopping=False;self.active_worker=None;self.active_thread=None;self.active_kind='';self.operation_bubble=None;self.operation_event_id='';self.response_started=False;self.progress_text='';self.close_after_stop=False;self.attachment='';self.follow_output=True;self.frontend_bridge=None;self.model_ids=models();self.model=pick_model(self.model_ids,ROUTER_MODEL) or ROUTER_MODEL;self.voice_worker=None;self.voice_audio=bytearray();self.voice_sample_rate=16000;self.voice_lock=threading.Lock();self.voice_recording=False;self.voice_mode_active=False
+        super().__init__();self.workerThreadFinished.connect(self._worker_thread_finished);self.voicePartialReady.connect(self._voice_partial_ready,Qt.QueuedConnection);self.voice_partials=None;self._partial_session='';self._partial_live=False;self._partial_language='';self.setWindowTitle('Offline Studio');self.resize(1320,860);self.engines=EngineManager();self.engines.state_listeners=[lambda reason='':self.modelStateChanged.emit(str(reason or ''))];self.modelStateChanged.connect(self._push_model_health,Qt.QueuedConnection);self.store=Store(background_discovery=True);self.memory=Memory(self.store);self.current='';self.busy=False;self.stopping=False;self.active_worker=None;self.active_thread=None;self.active_kind='';self.operation_bubble=None;self.operation_event_id='';self.response_started=False;self.progress_text='';self.close_after_stop=False;self.attachment='';self.follow_output=True;self.frontend_bridge=None;self.model_ids=models();self.model=pick_model(self.model_ids,ROUTER_MODEL) or ROUTER_MODEL;self.voice_worker=None;self.voice_audio=bytearray();self.voice_sample_rate=16000;self.voice_lock=threading.Lock();self.voice_recording=False;self.voice_mode_active=False
 
 
 
@@ -26872,7 +26634,7 @@ def warm_status_calls():
     from thread_diagnostics import DIAG
     with DIAG.span('startup.status_warmup','startup',threshold_ms=10000):
         warm_model_inspections()
-        for name in ('agent_mcp','intelligence_host','reference_workflow'):
+        for name in ('agent_mcp','intelligence_host','reference_workflow','voice_runtime'):
             try:__import__(name)
             except Exception:pass
         try:
