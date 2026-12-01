@@ -56,6 +56,8 @@ class RunDiagnosticsTests(unittest.TestCase):
             self.assertIn(heading, text)
         self.assertIn('`store.slow`', text)
         self.assertIn('Blocking db on the UI thread', text)
+        self.diag.record_span('startup.window', 'startup', 700, threshold_ms=5000)  # under its own limit: not flagged
+        self.assertNotIn('`startup.window`', self.diag.summary_markdown().split('## Suspected bottlenecks')[1])
         latest = self.root / 'latest_run'
         self.assertEqual((latest / 'summary.md').read_text(encoding='utf-8'), text)
         events = [json.loads(line) for line in (latest / 'events.jsonl').read_text(encoding='utf-8').splitlines()]

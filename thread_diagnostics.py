@@ -918,11 +918,11 @@ class RunDiagnostics:
         if self.gpu:
             L.append(f"- GPU memory now {self.gpu['used_mb']}/{self.gpu['total_mb']} MiB, peak {self.gpu_peak} MiB (all processes)")
         for duration, screen, tasks, place in freezes[:8]:
-            L.append(f"  - freeze {duration} ms on `{screen or '?'}`{' during ' + ', '.join(tasks) if tasks else ''} — UI thread at `{place or '?'}`")
+            L.append(f"  - freeze {duration} ms on `{screen or 'startup'}`{' during ' + ', '.join(tasks) if tasks else ''} — UI thread at `{place or '?'}`")
         for ms, screen in front[:5]:
             L.append(f"  - page long task {ms} ms on `{screen or '?'}`")
         for s in spikes[-8:]:
-            L.append(f"  - spike at {s['t_s']} s on `{s['screen'] or '?'}`: {s['why']}{' (tasks: ' + ', '.join(s['tasks']) + ')' if s['tasks'] else ''}")
+            L.append(f"  - spike at {s['t_s']} s on `{s['screen'] or 'startup'}`: {s['why']}{' (tasks: ' + ', '.join(s['tasks']) + ')' if s['tasks'] else ''}")
         L.append('')
         L.append('## Unique errors, glitches and warnings')
         errors.sort(key=lambda e: (e['level'] != 'error', not e['fatal'], -e['count']))
@@ -941,9 +941,9 @@ class RunDiagnostics:
         L.append('## Suspected bottlenecks')
         flags = []
         for name, (cat, n, total, mx, main, over, fails) in spans.items():
-            if main and mx > UI_BLOCK_MS and cat in ('db', 'io', 'bridge'):
+            if main and over and cat in ('db', 'io', 'bridge'):
                 flags.append(f'Blocking {cat} on the UI thread: `{name}` up to {mx:.0f} ms ({over} slow of {n})')
-            elif main and mx > UI_BLOCK_MS:
+            elif main and over:
                 flags.append(f'Slow call on the UI thread: `{name}` up to {mx:.0f} ms ({over} slow of {n}) — move off the UI thread or cache')
         for name, (times, most, _) in bursts.items():
             flags.append(f'Repeated calls (N+1 / re-render loop?): `{name}` reached {most} calls within 1 s ({times}×)')
