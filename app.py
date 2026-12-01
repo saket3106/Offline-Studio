@@ -2839,20 +2839,15 @@ class Store:
 
 
 
+            from workspace_services import library_asset_key
+            # One key per Library row, computed once: comparing every file with every row
+            # resolved paths files x rows times (8 s on the UI thread at startup, ~400 images).
+            known={library_asset_key(raw,self.workspace.directory) for (raw,) in self.con.execute('SELECT path FROM library_images')}
             for fname, fpath in disk_files.items():
-
-
-
                 if not fpath.is_file(): continue
-
-
-
-                from workspace_services import library_asset_key
-                existing=any(library_asset_key(raw,self.workspace.directory)==library_asset_key(fpath,self.workspace.directory) for (raw,) in self.con.execute('SELECT path FROM library_images'))
-
-
-
-                if not existing:
+                key=library_asset_key(fpath,self.workspace.directory)
+                if key not in known:
+                    known.add(key)
 
 
 
@@ -26855,6 +26850,21 @@ def diagnostics_observe_bridge(method,ms,result):
     # pushLiveVoiceAudio etc. are called for every audio chunk: timed, but never counted as repeated calls.
     DIAG.record_span('bridge.'+method,'bridge',ms,burst=method not in DIAGNOSTIC_STREAMING_CALLS)
     DIAG.bridge_result(method,result)
+def warm_model_inspections(config=None):
+    """Read the selected models' GGUF headers off the UI thread at launch, so the first
+    getModelStatus/getAgentStatus hits the identity cache instead of reading ~0.6 s each."""
+    import model_inspection
+    cfg=config if config is not None else load_config()
+    names=[cfg.get('gpt_oss_gguf') if cfg.get('chat_backend','bundled')=='bundled' else '',
+           cfg.get('vision_model') or 'Qwen3VL-8B-Instruct-Q4_K_M.gguf',cfg.get('vision_projector') or 'mmproj-Qwen3VL-8B-Instruct-F16.gguf']
+    warmed=0
+    for name in names:
+        try:
+            path=resolve_path(str(name)) if name else None
+            if path and str(path).lower().endswith('.gguf') and path.is_file():
+                model_inspection.inspect_gguf(path);warmed+=1
+        except Exception:pass
+    return warmed
 def start_run_diagnostics(application=None):
     """Settings ▸ Diagnostics (on by default): this run's slow steps, freezes and errors go to UserData/diagnostics."""
     from thread_diagnostics import DIAG
@@ -26902,6 +26912,15 @@ if __name__=='__main__':
             atexit.register(lambda:__import__('thread_diagnostics').DIAG.close('exited without quitting the window'))
             start_run_diagnostics(app)
     except Exception:logger.warning('Run diagnostics unavailable',exc_info=True)
+    try:
+        # Status calls run on the UI thread: GGUF headers are remembered per file identity
+        # across launches and GPU memory is read in the background (DECISIONS "UI-thread stalls").
+        import model_inspection
+        from integrated_runtime import gpu_status_snapshot
+        model_inspection.configure_cache(DATA_DIR/'cache'/'gguf_inspection.json')
+        gpu_status_snapshot()
+        threading.Thread(target=warm_model_inspections,name='gguf-warmup',daemon=True).start()
+    except Exception:logger.warning('Status caches unavailable',exc_info=True)
 
 
 

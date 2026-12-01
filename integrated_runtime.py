@@ -1357,6 +1357,38 @@ def process_working_set(pid):
         return None
 
 
+_GPU_STATUS = {"at": None, "used": None, "free": None, "busy": False}
+_GPU_STATUS_LOCK = threading.Lock()
+GPU_STATUS_MAX_AGE_S = 10.0
+
+
+def _refresh_gpu_status():
+    try:
+        used, free = gpu_memory_used(), available_cuda_memory()
+        with _GPU_STATUS_LOCK:
+            _GPU_STATUS.update(at=time.monotonic(), used=used, free=free)
+    finally:
+        with _GPU_STATUS_LOCK:
+            _GPU_STATUS["busy"] = False
+
+
+def gpu_status_snapshot():
+    """GPU used/free bytes for status displays (DECISIONS 2026-12-01 "UI-thread stalls").
+
+    Two nvidia-smi runs cost ~120 ms, and model status is read on the UI thread, so this
+    returns the last reading at once and refreshes it in the background when older than
+    10 s. Load and residency decisions keep calling available_cuda_memory() directly."""
+    with _GPU_STATUS_LOCK:
+        stale = _GPU_STATUS["at"] is None or time.monotonic() - _GPU_STATUS["at"] > GPU_STATUS_MAX_AGE_S
+        start = stale and not _GPU_STATUS["busy"]
+        if start:
+            _GPU_STATUS["busy"] = True
+        snapshot = {"used": _GPU_STATUS["used"], "free": _GPU_STATUS["free"], "at": _GPU_STATUS["at"]}
+    if start:
+        threading.Thread(target=_refresh_gpu_status, name="gpu-status", daemon=True).start()
+    return snapshot
+
+
 def single_gpu_free_memory():
     """Free memory of the only NVIDIA GPU in bytes; None without exactly one GPU (or without nvidia-smi)."""
     executable = shutil.which("nvidia-smi")
@@ -10294,7 +10326,7 @@ class EngineManager:
 
 
 
-            "freeGpuBytes": available_cuda_memory() if diagnostics else None,
+            "freeGpuBytes": gpu_status_snapshot()["free"] if diagnostics else None,
             "residentModels": self.resident_models() if diagnostics else [],
 
 
@@ -11956,7 +11988,7 @@ class EngineManager:
             runtime=self.runtime;process=getattr(runtime,'process',None) if runtime else None
             ready=bool(runtime and runtime.ready and process and process.poll() is None)
             image=self.image_process;image_running=bool(image and image.poll() is None)
-            used=gpu_memory_used()
+            used=gpu_status_snapshot()['used']
             if not ready and not image_running and used is not None:self._gpu_idle_baseline=used
             speech=getattr(self,'speech_resident',None)
             speech=speech() if callable(speech) else None

@@ -4,13 +4,16 @@ Format reference: https://github.com/ggml-org/ggml/blob/master/docs/gguf.md
 Only the caller-selected local file is read, no directory discovery or network.
 Tensor data is deliberately not read, hashed, executed or declared valid.
 """
+import copy
 import hashlib
+import json
 import math
 import os
 from pathlib import Path
 import re
 import stat
 import struct
+import threading
 import time
 
 
@@ -92,8 +95,79 @@ class _Reader:
         return bool(value) if kind==7 else value
 
 
+# Header inspection of a multi-GB model reads tens of MB of vocabulary (~0.6 s) and
+# status calls run on the UI thread, so results are remembered per file identity
+# (device, file id, size, write time, creation time) in memory and across launches.
+# Only big files are remembered: rewriting one at the same size within a single
+# write-time tick is not a real case, while small files are re-read every time.
+CACHE_MIN_BYTES=64*1024**2
+CACHE_LIMIT=32
+_cache={};_cache_file=None;_cache_loaded=False;_cache_lock=threading.Lock()
+
+
+def configure_cache(path):
+    """Remember inspections across launches in this JSON file (None: memory only)."""
+    global _cache_file,_cache_loaded
+    with _cache_lock:
+        _cache_file=Path(path) if path else None;_cache_loaded=False
+
+
+def _cache_key(path):
+    return os.path.normcase(str(path))
+
+
+def _load_cache():
+    global _cache_loaded
+    if _cache_loaded:return
+    _cache_loaded=True
+    if _cache_file is None:return
+    try:rows=json.loads(_cache_file.read_text(encoding='utf-8'))
+    except (OSError,ValueError):return
+    if not isinstance(rows,dict):return
+    for key,row in list(rows.items())[-CACHE_LIMIT:]:
+        try:
+            observation=tuple(row['observation']);result=dict(row['result'])
+            result['fileObservation']=tuple(result['fileObservation'])
+        except (KeyError,TypeError,ValueError):continue
+        _cache.setdefault(key,(observation,result))
+
+
+def _save_cache():
+    if _cache_file is None:return
+    try:
+        _cache_file.parent.mkdir(parents=True,exist_ok=True)
+        temp=_cache_file.with_name(_cache_file.name+'.tmp')
+        temp.write_text(json.dumps({k:{'observation':list(o),'result':r} for k,(o,r) in _cache.items()}),encoding='utf-8')
+        os.replace(temp,_cache_file)
+    except (OSError,TypeError,ValueError):pass
+
+
+def cached_inspection(path):
+    """The remembered inspection for this exact file identity, or None."""
+    path,info=ordinary_file(path)
+    with _cache_lock:
+        _load_cache()
+        hit=_cache.get(_cache_key(path))
+        return copy.deepcopy(hit[1]) if hit and hit[0]==identity(info) else None
+
+
 def inspect_gguf(path,*,cancel_event=None):
     """Inspect metadata only. The result can never enable an inference backend."""
+    if cancel_event is not None and cancel_event.is_set():raise InspectionError('Model inspection cancelled')
+    checked,info=ordinary_file(path)
+    if info.st_size<CACHE_MIN_BYTES:return _inspect_gguf(checked,cancel_event=cancel_event)
+    hit=cached_inspection(checked)
+    if hit is not None:return hit
+    result=_inspect_gguf(checked,cancel_event=cancel_event)
+    with _cache_lock:
+        _load_cache();key=_cache_key(checked)
+        _cache.pop(key,None);_cache[key]=(tuple(result['fileObservation']),copy.deepcopy(result))
+        while len(_cache)>CACHE_LIMIT:_cache.pop(next(iter(_cache)))
+        _save_cache()
+    return result
+
+
+def _inspect_gguf(path,*,cancel_event=None):
     path,before=ordinary_file(path)
     selected={};keys=set();tensor_names=set();types=set();offsets=[];stored_elements=0
     with path.open('rb') as stream:

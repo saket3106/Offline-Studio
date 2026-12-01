@@ -719,3 +719,20 @@ problems from real use instead of guesses.
   and one watchdog thread (100 ms wake).
 - CLAUDE.md (Documents) gained a "Diagnostic-Driven Debugging Workflow": read `latest_run/summary.md` first, then grep
   `events.jsonl` by trace_id.
+
+## 2026-12-01 — UI-thread stalls from the first diagnostics report: image discovery, model headers, GPU reads (20261129zb)
+The first run report showed startup backend init at 8.5 s, mostly `Store.auto_discover_historical_images` (8.1 s),
+then two UI freezes of 650-850 ms in `getAgentStatus` and `getModelStatus`, both inside `model_inspection.inspect_gguf`.
+- Image discovery compared every generated file with every Library row, resolving both paths each time (167 files x
+  382 rows, ~63 ms per pass). It now builds the set of Library keys once and adds each new key to it: linear work.
+- GGUF header inspection (tens of MB of vocabulary, ~0.6 s for a multi-GB model) was redone on each status call after
+  every launch or reload, for the chat model and again for the vision pair. `inspect_gguf` now remembers results per
+  file identity (device, file id, size, write time, creation time) in memory and in
+  `UserData/cache/gguf_inspection.json` (32 entries). Only files of 64 MiB or more: rewriting one at the same size within
+  one write-time tick is not a real case, while small files (test fixtures) are always re-read. A changed identity
+  re-reads; a set cancel event still raises; callers get copies. A thread at launch reads the selected chat model,
+  vision model and projector, so even the first status call after a model change finds them.
+- Model status ran nvidia-smi twice (~120 ms) on the UI thread for display numbers. `gpu_status_snapshot()` returns the
+  last reading and refreshes it in a background thread when older than 10 s. Load, residency and Whisper placement
+  decisions still call `available_cuda_memory()` directly.
+- Measured outside the app with a warm cache: chat_status 1063 ms -> 5-30 ms, vision status 3 ms.

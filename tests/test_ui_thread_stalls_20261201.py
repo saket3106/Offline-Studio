@@ -1,0 +1,140 @@
+"""UI-thread stalls found by the first run-diagnostics report (DECISIONS 2026-12-01 "UI-thread stalls").
+
+Image discovery compared every file with every Library row (8 s at startup); model and agent
+status re-read GGUF headers (~0.6 s per model) and ran nvidia-smi twice on the UI thread."""
+import json
+import tempfile
+import threading
+import time
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+import app
+import integrated_runtime
+import model_inspection as m
+
+try:
+    from test_model_inspection import fixture
+except ModuleNotFoundError:
+    from tests.test_model_inspection import fixture
+
+
+class InspectionCacheTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory(prefix='offlinegpt-gguf-cache-')
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name).resolve()
+        self.path = self.root / 'model.gguf'
+        self.path.write_bytes(fixture([('general.name', 8, 'Cached'), ('general.architecture', 8, 'qwen3')]))
+        self.cache_file = self.root / 'cache' / 'gguf_inspection.json'
+        saved = (dict(m._cache), m._cache_file, m._cache_loaded)
+        def restore():
+            m._cache.clear(); m._cache.update(saved[0]); m._cache_file, m._cache_loaded = saved[1], saved[2]
+        self.addCleanup(restore)
+        m._cache.clear(); m.configure_cache(self.cache_file)
+        limit = patch.object(m, 'CACHE_MIN_BYTES', 0); limit.start(); self.addCleanup(limit.stop)
+
+    def test_second_read_and_next_launch_reuse_the_header_review(self):
+        with patch.object(m, '_inspect_gguf', wraps=m._inspect_gguf) as read:
+            first = m.inspect_gguf(self.path)
+            second = m.inspect_gguf(self.path)
+            self.assertEqual(read.call_count, 1)
+            self.assertEqual(second['metadata']['general.name'], 'Cached')
+            self.assertEqual(second['fileObservation'], first['fileObservation'])
+            m._cache.clear(); m.configure_cache(self.cache_file)  # a new launch
+            third = m.inspect_gguf(self.path)
+            self.assertEqual(read.call_count, 1)
+        self.assertIsInstance(third['fileObservation'], tuple)
+        self.assertEqual(tuple(third['fileObservation']), m.identity(self.path.stat()))
+        self.assertIn(str(self.path).lower(), json.loads(self.cache_file.read_text(encoding='utf-8')))
+
+    def test_a_changed_file_is_read_again(self):
+        m.inspect_gguf(self.path)
+        time.sleep(0.02)
+        self.path.write_bytes(fixture([('general.name', 8, 'Replaced'), ('general.architecture', 8, 'qwen3')], tail=2048))
+        self.assertEqual(m.inspect_gguf(self.path)['metadata']['general.name'], 'Replaced')
+
+    def test_callers_cannot_change_the_remembered_result(self):
+        m.inspect_gguf(self.path)['metadata']['general.name'] = 'mutated'
+        self.assertEqual(m.inspect_gguf(self.path)['metadata']['general.name'], 'Cached')
+
+    def test_cancel_still_wins_over_a_cached_result(self):
+        m.inspect_gguf(self.path)
+        event = threading.Event(); event.set()
+        with self.assertRaisesRegex(m.InspectionError, 'cancelled'):
+            m.inspect_gguf(self.path, cancel_event=event)
+
+    def test_small_files_are_never_remembered(self):
+        with patch.object(m, 'CACHE_MIN_BYTES', 64 * 1024 ** 2), patch.object(m, '_inspect_gguf', wraps=m._inspect_gguf) as read:
+            m.inspect_gguf(self.path); m.inspect_gguf(self.path)
+        self.assertEqual(read.call_count, 2)
+        self.assertFalse(self.cache_file.exists())
+
+    def test_a_damaged_cache_file_is_ignored(self):
+        self.cache_file.parent.mkdir(parents=True); self.cache_file.write_text('{not json', encoding='utf-8')
+        m.configure_cache(self.cache_file)
+        self.assertEqual(m.inspect_gguf(self.path)['metadata']['general.name'], 'Cached')
+
+    def test_launch_warmup_reads_the_selected_models(self):
+        cfg = {'chat_backend': 'bundled', 'gpt_oss_gguf': str(self.path), 'vision_model': str(self.root / 'absent.gguf'),
+               'vision_projector': str(self.path)}
+        with patch.object(m, '_inspect_gguf', wraps=m._inspect_gguf) as read:
+            self.assertEqual(app.warm_model_inspections(cfg), 2)
+            self.assertEqual(read.call_count, 1)  # the second name is the same file: already remembered
+
+
+class GpuStatusSnapshotTests(unittest.TestCase):
+    def setUp(self):
+        saved = dict(integrated_runtime._GPU_STATUS)
+        self.addCleanup(lambda: integrated_runtime._GPU_STATUS.update(saved))
+        integrated_runtime._GPU_STATUS.update(at=None, used=None, free=None, busy=False)
+
+    def test_nvidia_smi_never_runs_on_the_calling_thread(self):
+        callers = []
+        def slow(value):
+            def read():
+                callers.append(threading.current_thread()); time.sleep(0.3); return value
+            return read
+        with patch.object(integrated_runtime, 'gpu_memory_used', slow(1)), patch.object(integrated_runtime, 'available_cuda_memory', slow(2)):
+            started = time.perf_counter()
+            first = integrated_runtime.gpu_status_snapshot()
+            self.assertLess(time.perf_counter() - started, 0.1)
+            self.assertIsNone(first['free'])
+            self.assertTrue(integrated_runtime.gpu_status_snapshot() is not None)  # no second refresh while one runs
+            deadline = time.monotonic() + 3
+            while integrated_runtime._GPU_STATUS['busy'] and time.monotonic() < deadline:
+                time.sleep(0.02)
+            self.assertEqual(integrated_runtime.gpu_status_snapshot()['free'], 2)
+        self.assertEqual(len(callers), 2)
+        self.assertNotIn(threading.current_thread(), callers)
+
+
+class HistoricalImageDiscoveryTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name)
+        for item in (patch.object(app, 'DB_PATH', self.root / 'offline_gpt.sqlite3'), patch.object(app, 'DATA_DIR', self.root),
+                     patch.object(app, 'ensure_thumbnail', return_value='')):
+            item.start(); self.addCleanup(item.stop)
+        generated = self.root / 'generated'; generated.mkdir()
+        for n in range(30):
+            (generated / f'flux_{n}.png').write_bytes(b'png')
+        self.store = app.Store()
+        self.addCleanup(self.store.con.close)
+
+    def rows(self):
+        return self.store.con.execute('SELECT COUNT(*) FROM library_images').fetchone()[0]
+
+    def test_each_file_is_added_once_with_linear_key_work(self):
+        self.assertEqual(self.rows(), 30)
+        import workspace_services
+        with patch.object(workspace_services, 'library_asset_key', wraps=workspace_services.library_asset_key) as key:
+            self.store.auto_discover_historical_images()
+        self.assertEqual(self.rows(), 30)
+        self.assertLessEqual(key.call_count, 2 * 30)  # one key per row plus one per file, not rows x files
+
+
+if __name__ == '__main__':
+    unittest.main()
