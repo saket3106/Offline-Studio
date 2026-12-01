@@ -1372,6 +1372,7 @@ def migrate_message_tree(con,up=True):
         return True
 
 
+LIBRARY_DISCOVERY_DELAY_S=8.0
 class Store:
 
 
@@ -1536,7 +1537,9 @@ class Store:
 
 
 
-            if background_discovery:self.start_background_discovery()
+            # After the window is up: at launch it competed with startup for the Store lock and disk
+            # (Store.temporary_ids waited 201 ms on the UI thread; DECISIONS "Diagnostics round 3").
+            if background_discovery:self.start_background_discovery(delay=LIBRARY_DISCOVERY_DELAY_S)
             else:self.auto_discover_historical_images()
 
 
@@ -2566,9 +2569,10 @@ class Store:
             self.con.executemany(insert, loose)
             self.con.commit()
             return self.con.total_changes - before
-    def start_background_discovery(self):
-        """Run auto_discover_historical_images on a daemon thread (launch path)."""
+    def start_background_discovery(self, delay=0.0):
+        """Run auto_discover_historical_images on a daemon thread (launch path), after `delay` seconds."""
         def run():
+            if delay:time.sleep(delay)
             try:
                 added = self.auto_discover_historical_images()
                 if added: logger.info('Library discovery added %d images', added)
@@ -14741,7 +14745,7 @@ class App(QMainWindow):
 
 
 
-        super().__init__();self.workerThreadFinished.connect(self._worker_thread_finished);self.voicePartialReady.connect(self._voice_partial_ready,Qt.QueuedConnection);self.voice_partials=None;self._partial_session='';self._partial_live=False;self._partial_language='';self.setWindowTitle('Offline Studio');self.resize(1320,860);self.engines=EngineManager();self.engines.state_listeners=[lambda reason='':self.modelStateChanged.emit(str(reason or ''))];self.modelStateChanged.connect(self._push_model_health,Qt.QueuedConnection);self.store=Store(background_discovery=True);self.memory=Memory(self.store);self.current='';self.busy=False;self.stopping=False;self.active_worker=None;self.active_thread=None;self.active_kind='';self.operation_bubble=None;self.operation_event_id='';self.response_started=False;self.progress_text='';self.close_after_stop=False;self.attachment='';self.follow_output=True;self.frontend_bridge=None;self.model_ids=models();self.model=pick_model(self.model_ids,ROUTER_MODEL) or ROUTER_MODEL;self.voice_worker=None;self.voice_audio=bytearray();self.voice_sample_rate=16000;self.voice_lock=threading.Lock();self.voice_recording=False;self.voice_mode_active=False
+        super().__init__();self.workerThreadFinished.connect(self._worker_thread_finished);self.voicePartialReady.connect(self._voice_partial_ready,Qt.QueuedConnection);self.voice_partials=None;self._partial_session='';self._partial_live=False;self._partial_language='';self.setWindowTitle('Offline Studio');self.resize(1320,860);self.engines=startup_step('engines',EngineManager);self.engines.state_listeners=[lambda reason='':self.modelStateChanged.emit(str(reason or ''))];self.modelStateChanged.connect(self._push_model_health,Qt.QueuedConnection);self.store=startup_step('store',lambda:Store(background_discovery=True));self.memory=startup_step('memory',lambda:Memory(self.store));self.current='';self.busy=False;self.stopping=False;self.active_worker=None;self.active_thread=None;self.active_kind='';self.operation_bubble=None;self.operation_event_id='';self.response_started=False;self.progress_text='';self.close_after_stop=False;self.attachment='';self.follow_output=True;self.frontend_bridge=None;self.model_ids=models();self.model=pick_model(self.model_ids,ROUTER_MODEL) or ROUTER_MODEL;self.voice_worker=None;self.voice_audio=bytearray();self.voice_sample_rate=16000;self.voice_lock=threading.Lock();self.voice_recording=False;self.voice_mode_active=False
 
 
 
@@ -14749,7 +14753,7 @@ class App(QMainWindow):
         self.engines.speech_resident=warm_whisper_status
         self.whisper_rewarm_timer=QTimer(self);self.whisper_rewarm_timer.timeout.connect(self._maybe_rewarm_whisper);self.whisper_rewarm_timer.start(500)
         self.reminder_seen=set();self.reminder_timer=QTimer(self);self.reminder_timer.timeout.connect(self._poll_reminders);self.reminder_timer.start(15000)
-        self.build();self.refresh_history();self.refresh_models();self.new_chat(reuse_empty=True)
+        startup_step('build',self.build);startup_step('history',self.refresh_history);startup_step('models',self.refresh_models);startup_step('new_chat',lambda:self.new_chat(reuse_empty=True))
 
     def _release_whisper_for_model(self,purpose=''):
         # A model load frees Whisper's memory. In Live Voice that left Whisper on the CPU for the
@@ -26560,6 +26564,12 @@ def warm_model_inspections(config=None):
                 model_inspection.inspect_gguf(path);warmed+=1
         except Exception:pass
     return warmed
+def startup_step(name,make):
+    """Run one App.__init__ phase as span startup.backend.<name>, so a slow launch names its step
+    (startup.backend went 0.4 -> 3.1 s with no step over the Store's 100 ms flag)."""
+    from thread_diagnostics import DIAG
+    with DIAG.span('startup.backend.'+name,'startup',threshold_ms=1000):
+        return make()
 def warm_status_calls():
     """Launch warm-up off the UI thread: model headers, then the modules the first
     getAgentStatus imports (agent_mcp pulls asyncio and the intelligence engine, ~150 ms) and the

@@ -61,6 +61,20 @@ class LibraryPathKeyTests(unittest.TestCase):
         app.Store.start_background_discovery(store).join(5)
         self.assertEqual(store.calls, ['list'])
 
+    def test_launch_discovery_waits_until_after_startup(self):
+        store = SimpleNamespace(calls=[], get_library_images=lambda: [])
+        store.auto_discover_historical_images = lambda: store.calls.append(time.monotonic()) or 0
+        started = time.monotonic()
+        app.Store.start_background_discovery(store, delay=0.2).join(5)
+        self.assertGreaterEqual(store.calls[0] - started, 0.19)
+        self.assertGreaterEqual(app.LIBRARY_DISCOVERY_DELAY_S, 5)
+        self.assertIn('self.start_background_discovery(delay=LIBRARY_DISCOVERY_DELAY_S)', Path(app.__file__).read_text(encoding='utf-8'))
+
+    def test_backend_start_is_timed_per_step(self):
+        with patch('thread_diagnostics.DIAG.span') as span:
+            self.assertEqual(app.startup_step('store', lambda: 5), 5)
+        span.assert_called_once_with('startup.backend.store', 'startup', threshold_ms=1000)
+
 
 class HealthSnapshotTests(unittest.TestCase):
     def server(self, pid=7, healthy=True, delay=0.3):

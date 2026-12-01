@@ -782,3 +782,10 @@ Owner: "fix everything in the application with the help of diagnostics autonomou
   1.5 s) on every poll. `_LocalLlamaServer.health_snapshot()` answers from the last result (max age 2 s), refreshes on
   a daemon thread, reports a dead process at once and never judges a new process by the old answer. Dev profile
   without a server: 2.2 ms per call. Other `_is_healthy` callers (load/answer paths, off the UI thread) unchanged.
+- Live on 20261129zf: workspace refusals 4 -> 0, UI calls over 100 ms 5 -> 0, no bottleneck flagged. Two launches of
+  zf showed `startup.backend` 2.6-3.1 s (ze 0.4 s), always about equal to `startup.status_warmup`, with the PC at
+  0.4-0.7 GB free RAM while llama-server loaded and `Store.temporary_ids` waiting 201 ms at launch. Not yet explained,
+  so zg measures instead of guessing: each App.__init__ phase is a span `startup.backend.<step>` (`startup_step`),
+  and launch Library discovery starts 8 s after the Store (`LIBRARY_DISCOVERY_DELAY_S`) so it no longer competes with
+  startup for the Store lock and disk. The model-load health timeout ("Private model health transport", expected
+  while llama-server reads the model) is now an info line.

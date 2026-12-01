@@ -4215,7 +4215,9 @@ class _LocalLlamaServer:
 
 
 
-                        _runtime_logger.warning('Private model health transport: %s',detail)
+                        # Expected while llama-server is still reading the model (cold disk after an
+                        # install); a load that never answers still fails with its own error.
+                        _runtime_logger.info('Private model health transport while loading: %s',detail)
 
 
 

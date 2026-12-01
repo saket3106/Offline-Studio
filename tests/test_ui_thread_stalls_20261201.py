@@ -192,7 +192,7 @@ class HistoricalImageDiscoveryTests(unittest.TestCase):
 
     def test_the_app_store_discovers_in_the_background(self):
         source = Path(app.__file__).read_text(encoding='utf-8')
-        self.assertIn('self.store=Store(background_discovery=True)', source)
+        self.assertIn("self.store=startup_step('store',lambda:Store(background_discovery=True))", source)
 
 
 if __name__ == '__main__':
