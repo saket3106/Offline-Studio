@@ -810,3 +810,11 @@ Owner: "it should run on any pc laptop ... standalone ... configuring itself". P
   recognition. Each row is Download / Use / In use from the saved settings. Downloads still ask natively per file; on a
   PC with nothing chosen yet, a finished download is put straight to its use (chat selection still asks). New model
   library op useAssistant sets assistant_model, only for an installed model that hears speech (with its vision part).
+- U4 + U8 (same day): tools/make_release_zip.py writes two files: OfflineStudio-<v>-win64.zip for every PC and
+  OfflineStudio-<v>-nvidia-pack.zip (model_library.NVIDIA_PACK, 8 files, 1.89 GB) to unzip into the same folder. Every
+  engine (chat, Whisper, image) loads ggml-cuda.dll as a separate backend, so without the pack they run on the processor.
+  nvidia_pack_installed() (false only for an installed folder missing a pack file) feeds hardware_tier: an NVIDIA PC
+  without the pack is recommended for the processor, and Models and the welcome say what to add. U8 leaves out Qt parts
+  the app never loads: *.debug.pak/.bin, Chromium locales except en-US.pak, Qt .qm translations, qml/ (161 MB). Loose
+  top-level .md notes in Application are never packed (assistant_system_prompt.md is). Measured dry run: core 0.92 GB raw
+  (was 2.83 GB). --stage DIR copies the exact core set for a launch test.

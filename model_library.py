@@ -327,6 +327,22 @@ def _gpus():
     return found
 
 
+# U4 (2026-12-01): files only an NVIDIA graphics card uses (1.8 GB of the 2.8 GB install). The public download ships
+# them as a separate pack (tools/make_release_zip.py); every engine loads its GPU backend as a separate DLL, so without
+# them chat, speech and images run on the processor.
+NVIDIA_PACK=('ggml-cuda.dll','cublas64_12.dll','cublasLt64_12.dll','cudart64_12.dll','whisper/ggml-cuda.dll',
+             'whisper/nvrtc64_120_0.dll','whisper/nvrtc-builtins64_124.dll','stable-diffusion/ggml-cuda.dll')
+
+
+def nvidia_pack_installed(app_dir=None):
+    """False only for an installed app folder (it has llama-server.exe) that is missing a pack file."""
+    if app_dir is None:
+        from integrated_runtime import APP_DIR as app_dir
+    app_dir=Path(app_dir)
+    if not (app_dir/'llama-server.exe').is_file():return True
+    return all((app_dir/name).is_file() for name in NVIDIA_PACK)
+
+
 def cpu_has_avx2():
     """True when the processor can run the bundled chat engine: its single CPU library needs AVX2, FMA and F16C
     (ggml_cpu_has_* of Application/ggml-cpu.dll, 2026-12-01), i.e. Intel 2013+ / AMD 2015+. Many Celeron, Pentium
@@ -372,7 +388,8 @@ def detect_hardware(*,gpus_fn=None,cpu_fn=None,memory_fn=None,cuda_free_fn=None,
     if refresh or gpus_fn or cpu_fn or 'fixed' not in _HARDWARE_CACHE:
         system=Path(os.environ.get('SystemRoot',r'C:\Windows'))/'System32'
         fixed={'cpu':(cpu_fn or _cpu)(),'gpus':(gpus_fn or _gpus)(),
-               'cudaDriver':(system/'nvcuda.dll').is_file(),'vulkanDriver':(system/'vulkan-1.dll').is_file()}
+               'cudaDriver':(system/'nvcuda.dll').is_file(),'vulkanDriver':(system/'vulkan-1.dll').is_file(),
+               'nvidiaPack':nvidia_pack_installed()}
         if gpus_fn or cpu_fn:return _hardware_now(fixed,memory_fn or physical_memory_status,cuda_free_fn or available_cuda_memory,disk_fn or shutil.disk_usage)
         _HARDWARE_CACHE['fixed']=fixed
     return _hardware_now(_HARDWARE_CACHE['fixed'],memory_fn or physical_memory_status,cuda_free_fn or available_cuda_memory,disk_fn or shutil.disk_usage)
@@ -451,7 +468,8 @@ def hardware_tier(hw):
     """Sort a PC into a tier and pick the chat engine, chat model, voice model and image support for it."""
     ram=(hw.get('ram') or {}).get('total') or 0;ram_gb=ram/GIB
     gpus=hw.get('gpus') or []
-    nvidia=max((g['vramBytes'] for g in gpus if g['vendor']=='NVIDIA'),default=0) if hw.get('cuda') else 0
+    # Without the NVIDIA pack the card cannot be used: recommend for the processor and say what to add.
+    nvidia=max((g['vramBytes'] for g in gpus if g['vendor']=='NVIDIA'),default=0) if hw.get('cuda') and hw.get('nvidiaPack',True) else 0
     other=max((g['vramBytes'] for g in gpus if g['vendor'] in {'AMD','Intel'} and not g.get('integrated')),default=0) if hw.get('vulkanDriver') else 0
     if nvidia>=2*GIB:accelerator,vram='cuda',nvidia
     elif other>=2*GIB:accelerator,vram='vulkan',other
@@ -475,12 +493,14 @@ def hardware_tier(hw):
     voice=('whisper-large-v3' if vram_gb>=7.5 else 'whisper-large-v3-turbo') if accelerator=='cuda' else ('whisper-small-en' if cores>=6 else 'whisper-base-en')
     if accelerator=='cuda' and vram_gb>=5.5:image={'ok':True,'reason':'Your NVIDIA graphics card can make images.'}
     elif accelerator=='cuda':image={'ok':False,'reason':'Image generation needs an NVIDIA graphics card with about 6 GB of video memory.'}
+    elif hw.get('cuda') and not hw.get('nvidiaPack',True):image={'ok':False,'reason':'Add the NVIDIA pack to make images on your graphics card.'}
     else:image={'ok':False,'reason':'Image generation needs an NVIDIA graphics card; on this PC it is very slow.'}
     gpu_name=next((g['name'] for g in gpus if g['vramBytes']==vram),'') if vram else ''
     engine={'cuda':'NVIDIA graphics card (CUDA)','vulkan':'AMD or Intel graphics card (Vulkan)','cpu':'Processor'}[accelerator]
     return {'tier':tier,'label':label,'accelerator':accelerator,'engine':engine,'gpu':gpu_name,'vramBytes':vram,'ramBytes':ram,
             'chat':chat,'voiceChat':voice_chat,'voice':voice,'image':image,'needsVulkanEngine':accelerator=='vulkan',
-            'needsCpuEngine':(hw.get('cpu') or {}).get('avx2') is False}
+            'needsCpuEngine':(hw.get('cpu') or {}).get('avx2') is False,
+            'needsNvidiaPack':bool(hw.get('cuda')) and not hw.get('nvidiaPack',True)}
 
 
 def recommendations(hw=None,root=None):
