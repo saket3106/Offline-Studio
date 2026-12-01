@@ -51,6 +51,9 @@ WHISPER_SKIP = {'cublas64_12.dll', 'cublaslt64_12.dll', 'cudart64_12.dll', 'nvbl
                 'whisper-lsp.exe', 'whisper-quantize.exe', 'whisper-stream.exe', 'whisper-talk-llama.exe',
                 'whisper-vad-speech-segments.exe', 'llama.dll', 'parakeet.dll', 'sdl2.dll'}
 PACK = {name.lower() for name in NVIDIA_PACK}
+# sd-cli.exe (images, which need the pack) also imports msvcp140_codecvt_ids.dll, which only the Visual C++ runtime in
+# System32 provides; a PC without that runtime would fail to start it. Microsoft allows app-local copies.
+PACK_RUNTIME = {'stable-diffusion/msvcp140_codecvt_ids.dll': Path(r'C:\Windows\System32\msvcp140_codecvt_ids.dll')}
 
 
 def trimmed(rel: Path) -> bool:
@@ -142,6 +145,11 @@ def main(argv):
     with zipfile.ZipFile(pack_target, 'w', zipfile.ZIP_DEFLATED, compresslevel=6, allowZip64=True) as z:
         for path, rel in pack:
             z.write(path, f'{TOP}/Application/{rel.as_posix()}')
+        for rel, path in PACK_RUNTIME.items():
+            if path.is_file():
+                z.write(path, f'{TOP}/Application/{rel}')
+            else:
+                print('WARNING: not in the pack (missing on this PC):', path)
     for t in (target, pack_target):
         if t.stat().st_size >= 2**31:
             print('WARNING: larger than the 2 GiB GitHub release limit:', t.name)
