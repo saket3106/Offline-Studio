@@ -2,10 +2,11 @@
 layout with instructions.
 
 Usage:  python tools/make_release_zip.py v1.1.0 [out_dir] [--dry-run] [--stage DIR]
-Writes two files (default out_dir: OfflineGPT/Releases); attach both to a GitHub release (2 GiB limit per file):
-  OfflineStudio-<version>-win64.zip         every PC: chat, voice and images run on the processor (U4, 2026-12-01)
-  OfflineStudio-<version>-nvidia-pack.zip   NVIDIA graphics card support; unzip into the same folder
---dry-run prints what would be packed; --stage DIR copies the core files to DIR instead of zipping (to test them)."""
+Writes one file (default out_dir: OfflineGPT/Releases), OfflineStudio-<version>-win64.zip, that runs on every Windows
+PC as it is (owner, 2026-12-01: no optional packs). It carries the NVIDIA libraries, the Vulkan chat engine for AMD and
+Intel graphics and processors without AVX2, and the Visual C++ part the image engine needs; the app picks what suits the
+PC when it starts and falls back to the processor when a graphics engine cannot start. GitHub allows 2 GiB per file.
+--dry-run prints what would be packed; --stage DIR copies the same files to DIR instead of zipping (to test them)."""
 import fnmatch, shutil, sys, zipfile
 from pathlib import Path
 
@@ -15,6 +16,7 @@ sys.path.insert(0, str(ROOT / 'Source'))
 from model_library import NVIDIA_PACK  # noqa: E402  the app checks the same list
 
 TOP = 'OfflineStudio'
+MODEL_GROUPS = ('Chat', 'Vision', 'Image', 'Whisper', 'Engines')
 
 # Personal data and machine-specific state never leave this PC.
 # Data now lives in ROOT/UserData; the excludes below still guard older installs that kept it inside Application.
@@ -34,14 +36,15 @@ Chat\\     chat models (GGUF), e.g. Qwen3.5-9B-Q4_K_M.gguf
 Vision\\   image-understanding models with their mmproj file
 Image\\    image-generation models
 Whisper\\  speech recognition, e.g. ggml-large-v3-turbo-q5_0.bin
-Engines\\  extra chat engines downloaded from Settings > Models
+Engines\\  chat engines (the Vulkan engine for AMD and Intel graphics comes with Offline Studio)
 
 More: https://github.com/saket3106/Offline-Studio
 """
-START_HERE_TEMPLATE = """Open Application\\Offline Studio.exe. The first start shows "Set up this PC" with the models that suit it.
+START_HERE_TEMPLATE = """Offline Studio <version>. Open Application\\Offline Studio.exe. The first start shows "Set up this PC"
+with the models that suit it.
 
-NVIDIA graphics card? Also unzip OfflineStudio-<version>-nvidia-pack.zip into this same folder, so chat, voice and
-images use the card. Without it everything runs on the processor.
+Nothing else to install: Offline Studio finds what this computer has (NVIDIA, AMD or Intel graphics, or only the
+processor) and runs chat, voice and images on the best of them. Keep this whole folder together.
 """
 
 
@@ -53,6 +56,11 @@ WHISPER_SKIP = {'cublas64_12.dll', 'cublaslt64_12.dll', 'cudart64_12.dll', 'nvbl
 PACK = {name.lower() for name in NVIDIA_PACK}
 # sd-cli.exe (images, which need the pack) also imports msvcp140_codecvt_ids.dll, which only the Visual C++ runtime in
 # System32 provides; a PC without that runtime would fail to start it. Microsoft allows app-local copies.
+# The Vulkan chat engine (catalog id llama-vulkan) ships inside Models/Engines, where the app looks for it. Only the
+# files llama-server.exe loads are packed (its 15 CPU builds, the Vulkan backend and the server); the demo tools stay out.
+VULKAN = ROOT / 'Models' / 'Engines' / 'llama-vulkan-b12780'
+VULKAN_KEEP = ('ggml*.dll', 'libomp.dll', 'llama.dll', 'llama-common.dll', 'llama-server.exe', 'llama-server-impl.dll',
+               'mtmd.dll')
 PACK_RUNTIME = {'stable-diffusion/msvcp140_codecvt_ids.dll': Path(r'C:\Windows\System32\msvcp140_codecvt_ids.dll')}
 
 
@@ -84,21 +92,29 @@ def skipped(rel: Path) -> bool:
 
 
 def files():
-    core, pack, trim = [], [], 0
+    """(source, path inside OfflineStudio/) for everything in the download, and the bytes of Qt parts left out."""
+    rows, trim = [], 0
     for path in sorted(APP.rglob('*')):
         if not path.is_file():
             continue
         rel = path.relative_to(APP)
-        if rel.as_posix().lower() in PACK:
-            pack.append((path, rel))
-        elif skipped(rel):
+        if rel.as_posix().lower() not in PACK and skipped(rel):
             trim += path.stat().st_size if trimmed(rel) else 0
         else:
-            core.append((path, rel))
-    missing = PACK - {rel.as_posix().lower() for _, rel in pack}
+            rows.append((path, 'Application/' + rel.as_posix()))
+    shipped = {name.lower() for _, name in rows}
+    missing = {name for name in PACK if 'application/' + name not in shipped}
     if missing:
-        raise SystemExit('NVIDIA pack files missing from Application: ' + ', '.join(sorted(missing)))
-    return core, pack, trim
+        raise SystemExit('NVIDIA files missing from Application: ' + ', '.join(sorted(missing)))
+    for rel, path in PACK_RUNTIME.items():
+        if not path.is_file():
+            raise SystemExit(f'{path} is missing on this PC; the image engine needs it in the download.')
+        rows.append((path, 'Application/' + rel))
+    engine = [p for p in sorted(VULKAN.glob('*')) if p.is_file() and any(fnmatch.fnmatch(p.name.lower(), k) for k in VULKAN_KEEP)]
+    if not any(p.name.lower() == 'llama-server.exe' for p in engine):
+        raise SystemExit(f'The Vulkan chat engine is missing: {VULKAN}')
+    rows += [(p, f'Models/Engines/{VULKAN.name}/{p.name}') for p in engine]
+    return rows, trim
 
 
 def main(argv):
@@ -111,49 +127,40 @@ def main(argv):
     out_dir = Path(args[1]) if len(args) > 1 else ROOT / 'Releases'
 
     START_HERE = START_HERE_TEMPLATE.replace('<version>', version)
-    core, pack, trim = files()
-    size = lambda rows: sum(p.stat().st_size for p, _ in rows)
-    print(f'core {len(core)} files {size(core)/1e9:.2f} GB · nvidia pack {len(pack)} files {size(pack)/1e9:.2f} GB · '
-          f'Qt parts left out {trim/1e6:.0f} MB')
+    rows, trim = files()
+    group = lambda test: sum(p.stat().st_size for p, name in rows if test(name)) / 1e9
+    nvidia = lambda name: name.lower().removeprefix('application/') in PACK
+    print(f'{len(rows)} files {group(lambda n: True):.2f} GB (NVIDIA {group(nvidia):.2f} GB, '
+          f'Vulkan engine {group(lambda n: n.startswith("Models/")):.2f} GB) · Qt parts left out {trim/1e6:.0f} MB')
     if DRY:
         return
     if STAGE is not None:
-        app = STAGE / TOP / 'Application'
-        if app.exists():
-            raise SystemExit(f'{app} already exists; choose an empty folder.')
-        for path, rel in core:
-            (app / rel).parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(path, app / rel)
-        for group in ('Chat', 'Vision', 'Image', 'Whisper', 'Engines'):
-            (STAGE / TOP / 'Models' / group).mkdir(parents=True, exist_ok=True)
-        (STAGE / TOP / 'UserData').mkdir(exist_ok=True)
-        print(f'staged core at {app}')
+        top = STAGE / TOP
+        if (top / 'Application').exists():
+            raise SystemExit(f'{top} already exists; choose an empty folder.')
+        for path, name in rows:
+            (top / name).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(path, top / name)
+        for group_name in MODEL_GROUPS:
+            (top / 'Models' / group_name).mkdir(parents=True, exist_ok=True)
+        (top / 'UserData').mkdir(exist_ok=True)
+        print(f'staged at {top}')
         return
 
     out_dir.mkdir(parents=True, exist_ok=True)
     target = out_dir / f'OfflineStudio-{version}-win64.zip'
     with zipfile.ZipFile(target, 'w', zipfile.ZIP_DEFLATED, compresslevel=6, allowZip64=True) as z:
-        for path, rel in core:
-            z.write(path, f'{TOP}/Application/{rel.as_posix()}')
+        for path, name in rows:
+            z.write(path, f'{TOP}/{name}')
         z.writestr(f'{TOP}/Application/kokoro/cache/', '')
         z.writestr(f'{TOP}/UserData/', '')  # chats, settings and images go here, never inside Application
-        for group in ('Chat', 'Vision', 'Image', 'Whisper', 'Engines'):
-            z.writestr(f'{TOP}/Models/{group}/.keep', '')
+        for group_name in MODEL_GROUPS:
+            z.writestr(f'{TOP}/Models/{group_name}/.keep', '')
         z.writestr(f'{TOP}/Models/README.txt', MODELS_README)
         z.writestr(f'{TOP}/START HERE.txt', START_HERE)
-    pack_target = out_dir / f'OfflineStudio-{version}-nvidia-pack.zip'
-    with zipfile.ZipFile(pack_target, 'w', zipfile.ZIP_DEFLATED, compresslevel=6, allowZip64=True) as z:
-        for path, rel in pack:
-            z.write(path, f'{TOP}/Application/{rel.as_posix()}')
-        for rel, path in PACK_RUNTIME.items():
-            if path.is_file():
-                z.write(path, f'{TOP}/Application/{rel}')
-            else:
-                print('WARNING: not in the pack (missing on this PC):', path)
-    for t in (target, pack_target):
-        if t.stat().st_size >= 2**31:
-            print('WARNING: larger than the 2 GiB GitHub release limit:', t.name)
-        print(f'{t.stat().st_size/1e9:.2f} GB zip: {t}')
+    if target.stat().st_size >= 2**31:
+        print('WARNING: larger than the 2 GiB GitHub release limit:', target.name)
+    print(f'{target.stat().st_size/1e9:.2f} GB zip: {target}')
 
 
 if __name__ == '__main__':

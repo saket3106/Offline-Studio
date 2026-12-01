@@ -831,3 +831,11 @@ Owner: "it should run on any pc laptop ... standalone ... configuring itself". P
   bundled engine on the graphics card -> Vulkan engine (when installed, text-only models) -> processor. The route that
   worked is kept per model for the session, so the next load goes straight to it; other models still try the card
   first. Only "engine stopped while loading" retries; missing files, cancel and memory errors do not.
+- Same day, owner: "no why optional nvidia ... our offline studio application should be capable in running on all the
+  windows systems". U4's separate pack is gone: tools/make_release_zip.py writes ONE OfflineStudio-<v>-win64.zip with
+  the NVIDIA libraries, the Vulkan chat engine (Models/Engines/llama-vulkan-b12780, only what llama-server loads: its 15
+  CPU builds, ggml-vulkan, mtmd, 25 files, 0.09 GB) and msvcp140_codecvt_ids.dll for the image engine; it stops if any
+  of them is missing. Measured: 1,617 files, 2.90 GB raw, 1.76 GB zip (GitHub limit 2 GiB). The packed engine started
+  from the zip contents alone with only System32 on PATH (--list-devices: RTX 4060 and Intel graphics over Vulkan).
+  So a PC gets the CUDA engine on NVIDIA, Vulkan on AMD/Intel graphics or a CPU without AVX2, and the processor
+  otherwise, with no extra download; nvidia_pack_installed() now only catches a damaged install (message: reinstall).
