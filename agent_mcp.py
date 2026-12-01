@@ -616,6 +616,9 @@ def command_risk(command, root, protected=()):
         return {'tier': 'blocked', 'reasons': ['Use a single command line under 4000 characters.']}
     import ntpath
     root_path = str(Path(root).resolve()) if root else ''
+    # The folder as given too: a short 8.3 name (C:\Users\RUNNER~1\...) resolves to its long name, and a command that
+    # names a file through the short name is still inside the folder.
+    root_forms = (root_path, os.path.normpath(os.path.abspath(root))) if root else ()
     plain = text.replace('^', '').replace('"', '')
     expanded = ntpath.expandvars(plain)
     protected_paths = []
@@ -688,7 +691,7 @@ def command_risk(command, root, protected=()):
         places = _path_places(piece, root_path or os.getcwd())
         if any(_within(place, value) for place in places for value in protected_paths):
             return {'tier': 'blocked', 'reasons': ['The command names the application’s own protected program or data folder.']}
-        if not root_path or not all(_within(place, root_path) for place in places):
+        if not root_path or not all(any(_within(place, form) for form in root_forms) for place in places):
             reasons.append('Climbs out of the authorized folder with "..".' if climbs else
                            'Refers to a location outside the authorized folder: ' + piece[:120])
     for words in segments:
