@@ -26867,10 +26867,19 @@ def warm_model_inspections(config=None):
     return warmed
 def warm_status_calls():
     """Launch warm-up off the UI thread: model headers, then the modules the first
-    getAgentStatus imports (agent_mcp pulls asyncio and the intelligence engine, ~150 ms)."""
-    warm_model_inspections()
-    for name in ('agent_mcp','intelligence_host'):
-        try:__import__(name)
+    getAgentStatus imports (agent_mcp pulls asyncio and the intelligence engine, ~150 ms) and the
+    sd-cli flags its intelligence state reads (one `sd-cli --help`). Timed as `startup.status_warmup`."""
+    from thread_diagnostics import DIAG
+    with DIAG.span('startup.status_warmup','startup',threshold_ms=10000):
+        warm_model_inspections()
+        for name in ('agent_mcp','intelligence_host','reference_workflow'):
+            try:__import__(name)
+            except Exception:pass
+        try:
+            from integrated_runtime import sd_cli_capabilities
+            cli=load_config().get('sd_cli')
+            cli=resolve_path(str(cli)) if cli else None
+            if cli and cli.is_file():sd_cli_capabilities(cli)
         except Exception:pass
 def start_run_diagnostics(application=None):
     """Settings ▸ Diagnostics (on by default): this run's slow steps, freezes and errors go to UserData/diagnostics."""

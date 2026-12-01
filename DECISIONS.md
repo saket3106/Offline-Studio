@@ -720,7 +720,7 @@ problems from real use instead of guesses.
 - CLAUDE.md (Documents) gained a "Diagnostic-Driven Debugging Workflow": read `latest_run/summary.md` first, then grep
   `events.jsonl` by trace_id.
 
-## 2026-12-01 — UI-thread stalls from the first diagnostics report: image discovery, model headers, GPU reads (20261129zb, 20261129zc)
+## 2026-12-01 — UI-thread stalls from the first diagnostics report: image discovery, model headers, GPU reads (20261129zb-zd)
 The first run report showed startup backend init at 8.5 s, mostly `Store.auto_discover_historical_images` (8.1 s),
 then two UI freezes of 650-850 ms in `getAgentStatus` and `getModelStatus`, both inside `model_inspection.inspect_gguf`.
 - Image discovery compared every generated file with every Library row, resolving both paths each time (167 files x
@@ -740,3 +740,7 @@ then two UI freezes of 650-850 ms in `getAgentStatus` and `getModelStatus`, both
   getModelStatus no longer over 100 ms, getAgentStatus 921 -> 175 ms. The rest of that was the first import of
   agent_mcp (asyncio and the intelligence engine, ~150 ms), so the launch warm-up thread now also imports agent_mcp
   and intelligence_host after the headers (20261129zc). Neither creates Qt objects or threads at import.
+- On 20261129zc getAgentStatus still took 237 ms at launch. Its intelligence state also runs `sd-cli --help` once per
+  EngineManager to read image flags. Those flags are now kept per process (`sd_cli_capabilities`, keyed by path, size
+  and write time) and read by the warm-up too, which reports itself as the `startup.status_warmup` span so the next
+  report shows whether it finished before the first status call (20261129zd).

@@ -85,12 +85,29 @@ class InspectionCacheTests(unittest.TestCase):
 
 
 class LaunchWarmupTests(unittest.TestCase):
-    def test_warmup_reads_headers_then_imports_the_agent_status_modules(self):
+    def test_warmup_reads_headers_imports_status_modules_and_sd_cli_flags(self):
         import sys
-        with patch.object(app, 'warm_model_inspections') as headers:
-            app.warm_status_calls()
+        with tempfile.TemporaryDirectory() as folder:
+            cli = Path(folder) / 'sd-cli.exe'; cli.write_bytes(b'x')
+            with patch.object(app, 'warm_model_inspections') as headers, \
+                 patch.object(app, 'load_config', return_value={'sd_cli': str(cli)}), \
+                 patch.object(integrated_runtime, 'sd_cli_capabilities') as flags:
+                app.warm_status_calls()
         headers.assert_called_once_with()
+        flags.assert_called_once()
         self.assertIn('agent_mcp', sys.modules); self.assertIn('intelligence_host', sys.modules)
+
+    def test_sd_cli_flags_are_shared_by_every_engine_manager(self):
+        with tempfile.TemporaryDirectory() as folder:
+            cli = Path(folder) / 'sd-cli.exe'; cli.write_bytes(b'x')
+            done = type('R', (), {'returncode': 0, 'stdout': 'usage --ref-image -r', 'stderr': ''})()
+            with patch.object(integrated_runtime.subprocess, 'run', return_value=done) as run:
+                first = integrated_runtime.sd_cli_capabilities(cli)
+                second = integrated_runtime.EngineManager.image_capabilities(None, cli)
+            self.assertEqual(run.call_count, 1)
+            self.assertEqual(first, {'--ref-image', '-r'}); self.assertEqual(second, first)
+            second.add('mutated')
+            self.assertNotIn('mutated', integrated_runtime.sd_cli_capabilities(cli))
         source = Path(app.__file__).read_text(encoding='utf-8')
         self.assertIn("threading.Thread(target=warm_status_calls,name='status-warmup',daemon=True).start()", source)
 

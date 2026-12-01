@@ -1357,6 +1357,29 @@ def process_working_set(pid):
         return None
 
 
+_SD_CLI_CAPABILITIES = {}
+
+
+def sd_cli_capabilities(cli):
+    """Flags the installed sd-cli supports, from `--help`, once per executable version.
+
+    Kept per process (not per EngineManager) so the launch warm-up can read them off the UI
+    thread before the first agent/intelligence status asks (DECISIONS "UI-thread stalls")."""
+    cli = Path(cli); info = cli.stat(); key = (str(cli.resolve()), info.st_size, info.st_mtime_ns)
+    cached = _SD_CLI_CAPABILITIES.get(key)
+    if cached is not None:
+        return set(cached)
+    try:
+        result = subprocess.run([str(cli), '--help'], cwd=cli.parent, capture_output=True, text=True, encoding='utf-8', errors='replace',
+                                timeout=10, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        text = result.stdout + result.stderr if result.returncode == 0 else ''
+    except (OSError, subprocess.TimeoutExpired):
+        text = ''
+    flags = {flag for flag in ('--auto-fit', '--sage-attn', '-r', '--ref-image', '--ip-adapter-image', '--init-img') if flag in text}
+    _SD_CLI_CAPABILITIES[key] = frozenset(flags)
+    return set(flags)
+
+
 _GPU_STATUS = {"at": None, "used": None, "free": None, "busy": False}
 _GPU_STATUS_LOCK = threading.Lock()
 GPU_STATUS_MAX_AGE_S = 10.0
@@ -11658,46 +11681,8 @@ class EngineManager:
 
 
     def image_capabilities(self,cli):
-
-
-
         """Read installed flags once per executable version, never assume upstream flags."""
-
-
-
-        cli=Path(cli);key=(str(cli.resolve()),cli.stat().st_size,cli.stat().st_mtime_ns)
-
-
-
-        cached=getattr(self,'_image_capability_cache',None)
-
-
-
-        if cached and cached[0]==key:return cached[1]
-
-
-
-        try:
-
-
-
-            result=subprocess.run([str(cli),'--help'],cwd=cli.parent,capture_output=True,text=True,encoding='utf-8',errors='replace',timeout=10,creationflags=self._hidden_flags())
-
-
-
-            text=result.stdout+result.stderr if result.returncode==0 else ''
-
-
-
-        except (OSError,subprocess.TimeoutExpired):text=''
-
-
-
-        flags={flag for flag in ('--auto-fit','--sage-attn','-r','--ref-image','--ip-adapter-image','--init-img') if flag in text}
-
-
-
-        self._image_capability_cache=(key,flags);return flags
+        return sd_cli_capabilities(cli)
 
 
 
