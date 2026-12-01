@@ -79,6 +79,24 @@ from model_runtime import ModelInfo, ModelBehavior, Family, EngineTextRuntime, T
 APP_DIR = Path(sys.executable).resolve().parent if getattr(sys, "frozen", False) else Path(os.environ.get("OFFLINE_STUDIO_DEV_APP_DIR") or Path(__file__).resolve().parent).resolve()
 
 
+def quiet_child_errors():
+    """Called when this module loads, so every process that can start an engine (the app, tools, tests) has it.
+    No Windows "file not found / DLL missing" boxes from engines the app starts (2026-12-01): an engine missing a
+    DLL (sd-cli without the NVIDIA pack showed "cudart64_12.dll was not found") blocked until someone clicked OK, and the
+    caller waited out its timeout (a 10 s UI freeze). Child processes inherit this error mode, so such an engine now exits
+    at once with an error code. Crash reporting (SEM_NOGPFAULTERRORBOX) is left as it is."""
+    if os.name!='nt':return None
+    try:
+        import ctypes
+        kernel=ctypes.windll.kernel32;previous=kernel.SetErrorMode(0)
+        kernel.SetErrorMode(previous|0x0001|0x8000)  # SEM_FAILCRITICALERRORS | SEM_NOOPENFILEERRORBOX
+        return previous|0x0001|0x8000
+    except (OSError,AttributeError):return None
+
+
+quiet_child_errors()
+
+
 _runtime_logger = logging.getLogger("offline_gpt.runtime")
 
 

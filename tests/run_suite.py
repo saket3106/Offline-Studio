@@ -11,6 +11,11 @@ out_path = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / 'logs' / 'unit-sui
 out_path.parent.mkdir(parents=True, exist_ok=True)
 env = dict(os.environ, QT_QPA_PLATFORM='offscreen', PYTHONDONTWRITEBYTECODE='1')
 env['PYTHONPATH'] = os.pathsep.join(filter(None, [str(ROOT), str(ROOT / 'tests'), os.environ.get('PYTHONPATH', '')]))
+# Test processes inherit this: an engine a test starts (sd-cli, whisper) can never show a Windows "DLL not found" box
+# on the owner's screen (2026-12-01: cudart64_12/cublas64_12 boxes from sd-cli during a suite run).
+if os.name == 'nt':
+    import ctypes
+    ctypes.windll.kernel32.SetErrorMode(ctypes.windll.kernel32.SetErrorMode(0) | 0x0001 | 0x8000)
 rows = []; totals = {'ran': 0, 'failed': 0, 'errors': 0, 'timeouts': 0}
 for test in sorted((ROOT / 'tests').glob('test_*.py')):
     started = time.time()

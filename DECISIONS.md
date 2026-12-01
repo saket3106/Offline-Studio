@@ -822,3 +822,7 @@ Owner: "it should run on any pc laptop ... standalone ... configuring itself". P
   sets SEM_FAILCRITICALERRORS|SEM_NOOPENFILEERRORBOX at start, so no engine the app starts can show a Windows error box
   (it exits at once instead; the probe had waited out 10 s, a UI freeze). sd_cli_capabilities runs once per process
   under a lock and not at all without the NVIDIA pack; making an image without the pack says so before chat is unloaded.
+  Follow-up: the owner then saw a "cublas64_12.dll" box during a suite run (test processes probe the real sd-cli and
+  only app.py set the mode). quiet_child_errors() now lives in integrated_runtime and runs when it loads (app, tools,
+  tests); tests/run_suite.py sets it for every test process. Checked: sd-cli without the CUDA folders on PATH exits in
+  0.1 s with 0xC0000135 and no box.
