@@ -53,6 +53,18 @@ describe('Projects empty state',()=>{
     expect(b.calls.find(c=>c[0]==='projectSave')[1]).toMatchObject({id:'',name:'QA kitchen'});
     expect(screen.queryByRole('dialog',{name:'New project'})).toBeNull();
   });
+  it('a saved project tells the sidebar; the sidebar does not reload projects on every view change',async()=>{
+    let projects=[];const seen=vi.fn();window.addEventListener('studio:projects-changed',seen);
+    const b=bridgeWith((action,a)=>{if(action==='projectsList')return {projects};if(action==='projectSave'){projects=[{id:'p9',name:a.name,instructions:'',chatCount:0}];return {id:'p9'};}return {};});
+    render(<ProjectWorkspace bridge={b} chatId="" onSelectChat={()=>{}}/>);await flush();await flush();
+    expect(seen).not.toHaveBeenCalled();
+    fireEvent.click(screen.getAllByRole('button',{name:/New project/}).find(x=>x.closest('.project-empty-actions')));
+    fireEvent.change(screen.getByRole('dialog',{name:'New project'}).querySelector('input'),{target:{value:'QA kitchen'}});
+    fireEvent.click(screen.getByRole('button',{name:'Create project'}));await flush();await flush();
+    expect(seen).toHaveBeenCalledTimes(1);window.removeEventListener('studio:projects-changed',seen);
+    const main=readFileSync('src/main.jsx','utf8');
+    expect(main).toMatch(/useEffect\(\(\) => \{ loadSidebarProjects\(\); \}, \[loadSidebarProjects\]\);/);
+  });
 });
 
 describe('Knowledge and Assistant',()=>{

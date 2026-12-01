@@ -2260,136 +2260,56 @@ class Store:
 
             names=dict(self.con.execute('SELECT image_id,name FROM library_item_names')) if self.con.execute("SELECT 1 FROM sqlite_master WHERE name='library_item_names'").fetchone() else {}
         thumbs_made = []
-
-
-
+        from conversation_memory import metrics_dict
+        from workspace_services import resolved_path_key
+        from stat import S_ISREG
+        # One stat per image and one per thumbnail; resolved keys are remembered per path string.
+        # The old loop made ~10 file checks and 3.5 path resolutions per image (120 ms on the UI
+        # thread for 164 images; DECISIONS "Diagnostics round 3").
         for r in rows:
-
-
-
             raw_path = r[1]
-
-
-
             resolved = _resolve_attachment_path(raw_path) if visibility=='active' else raw_path
-
-
-
             img_path = Path(resolved)
-
-
-
-            exists=img_path.is_file()
-
-
-
+            try:
+                info = os.stat(resolved); exists = S_ISREG(info.st_mode)
+            except (OSError, ValueError):
+                info = None; exists = False
             if not exists and visibility=='active':
-
-
-
                 continue
-
-
-
             thumb = r[2]
-
-
-
-            if exists and (not thumb or not Path(thumb).is_file()):
-
-
-
+            thumb_ok = bool(thumb) and os.path.isfile(thumb)
+            if exists and not thumb_ok:
                 thumb = ensure_thumbnail(img_path)
+                thumb_ok = bool(thumb) and os.path.isfile(thumb)
                 if thumb:
                     thumbs_made.append((thumb, r[0]))
-
-
-
-            from conversation_memory import metrics_dict
             parent_id, operation, version_metrics, message_metrics, message_attachment = r[15:]
             settings = metrics_dict(version_metrics)
             duration = settings.get('durationSeconds')
             if duration is None and message_metrics and message_attachment:
-                resolved_image = img_path.resolve()
-                if any(Path(path).resolve() == resolved_image for path in attachment_paths(message_attachment)):
+                image_key = resolved_path_key(resolved)
+                if any(resolved_path_key(path) == image_key for path in attachment_paths(message_attachment)):
                     duration = metrics_dict(message_metrics).get('duration_seconds')
             results.append({
-
-
-
                 'hidden':visibility in {'hidden','trash'},'fileExists':exists,
-
-
-
                 'displayName':names.get(r[0],''),
-
-
-
                 'parentId':parent_id,'operation':operation,'generationSettings':settings or None,
-
-
-
                 'promptMode':settings.get('promptMode'),'qualityPreset':settings.get('flux_quality_preset'),'generationDurationSeconds':duration,
-
-
-
                 'id': r[0],
-
-
-
                 'path': str(img_path),
-
-
-
-                'thumbnail': str(thumb) if thumb and Path(thumb).is_file() else '',
-                'thumbnailUnavailable':not (thumb and Path(thumb).is_file()),
-
-
-
+                'thumbnail': str(thumb) if thumb_ok else '',
+                'thumbnailUnavailable':not thumb_ok,
                 'chatId': r[3] or '',
-
-
-
                 'messageId': r[4],
-
-
-
                 'prompt': r[5] or '',
-
-
-
                 'userPrompt': r[6] or '',
-
-
-
                 'model': r[7] or 'Unavailable',
-
-
-
                 'nativeDimensions': r[8] or '',
-
-
-
                 'finalDimensions': r[9] or '',
-
-
-
-                'created': r[10] or (img_path.stat().st_mtime if exists else 0),
-
-
-
-                'fileSize': r[11] or (img_path.stat().st_size if exists else 0),
-
-
-
+                'created': r[10] or (info.st_mtime if exists else 0),
+                'fileSize': r[11] or (info.st_size if exists else 0),
                 'seed': r[12] if r[12] is not None else '',
-
-
-
                 'steps': r[13],
-
-
-
                 'upscaled': bool(r[14]),
 
 
@@ -2654,6 +2574,10 @@ class Store:
                 if added: logger.info('Library discovery added %d images', added)
             except Exception:
                 logger.warning('Library discovery failed', exc_info=True)
+            try:
+                self.get_library_images()  # warms resolved path keys and missing thumbnails off the UI thread
+            except Exception:
+                logger.debug('Library warm-up failed', exc_info=True)
         self.discovery_thread = threading.Thread(target=run, name='library-discovery', daemon=True)
         self.discovery_thread.start()
         return self.discovery_thread
@@ -20830,6 +20754,12 @@ def spoken_response_text(content):
 
 
 
+WORKSPACE_QUICK_READS=frozenset({'projectsList','projectDetails','remindersList'})
+def workspace_task_running(bridge):
+    """True while a workspace job other than a quick store read is unfinished (quick reads never block)."""
+    finished=getattr(bridge,'workspace_finished_ids',set())
+    return any(i not in finished and getattr(job[1] if isinstance(job,tuple) and len(job)>1 else job,'action','') not in WORKSPACE_QUICK_READS
+               for i,job in getattr(bridge,'workspace_jobs',{}).items())
 class WorkspaceTask(QObject):
 
 
@@ -21628,8 +21558,11 @@ class DesktopBridge(QObject):
 
             # Registry reads inspect metadata only; no native load or ownership change.
             model_read=(action=='modelLibrary' and args.get('operation') in {'list','hardware'}) or (action=='intelligence' and args.get('operation') in {'health','list','runs','search','references','savedReferences','memories'})
+            # Short reads of the assistant store (each under its lock) never wait for another task: the
+            # sidebar refreshes its project list while a page's own job runs (DECISIONS "Diagnostics round 3").
+            model_read=model_read or action in WORKSPACE_QUICK_READS
             # Permission grants are consumed only after concurrency checks pass.
-            if not model_read and any(i not in self.workspace_finished_ids for i in self.workspace_jobs):raise ValueError('A workspace task is already running. Stop it or wait.')
+            if not model_read and workspace_task_running(self):raise ValueError('A workspace task is already running. Stop it or wait.')
             if self.backend.busy and not model_read and action not in {'backup','libraryCheck','diagnostics','documents','codeCheck','memoryStatus','memorySearch','memoryEpisodes','projectsList','projectDetails','remindersList'}:raise ValueError('Finish or stop the active model task first.')
 
 
@@ -22482,7 +22415,7 @@ class DesktopBridge(QObject):
 
 
 
-        if self.backend.busy or any(i not in self.workspace_finished_ids for i in self.workspace_jobs):raise ValueError('Finish or stop the active task before reserving memory for speech.')
+        if self.backend.busy or workspace_task_running(self):raise ValueError('Finish or stop the active task before reserving memory for speech.')
 
 
 
@@ -23552,7 +23485,7 @@ class DesktopBridge(QObject):
     def setChatModel(self,cid,model):
         try:
             if getattr(self.backend,'voice_mode_active',False):raise ValueError('End Live Voice before changing its conversation model.')
-            if self.backend.busy or any(i not in self.workspace_finished_ids for i in self.workspace_jobs):
+            if self.backend.busy or workspace_task_running(self):
                 raise ValueError('Finish or cancel the active task before changing its conversation model.')
             if not isinstance(model,str) or len(model)>4096:raise ValueError('Invalid conversation model reference.')
             if not any(row[0]==cid for row in self.backend.store.chats()):raise ValueError('Conversation no longer exists.')
@@ -23568,7 +23501,7 @@ class DesktopBridge(QObject):
     def newChatWithModel(self,model):
         try:
             if getattr(self.backend,'voice_mode_active',False):raise ValueError('End Live Voice before changing its conversation model.')
-            if self.backend.busy or any(i not in self.workspace_finished_ids for i in self.workspace_jobs):
+            if self.backend.busy or workspace_task_running(self):
                 raise ValueError('Finish or cancel the active task before starting a conversation with another model.')
             if not isinstance(model,str) or len(model)>4096:raise ValueError('Invalid conversation model reference.')
             self._cancel_pending_speech()
@@ -23594,7 +23527,7 @@ class DesktopBridge(QObject):
         """Navigation while answering: the running reply stays bound to backend.current (its chat); the page shows
         cid. Only reading is possible there until the reply ends, since every chat-changing call refuses while busy."""
         backend=self.backend
-        if getattr(backend,'voice_mode_active',False) or any(i not in self.workspace_finished_ids for i in self.workspace_jobs):
+        if getattr(backend,'voice_mode_active',False) or workspace_task_running(self):
             return json.dumps({'error': 'Stop the current task before opening another conversation.'})
         title = backend.store.active_chat_title(cid)
         if title is None:
@@ -24918,7 +24851,7 @@ class DesktopBridge(QObject):
 
 
 
-            if self.backend.busy or any(i not in self.workspace_finished_ids for i in self.workspace_jobs):raise ValueError('Finish or cancel the active task before changing model settings.')
+            if self.backend.busy or workspace_task_running(self):raise ValueError('Finish or cancel the active task before changing model settings.')
 
 
 

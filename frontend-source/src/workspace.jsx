@@ -46,6 +46,8 @@ const fileUrl=p=>'file:///'+String(p).replace(/\\/g,'/').split('/').map((v,i)=>i
 
 
 
+// Project edits the sidebar must show (it no longer reloads on every view change).
+const PROJECT_CHANGES = new Set(['projectSave', 'projectAssign', 'projectDelete']);
 export function workspaceCall(bridge,action,args={},onStart=()=>{}) {
 
   return new Promise((resolve,reject)=>{
@@ -282,7 +284,9 @@ export function ProjectWorkspace({bridge, chatId, onSelectChat, requestedProject
     setError('');
     setBusy(true);
     try {
-      return (await workspaceCall(bridge, action, args)).value;
+      const value = (await workspaceCall(bridge, action, args)).value;
+      if (PROJECT_CHANGES.has(action)) window.dispatchEvent(new Event('studio:projects-changed'));
+      return value;
     } catch (e) {
       setError(e.message);
       return null;
@@ -364,7 +368,6 @@ export function ProjectWorkspace({bridge, chatId, onSelectChat, requestedProject
       setSavedFeedback(r.chatsKept ? `Project deleted · ${r.chatsKept} ${r.chatsKept === 1 ? 'chat' : 'chats'} kept` : 'Project deleted');
       setTimeout(() => setSavedFeedback(''), 3000);
       await refresh();
-      window.dispatchEvent(new Event('studio:projects-changed'));
     }
   };
 

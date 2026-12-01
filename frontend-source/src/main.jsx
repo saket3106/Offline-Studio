@@ -7488,7 +7488,9 @@ function App() {
     if (!bridge?.workspaceRequest) return;
     try { const {value} = await workspaceCall(bridge, "projectsList", {}); setSidebarProjects(Array.isArray(value?.projects) ? value.projects : Array.isArray(value) ? value : []); } catch { /* projects unavailable */ }
   }, [bridge]);
-  useEffect(() => { loadSidebarProjects(); }, [loadSidebarProjects, activeView]);
+  // Loaded once; the Projects page announces saves, assignments and deletes with studio:projects-changed.
+  // Reloading on every view change sent a workspace job that collided with the page's own (diagnostics round 3).
+  useEffect(() => { loadSidebarProjects(); }, [loadSidebarProjects]);
   useEffect(() => { if (bridge) initFeedback(bridge); }, [bridge]);
   useEffect(() => { const reload = () => { loadSidebarProjects(); syncChats(); }; window.addEventListener("studio:projects-changed", reload); return () => window.removeEventListener("studio:projects-changed", reload); }, [loadSidebarProjects]);
   useEffect(() => {

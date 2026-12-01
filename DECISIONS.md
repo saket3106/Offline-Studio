@@ -764,3 +764,21 @@ Owner: "fix everything in the application with the help of diagnostics autonomou
   the launch warm-up.
 - Checked, no change: the 337 ms freeze on 20261129zd had no Python frame (Qt native work while idle, 8 s before the
   window went inactive); turn_trace shows answers since 2026-11-29 at ensure 15 ms and first token ~200 ms.
+
+## 2026-12-01 — Diagnostics round 3: workspace task collisions, Library list file checks, health check off the UI thread (20261129zf)
+Owner: "fix everything in the application with the help of diagnostics autonomously … keep improving". From the
+20261129ze run (382 min, tour + idle):
+- 4 × "A workspace task is already running" on view changes. The sidebar reloaded its project list (a workspace
+  job) on every activeView change, and workspaceRequest refuses any job while another is unfinished, so it and the
+  page's own job refused each other. projectsList, projectDetails and remindersList (short reads under the assistant
+  store lock) now never wait and never block (`WORKSPACE_QUICK_READS`, `workspace_task_running(bridge)` used by every
+  "task running" gate). The sidebar loads projects once and on `studio:projects-changed`, which the Projects page now
+  sends after every save, assign and delete (it used to send it only after delete).
+- Opening the Library: `Store.get_library_images` 117-123 ms on the UI thread. Profile on a copy of the real
+  database (164 images, 274 rows): ~10 stats and 3.5 path resolutions per row. Now one stat per image, one per
+  thumbnail, and `resolved_path_key` (lru_cache) for alias grouping and duration matching; background discovery warms
+  it after launch. Measured on the copy: warm 71 -> 28 ms.
+- getModelStatus 393 calls, avg 27 ms on the UI thread: `chat_status` asked llama-server /health over HTTP (timeout
+  1.5 s) on every poll. `_LocalLlamaServer.health_snapshot()` answers from the last result (max age 2 s), refreshes on
+  a daemon thread, reports a dead process at once and never judges a new process by the old answer. Dev profile
+  without a server: 2.2 ms per call. Other `_is_healthy` callers (load/answer paths, off the UI thread) unchanged.
