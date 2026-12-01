@@ -5237,7 +5237,7 @@ class App(QMainWindow):
         if self.busy:raise RuntimeError('Stop the current answer before unloading models.')
         if getattr(self,'voice_mode_active',False):raise RuntimeError('End Live Voice before unloading models.')
         if kind=='speech':stop_warm_whisper()
-        else:self.engines._unload_chat(reason='Unloaded on request')
+        else:self.engines._unload_chat(reason='Unloaded on request',wait=False)
         self._push_model_health('unloaded')
         return {'ok':True,'status':self.engines.chat_status()}
     def _brief_planner_model(self):
@@ -5287,7 +5287,7 @@ class App(QMainWindow):
         """Header Eject / Settings "Force unload": free the chat model and warm speech recognition now."""
         if self.busy:raise RuntimeError('Stop the current answer before unloading models.')
         if getattr(self,'voice_mode_active',False):raise RuntimeError('End Live Voice before unloading models.')
-        self.engines._unload_chat(reason='Unloaded on request')
+        self.engines._unload_chat(reason='Unloaded on request',wait=False)
         try:stop_warm_whisper()
         except Exception:logger.debug('Whisper release on unload failed',exc_info=True)
         self._push_model_health('unloaded')

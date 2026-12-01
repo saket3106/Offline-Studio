@@ -1515,6 +1515,7 @@ class _LocalLlamaServer:
         system it is installed"): when the engine crashes while loading on the graphics card (old driver, a card the
         CUDA build does not support), retry on the Vulkan engine, then on the processor. The working route is kept per
         model for the rest of the session, so its next load goes straight to it and other models still try the GPU."""
+        self.wait_for_stop()  # an engine unloaded with wait=False must be gone before the next one takes the GPU
         key = str(Path(model_path).resolve())
         route = getattr(self, "engine_routes", {}).get(key)
         while True:
@@ -2298,14 +2299,32 @@ class _LocalLlamaServer:
             raise RuntimeError('The local model engine stopped.')
         return port
 
-    def stop(self, graceful=True):
+    def stop(self, graceful=True, wait=True):
+        """wait=False (2026-12-02, diagnostics: a 3.7 s UI freeze on Unload): the engine is forgotten at once and the
+        process is ended on a helper thread; the next start() waits for it, so two engines never hold the GPU."""
         process, self.process = self.process, None
+        handle, self.log_handle = self.log_handle, None
         self.port = None
         self.api_key = ""
         self.model_path = ""
         self.projector_path = ""
         self.audio_projector_path = ""
         self.projector_file_observation = None
+        if not wait and process and process.poll() is None:
+            reaper = threading.Thread(target=self._end_process, args=(process, handle, graceful),
+                                      name="OfflineGPT-engine-stop", daemon=True)
+            self._reaper = reaper
+            reaper.start()
+            return
+        self._end_process(process, handle, graceful)
+
+    def wait_for_stop(self, timeout=20):
+        reaper = getattr(self, "_reaper", None)
+        if reaper is not None and reaper.is_alive():
+            reaper.join(timeout)
+
+    @staticmethod
+    def _end_process(process, handle, graceful=True):
         if process and process.poll() is None:
             try:
                 if os.name == "nt":
@@ -2328,12 +2347,11 @@ class _LocalLlamaServer:
                     process.wait(timeout=5)
                 except Exception:
                     pass
-        if self.log_handle:
+        if handle:
             try:
-                self.log_handle.close()
+                handle.close()
             except OSError:
                 pass
-            self.log_handle = None
 
 
 class _LMStudioRuntime:
@@ -3719,13 +3737,16 @@ class EngineManager:
             available = physical_memory_status().get('available')
             if available is not None and available < 700 * 1024**2:
                 raise RuntimeError('Not enough memory is available for local speech playback. Retry when more memory is available.')
-    def _unload_chat(self, graceful=True, reason=""):
+    def _unload_chat(self, graceful=True, reason="", wait=True):
         if reason:
             self.last_unload_reason = reason
         self._cancel_idle_timer()
         was_loaded = bool(self.loaded_model)
         if self.runtime:
-            self.runtime.stop(graceful=graceful)
+            if wait:
+                self.runtime.stop(graceful=graceful)
+            else:
+                self.runtime.stop(graceful=graceful, wait=False)
         try:
             self.lm_runtime.unload(stop_server=True)
         except Exception:
@@ -3820,6 +3841,8 @@ class EngineManager:
             progress("Releasing the bundled GPT-OSS engine before image generation…")
             self.runtime.stop()
             time.sleep(0.5)
+        elif self.runtime and hasattr(self.runtime, "wait_for_stop"):
+            self.runtime.wait_for_stop()  # an Unload from the status menu may still be ending the engine
         self.loaded_model = ""
         self.active_chat_backend = ""
         self.active_gpu_layers = None
