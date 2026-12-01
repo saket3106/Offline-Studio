@@ -10349,17 +10349,22 @@ def warm_status_calls():
     getAgentStatus imports (agent_mcp pulls asyncio and the intelligence engine, ~150 ms) and the
     sd-cli flags its intelligence state reads (one `sd-cli --help`). Timed as `startup.status_warmup`."""
     from thread_diagnostics import DIAG
-    with DIAG.span('startup.status_warmup','startup',threshold_ms=10000):
-        warm_model_inspections()
-        for name in ('agent_mcp','intelligence_host','reference_workflow','voice_runtime'):
-            try:__import__(name)
-            except Exception:swallowed()
+    def probe_sd_cli():
         try:
             from integrated_runtime import sd_cli_capabilities
             cli=load_config().get('sd_cli')
             cli=resolve_path(str(cli)) if cli else None
             if cli and cli.is_file():sd_cli_capabilities(cli)
         except Exception:swallowed()
+    # Its own thread, first: the page's first getAgentStatus (~3 s after launch) waits for this probe, and behind
+    # the model-header scan of a fresh profile it froze the window 900 ms (first-run diagnostics, 2026-12-01).
+    probe=threading.Thread(target=probe_sd_cli,name='sd-cli-probe',daemon=True);probe.start()
+    with DIAG.span('startup.status_warmup','startup',threshold_ms=10000):
+        warm_model_inspections()
+        for name in ('agent_mcp','intelligence_host','reference_workflow','voice_runtime'):
+            try:__import__(name)
+            except Exception:swallowed()
+        probe.join(timeout=30)
 def start_run_diagnostics(application=None):
     """Settings ▸ Diagnostics (on by default): this run's slow steps, freezes and errors go to UserData/diagnostics."""
     from thread_diagnostics import DIAG
