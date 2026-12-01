@@ -1,9 +1,9 @@
-import ast,json,subprocess,unittest
+import ast,json,shutil,subprocess,unittest
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock
 S=Path(__file__).resolve().parents[1]
-NODE=Path.home()/'.cache/codex-runtimes/codex-primary-runtime/dependencies/node/bin/node.exe'
+NODE=shutil.which('node') or str(Path.home()/'.cache/codex-runtimes/codex-primary-runtime/dependencies/node/bin/node.exe')
 class EndpointTests(unittest.TestCase):
  def test_real_pcm_endpoint_noise_pauses_short_long_and_generation_fences(self):
   uri=(S/'frontend-source/src/voiceCapture.js').as_uri()

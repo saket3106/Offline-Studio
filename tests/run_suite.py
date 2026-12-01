@@ -3,14 +3,17 @@
 Usage: python -B tests/run_suite.py [summary_path]
 Native/Qt acceptance scripts (qt_*.py, packaged_*.py, native_*) are not unit tests and are skipped.
 """
-import os, re, subprocess, sys, time
+import os, re, subprocess, sys, tempfile, time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 out_path = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / 'logs' / 'unit-suite-summary.txt'
 out_path.parent.mkdir(parents=True, exist_ok=True)
 env = dict(os.environ, QT_QPA_PLATFORM='offscreen', PYTHONDONTWRITEBYTECODE='1')
-env['PYTHONPATH'] = os.pathsep.join(filter(None, [str(ROOT), str(ROOT / 'tests'), os.environ.get('PYTHONPATH', '')]))
+# Tests compare tempfile paths with resolved ones. GitHub's Windows runners set TEMP to an 8.3 short name
+# (C:\Users\RUNNER~1\...), which resolve() expands to C:\Users\runneradmin\..., so give tests the long form.
+env['TEMP'] = env['TMP'] = str(Path(tempfile.gettempdir()).resolve())
+env['PYTHONPATH'] =os.pathsep.join(filter(None, [str(ROOT), str(ROOT / 'tests'), os.environ.get('PYTHONPATH', '')]))
 # Test processes inherit this: an engine a test starts (sd-cli, whisper) can never show a Windows "DLL not found" box
 # on the owner's screen (2026-12-01: cudart64_12/cublas64_12 boxes from sd-cli during a suite run).
 if os.name == 'nt':

@@ -1,11 +1,11 @@
 """Real JavaScript lineage grouping, independent of screenshots or image pixels."""
-import json,subprocess,unittest
+import json,shutil,subprocess,unittest
 from pathlib import Path
 
 class LibraryViewFrontendTests(unittest.TestCase):
  def test_only_authoritative_alias_and_parent_relationships_group(self):
   module=Path(__file__).resolve().parents[1]/'frontend-source/src/libraryView.js'
-  node=Path.home()/'.cache/codex-runtimes/codex-primary-runtime/dependencies/node/bin/node.exe'
+  node=shutil.which('node') or str(Path.home()/'.cache/codex-runtimes/codex-primary-runtime/dependencies/node/bin/node.exe')
   code="import assert from 'node:assert/strict';import {groupVersionFamilies} from "+json.dumps(module.as_uri())+";"+'''
 const a={id:'a',path:'one.png',aliasIds:['old-a']},b={id:'b',path:'two.png',parentId:'old-a'},c={id:'c',path:'three.png'};
 let grouped=groupVersionFamilies([b,a,c]);assert.equal(grouped.length,2);assert.equal(grouped[0].id,'b');assert.equal(grouped[0].versionCount,2);assert.deepEqual(grouped[0].familyIds,['b','a']);assert.equal(a.versionCount,undefined);
