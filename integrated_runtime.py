@@ -153,7 +153,8 @@ DEFAULT_CONFIG = {
     # auto: the bundled CUDA/CPU engine, or the downloaded Vulkan engine on AMD/Intel graphics. vulkan forces it.
     "chat_engine": "auto",
     "chat_gpu_layers": -1,
-    "chat_context": 4096,
+    # A ceiling: the loaded window is the largest step the model's attention cache allows (model_runtime.chat_context_for).
+    "chat_context": 16384,
     "chat_system_prompt_path": "assistant_system_prompt.md",
     "chat_validation_retries": 2,
     "gpt_oss_gguf": "gpt-oss-20b-MXFP4.gguf",
@@ -227,11 +228,15 @@ def load_config():
         result["chat_backend_migration"] = "external_backend_reset_to_bundled"
     result["chat_url"] = "http://127.0.0.1:1234/v1"
     try:
-        result["chat_context"] = max(2048, min(8192, int(result.get("chat_context", 4096))))
+        result["chat_context"] = max(2048, min(16384, int(result.get("chat_context", 16384))))
     except (TypeError, ValueError):
-        result["chat_context"] = 4096
-    if result["chat_backend"] == "bundled":
-        result["chat_context"] = min(4096, result["chat_context"])
+        result["chat_context"] = 16384
+    # 4096 was the fixed window every config saved until 2026-12-02 (Settings showed it read-only); the owner lifted
+    # it, so a saved 4096 means "the old default" and becomes the new ceiling once (chat_context_v2 marks that).
+    if not result.get("chat_context_v2"):
+        if result["chat_context"] == 4096:
+            result["chat_context"] = 16384
+        result["chat_context_v2"] = True
     try:
         result["chat_validation_retries"] = max(0, min(3, int(result.get("chat_validation_retries", 2))))
     except (TypeError, ValueError):
@@ -397,7 +402,7 @@ def physical_memory_status():
     }
 
 
-def _local_memory_profile(memory, requested_context, hardware_profile='balanced', custom_options=None, gpu_free=None):
+def _local_memory_profile(memory, requested_context, hardware_profile='balanced', custom_options=None, gpu_free=None, kv_bytes=None):
     """Choose context, batch, threads and commit that leave room for the local runtime."""
     gib = 1024 ** 3
     mib = 1024 ** 2
@@ -415,6 +420,8 @@ def _local_memory_profile(memory, requested_context, hardware_profile='balanced'
     if hw_profile not in {'eco', 'balanced', 'performance', 'custom'}:
         hw_profile = 'balanced'
     requested_context = max(512, min(32768, int(requested_context)))
+    # Callers pass a window the model's attention cache already allows (model_runtime.chat_context_for); here it is
+    # only lowered for this PC's free memory. Up to 4096 the old tiers apply unchanged.
     total_ram = memory.get('total')
     cpu_cores = os.cpu_count() or 4
     if hw_profile == 'eco':
@@ -422,7 +429,7 @@ def _local_memory_profile(memory, requested_context, hardware_profile='balanced'
         batch = 32
         threads = max(1, min(2, cpu_cores - 1))
     elif hw_profile == 'performance':
-        context = min(requested_context, 8192)
+        context = min(requested_context, 16384)
         batch = 128
         threads = max(1, min(8, max(2, cpu_cores - 1)))
     elif hw_profile == 'custom' and isinstance(custom_options, dict):
@@ -436,13 +443,18 @@ def _local_memory_profile(memory, requested_context, hardware_profile='balanced'
             context, batch, threads = min(requested_context, 3072), 64, 3
         elif available_ram < int(6 * gib):
             context, batch, threads = min(requested_context, 4096), 64, 4
-        else:
+        elif available_ram < 8 * gib:
             context, batch, threads = min(requested_context, 4096), 64, min(4, max(2, cpu_cores - 2))
+        else:
+            context, batch, threads = min(requested_context, 16384), 64, min(4, max(2, cpu_cores - 2))
         # A CUDA GPU holds the model and its prompt cache, so low free system RAM need not shrink the window.
         # The RAM tier gave Qwen3.5-9B on an 8 GB RTX 4060 a 3072-token window; web evidence (about 3k tokens)
         # then lost its middle before the model saw it (131 cuts in intelligence.log, 2026-11-15).
         if gpu_free is not None and gpu_free >= gib and available_ram >= int(1.5 * gib):
             context = min(requested_context, 4096)
+            # A window past 4096 puts its extra attention cache on the graphics card (--fit moves layers if it must).
+            if gpu_free >= 2 * gib:
+                context = min(requested_context, 16384)
     # Constrained profile bounds for machines with total_ram <= 18 GiB
     if total_ram is not None and total_ram <= 18 * gib and available_ram < 9 * gib:
         if hw_profile == 'eco':
@@ -452,7 +464,14 @@ def _local_memory_profile(memory, requested_context, hardware_profile='balanced'
             # below 3.5 GiB). A blanket 2048 clamp here silently halved the
             # 4096 shown in Settings and truncated answers and history.
             batch = min(batch, 64); threads = min(threads, 4)
-    runtime_commit = int((1.25 + 0.5 * context / 4096) * gib)
+    def commit_for(window):
+        # Past 4096 the extra cache costs what the model's layout says (kv_bytes) or, unknown, the old 0.5 GiB per 4k.
+        extra = max(0, window - 4096)
+        return int((1.25 + 0.5 * min(window, 4096) / 4096) * gib + (extra * kv_bytes if kv_bytes else 0.5 * gib * extra / 4096))
+    runtime_commit = commit_for(context)
+    if available_commit is not None and available_commit < runtime_commit and context > 4096:
+        context = 4096
+        runtime_commit = commit_for(context)
     if available_commit is not None and available_commit < runtime_commit:
         current = f"{available_commit / gib:.1f} GB"
         raise RuntimeError(
@@ -479,6 +498,18 @@ def _local_memory_profile(memory, requested_context, hardware_profile='balanced'
         "commit": runtime_commit, "load_mode": load_mode,
         "hardware_profile": hw_profile,
     }
+
+
+def model_chat_context(model_file, requested):
+    """(window, attention bytes per token) for this GGUF: the largest step its attention cache allows under the
+    ceiling `requested`. Metadata that cannot be read keeps 4096 and an unknown cost."""
+    from model_runtime import chat_context_for, kv_bytes_per_token
+    try:
+        from model_inspection import inspect_gguf
+        metadata = inspect_gguf(Path(model_file).resolve())["metadata"]
+    except Exception:
+        metadata = {}
+    return chat_context_for(metadata, requested), kv_bytes_per_token(metadata)
 
 
 def gpu_memory_used():
@@ -2560,7 +2591,7 @@ class _LMStudioRuntime:
                         chars += 2400  # conservative allowance for visual tokens
         return max(1, (chars + 2) // 3)
     def _fit_messages(self, messages, output_tokens, progress, context=None):
-        context = max(2048, min(8192, int(context or self.cfg.get("chat_context", 4096))))
+        context = max(2048, min(16384, int(context or self.cfg.get("chat_context", 4096))))
         min_reserve = 128
         budget = max(512, context - min_reserve - 48)
         fitted = [dict(message) for message in messages]
@@ -2985,9 +3016,9 @@ class EngineManager:
             self.last_reload_reason = self.last_unload_reason or f"Starting model {model_file.name}"
             try:
                 memory = physical_memory_status()
-                context = int(self.cfg.get("chat_context", _LocalLlamaServer.CONTEXT))
+                context, kv_bytes = model_chat_context(model_file, self.cfg.get("chat_context", 16384))
                 hw_profile = self.cfg.get("hardware_profile", self.cfg.get("model_lifecycle_mode", "balanced"))
-                profile = _local_memory_profile(memory, context, hardware_profile=hw_profile, gpu_free=None if gpu_layers == 0 else available_cuda_memory())
+                profile = _local_memory_profile(memory, context, hardware_profile=hw_profile, gpu_free=None if gpu_layers == 0 else available_cuda_memory(), kv_bytes=kv_bytes)
                 context = int(profile["context"])
                 profile.update({
                     "batch": 512 if gpu_layers != 0 else min(128, int(profile["batch"])),  # GPU: measured 1.8x faster prefill (2026-11-29)
@@ -3286,6 +3317,18 @@ class EngineManager:
         self.vision_test_message = str(message)
         self.vision_test_answer = str(answer)[:240]
         self.vision_test_time = time.strftime("%Y-%m-%d %H:%M:%S")
+    def expected_chat_context(self):
+        """The chat window prompts are planned for: the loaded engine's own, else what the selected model would get
+        (its attention-cache step under the configured ceiling; this PC's free memory can still lower it at load)."""
+        runtime = self.runtime
+        if runtime is not None and getattr(runtime, "process", None) is not None and not getattr(runtime, "projector_path", ""):
+            context = getattr(runtime, "context", None)
+            if type(context) is int and context > 0:
+                return context
+        try:
+            return model_chat_context(self.resolve_model_path(), self.cfg.get("chat_context", 16384))[0]
+        except Exception:
+            return max(2048, min(4096, int(self.cfg.get("chat_context", 4096) or 4096)))
     def chat_status(self, *, diagnostics=True):
         runtime = self.runtime
         process = getattr(runtime, "process", None)
@@ -3370,7 +3413,7 @@ class EngineManager:
                     if backend == "bundled" and not model_exists else
                     "Select the external backend's model ID in Settings → Chat." if not model_exists else
                     "Metadata inspection does not establish model compatibility. Run a response test.")
-        context = max(2048, min(8192, int(self.cfg.get("chat_context", 4096)))) if backend == "lmstudio" else (runtime.context if loaded and runtime else max(2048, min(4096, int(self.cfg.get("chat_context", 4096)))))
+        context = max(2048, min(8192, int(self.cfg.get("chat_context", 4096)))) if backend == "lmstudio" else (runtime.context if loaded and runtime else self.expected_chat_context())
         try:
             bionic_pid = external_process.pid if external_process and external_process.poll() is None else None
         except Exception:

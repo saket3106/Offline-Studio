@@ -5152,7 +5152,7 @@ class SettingsDialog(QDialog):
         chat=QGroupBox('Local chat engine');form=QFormLayout(chat)
         self._text(form,'Chat model key','chat_model')
         self._path(form,'Local chat GGUF model','gpt_oss_gguf','file','GGUF models (*.gguf);;All files (*)')
-        context=QSpinBox();context.setRange(2048,2048);context.setValue(2048);context.setEnabled(False);context.setToolTip('Verified stable profile. Older turns are compacted and answer tokens are reserved before inference.')
+        context=QSpinBox();context.setRange(2048,16384);context.setValue(max(2048,min(16384,int(self.cfg.get('chat_context',16384) or 16384))) if isinstance(getattr(self,'cfg',None),dict) else 16384);context.setEnabled(False);context.setToolTip('Ceiling: each model gets the largest window its attention memory allows on this PC. Older turns are compacted and answer tokens are reserved before inference.')
         form.addRow('Verified context window',context);self.fields['chat_context']=context
         form.addRow('Hardware placement',QLabel('Automatic hybrid GPU + CPU expert offload · one local request at a time'))
         panel_layout.addWidget(chat)
@@ -6136,7 +6136,9 @@ class App(QMainWindow):
         analysis['research_evidence']=web_evidence
         if detail_requested(text) and not analysis.get('multi_task') and budget_category in {'normal','factual','summarization','tool_required'}:
             budget_category='detailed' if web_evidence else 'writing'
-        context_limit=max(1024,int(cfg.get('chat_context',4096)))
+        # The window the engine has (or will have) for this model, not the configured ceiling (owner lifted 4096, 2026-12-02).
+        try:context_limit=max(1024,int(self.engines.expected_chat_context()))
+        except Exception:context_limit=max(1024,min(4096,int(cfg.get('chat_context',4096))))
         _length_constraints=analysis.get('constraints') or {}
         requested_words=_length_constraints.get('word_count_target') or (_length_constraints.get('word_count_exact') if (_length_constraints.get('word_count_exact') or 0)>60 else None)
         if requested_words and not analysis.get('multi_task'):
@@ -9709,7 +9711,7 @@ class DesktopBridge(QObject):
             # no separately installed AI application may become a hidden
             # inference dependency through settings persistence.
             merged['chat_backend']='bundled'
-            merged['chat_context']=max(2048,min(4096,int(merged.get('chat_context',4096))))
+            merged['chat_context']=max(2048,min(16384,int(merged.get('chat_context',16384))))
             merged['chat_url']='http://127.0.0.1:1234/v1'
             # Live voice turn-taking: how long a pause ends a turn, and how loud speech must be.
             if merged.get('voice_end_silence') not in ('quick','balanced','patient'):merged['voice_end_silence']='balanced'

@@ -673,7 +673,7 @@ class LocalAgentModel:
             self.engine.runtime._active_template_effort='low'
             count=api.count_tokens(messages,cancel_event=cancel) if api is not None else self.engine.runtime._prompt_tokens(messages)
             actual_context=getattr(self.engine.runtime,'context',None)
-            context=actual_context if type(actual_context) is int and actual_context>0 else int(self.engine.cfg.get('chat_context',4096))
+            context=actual_context if type(actual_context) is int and actual_context>0 else min(4096,int(self.engine.cfg.get('chat_context',4096)))  # the setting is a ceiling, not the loaded window
             self.context_limit=context
             output=min(700,context-count-256)
             if output<300:

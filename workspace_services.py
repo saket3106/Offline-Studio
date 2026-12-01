@@ -700,7 +700,10 @@ def answer_documents(workspace,engines,args,cancel):
     query=str(args.get('query','')).strip()[:12000]
     collection=args.get('collectionId','');document=args.get('documentId','')
     summary=bool(args.get('summary'));calls=0
-    budget=max(500,int(engines.cfg.get('chat_context',4096))-1500-estimate_tokens(query))
+    # The loaded model's own window: the configured value is only a ceiling since 2026-12-02.
+    try:window=int(engines.expected_chat_context())
+    except Exception:window=min(4096,int(engines.cfg.get('chat_context',4096)))
+    budget=max(500,window-1500-estimate_tokens(query))
     def infer(system,text,tokens):
         nonlocal calls
         if cancel.is_set():raise RuntimeError('Cancelled')

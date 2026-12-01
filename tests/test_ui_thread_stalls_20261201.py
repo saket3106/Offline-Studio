@@ -47,7 +47,9 @@ class InspectionCacheTests(unittest.TestCase):
             self.assertEqual(read.call_count, 1)
         self.assertIsInstance(third['fileObservation'], tuple)
         self.assertEqual(tuple(third['fileObservation']), m.identity(self.path.stat()))
-        self.assertIn(str(self.path).lower(), json.loads(self.cache_file.read_text(encoding='utf-8')))
+        # Keys carry a format version ('v2|', 2026-12-02: sliding-window metadata kept) so older entries are read again.
+        self.assertIn(m._cache_key(self.path), json.loads(self.cache_file.read_text(encoding='utf-8')))
+        self.assertTrue(m._cache_key(self.path).endswith(str(self.path).lower()))
 
     def test_a_changed_file_is_read_again(self):
         m.inspect_gguf(self.path)

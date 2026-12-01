@@ -63,6 +63,53 @@ class Family(str,Enum):
 def positive(value):return value if type(value) is int and 0<value<=2**63-1 else None
 
 
+# Chat context windows tried from the largest down, and the attention-cache memory one may use (owner 2026-12-02 lifted
+# the fixed 4096: "proceed with the second step"). Measured from the model files' own layout: Qwen3.5-9B keeps
+# attention memory on 8 of its 32 layers (the rest are recurrent), 32 KiB per token, so 16k costs 512 MiB; gpt-oss
+# 24 KiB and Gemma 4 E4B 28 KiB (sliding-window layers hold a fixed window); dense Qwen3-4B 144 KiB, so it stays 4096.
+CHAT_CONTEXT_STEPS=(16384,12288,8192,6144,4096)
+CHAT_CONTEXT_KV_BUDGET=640*1024**2
+
+
+def kv_bytes_per_token(metadata):
+    """Attention-cache bytes (f16 keys and values) one more token of context costs, from GGUF metadata; None if unknown.
+    Only layers with full attention grow with the context: hybrid models name the interval of full-attention layers,
+    sliding-window models name the window (and Gemma the per-layer pattern, False = full attention)."""
+    m=metadata if isinstance(metadata,dict) else {}
+    arch=m.get('general.architecture')
+    if not isinstance(arch,str) or not arch:return None
+    get=lambda key:m.get(arch+'.'+key)
+    layers=positive(get('block_count'));kv_heads=get('attention.head_count_kv')
+    if isinstance(kv_heads,(list,tuple)):kv_heads=max((v for v in kv_heads if positive(v)),default=None)
+    kv_heads=positive(kv_heads)
+    key=positive(get('attention.key_length'));value=positive(get('attention.value_length'))
+    embedding,heads=positive(get('embedding_length')),positive(get('attention.head_count'))
+    if not key and embedding and heads and embedding%heads==0:key=embedding//heads
+    value=value or key
+    if not (layers and kv_heads and key):return None
+    interval=positive(get('full_attention_interval'));pattern=get('attention.sliding_window_pattern')
+    if interval:full=max(1,layers//interval)
+    elif isinstance(pattern,(list,tuple)) and len(pattern)==layers and all(isinstance(v,bool) for v in pattern):full=max(1,sum(1 for v in pattern if not v))
+    elif positive(get('attention.sliding_window')):full=max(1,(layers+1)//2)
+    else:full=layers
+    return full*kv_heads*(key+value)*2
+
+
+def chat_context_for(metadata,requested,budget=CHAT_CONTEXT_KV_BUDGET):
+    """The largest context step (at most `requested`) whose attention cache fits `budget`, within the model's trained
+    length. Unknown layouts keep 4096, the window every model here was verified with."""
+    try:requested=int(requested)
+    except (TypeError,ValueError):requested=CHAT_CONTEXT_STEPS[0]
+    requested=max(2048,min(CHAT_CONTEXT_STEPS[0],requested))
+    floor=min(requested,4096)
+    per=kv_bytes_per_token(metadata)
+    if not per:return floor
+    m=metadata;limit=positive(m.get(str(m.get('general.architecture'))+'.context_length'))
+    for step in CHAT_CONTEXT_STEPS:
+        if step<=requested and (not limit or step<=limit) and step*per<=budget:return step
+    return floor
+
+
 def vision_pair_conflict(model_metadata,projector_metadata):
     """Reject contradictory declared families; a match is NOT native proof."""
     architecture=str(model_metadata.get('general.architecture','')).lower()

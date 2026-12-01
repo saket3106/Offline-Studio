@@ -69,7 +69,7 @@ class _Reader:
         try:return self.read(count).decode('utf-8')
         except UnicodeError as error:raise InspectionError('Invalid GGUF UTF-8 string') from error
 
-    def value(self,kind,depth=0):
+    def value(self,kind,depth=0,keep=False):
         # Array elements (vocabulary tokens/merges/scores) are counted apart from metadata
         # values: a valid >250k-token vocabulary exceeds 1M elements in total. The byte
         # (32 MiB) and time (5 s) budgets still bound the work.
@@ -85,6 +85,8 @@ class _Reader:
             item_type=self.number('I');count=self.number('Q')
             if item_type not in {*self.FORMATS,8,9} or count>4000000:
                 raise InspectionError('Unsupported or oversized GGUF array')
+            # A short numeric array the caller asked for (the per-layer sliding-window pattern) is kept.
+            if keep and item_type in self.FORMATS and count<=4096:return [self.value(item_type,depth+1) for _ in range(count)]
             # Discard values as they are read; never allocate an entire vocabulary.
             for _ in range(count):self.value(item_type,depth+1)
             return {'arrayType':item_type,'count':count}
@@ -113,7 +115,8 @@ def configure_cache(path):
 
 
 def _cache_key(path):
-    return os.path.normcase(str(path))
+    # 'v2': inspections from before the sliding-window keys were kept are read again once.
+    return 'v2|'+os.path.normcase(str(path))
 
 
 def _load_cache():
@@ -182,10 +185,10 @@ def _inspect_gguf(path,*,cancel_event=None):
             key=r.string(65535)
             if not re.fullmatch(r'[a-z0-9_\-]+(?:\.[a-z0-9_\-]+)*',key) or key in keys:
                 raise InspectionError('Invalid or duplicate GGUF metadata key')
-            keys.add(key);value=r.value(r.number('I'))
+            keys.add(key);value=r.value(r.number('I'),keep=key.endswith('.attention.sliding_window_pattern'))
             if key=='general.name' and not isinstance(value,str):raise InspectionError('Model display name must be a string')
             if key in {'general.name','general.architecture','general.file_type','general.quantization_version','general.alignment',
-                       'general.license','general.parameter_count','general.size_label','tokenizer.ggml.model','tokenizer.ggml.tokens','split.count','split.no'} or key.endswith(('.context_length','.block_count','.embedding_length','.attention.head_count','.attention.head_count_kv','.attention.key_length','.attention.value_length','.full_attention_interval')):
+                       'general.license','general.parameter_count','general.size_label','tokenizer.ggml.model','tokenizer.ggml.tokens','split.count','split.no'} or key.endswith(('.context_length','.block_count','.embedding_length','.attention.head_count','.attention.head_count_kv','.attention.key_length','.attention.value_length','.full_attention_interval','.attention.sliding_window','.attention.sliding_window_pattern')):
                 selected[key]=value
             elif key=='tokenizer.chat_template':
                 if not isinstance(value,str):raise InspectionError('Chat template must be a string')
