@@ -197,6 +197,11 @@ def select_image_operation(prompt: str, has_image: bool = False) -> tuple[ImageO
             return ImageOperation.GENERATIVE_IMAGE_EDIT, {'action': 'generative_edit'}
 
     # 7. TEXT_TO_IMAGE (Creating brand new image from prompt)
+    # A diagram, flowchart or mind map is drawn in the chat answer as labelled boxes (owner 2026-12-02); the image model
+    # cannot letter labels. Only an explicit picture or illustration of one goes to the image model.
+    if re.search(r'\b(?:diagrams?|flow\s?charts?|mind\s?maps?|uml|gantt|org\s?charts?)\b', operative) and not re.search(
+            r'\b(?:image|picture|photo|photograph|illustration|artwork|painting|poster|wallpaper|realistic|3d render)\b', operative):
+        return None, {}
     image_format = r'\b(image|picture|photo|photograph|wallpaper|artwork|illustration|portrait|rendering|scene|visual|logo|poster|icon|banner|painting|sketch|diagram)\b'
     image_subject = r'\b(car|cars|vehicle|vehicles|automobile|automobiles|lamborghini|lamborgini|ferrari|porsche|bugatti|mustang|motorcycle|person|cat|dog|house|city|landscape|mountain|ocean|galaxy|robot)\b'
     is_t2i = (

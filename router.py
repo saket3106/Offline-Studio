@@ -842,6 +842,9 @@ _ACK = re.compile(r"^(?:thanks?|thank\s+you|thx|ty|nice|cool|great|wow|ok|okay|p
                   r"beautiful|amazing|yes|no|nope|yep|yeah)\b[\s\w!.,']{0,30}$", re.I)
 _WRITING = re.compile(r"\b(?:story|poem|essay|song|lyrics|joke|code|script|program|e-?mail|letter|list|plan|summary|tweet|caption|"
                       r"description|prompt|article|report|recipe|speech|message|reply|answer|explanation)s?\b", re.I)
+# Diagrams are drawn in the chat answer as labelled boxes (owner 2026-12-02: "answers ... with some diagram boxes"); the
+# image model cannot letter them, so "draw a flowchart of the login process" is a chat turn unless a picture is named.
+_DIAGRAM_THING = re.compile(r"\b(?:diagrams?|flow\s?charts?|mind\s?maps?|uml|gantt|org\s?charts?|sequence\s+charts?)\b", re.I)
 # Text deliverables that "generate/draw up/sketch out" can also produce.
 _TEXT_THING = re.compile(r"\b(?:ideas?|names?|questions?|words?|options?|suggestions?|steps?|tips?|outline|table|plan|schedule|"
                          r"describe|explain|tell|write|answers?|quiz|password|number|json|sql|query|regex|out\s+a)\b", re.I)
@@ -900,7 +903,7 @@ def _generation(low, targets):
             asked = bool(noun or (opener and verb != 'imagine' and not _TEXT_THING.search(rest)))
         else:
             asked = bool(noun and (opener or re.match(_IMG_NOUN + r"\b", rest)))
-        if asked and not noun and (_WRITING.search(rest) or re.match(r"(?:up|out)\b", rest)
+        if asked and not noun and (_WRITING.search(rest) or _DIAGRAM_THING.search(rest) or re.match(r"(?:up|out)\b", rest)
                                    or (verb in ('generate', 'render') and _TEXT_THING.search(rest))):
             asked = False
     elif re.match(r"(?:a|an)?\s*" + _IMG_NOUN + r"\s+(?:of|showing|with|featuring|where)\b", low):

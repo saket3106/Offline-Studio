@@ -40,7 +40,7 @@ Answer the user's actual request directly. Prefer correctness over confidence. I
 CONVERSATION_STYLE = """How to communicate:
 - Start with the answer. No stock openers ("Great question", "Certainly", "Absolutely") and no restating the question.
 - Match length to the request: simple question, 1-3 sentences; explanation, answer then organized detail and an example; casual chat, brief.
-- Format only when it helps: paragraphs by default, numbered steps, bullets for comparisons, few headings; a table only when asked. No emojis.
+- Format for scanning: paragraphs for simple answers; longer ones get "## " headings, **bold** key terms, numbered steps and a table to compare items. No emojis.
 - Say each point once. Finish every sentence, list, table and code block.
 - Use the conversation: resolve "it" or "the second one" from earlier messages; never ask for what the user already gave.
 - If a question rests on a false premise, correct the premise first.
@@ -88,6 +88,47 @@ _HELP_WRITE = re.compile(r"^\s*help me write\s*:", re.I)
 _WRITING = re.compile(r"\b(?:draft|write|compose|prepare|rewrite|reword|proofread)\b.{0,50}?\b(?:e-?mail|mail|letter|message|note|reply|response|post|caption|bio|cover letter|application|announcement|invitation|resume|cv|essay|article|blog|proposal|statement|review|description|complaint|request|notice|memo|newsletter|tweet|apology|thank-you note)s?\b", re.I | re.S)
 _PLANNING = re.compile(r"\b(?:plan|schedule|organi[sz]e|timetable|itinerary|agenda)\s+(?:out\s+)?(?:my|a|the|our|for)\b.{0,40}?\b(?:day|days|week|weekend|month|trip|tasks?|study|studies|morning|evening|workouts?|meals?|diet|holiday|vacation|visit|exams?|routine)\b|\b(?:daily|weekly|study|workout|meal)\s+(?:plan|schedule|routine|timetable)\b", re.I | re.S)
 _VENT = re.compile(r"\b(?:ugh|lol|lmao|rough day|tired|stressed|bored|annoyed|frustrated|sad|happy|excited)\b", re.I)
+# Owner 2026-12-02: answers with diagram boxes, tables and sections like online assistants. The app draws ```mermaid
+# flowcharts, sequence diagrams and mind maps offline (frontend diagram.js), so a process can be shown, not only told.
+_DIAGRAM_ASK = re.compile(r"\b(?:diagrams?|flow\s?charts?|mind\s?maps?|sequence\s+charts?|uml|visuali[sz]e|draw\s+(?:out\s+)?(?:the\s+)?(?:flow|process|steps|architecture|structure))\b", re.I)
+_PROCESS = re.compile(r"\bhow (?:does|do) (?:an? |the )?[\w .+#'-]{1,50}?\bwork\b|\b(?:process|workflow|pipeline|life ?cycle|architecture|"
+                      r"handshake|request flow|data flow|stages? of|steps? (?:of|in|involved in)|flow of)\b", re.I)
+# "no table", "without diagrams", "plain text only": what the user rules out always wins.
+_NO_VISUAL = re.compile(r"\b(?:no|without|skip|avoid|don'?t (?:use|include|add|draw|give|make)|do not (?:use|include|add|draw|give|make))\s+"
+                        r"(?:any\s+|a\s+|the\s+)?(?:diagrams?|flow\s?charts?|charts?|tables?|visuals?|formatting|markdown|bullets?|bullet points|headings?)\b(?!\s+(?:borders?|lines?|grid|headers?|styl\w*|colou?rs?|captions?|titles?))"
+                        r"|\bplain[- ]text\b|\btext only\b", re.I)
+_DIAGRAM_SYNTAX = ("```mermaid block. Use \"flowchart TD\" (\"flowchart LR\" for a short chain), or \"sequenceDiagram\" for messages "
+                   "between parties, or \"mindmap\" for a topic breakdown. Flowchart syntax only: A[\"Short label\"] --> B[\"Short label\"], "
+                   "decisions as C{\"Question?\"} with -->|Yes| and -->|No| links; labels under six words in double quotes; no "
+                   "style, classDef, click or HTML; at most 12 boxes")
+
+
+def _no_visuals(text: str) -> bool:
+    return bool(_NO_VISUAL.search(str(text or "")))
+
+
+def _rules_out(text: str, what: str) -> bool:
+    """The user excludes this kind of formatting: "no table", "without a diagram", "plain text"."""
+    value = str(text or "")
+    words = {"table": r"tables?|tabular", "diagram": r"diagrams?|flow\s?charts?|charts?|visuals?"}[what]
+    return bool(re.search(r"\b(?:no|without|skip|avoid|don'?t (?:use|include|add|draw|give|make)|do not (?:use|include|add|draw|give|make))\s+"
+                          r"(?:any\s+|a\s+|the\s+)?(?:" + words + r")\b(?!\s+(?:borders?|lines?|grid|headers?|styl\w*|colou?rs?|captions?|titles?))|\bplain[- ]text\b|\btext only\b|\bno formatting\b", value, re.I))
+
+
+def _comparison_guide(value: str) -> str:
+    # Online assistants compare side by side in a table; bullets when the user rules tables out.
+    if _rules_out(value, "table"):
+        return ("Comparison: start with the key difference in a sentence, then one \"- **Aspect:**\" bullet per aspect compared, "
+                "and end with a reasoned recommendation for the user's situation.")
+    return ("Comparison: start with the key difference in one or two sentences, then a Markdown table with one column per item "
+            "and one row per aspect (short cells, a header row and a separator row), then a few bullets on what the table "
+            "cannot show, and end with a reasoned recommendation for the user's situation.")
+
+
+def diagram_requested(text: str) -> bool:
+    """The user asks for a diagram, flowchart or mind map (drawn in the answer, not as a generated picture)."""
+    value = str(text or "")
+    return bool(_DIAGRAM_ASK.search(value)) and not _rules_out(value, "diagram")
 
 
 # Requests for a long, complete answer (real app 2026-11-17: "give detailed long brief info ... not so short" was planned
@@ -102,7 +143,7 @@ _SPECS_ASK = re.compile(r"\b(?:specs?|specifications?)\b", re.I)
 _PRODUCT_NEWS = re.compile(r"\b(?:upcoming|latest|newest|new|launch\w*|releas\w*|coming|announced|out yet|available|rumou?rs?|leaks?|"
                            r"specs?|specifications?|prices?|cost|features)\b", re.I)
 _DETAIL_NOTE = (" The user asked for detail: write a long, complete answer with every specific fact, figure, name and date you "
-                "have, organised under \"### \" headings; do not cut it short.")
+                "have, organised under \"## \" headings; do not cut it short.")
 _OUTLOOK_NOTE = ("This names a specific product and no web search ran. Answer from what you know; never say the product does "
                  "not exist. Your knowledge stops at a cutoff date and newer models have probably launched since, so do not name any "
                  "model as the latest, the current flagship or the next one, and do not guess dates. Give what you know about "
@@ -171,7 +212,15 @@ def response_plan(text: str, analysis: dict[str, Any] | None = None, history_tur
             kind, detail, guidance = "product_outlook", "medium", _OUTLOOK_NOTE
         elif outlook and guidance and kind in {"explanation", "follow_up", "multi_part", "detailed", "specs", "direct", "table", "overview"}:
             guidance += " " + _OUTLOOK_NOTE
-        return {"kind": kind, "detail": detail, "guidance": guidance}
+        # A process or architecture reads best as a picture next to the text (the app draws it offline).
+        if (kind in {"explanation", "detailed", "structured", "overview", "follow_up"} and _PROCESS.search(value)
+                and not _rules_out(value, "diagram")):
+            guidance += (" If the answer centres on a process, flow or structure, put one " + _DIAGRAM_SYNTAX
+                         + " right after the opening answer, then explain it.")
+        ruled_out = _NO_VISUAL.search(value)
+        if ruled_out and kind != "exact_format":
+            guidance = (guidance + " " if guidance else "") + f"The user said \"{ruled_out.group(0).strip()}\": follow that exactly."
+        return {"kind": kind, "detail": detail, "guidance": guidance.strip()}
 
     if analysis.get("multi_task"):
         return plan("multi_part", "structured", "")  # the multi-task contract already fixes the shape
@@ -213,11 +262,15 @@ def response_plan(text: str, analysis: dict[str, Any] | None = None, history_tur
         return plan("ambiguous", "short",
                     "This refers to something not in the conversation. Do not guess: reply with one short, specific "
                     "question about what the user means, ending with a question mark; do not list options at length.")
+    if diagram_requested(value):
+        return plan("diagram", "medium",
+                    "The user asked for a diagram: open with one sentence, then one " + _DIAGRAM_SYNTAX
+                    + ", then explain the key steps in a few short bullets.")
     if parts >= 2 and category not in {"coding"}:
         return plan("multi_part", "medium",
                     f"The message asks {parts} things. Answer each one, in the order asked, briefly and clearly; "
                     "a short line or mini-paragraph per part is enough.")
-    if _TABLE.search(value):
+    if _TABLE.search(value) and not _rules_out(value, "table"):
         return plan("table", "medium",
                     "Give a well-formed Markdown table (header row, separator row, one row per item, same number of cells "
                     "in every row), with at most one short sentence before or after it.")
@@ -261,23 +314,19 @@ def response_plan(text: str, analysis: dict[str, Any] | None = None, history_tur
         return plan("comparison", "short" if brief else "medium",
                     ("Brief comparison: under about 120 words, the key difference in a sentence, then at most four short "
                      "\"- **Aspect:**\" bullets and a one-line recommendation. No headings, no code." if brief else
-                     "Comparison: start with the key difference in a sentence, then one \"- **Aspect:**\" bullet per aspect compared "
-                     "(no table unless the user asks for one), and end with a reasoned recommendation for the user's situation. "
-                     "No code unless asked."))
+                     _comparison_guide(value) + " No code unless asked."))
     if category == "coding" or _CODE.search(value):
         return plan("code", "medium",
                     "Coding request: one sentence on the approach, then one complete, runnable code block with a language tag, "
                     "then a short usage example or note. Do not repeat the code or explain every line.")
     if _COMPARE.search(value):
-        return plan("comparison", "medium",
-                    "Comparison: start with the key difference in a sentence, then one \"- **Aspect:**\" bullet per aspect compared "
-                    "(no table unless the user asks for one), and end with a reasoned recommendation for the user's situation.")
+        return plan("comparison", "medium", _comparison_guide(value))
     named = _named_parts(value)
     if len(named) >= 3:
         # Battery r3: "advantages, risks, rough costs and a step-by-step rollout plan" got one thin paragraph.
         return plan("structured", "detailed",
                     "The user names the parts they want (" + ", ".join(named) + "). Open with a one or two sentence direct answer, "
-                    "then give each part under its own \"### \" heading in that order, with specific bullets (numbered steps for a "
+                    "then give each part under its own \"## \" heading in that order, with specific bullets (numbered steps for a "
                     "plan or rollout, rough figures with their basis where costs are asked), and end with one line of advice.")
     if _TROUBLE.search(value) and not _EXPLAIN.search(value[:20]):
         return plan("troubleshooting", "medium",
@@ -294,12 +343,12 @@ def response_plan(text: str, analysis: dict[str, Any] | None = None, history_tur
     if _SPECS_ASK.search(value) and words <= 30:
         return plan("specs", "detailed",
                     "Specifications requested: one line saying what the product is, then every specification you have as "
-                    "\"- **Name:** value\" bullets grouped under \"### \" headings (display, performance, cameras, battery, "
+                    "\"- **Name:** value\" bullets grouped under \"## \" headings (display, performance, cameras, battery, "
                     "software, price), with exact figures. Leave out anything you do not know rather than guessing.")
     if detailed:
         return plan("detailed", "detailed",
                     "Detailed answer requested: open with a two or three sentence overview, then cover the topic fully under "
-                    "\"### \" headings with specific facts, figures, names and dates, and end with key takeaways. Write a long, "
+                    "\"## \" headings with specific facts, figures, names and dates, and end with key takeaways. Write a long, "
                     "complete answer; do not cut it short.")
     if _OVERVIEW_ASK.search(value) and 3 <= words <= 20:
         # Real app 2026-11-17: "use the web and tell me about <product>" got 56 words; an open "tell me about" is not a
