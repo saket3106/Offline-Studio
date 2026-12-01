@@ -23,7 +23,37 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # Publishing a draft made by a manual run creates its tag, and that tag push starts this workflow again: a second
+  # ~25 min build that could only fail at "Draft release" (v1.2.0, run 46699008039). A tag that already has a release
+  # (draft or published) is skipped; a manual run for such a version stops here instead of after the build.
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      build: ${{ steps.release.outputs.build }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REQUESTED: ${{ github.event_name == 'workflow_dispatch' && inputs.version || github.ref_name }}
+    steps:
+      - name: Is there a release for this tag already?
+        id: release
+        run: |
+          tag="v${REQUESTED#v}"
+          state=$(gh api "repos/${{ github.repository }}/releases" --paginate \
+            --jq ".[] | select(.tag_name == \"$tag\") | if .draft then \"draft\" else \"published\" end" | head -n 1)
+          if [ -z "$state" ]; then
+            echo "build=true" >> "$GITHUB_OUTPUT"
+          elif [ "${{ github.event_name }}" = "push" ]; then
+            echo "::notice::$tag already has a $state release; nothing to build."
+            echo "build=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "::error::$tag already has a $state release. Delete that release first, or choose another version."
+            exit 1
+          fi
+
   build:
+    needs: check
+    if: needs.check.outputs.build == 'true'
     runs-on: windows-latest
     timeout-minutes: 120
     defaults:

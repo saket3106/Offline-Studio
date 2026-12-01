@@ -124,6 +124,16 @@ class WorkflowTests(unittest.TestCase):
         self.assertIn('--draft', text); self.assertIn('SHA256SUMS.txt', text)
         self.assertIn('runtime_bundle.py install', text)  # the checked bundle, not an unchecked download
 
+    def test_a_tag_that_already_has_a_release_builds_nothing(self):
+        # Publishing a draft creates its tag, and the tag push started a second full build (v1.2.0, 2026-12-01).
+        text = (SOURCE / '.github' / 'workflows' / 'release-windows.yml').read_text(encoding='utf-8')
+        check, build = text.split('\n  check:\n')[1].split('\n  build:\n')
+        self.assertIn('runs-on: ubuntu-latest', check)
+        self.assertIn('select(.tag_name == \\"$tag\\")', check)
+        self.assertIn('echo "build=false" >> "$GITHUB_OUTPUT"', check)  # tag push: skipped
+        self.assertIn('exit 1', check)  # manual run for a released version: stops before the build
+        self.assertTrue(build.startswith("    needs: check\n    if: needs.check.outputs.build == 'true'\n"))
+
     def test_ci_builds_the_page_and_runs_the_suite_without_packaging(self):
         text = (SOURCE / '.github' / 'workflows' / 'ci.yml').read_text(encoding='utf-8')
         self.assertIn('pnpm install --frozen-lockfile', text); self.assertIn('tests/run_suite.py', text)
