@@ -72,7 +72,43 @@ export function InternetSettings({bridge}){
   const group=(label,key,options,value)=><div className="settings-field internet-field"><span className="settings-label">{label}</span><div className="internet-options" role="radiogroup" aria-label={label}>{options.map(([id,name,tip])=><button key={id} type="button" role="radio" aria-checked={value===id} className={'internet-option'+(value===id?' selected':'')} disabled={!state} onClick={()=>save({[key]:id})}><strong>{name}</strong><small>{tip}</small></button>)}</div></div>;
   return <>{group('Internet access','intelligence_mode',INTERNET_ACCESS,s.intelligence_mode||'hybrid')}
     {s.intelligence_mode!=='offline'&&group('Before searching','research_permission',WEB_PERMISSION,s.research_permission||'ask')}
-    <InlineError message={error} className="intelligence-warning"/></>;
+    <InlineError message={error} className="intelligence-warning"/>
+    <NetworkActivity bridge={bridge}/></>;
+}
+
+/** One line that says whether anything left this PC (Settings > Internet & privacy > Network activity). */
+export function networkHeadline(summary){
+  if(!summary)return 'Loading…';
+  if(summary.watching===false)return 'Network activity is not being recorded in this build.';
+  const days=summary.days||7;
+  if(!summary.connections)return `Nothing has left this PC in the last ${days} days.`;
+  const places=summary.hosts===1?'1 place':`${summary.hosts} places`;
+  return `${summary.connections} ${summary.connections===1?'trip':'trips'} off this PC in the last ${days} days, to ${places}.`;
+}
+const NET_WHEN=t=>{const d=new Date(t*1000);const today=new Date();return d.toDateString()===today.toDateString()?d.toLocaleTimeString([], {hour:'numeric',minute:'2-digit'}):d.toLocaleDateString([], {month:'short',day:'numeric'})+' '+d.toLocaleTimeString([], {hour:'numeric',minute:'2-digit'});};
+// Proof, not policy: what Offline Studio and the helpers it started actually reached outside this PC and home network.
+export function NetworkActivity({bridge}){
+  const [summary,setSummary]=useState(null),[error,setError]=useState(''),[open,setOpen]=useState(false);
+  const load=useCallback(()=>{native(bridge,'getNetworkActivity').then(setSummary).catch(e=>setError(e.message));},[bridge]);
+  useEffect(()=>{load();},[load]);
+  const clear=async()=>{setError('');try{await native(bridge,'clearNetworkActivity');load();}catch(e){setError(e.message)}};
+  const entries=summary?.entries||[];
+  return <div className="settings-field network-activity">
+    <span className="settings-label">Network activity</span>
+    <p className="network-headline" role="status">{networkHeadline(summary)}</p>
+    <small className="network-note">Recorded on this PC only: the place, the reason and the time, never what was sent. Your home network and this PC are not listed.</small>
+    <div className="network-actions">
+      {entries.length>0&&<button type="button" className="secondary-button" aria-expanded={open} onClick={()=>setOpen(v=>!v)}>{open?'Hide details':'Show details'}</button>}
+      <button type="button" className="secondary-button" onClick={load}><RefreshCw size={14} aria-hidden="true"/> Refresh</button>
+      {entries.length>0&&<button type="button" className="secondary-button" onClick={clear}><Trash2 size={14} aria-hidden="true"/> Clear</button>}
+    </div>
+    {open&&entries.length>0&&<ul className="network-list">{entries.map((e,i)=><li key={i}>
+      <strong>{e.host}</strong>
+      <span>{e.purpose||(e.process&&e.process!=='Offline Studio'?e.process:'Other')}{e.count>1?` · ${e.count} times`:''}</span>
+      <time>{NET_WHEN(e.last)}</time>
+    </li>)}</ul>}
+    <InlineError message={error}/>
+  </div>;
 }
 
 export function ModeChip({bridge,busy,onKnowledge}){

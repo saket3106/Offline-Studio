@@ -9448,6 +9448,20 @@ class DesktopBridge(QObject):
 
     @Slot(result=str)
     @checked
+    def getNetworkActivity(self):
+        from netwatch.ledger import ledger
+        current=ledger()
+        if current is None:return json.dumps({'ok':True,'watching':False,'entries':[],'connections':0,'hosts':0,'days':7})
+        return json.dumps({'ok':True,**current.summary()},ensure_ascii=False)
+    @Slot(result=str)
+    @checked
+    def clearNetworkActivity(self):
+        from netwatch.ledger import ledger
+        current=ledger()
+        if current is not None:current.clear()
+        return json.dumps({'ok':True})
+    @Slot(result=str)
+    @checked
     def getDesktopPreferences(self):
         try:return json.dumps({'ok':True,'preferences':desktop_preferences()})
         except Exception as exc:return json.dumps({'ok':False,'error':str(exc)})
@@ -10470,7 +10484,8 @@ def check_for_update(timeout=10,opener=None):
         result['error']=INTERNET_NEVER_TEXT;return result
     try:
         request=urllib.request.Request(RELEASES_API,headers={'Accept':'application/vnd.github+json','User-Agent':'OfflineStudio-update-check'})
-        with (opener or urllib.request.urlopen)(request,timeout=timeout) as response:
+        from netwatch.ledger import purpose
+        with purpose('Update check'),(opener or urllib.request.urlopen)(request,timeout=timeout) as response:
             data=json.loads(response.read(512*1024).decode('utf-8'))
         latest=str(data.get('tag_name') or '');page=str(data.get('html_url') or '')
         if version_key(latest) is None:raise ValueError('The release has no version number.')
@@ -10672,6 +10687,10 @@ if __name__=='__main__':
     _fatal_error_relay=FatalErrorRelay(app)
     app.setApplicationName('Offline Studio')
     app.setApplicationDisplayName('Offline Studio')
+    try:  # Settings > Internet & privacy > Network activity: every trip off this PC, kept locally
+        import netwatch.ledger as _netwatch
+        app.aboutToQuit.connect(_netwatch.start(DATA_DIR/'network_ledger.jsonl').save)
+    except Exception:logger.warning('Network activity ledger unavailable',exc_info=True)
     if sys.platform=='win32':
         import ctypes
         ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID('OfflineStudio.Desktop')

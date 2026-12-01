@@ -533,6 +533,11 @@ class RangeNotSatisfiable(RuntimeError):
 
 
 def _open_download(url,start,connect=None,expected_total=None):
+    from netwatch.ledger import purpose
+    with purpose('Model download'):return _open_download_inner(url,start,connect,expected_total)
+
+
+def _open_download_inner(url,start,connect=None,expected_total=None):
     """HTTPS GET following up to 6 redirects, each to an allowed host only. Returns (response, connection)."""
     import http.client,ssl
     from urllib.parse import urljoin

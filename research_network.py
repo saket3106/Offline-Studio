@@ -137,6 +137,8 @@ class SafeWebClient:
         connection=http.client.HTTPConnection(p.hostname,port,timeout=timeout);done=threading.Event();out={};active={};abandoned=threading.Event()
         def execute():
             try:
+                from netwatch.ledger import label_thread
+                label_thread('Web search')  # this thread exists only for this request
                 addresses=public_addresses(p.hostname,port)
                 if abandoned.is_set():return
                 self.check()

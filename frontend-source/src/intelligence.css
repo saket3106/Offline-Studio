@@ -13,3 +13,14 @@
 .internet-option:hover:not(:disabled){border-color:var(--border-control)}
 .internet-option.selected{border-color:var(--border-focus);background:var(--accent-soft)}
 .internet-option:focus-visible{outline:2px solid var(--border-focus);outline-offset:2px}
+
+/* Settings > Internet & privacy > Network activity */
+.network-activity { display: grid; gap: 8px; margin-top: 18px; }
+.network-headline { margin: 0; font-weight: 600; }
+.network-note { color: var(--text-secondary, inherit); }
+.network-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.network-actions .secondary-button { display: inline-flex; align-items: center; gap: 6px; }
+.network-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; max-height: 320px; overflow: auto; }
+.network-list li { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) auto; gap: 10px; align-items: baseline; padding: 6px 8px; border-radius: 8px; font-size: 13px; }
+.network-list li strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.network-list li span, .network-list li time { color: var(--text-secondary, inherit); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

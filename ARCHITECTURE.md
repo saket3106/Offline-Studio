@@ -33,7 +33,7 @@ Detailed notes per area live in `docs/` (MAIN_APPLICATION.md, MODEL_RUNTIME.md, 
   disagree, or when a method or event is missing here.
 
 <!-- BEGIN GENERATED BRIDGE CONTRACT -->
-### Methods (157)
+### Methods (159)
 
 | Method | Arguments | Returns | Notes |
 |---|---|---|---|
@@ -64,6 +64,7 @@ Detailed notes per area live in `docs/` (MAIN_APPLICATION.md, MODEL_RUNTIME.md, 
 | `checkWakeWord` | request_id: str, data: str, rate: int | json | One speech burst (base64 16-bit mono PCM, at most 8 s) to check for the wake phrase; answered by a wakeResult event. |
 | `choosePath` | kind: str | json |  |
 | `clearAllMemories` | - | json |  |
+| `clearNetworkActivity` | - | json | Empty the network activity ledger. |
 | `clearSpeechCache` | - | json | Deletes cached spoken audio; previews and audio playing now are kept. |
 | `closeApp` | - | none |  |
 | `confirmLiveVoiceCapture` | sid: str, turn: str | json |  |
@@ -104,6 +105,7 @@ Detailed notes per area live in `docs/` (MAIN_APPLICATION.md, MODEL_RUNTIME.md, 
 | `getModelLibraryVersion` | - | int | Model manager feature flag (always 1). |
 | `getModelResidency` | - | json |  |
 | `getModelStatus` | - | json |  |
+| `getNetworkActivity` | - | json | The local ledger of trips off this PC in the last 7 days: host, purpose, process, count, times (never URLs or content). |
 | `getPromptDraft` | cid: str | json |  |
 | `getSettings` | - | json |  |
 | `getSpeechStatus` | - | json |  |
@@ -195,7 +197,7 @@ Detailed notes per area live in `docs/` (MAIN_APPLICATION.md, MODEL_RUNTIME.md, 
 | `windowCommand` | command: str | json | Window menu commands: full screen (F11) and page zoom (Ctrl =, Ctrl -, Ctrl 0). Zoom lasts for this session. |
 | `workspaceRequest` | action: str, raw: str (JSON) | json |  |
 
-### Events (40)
+### Events (41)
 
 | Event | Fields | Notes |
 |---|---|---|
@@ -230,6 +232,7 @@ send raised the "internal mismatch" toast (recording 2026-11-18, frames 03 and 0
 | `speechPlayback` | playback: object |  |
 | `status` | id: id, status: any, activeKind: any? |  |
 | `summon` | - | The summon shortcut brought the window forward: show the chat and focus the message box. |
+| `trayCommand` | command: str | A tray menu item: run that app command (newChat or voiceConversation) with the window in front. |
 | `updateCheck` | manual: bool, result: object | An update check finished: result has ok, current, latest, newer, url or error. |
 | `voiceError` | message: str, chatId: id? |  |
 | `voiceLiveState` | value: str |  |

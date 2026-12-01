@@ -1255,7 +1255,8 @@ def _youtube_search_html(query: str, timeout: float = 3.0, html_fetcher=None) ->
                 url,
                 headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"}
             )
-            with urllib.request.urlopen(req, timeout=timeout) as resp:
+            from netwatch.ledger import purpose
+            with purpose('YouTube search'), urllib.request.urlopen(req, timeout=timeout) as resp:
                 deadline = time.monotonic() + timeout
                 data = bytearray()
                 while len(data) < 2_000_000 and time.monotonic() < deadline:

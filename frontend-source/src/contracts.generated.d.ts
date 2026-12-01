@@ -34,6 +34,8 @@ export interface BridgeMethods {
   checkWakeWord(request_id: string, data: string, rate: number, done?: (result: string) => void): void;
   choosePath(kind: string, done?: (result: string) => void): void;
   clearAllMemories(done?: (result: string) => void): void;
+  /** Empty the network activity ledger. */
+  clearNetworkActivity(done?: (result: string) => void): void;
   /** Deletes cached spoken audio; previews and audio playing now are kept. */
   clearSpeechCache(done?: (result: string) => void): void;
   closeApp(done?: () => void): void;
@@ -84,6 +86,8 @@ export interface BridgeMethods {
   getModelLibraryVersion(done?: (result: number) => void): void;
   getModelResidency(done?: (result: string) => void): void;
   getModelStatus(done?: (result: string) => void): void;
+  /** The local ledger of trips off this PC in the last 7 days: host, purpose, process, count, times (never URLs or content). */
+  getNetworkActivity(done?: (result: string) => void): void;
   getPromptDraft(cid: string, done?: (result: string) => void): void;
   getSettings(done?: (result: string) => void): void;
   getSpeechStatus(done?: (result: string) => void): void;
@@ -225,6 +229,7 @@ export interface Event_speechAudio { type: "speechAudio"; op: string; seq: numbe
 export interface Event_speechPlayback { type: "speechPlayback"; playback: Record<string, unknown>; }
 export interface Event_status { type: "status"; id: string | number; status: unknown; activeKind?: unknown; }
 export interface Event_summon { type: "summon"; }
+export interface Event_trayCommand { type: "trayCommand"; command: string; }
 export interface Event_updateCheck { type: "updateCheck"; manual: boolean; result: Record<string, unknown>; }
 export interface Event_voiceError { type: "voiceError"; message: string; chatId?: string | number; }
 export interface Event_voiceLiveState { type: "voiceLiveState"; value: string; }
@@ -235,7 +240,7 @@ export interface Event_wakeResult { type: "wakeResult"; id: string; wake: boolea
 export interface Event_wakeWord { type: "wakeWord"; enabled: boolean; }
 export interface Event_workspaceProgress { type: "workspaceProgress"; requestId: string | number; message: string; }
 export interface Event_workspaceResult { type: "workspaceResult"; requestId: string | number; action: string; ok: boolean; value?: unknown; cancelled?: boolean; error?: unknown; }
-export type BridgeEvent = Event_activity | Event_agentStatus | Event_appearancePreferences | Event_append | Event_assistantAction | Event_assistantNotice | Event_assistantRun | Event_busy | Event_chat | Event_chatChanged | Event_intelligenceNotice | Event_intelligenceProgress | Event_intelligenceResult | Event_intelligenceSettings | Event_job | Event_libraryUpdated | Event_liveScreen | Event_liveVoiceMode | Event_liveVoiceSession | Event_localReminder | Event_messageUpdate | Event_messages | Event_modelHealth | Event_navigateChat | Event_recolorRequested | Event_reminderDismissed | Event_speechAudio | Event_speechPlayback | Event_status | Event_summon | Event_updateCheck | Event_voiceError | Event_voiceLiveState | Event_voicePartial | Event_voiceState | Event_voiceText | Event_wakeResult | Event_wakeWord | Event_workspaceProgress | Event_workspaceResult;
+export type BridgeEvent = Event_activity | Event_agentStatus | Event_appearancePreferences | Event_append | Event_assistantAction | Event_assistantNotice | Event_assistantRun | Event_busy | Event_chat | Event_chatChanged | Event_intelligenceNotice | Event_intelligenceProgress | Event_intelligenceResult | Event_intelligenceSettings | Event_job | Event_libraryUpdated | Event_liveScreen | Event_liveVoiceMode | Event_liveVoiceSession | Event_localReminder | Event_messageUpdate | Event_messages | Event_modelHealth | Event_navigateChat | Event_recolorRequested | Event_reminderDismissed | Event_speechAudio | Event_speechPlayback | Event_status | Event_summon | Event_trayCommand | Event_updateCheck | Event_voiceError | Event_voiceLiveState | Event_voicePartial | Event_voiceState | Event_voiceText | Event_wakeResult | Event_wakeWord | Event_workspaceProgress | Event_workspaceResult;
 export declare const METHODS: Record<keyof BridgeMethods, { params: [string, string, boolean][]; required: number; returns: "json" | "none" }>;
 export declare const EVENTS: Record<BridgeEvent["type"], Record<string, string>>;
 export declare function checkCall(name: string, args: unknown[]): string | null;

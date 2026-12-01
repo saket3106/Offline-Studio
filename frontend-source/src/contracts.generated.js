@@ -347,6 +347,11 @@ export const METHODS = {
   "required": 0,
   "returns": "json"
  },
+ "clearNetworkActivity": {
+  "params": [],
+  "required": 0,
+  "returns": "json"
+ },
  "clearSpeechCache": {
   "params": [],
   "required": 0,
@@ -670,6 +675,11 @@ export const METHODS = {
   "returns": "json"
  },
  "getModelStatus": {
+  "params": [],
+  "required": 0,
+  "returns": "json"
+ },
+ "getNetworkActivity": {
   "params": [],
   "required": 0,
   "returns": "json"
@@ -1826,6 +1836,9 @@ export const EVENTS = {
   "status": "any"
  },
  "summon": {},
+ "trayCommand": {
+  "command": "str"
+ },
  "updateCheck": {
   "manual": "bool",
   "result": "object"
