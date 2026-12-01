@@ -10208,6 +10208,36 @@ class GlobalShortcut(QAbstractNativeEventFilter):
         return False,0
 
 
+class SessionEndFilter(QAbstractNativeEventFilter):
+    """Windows asks the app to close with WM_ENDSESSION: at sign-out or shutdown, and when the installer's Restart
+    Manager must replace files of a running copy (2026-12-01: the upgrade test found the copy ignored it, so setup could
+    not close it). Close the way the close button does, without the "a task is running" question, so the draft is
+    flushed, settings are saved and the engines stop before files are replaced."""
+    WM_ENDSESSION=0x0016
+
+    def __init__(self,on_end):
+        super().__init__();self.on_end=on_end;self.ended=False
+
+    def nativeEventFilter(self,event_type,message):
+        try:
+            if not self.ended and 'windows' in str(event_type):
+                import ctypes.wintypes
+                msg=ctypes.wintypes.MSG.from_address(int(message))
+                if msg.message==self.WM_ENDSESSION and msg.wParam:
+                    self.ended=True;self.on_end()
+        except Exception:logger.debug('Session end filter failed',exc_info=True)
+        return False,0
+
+
+def close_for_session_end(window):
+    logger.info('Windows asked Offline Studio to close (sign-out, shutdown or an installer update)')
+    if window.backend.busy and not window._closing:  # what answering Yes to "stop the running task?" does
+        try:window.bridge.setLiveVoiceMode(False);window.backend.cancel_current()
+        except Exception:swallowed()
+    window._closing=True
+    window.close()
+
+
 def summon_window(window):
     bring_window_forward(window)
     try:window.bridge.event.emit(json.dumps({'type':'summon'}))
@@ -10403,6 +10433,7 @@ if __name__=='__main__':
                 logger.info('Summon shortcut not registered: %s',_summon_shortcut.error)
             app.aboutToQuit.connect(_summon_shortcut.unregister)
         except Exception:logger.warning('Summon shortcut unavailable',exc_info=True)
+        _session_end=SessionEndFilter(lambda:close_for_session_end(w));app.installNativeEventFilter(_session_end)
         try:apply_windows_titlebar_theme(w,load_config().get('theme','dark')!='light')
         except Exception:swallowed()
         sys.exit(app.exec())
