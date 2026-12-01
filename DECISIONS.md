@@ -826,3 +826,8 @@ Owner: "it should run on any pc laptop ... standalone ... configuring itself". P
   only app.py set the mode). quiet_child_errors() now lives in integrated_runtime and runs when it loads (app, tools,
   tests); tests/run_suite.py sets it for every test process. Checked: sd-cli without the CUDA folders on PATH exits in
   0.1 s with 0xC0000135 and no box.
+- Same day, owner: "it should itself configure in what system it is installed" (like LM Studio / Ollama). A chat
+  model whose engine dies while loading (missing or broken GPU driver, unsupported card) is retried automatically:
+  bundled engine on the graphics card -> Vulkan engine (when installed, text-only models) -> processor. The route that
+  worked is kept per model for the session, so the next load goes straight to it; other models still try the card
+  first. Only "engine stopped while loading" retries; missing files, cancel and memory errors do not.

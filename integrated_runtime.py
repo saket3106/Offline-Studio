@@ -1499,13 +1499,66 @@ class _LocalLlamaServer:
             return "\n".join((self.log_dir / self.log_filename).read_text(encoding="utf-8", errors="replace").splitlines()[-12:])[-1600:]
         except OSError:
             return ""
+    ENGINE_STOPPED = "The local model engine stopped while loading."
+
     def start(self, model_path, context, gpu_layers, progress, cancel_event=None, memory_profile=None, projector_path=None, audio_projector_path=None):
+        """Load a chat model, configuring itself to this PC (2026-12-01, owner: "it should itself configure in what
+        system it is installed"): when the engine crashes while loading on the graphics card (old driver, a card the
+        CUDA build does not support), retry on the Vulkan engine, then on the processor. The working route is kept per
+        model for the rest of the session, so its next load goes straight to it and other models still try the GPU."""
+        key = str(Path(model_path).resolve())
+        route = getattr(self, "engine_routes", {}).get(key)
+        while True:
+            try:
+                return self._start_once(model_path, context, gpu_layers, progress, cancel_event, memory_profile,
+                                        projector_path, audio_projector_path, route=route)
+            except RuntimeError as exc:
+                if not str(exc).startswith(self.ENGINE_STOPPED) or (cancel_event is not None and cancel_event.is_set()):
+                    raise
+                following = self._next_engine_route(bool(projector_path or audio_projector_path))
+                if following is None:
+                    raise
+                label = "the processor" if following[1] == "0" else "the Vulkan graphics engine"
+                _runtime_logger.warning("Chat engine %s (gpu layers %s) stopped while loading; retrying on %s. %s",
+                                        Path(str(getattr(self, "engine_path", ""))).name, getattr(self, "loaded_gpu_layers", ""), label, str(exc)[:400])
+                try:
+                    from thread_diagnostics import DIAG
+                    DIAG.error(exc, kind="warning", source="engine-fallback")
+                except Exception:
+                    pass
+                progress(f"The graphics engine could not start on this PC; continuing on {label}…")
+                route = following
+                self.engine_routes = {**getattr(self, "engine_routes", {}), key: route}
+
+    def _next_engine_route(self, multimodal):
+        """After a crash while loading: (engine, gpu layers) to try next, or None when nothing is left.
+        Bundled engine on the GPU -> official Vulkan engine (text models) -> the processor."""
+        from model_library import vulkan_engine_path, cpu_has_avx2
+        used = str(getattr(self, "engine_path", "") or "")
+        layers = getattr(self, "loaded_gpu_layers", "auto")
+        try:
+            bundled = Path(used).resolve() == self._server_binary().resolve()
+        except (OSError, RuntimeError):
+            bundled = False
+        vulkan = vulkan_engine_path()
+        if layers == "0":
+            # Already on the processor: the official engine's 15 CPU builds are the last thing to try.
+            return (str(vulkan), "0") if bundled and vulkan else None
+        if bundled and vulkan and not multimodal:
+            return (str(vulkan), "auto")
+        if bundled and not cpu_has_avx2():
+            return (str(vulkan), "0") if vulkan else None
+        return ("bundled" if bundled else used, "0")
+
+    def _start_once(self, model_path, context, gpu_layers, progress, cancel_event=None, memory_profile=None, projector_path=None, audio_projector_path=None, route=None):
         target = str(Path(model_path).resolve())
         projector = str(Path(projector_path).resolve()) if projector_path else ""
         # Live Voice: the chat model hears the turn itself (Gemma 4 + its mmproj). projector_path stays the
         # vision-job marker, so the chat model with its speech encoder still counts as "the chat model".
         audio = "" if projector or not audio_projector_path else str(Path(audio_projector_path).resolve())
         layers=self.gpu_layer_argument(gpu_layers)
+        if route and route[1] == "0":
+            layers = "0"
         observation=self.file_observation(target)
         projector_observation=self.file_observation(projector) if projector else None
         cached=getattr(self,'model_descriptor',None)
@@ -1524,6 +1577,8 @@ class _LocalLlamaServer:
             alternate = chosen_chat_engine(load_config().get("chat_engine", "auto"), layers, multimodal=bool(projector or audio))
         except Exception:
             alternate = None
+        if route:
+            alternate = None if route[0] == "bundled" else route[0]
         if alternate:
             server = Path(alternate)
         else:
@@ -1575,7 +1630,7 @@ class _LocalLlamaServer:
             env["PATH"] = str(APP_DIR) + os.pathsep + env.get("PATH", "")
             command = [
                 str(server), "-m", target, "-c", str(self.context),
-                "-b", str(batch), "-ub", str(ubatch), "-np", "1", "-ngl", self.gpu_layer_argument(gpu_layers),
+                "-b", str(batch), "-ub", str(ubatch), "-np", "1", "-ngl", layers,
                 "--fit", "on", "--fit-target", str(fit_target), *self._fit_limit_args(), "--load-mode",
                 self._load_mode_for(projector, layers, memory_profile), "--jinja",
                 "--flash-attn", "on",
@@ -1617,7 +1672,7 @@ class _LocalLlamaServer:
                 EngineManager._raise_if_cancelled(cancel_event)
                 if self.process.poll() is not None:
                     detail = self._log_tail()
-                    raise RuntimeError("The local model engine stopped while loading." + (f"\n{detail}" if detail else ""))
+                    raise RuntimeError(self.ENGINE_STOPPED + (f"\n{detail}" if detail else ""))
                 memory = physical_memory_status()
                 avail = memory.get("available")
                 page_avail = memory.get("pagefile_available")

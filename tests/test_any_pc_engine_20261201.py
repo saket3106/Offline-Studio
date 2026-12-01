@@ -52,5 +52,53 @@ class OlderProcessorTests(unittest.TestCase):
         self.assertIn('multimodal=bool(projector or audio)', source)
 
 
+
+class EngineFallbackTests(unittest.TestCase):
+    """2026-12-01, owner: "it should itself configure in what system it is installed". A crash while loading on the
+    graphics card retries on the Vulkan engine, then on the processor, and the working route is kept per model."""
+
+    def server(self, outcomes):
+        s = integrated_runtime._LocalLlamaServer(Path('logs'))
+        s.routes = []
+        bundled = Path('A/llama-server.exe')
+        def once(model, *a, route=None):
+            s.routes.append(route)
+            s.engine_path = str(bundled if not route or route[0] == 'bundled' else Path(route[0]))
+            s.loaded_gpu_layers = route[1] if route and route[1] == '0' else 'auto'
+            outcome = outcomes.pop(0)
+            if outcome: raise RuntimeError(outcome)
+        s._start_once = once
+        s._server_binary = lambda: bundled
+        return s
+
+    def test_gpu_crash_moves_to_vulkan_then_processor_and_is_remembered_per_model(self):
+        stopped = integrated_runtime._LocalLlamaServer.ENGINE_STOPPED + ' ggml_cuda_init: failed'
+        s = self.server([stopped, stopped, None, None, None]); notes = []
+        with patch.object(ml, 'vulkan_engine_path', return_value=Path('V/llama-server.exe')):
+            s.start('m.gguf', 4096, 'auto', notes.append)
+            self.assertEqual(s.routes, [None, (str(Path('V/llama-server.exe')), 'auto'), (str(Path('V/llama-server.exe')), '0')])
+            self.assertIn('processor', notes[-1])
+            s.start('m.gguf', 4096, 'auto', notes.append)  # same model: straight to what worked
+            self.assertEqual(s.routes[-1], (str(Path('V/llama-server.exe')), '0'))
+            s.start('other.gguf', 4096, 'auto', notes.append)  # another model still tries the GPU first
+            self.assertIsNone(s.routes[-1])
+
+    def test_images_and_audio_fall_back_on_the_bundled_engine_and_other_errors_are_not_retried(self):
+        stopped = integrated_runtime._LocalLlamaServer.ENGINE_STOPPED
+        s = self.server([stopped, None])
+        with patch.object(ml, 'vulkan_engine_path', return_value=Path('V/llama-server.exe')):
+            s.start('m.gguf', 4096, 'auto', lambda _: None, projector_path='mm.gguf')
+        self.assertEqual(s.routes, [None, ('bundled', '0')])
+        s = self.server(['The chat model x was not found'])
+        with self.assertRaises(RuntimeError):
+            s.start('m.gguf', 4096, 'auto', lambda _: None)
+        self.assertEqual(s.routes, [None])
+        s = self.server([stopped, stopped])  # nothing left after the processor
+        with patch.object(ml, 'vulkan_engine_path', return_value=None):
+            with self.assertRaises(RuntimeError):
+                s.start('m.gguf', 4096, 'auto', lambda _: None)
+        self.assertEqual(s.routes, [None, ('bundled', '0')])
+
+
 if __name__ == '__main__':
     unittest.main()
