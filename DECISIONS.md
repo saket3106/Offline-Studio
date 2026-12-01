@@ -885,3 +885,14 @@ Owner: "it should run on any pc laptop ... standalone ... configuring itself". P
   That run's disk at the peak: C 28.1 GB free, D 144.5 GB free (the 14 GB worry did not apply).
 - README rewritten for 1.2 with six screenshots from the demo profile (docs/ is ignored; the reviewed files were added
   explicitly). Release notes written from the DECISIONS entries since v1.1.0.
+
+## 2026-12-01 — Closing the gap with online assistants (1.3 work)
+- Owner asked for ten gaps against online assistants, one by one. A code survey first found several already exist:
+  Think/effort, Canvas (side panel), automatic web search (Internet access: Automatic is the default), per-project
+  memory with automatic memory, starters, export with PDF and the global summon hotkey. Those are verified, not rebuilt.
+- In-app update check (opt-in network feature, off by default): Settings ▸ Desktop & startup ▸ Updates shows the
+  version, Check now and Check automatically (daily at most, a minute after start-up). One GET to the public GitHub
+  releases API with a generic User-Agent; it only reports and links this project's release page, the person installs.
+  Internet access = Never blocks both checks with no connection. APP_VERSION in integrated_runtime.py is the version;
+  the release workflow refuses a tag that differs from it. Optional code signing in the release workflow runs only when
+  the repository has WINDOWS_SIGNING_PFX_BASE64/PASSWORD secrets (app exe before packaging, Setup.exe before checksums).

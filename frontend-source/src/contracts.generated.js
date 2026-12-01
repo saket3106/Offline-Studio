@@ -305,6 +305,11 @@ export const METHODS = {
   "required": 1,
   "returns": "none"
  },
+ "checkForUpdates": {
+  "params": [],
+  "required": 0,
+  "returns": "json"
+ },
  "checkWakeWord": {
   "params": [
    [
@@ -1821,6 +1826,10 @@ export const EVENTS = {
   "status": "any"
  },
  "summon": {},
+ "updateCheck": {
+  "manual": "bool",
+  "result": "object"
+ },
  "voiceError": {
   "chatId": "id?",
   "message": "str"

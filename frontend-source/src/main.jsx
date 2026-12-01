@@ -6790,6 +6790,13 @@ function App() {
       flushStream();
 
       if (event.type === "summon") { setActiveView("chat"); requestAnimationFrame(() => document.querySelector('textarea[aria-label="Message input"]')?.focus()); return; }
+      if (event.type === "updateCheck") {
+        // Settings ▸ Desktop shows the answer; the automatic daily check speaks up only when there is something new.
+        window.dispatchEvent(new CustomEvent("studio:update-check", { detail: event }));
+        const found = event.result;
+        if (!event.manual && found?.ok && found.newer && found.url) showToast(`Offline Studio ${found.latest} is available.`, { label: "Download", run: () => window.open(found.url, "_blank", "noopener") });
+        return;
+      }
 
       if (event.type === "navigateChat") {
         loadChat(event.targetChatId).then(opened => {

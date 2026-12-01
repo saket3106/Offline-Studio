@@ -1,5 +1,6 @@
 """Desktop preferences (2026-11-29): summon shortcut, start at sign-in (opt-in), long-reply notification switch.
 No test registers a real hotkey, writes the registry or presses keys: Win32 and winreg are replaced."""
+import io
 import json
 import re
 import sys
@@ -109,6 +110,70 @@ class DesktopPreferenceTests(unittest.TestCase):
             self.assertNotIn('Offline Studio', registry.values)
             self.assertEqual(registry.values['SomethingElse'], 'x.exe')
 
+    def _opener(self, payload=None, fail=None):
+        calls = []
+
+        class Response(io.BytesIO):
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                return False
+
+        def opener(request, timeout):
+            calls.append((request.full_url, dict(request.header_items()), timeout))
+            if fail:
+                raise fail
+            return Response(json.dumps(payload).encode())
+        return opener, calls
+
+    def test_update_check_reports_newer_versions_and_only_links_this_project(self):
+        from integrated_runtime import APP_VERSION, RELEASES_API, RELEASES_PAGE
+        self.assertEqual(app.version_key('v1.2.10'), (1, 2, 10))
+        self.assertEqual(app.version_key('1.3.0-beta'), (1, 3, 0))
+        self.assertIsNone(app.version_key('latest'))
+        self.assertGreater(app.version_key('v1.10.0'), app.version_key('1.9.9'))
+        major = app.version_key(APP_VERSION)[0]
+        opener, calls = self._opener({'tag_name': f'v{major + 1}.0.0', 'html_url': RELEASES_PAGE + f'tag/v{major + 1}.0.0'})
+        result = app.check_for_update(opener=opener)
+        self.assertTrue(result['ok'] and result['newer'])
+        self.assertEqual(result['url'], RELEASES_PAGE + f'tag/v{major + 1}.0.0')
+        url, headers, _ = calls[0]
+        self.assertEqual(url, RELEASES_API)
+        self.assertEqual(headers['User-agent'], 'OfflineStudio-update-check')  # nothing about this PC
+        self.assertEqual(self.config['update_last_result']['latest'], f'{major + 1}.0.0')
+        opener, _ = self._opener({'tag_name': 'v' + APP_VERSION, 'html_url': 'https://example.com/evil'})
+        result = app.check_for_update(opener=opener)
+        self.assertFalse(result['newer'])
+        self.assertEqual(result['url'], RELEASES_PAGE + 'latest')  # a foreign link is never shown
+        opener, _ = self._opener(fail=OSError('offline'))
+        result = app.check_for_update(opener=opener)
+        self.assertFalse(result['ok'])
+        self.assertIn('Could not reach GitHub', result['error'])
+
+    def test_update_check_is_opt_in_daily_and_never_runs_when_internet_is_never(self):
+        self.assertFalse(app.update_check_due({}))  # off by default
+        self.assertTrue(app.update_check_due({'update_check': True}))
+        recent = {'update_check': True, 'update_last_result': {'checked': 1000}}
+        self.assertFalse(app.update_check_due(recent, now=1000 + 3600))
+        self.assertTrue(app.update_check_due(recent, now=1000 + 25 * 3600))
+        self.assertFalse(app.update_check_due({'update_check': True, 'intelligence_mode': 'offline'}))
+        self.config.update(intelligence_mode='offline')
+        opener, calls = self._opener({'tag_name': 'v99.0.0'})
+        result = app.check_for_update(opener=opener)
+        self.assertEqual(calls, [])  # no connection at all
+        self.assertFalse(result['ok'])
+        self.assertEqual(result['error'], app.INTERNET_NEVER_TEXT)
+        with mock.patch.object(app, 'start_at_login_enabled', lambda: False):
+            prefs = app.desktop_preferences()
+        self.assertTrue(prefs['internet_never'])
+        self.assertFalse(prefs['update_check'])
+        with mock.patch.object(app, 'start_at_login_enabled', lambda: False):
+            self.assertTrue(app.save_desktop_preferences({'update_check': True})['update_check'])
+        self.assertIs(self.config['update_check'], True)
+        with self.assertRaises(ValueError):
+            app.save_desktop_preferences({'update_check': 'daily'})
+
     def test_bridge_and_page_are_wired(self):
         source = (SRC / 'app.py').read_text(encoding='utf-8')
         self.assertIn('def getDesktopPreferences(self):', source)
@@ -122,6 +187,9 @@ class DesktopPreferenceTests(unittest.TestCase):
         self.assertNotIn('setNotifyDone', main)  # the switch lives in Settings now, read when a reply ends
         product = (SRC / 'frontend-source' / 'src' / 'product.jsx').read_text(encoding='utf-8')
         self.assertIn('export function DesktopPreferences', product)
+        self.assertIn("bridge.checkForUpdates()", product)
+        self.assertIn('event.type === "updateCheck"', main)
+        self.assertIn("QTimer.singleShot(60000,self._automatic_update_check)", source)
         self.assertEqual(json.loads(json.dumps(app.SUMMON_SHORTCUT_LABEL)), 'Ctrl+Alt+Space')
 
 

@@ -367,6 +367,25 @@ export function DesktopPreferences({ bridge }) {
     finally { if (alive.current) setPending(false); }
   };
   const toggleNotify = on => { try { localStorage.setItem(NOTIFY_KEY, on ? 'true' : 'false'); } catch {} setNotify(on); };
+  const [checking, setChecking] = useState(false);
+  const [update, setUpdate] = useState(null);
+  useEffect(() => {
+    const done = e => { if (!alive.current) return; setChecking(false); setUpdate(e.detail?.result || null); };
+    window.addEventListener('studio:update-check', done);
+    return () => window.removeEventListener('studio:update-check', done);
+  }, []);
+  const checkNow = async () => {
+    setChecking(true); setUpdate(null);
+    try { const r = JSON.parse(await bridge.checkForUpdates()); if (!r.ok) throw new Error(r.error || 'The update check could not start.'); }
+    catch (e) { if (alive.current) { setChecking(false); setError(e.message); } }
+  };
+  const shown = update || prefs?.update_last;
+  const updateHint = checking ? 'Checking…'
+    : prefs?.internet_never ? 'Internet access is set to Never in Internet & privacy, so update checks are off.'
+    : !shown ? 'Ask GitHub whether a newer version is out. Nothing about this PC or your chats is sent.'
+    : !shown.ok ? (shown.error || 'Could not reach GitHub.')
+    : shown.newer ? `Offline Studio ${shown.latest} is available.`
+    : `You have the latest version${shown.checked ? `, checked ${new Date(shown.checked * 1000).toLocaleDateString()}` : ''}.`;
   const shortcutHint = prefs && prefs.summon_shortcut && !prefs.summon_active && prefs.summon_error
     ? prefs.summon_error
     : `Press ${prefs?.summon_label || 'Ctrl+Alt+Space'} anywhere to bring Offline Studio forward, ready to type.`;
@@ -384,6 +403,15 @@ export function DesktopPreferences({ bridge }) {
         <h3 className="pref-group">Notifications</h3>
         <PrefRow label="Notify when a long reply finishes" hint="A Windows notification when an answer or task took 30 seconds or more.">
           <PrefSwitch label="Notify when a long reply finishes" checked={notify} onChange={toggleNotify} />
+        </PrefRow>
+        <h3 className="pref-group">Updates</h3>
+        <PrefRow label={`Version ${prefs?.app_version || ''}`.trim()} hint={updateHint}>
+          {shown?.ok && shown.newer && shown.url
+            ? <a className="primary-button" href={shown.url} target="_blank" rel="noreferrer">Download {shown.latest}</a>
+            : <button type="button" className="secondary-button" disabled={checking || prefs?.internet_never || !bridge?.checkForUpdates} onClick={checkNow}>{checking ? 'Checking…' : 'Check now'}</button>}
+        </PrefRow>
+        <PrefRow label="Check automatically" hint="Once a day at most, while Offline Studio is open. Off by default: the app stays fully offline unless you turn this on.">
+          <PrefSwitch label="Check automatically" checked={!!prefs?.update_check} onChange={on => save({ update_check: on })} />
         </PrefRow>
       </fieldset>
       {error && <p role="alert" className="settings-feedback is-error">{error}</p>}

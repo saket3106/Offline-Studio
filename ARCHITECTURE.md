@@ -33,7 +33,7 @@ Detailed notes per area live in `docs/` (MAIN_APPLICATION.md, MODEL_RUNTIME.md, 
   disagree, or when a method or event is missing here.
 
 <!-- BEGIN GENERATED BRIDGE CONTRACT -->
-### Methods (156)
+### Methods (157)
 
 | Method | Arguments | Returns | Notes |
 |---|---|---|---|
@@ -60,6 +60,7 @@ Detailed notes per area live in `docs/` (MAIN_APPLICATION.md, MODEL_RUNTIME.md, 
 | `cancelAgent` | - | none |  |
 | `cancelVoiceInput` | - | none |  |
 | `cancelWorkspace` | request_id: str | none |  |
+| `checkForUpdates` | - | json | Ask GitHub for the latest release now; the answer arrives as an updateCheck event. |
 | `checkWakeWord` | request_id: str, data: str, rate: int | json | One speech burst (base64 16-bit mono PCM, at most 8 s) to check for the wake phrase; answered by a wakeResult event. |
 | `choosePath` | kind: str | json |  |
 | `clearAllMemories` | - | json |  |
@@ -153,7 +154,7 @@ Detailed notes per area live in `docs/` (MAIN_APPLICATION.md, MODEL_RUNTIME.md, 
 | `routeMessage` | text: str, has_files: bool | json | One smart chat box: 'agent' for multi-step file/project/code jobs, else 'chat' (web research is decided per qu |
 | `saveAppearancePreferences` | raw: str (JSON) | json |  |
 | `saveAssistantSettings` | raw: str (JSON) | json |  |
-| `saveDesktopPreferences` | raw: str (JSON) | json | Turn the summon shortcut or start at sign-in on or off. |
+| `saveDesktopPreferences` | raw: str (JSON) | json | Turn the summon shortcut, start at sign-in or the automatic update check on or off. |
 | `saveImage` | path: str | none |  |
 | `savePromptDraft` | cid: str, raw: str (JSON) | json |  |
 | `saveSettings` | raw: str (JSON) | none |  |
@@ -194,7 +195,7 @@ Detailed notes per area live in `docs/` (MAIN_APPLICATION.md, MODEL_RUNTIME.md, 
 | `windowCommand` | command: str | json | Window menu commands: full screen (F11) and page zoom (Ctrl =, Ctrl -, Ctrl 0). Zoom lasts for this session. |
 | `workspaceRequest` | action: str, raw: str (JSON) | json |  |
 
-### Events (39)
+### Events (40)
 
 | Event | Fields | Notes |
 |---|---|---|
@@ -229,6 +230,7 @@ send raised the "internal mismatch" toast (recording 2026-11-18, frames 03 and 0
 | `speechPlayback` | playback: object |  |
 | `status` | id: id, status: any, activeKind: any? |  |
 | `summon` | - | The summon shortcut brought the window forward: show the chat and focus the message box. |
+| `updateCheck` | manual: bool, result: object | An update check finished: result has ok, current, latest, newer, url or error. |
 | `voiceError` | message: str, chatId: id? |  |
 | `voiceLiveState` | value: str |  |
 | `voicePartial` | text: str, turnId: any?, chatId: id? |  |

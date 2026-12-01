@@ -7684,6 +7684,7 @@ class DesktopBridge(QObject):
         self.assistant=None;self.assistant_timer=None
         QTimer.singleShot(4000,lambda:self._assistant_host())  # warm the installed-app index before the first request
         QTimer.singleShot(2500,self._warm_chat_model)  # PARITY A1: the first answer should not wait for the model load
+        QTimer.singleShot(60000,self._automatic_update_check)  # opt-in, at most once a day; after start-up has settled
         import voice_runtime as _voice_runtime
         _voice_runtime.WEB_AUDIO_SINK=(lambda payload:self.event.emit(json.dumps(payload))) if str(load_config().get('speech_output','web')).lower()!='qt' else None
         self.speech_pending=None;self.speech_prepare_thread=None
@@ -9367,6 +9368,22 @@ class DesktopBridge(QObject):
         except (ValueError,TypeError,OSError) as exc:return json.dumps({'ok':False,'error':str(exc)})
     @Slot(result=str)
     @checked
+    def checkForUpdates(self):
+        """Settings ▸ Desktop ▸ Check now: the answer arrives as an updateCheck event (the request is off the UI thread)."""
+        DesktopBridge._start_update_check(self,manual=True)
+        return json.dumps({'ok':True,'pending':True})
+    def _start_update_check(self,manual=False):
+        def run():
+            result=check_for_update()
+            try:self.event.emit(json.dumps({'type':'updateCheck','manual':manual,'result':result}))
+            except Exception:swallowed()
+        threading.Thread(target=run,name='update-check',daemon=True).start()
+    def _automatic_update_check(self):
+        try:
+            if update_check_due(load_config()):DesktopBridge._start_update_check(self,manual=False)
+        except Exception:swallowed()
+    @Slot(result=str)
+    @checked
     def getAppearancePreferences(self):
         from ui_preferences import read
         return json.dumps({'ok': True, 'preferences': read(load_config())})
@@ -10293,15 +10310,69 @@ def set_start_at_login(enabled):
         except FileNotFoundError:pass
 
 
+def version_key(text):
+    """'v1.2.0' / '1.2.0-beta' -> (1, 2, 0). None when it is not a version."""
+    match=re.match(r'^v?(\d+)\.(\d+)\.(\d+)',str(text or '').strip())
+    return tuple(int(part) for part in match.groups()) if match else None
+
+
+UPDATE_CHECK_INTERVAL_S=24*3600
+
+
+INTERNET_NEVER_TEXT='Internet access is set to Never in Settings ▸ Internet & privacy, so Offline Studio does not go online.'
+
+
+def internet_blocked(config):
+    return str((config or {}).get('intelligence_mode','hybrid'))=='offline'
+
+
+def check_for_update(timeout=10,opener=None):
+    """Ask GitHub for the latest published release (owner 2026-12-01: "in-app updates"). One HTTPS GET to the public
+    releases API, with a generic User-Agent and nothing about this PC or its chats. It only reports: the person
+    downloads and installs a newer version themselves, from the release page. Runs off the UI thread."""
+    from integrated_runtime import APP_VERSION,RELEASES_API,RELEASES_PAGE
+    import urllib.request
+    result={'ok':False,'current':APP_VERSION,'checked':time.time()}
+    # Settings ▸ Internet & privacy ▸ Never means no connection at all, update checks included.
+    if internet_blocked(load_config()):
+        result['error']=INTERNET_NEVER_TEXT;return result
+    try:
+        request=urllib.request.Request(RELEASES_API,headers={'Accept':'application/vnd.github+json','User-Agent':'OfflineStudio-update-check'})
+        with (opener or urllib.request.urlopen)(request,timeout=timeout) as response:
+            data=json.loads(response.read(512*1024).decode('utf-8'))
+        latest=str(data.get('tag_name') or '');page=str(data.get('html_url') or '')
+        if version_key(latest) is None:raise ValueError('The release has no version number.')
+        # Only ever link to this project's own release pages.
+        if not page.startswith(RELEASES_PAGE):page=RELEASES_PAGE+'latest'
+        result.update(ok=True,latest=latest.lstrip('v'),url=page,newer=version_key(latest)>version_key(APP_VERSION))
+    except Exception as exc:
+        logger.info('Update check failed: %s',exc)
+        result['error']='Could not reach GitHub. Check the internet connection and try again.'
+    try:
+        config=load_config();config['update_last_result']={k:result[k] for k in ('ok','current','latest','url','newer','checked') if k in result};save_config(config)
+    except Exception:swallowed()
+    return result
+
+
+def update_check_due(config,now=None):
+    """The automatic check is opt-in (off by default), runs at most once a day and never while Internet access is Never."""
+    if config.get('update_check') is not True or internet_blocked(config):return False
+    last=(config.get('update_last_result') or {}).get('checked') or 0
+    return (now or time.time())-float(last)>=UPDATE_CHECK_INTERVAL_S
+
+
 def desktop_preferences():
-    shortcut=_summon_shortcut
-    return {'summon_shortcut':load_config().get('summon_shortcut',True) is not False,'summon_label':shortcut.label if shortcut else SUMMON_SHORTCUT_LABEL,
+    from integrated_runtime import APP_VERSION
+    shortcut=_summon_shortcut;config=load_config();last=config.get('update_last_result')
+    return {'summon_shortcut':config.get('summon_shortcut',True) is not False,'summon_label':shortcut.label if shortcut else SUMMON_SHORTCUT_LABEL,
             'summon_active':bool(shortcut and shortcut.registered),'summon_error':shortcut.error if shortcut else '',
-            'start_at_login':start_at_login_enabled(),'start_at_login_available':bool(login_launch_command())}
+            'start_at_login':start_at_login_enabled(),'start_at_login_available':bool(login_launch_command()),
+            'update_check':config.get('update_check') is True,'app_version':APP_VERSION,
+            'update_last':last if isinstance(last,dict) else None,'internet_never':internet_blocked(config)}
 
 
 def save_desktop_preferences(values):
-    if not isinstance(values,dict) or set(values)-{'summon_shortcut','start_at_login'}:raise ValueError('Unknown desktop preference.')
+    if not isinstance(values,dict) or set(values)-{'summon_shortcut','start_at_login','update_check'}:raise ValueError('Unknown desktop preference.')
     for name,value in values.items():
         if type(value) is not bool:raise ValueError(f'{name} must be on or off.')
     if 'summon_shortcut' in values:
@@ -10309,6 +10380,8 @@ def save_desktop_preferences(values):
         if _summon_shortcut is not None:
             _summon_shortcut.register() if values['summon_shortcut'] else _summon_shortcut.unregister()
     if 'start_at_login' in values:set_start_at_login(values['start_at_login'])
+    if 'update_check' in values:
+        config=load_config();config['update_check']=values['update_check'];save_config(config)
     return desktop_preferences()
 
 

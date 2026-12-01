@@ -134,6 +134,22 @@ class WorkflowTests(unittest.TestCase):
         self.assertIn('exit 1', check)  # manual run for a released version: stops before the build
         self.assertTrue(build.startswith("    needs: check\n    if: needs.check.outputs.build == 'true'\n"))
 
+    def test_a_release_tag_must_match_the_app_version_and_signing_is_optional(self):
+        text = (SOURCE / '.github' / 'workflows' / 'release-windows.yml').read_text(encoding='utf-8')
+        runtime = (SOURCE / 'integrated_runtime.py').read_text(encoding='utf-8')
+        self.assertRegex(runtime, r'(?m)^APP_VERSION = "\d+\.\d+\.\d+"$')  # the form the Version step reads
+        self.assertIn("-Pattern '^APP_VERSION = \"([^\"]+)\"'", text)
+        self.assertIn('does not match APP_VERSION', text)
+        self.assertIn("SIGNING: ${{ secrets.WINDOWS_SIGNING_PFX_BASE64 != '' }}", text)
+        steps = text.split('      - name: ')
+        signing = [s for s in steps if s.startswith('Sign the')]
+        self.assertEqual(len(signing), 2)
+        for step in signing:
+            self.assertIn("if: env.SIGNING == 'true'", step)
+        names = [s.split(chr(10), 1)[0] for s in steps]
+        self.assertLess(names.index('Sign the app (optional)'), names.index('Installer and portable zip'))
+        self.assertLess(names.index('Sign the installer (optional)'), names.index('Checksums'))
+
     def test_ci_builds_the_page_and_runs_the_suite_without_packaging(self):
         text = (SOURCE / '.github' / 'workflows' / 'ci.yml').read_text(encoding='utf-8')
         self.assertIn('pnpm install --frozen-lockfile', text); self.assertIn('tests/run_suite.py', text)

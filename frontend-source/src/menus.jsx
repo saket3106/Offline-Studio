@@ -161,7 +161,8 @@ export const HELP_TOPICS = {
     ["Stays on this computer", "Offline Studio has no account and sends nothing. Use 👍 / 👎 under an answer: ratings are saved locally and kept across restarts."],
   ]],
   updates: ["Check for updates", [
-    ["No online updates", "Offline Studio never checks the internet for updates. New builds are installed in place from a local release, and your chats and settings are kept."],
+    ["Only when you ask", "Settings ▸ Desktop & startup ▸ Check now asks GitHub whether a newer version is out. Turn on Check automatically for a daily check; it is off by default, so nothing goes online unless you choose."],
+    ["Installing", "Download the new installer from the release page and run it. Your chats, settings and models are kept."],
   ]],
 };
 
