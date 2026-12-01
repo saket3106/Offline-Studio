@@ -424,6 +424,9 @@ export function DesktopPreferences({ bridge }) {
         {prefs?.phone_access && prefs.phone_url && <PrefRow label={`Open ${prefs.phone_url} on your phone`} hint={`Pairing code ${prefs.phone_code}. A new code signs out every paired phone. If Windows asks, allow Offline Studio on private networks.`}>
           <button type="button" className="secondary-button" onClick={() => save({ phone_new_code: true })}>New code</button>
         </PrefRow>}
+        {prefs?.phone_access && <PrefRow label="Keep phone chats on this PC" hint="Each chat from your phone appears in the sidebar as “Phone: …”, so you can carry on here. Turn off to keep them only on the phone.">
+          <PrefSwitch label="Keep phone chats on this PC" checked={prefs?.phone_save_chats !== false} onChange={on => save({ phone_save_chats: on })} />
+        </PrefRow>}
       </fieldset>
       {error && <p role="alert" className="settings-feedback is-error">{error}</p>}
     </section>

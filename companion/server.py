@@ -3,7 +3,9 @@
 Off by default. When the person turns it on in Settings > Desktop & startup, a small page is served on this PC's
 private network address only (never on a public interface, never through the internet). A phone opens the address,
 types the 6-digit code shown on the PC, and can chat with the model loaded on this PC. Answers come from this PC;
-the phone keeps the conversation in its own tab and nothing is sent anywhere else.
+the phone keeps the conversation in its own browser storage and nothing is sent anywhere else. Each finished exchange
+is also handed to `on_exchange(conversation, messages, reply)`, which keeps phone chats in the PC's chat history
+(2026-12-02; the owner can turn that off in Settings).
 
 Protections: private client addresses only, Host header must be the served address (DNS rebinding), pairing code with a
 lockout after wrong tries, HttpOnly SameSite=Strict session cookie plus a custom request header (CSRF), bounded bodies,
@@ -64,8 +66,10 @@ def allowed_client(address: str) -> bool:
 class PhoneAccess:
     """The phone server. `answer(messages, on_token, cancel_event) -> str` runs one reply on this PC's model."""
 
-    def __init__(self, answer: Callable, host: str | None = None, port: int = DEFAULT_PORT):
+    def __init__(self, answer: Callable, host: str | None = None, port: int = DEFAULT_PORT,
+                 on_exchange: Callable | None = None):
         self.answer = answer
+        self.on_exchange = on_exchange
         self.host = host
         self.port = port
         self.code = ''
@@ -108,7 +112,7 @@ class PhoneAccess:
                 except OSError:
                     continue
                 server.daemon_threads = True
-                self.server, self.host, self.port = server, host, port
+                self.server, self.host, self.port = server, host, server.server_address[1]  # port 0 = any free port
                 self.new_code()
                 self.thread = threading.Thread(target=server.serve_forever, name='phone-access', daemon=True)
                 self.thread.start()
@@ -159,6 +163,16 @@ def clean_messages(value) -> list[dict]:
     if messages[-1]['role'] != 'user':
         raise ValueError('The last message must be yours.')
     return messages
+
+
+CONVERSATION_CHARS = frozenset('abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_')
+
+
+def clean_conversation(value) -> str:
+    """The phone's conversation id (made by the page): 1-64 letters, digits, '-' or '_', else '' (not saved)."""
+    if not isinstance(value, str) or not 0 < len(value) <= 64 or not set(value) <= CONVERSATION_CHARS:
+        return ''
+    return value
 
 
 def _handler(access: PhoneAccess):
@@ -255,8 +269,8 @@ def _handler(access: PhoneAccess):
                     if not access.authorized(self._token()):
                         self._json(401, {'error': 'Pair this phone again with the code on the PC.'})
                         return
-                    messages = clean_messages(self._body().get('messages'))
-                    self._stream(messages)
+                    body = self._body()
+                    self._stream(clean_messages(body.get('messages')), clean_conversation(body.get('conversation')))
                     return
                 self._json(404, {'error': 'Not found.'})
             except PermissionError as exc:
@@ -264,13 +278,15 @@ def _handler(access: PhoneAccess):
             except (ValueError, json.JSONDecodeError) as exc:
                 self._json(400, {'error': str(exc)})
 
-        def _stream(self, messages):
+        def _stream(self, messages, conversation=''):
             self._headers(200, 'text/plain; charset=utf-8')
             cancel = threading.Event()
+            parts = []
 
             def on_token(text):
                 if cancel.is_set():
                     return
+                parts.append(str(text))
                 try:
                     self.wfile.write(str(text).encode('utf-8'))
                     self.wfile.flush()
@@ -284,6 +300,13 @@ def _handler(access: PhoneAccess):
                         self.wfile.write(('\n\n[' + (str(exc)[:300] or 'The PC could not answer.') + ']').encode('utf-8'))
                     except OSError:
                         pass
+                return
+            reply = ''.join(parts)
+            if access.on_exchange is not None and conversation and not cancel.is_set() and reply.strip():
+                try:
+                    access.on_exchange(conversation, messages, reply)
+                except Exception:
+                    pass  # saving on the PC must never break the phone's answer; nothing about content is logged
 
     return Handler
 
@@ -305,19 +328,25 @@ button{background:var(--accent);color:var(--accent-fg);border:0;border-radius:14
 button:disabled{opacity:.5}.pair{margin:auto;padding:24px;max-width:360px;text-align:center}.pair form{border:0;padding:0;margin-top:16px}
 .err{color:#ff8a80;min-height:1.5em}
 </style></head><body><main id="app"></main><script>
-const app=document.getElementById('app');let history=[];let busy=false;
+const app=document.getElementById('app');let busy=false;
+const kept={get(k){try{return localStorage.getItem(k)}catch{return null}},set(k,v){try{localStorage.setItem(k,v)}catch{}}};
+const newId=()=>Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,10);
+let conv=kept.get('studio-conv')||newId();let history=[];
+try{const saved=JSON.parse(kept.get('studio-history')||'[]');if(Array.isArray(saved))history=saved.filter(m=>m&&typeof m.content==='string'&&(m.role==='user'||m.role==='assistant'))}catch{}
+const keep=()=>{kept.set('studio-conv',conv);kept.set('studio-history',JSON.stringify(history.slice(-40)))};
+const fresh=()=>{history=[];conv=newId();keep()};
 const post=(path,body)=>fetch(path,{method:'POST',headers:{'Content-Type':'application/json','X-Studio':'1'},body:JSON.stringify(body||{}),credentials:'same-origin'});
 function el(tag,cls,text){const e=document.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;return e}
 function pairView(message){app.replaceChildren();const box=el('div','pair');box.append(el('h2',null,'Offline Studio'),el('p',null,'Type the 6-digit code shown on your PC in Settings › Desktop & startup › Phone.'));
  const f=el('form');const i=el('input');i.inputMode='numeric';i.autocomplete='one-time-code';i.maxLength=6;i.placeholder='Code';i.setAttribute('aria-label','Pairing code');const b=el('button',null,'Pair');f.append(i,b);const err=el('p','err',message||'');box.append(f,err);app.append(box);i.focus();
  f.onsubmit=async e=>{e.preventDefault();b.disabled=true;try{const r=await post('/api/pair',{code:i.value});const v=await r.json();if(r.ok)chatView();else{err.textContent=v.error;b.disabled=false}}catch{err.textContent='The PC did not answer. Is Offline Studio open?';b.disabled=false}}}
-function chatView(){app.replaceChildren();const h=el('header');const t=el('div');t.append(el('b',null,'Offline Studio'),el('br'),el('small',null,'Answers come from your PC'));const n=el('button',null,'New');n.onclick=()=>{if(!busy){history=[];render()}};h.append(t,n);
+function chatView(){app.replaceChildren();const h=el('header');const t=el('div');t.append(el('b',null,'Offline Studio'),el('br'),el('small',null,'Answers come from your PC'));const n=el('button',null,'New');n.onclick=()=>{if(!busy){fresh();render()}};h.append(t,n);
  const log=el('div');log.id='log';const f=el('form');const q=el('textarea');q.rows=1;q.placeholder='Message';q.setAttribute('aria-label','Message');const s=el('button',null,'Send');f.append(q,s);app.append(h,log,f);
  q.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey&&!matchMedia('(pointer:coarse)').matches){e.preventDefault();f.requestSubmit()}});
  window.render=()=>{log.replaceChildren();if(!history.length)log.append(el('p','empty',"Ask anything. It's answered by the model on your PC."));for(const m of history)log.append(el('div','m'+(m.role==='user'?' u':''),m.content||'…'));log.scrollTop=log.scrollHeight;s.disabled=busy};render();
  f.onsubmit=async e=>{e.preventDefault();const text=q.value.trim();if(!text||busy)return;q.value='';busy=true;history.push({role:'user',content:text});const reply={role:'assistant',content:''};history.push(reply);render();
-  try{const r=await post('/api/chat',{messages:history.slice(0,-1).slice(-40)});if(r.status===401){busy=false;history=[];pairView('Pair this phone again.');return}
+  try{const r=await post('/api/chat',{messages:history.slice(0,-1).slice(-40),conversation:conv});if(r.status===401){busy=false;fresh();pairView('Pair this phone again.');return}
    if(!r.ok){reply.content=(await r.json()).error;}else{const rd=r.body.getReader();const dec=new TextDecoder();for(;;){const {done,value}=await rd.read();if(done)break;reply.content+=dec.decode(value,{stream:true});render()}}}
-  catch{reply.content+='\n[The connection to the PC was lost.]'}busy=false;if(!reply.content)reply.content='[No answer.]';render();q.focus()}}
+  catch{reply.content+='\n[The connection to the PC was lost.]'}busy=false;if(!reply.content)reply.content='[No answer.]';keep();render();q.focus()}}
 post('/api/state').then(r=>r.json()).then(v=>v.paired?chatView():pairView()).catch(()=>pairView('The PC did not answer. Is Offline Studio open?'));
 </script></body></html>"""

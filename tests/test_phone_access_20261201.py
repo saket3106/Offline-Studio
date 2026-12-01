@@ -122,8 +122,8 @@ class PhonePreferenceTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 app.save_desktop_preferences({'phone_access': 'yes'})
         source = (SOURCE / 'app.py').read_text(encoding='utf-8')
-        self.assertIn("if load_config().get('phone_access') is True:start_phone_access(self.backend.engines)", source)
-        self.assertIn("save_desktop_preferences(json.loads(raw),self.backend.engines)", source)
+        self.assertIn("if load_config().get('phone_access') is True:start_phone_access(self.backend.engines,self.backend)", source)
+        self.assertIn("save_desktop_preferences(json.loads(raw),self.backend.engines,self.backend)", source)
         spec = (SOURCE / 'Offline GPT.spec').read_text(encoding='utf-8')
         self.assertIn("'companion', 'companion.server'", spec)
         product = (SOURCE / 'frontend-source' / 'src' / 'product.jsx').read_text(encoding='utf-8')
