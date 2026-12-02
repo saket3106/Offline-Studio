@@ -15,7 +15,8 @@ class DiagramPlanTests(unittest.TestCase):
                      'show me a sequence diagram for an HTTPS request', 'visualize the CI pipeline'):
             plan = response_plan(text)
             self.assertEqual(plan['kind'], 'diagram', text)
-            for phrase in ('```mermaid', 'flowchart TD', 'sequenceDiagram', 'mindmap', 'at most 12 boxes', 'no style, classDef'):
+            for phrase in ('```mermaid', 'flowchart TD', 'sequenceDiagram', 'mindmap', 'at most 12 boxes', 'no style, classDef',
+                           'Title<br/>short description', 'A --> B & C', 'S(["Input"])'):
                 self.assertIn(phrase, plan['guidance'], text)
 
     def test_processes_invite_one_diagram_and_simple_questions_do_not(self):

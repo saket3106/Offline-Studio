@@ -1063,6 +1063,7 @@ def citation_context(sources,memories=(),budget=3000,query='',depth='standard',s
             'when the topic is broad; a simple factual question gets a short direct answer. Your general knowledge may explain background where the sources are silent, '
             'but every number, price, cost, date, penalty, legal provision and specification must come from a source sentence about that same subject: '
             'a figure about a related mission, model, version or bill is not this subject\'s figure, and a detail no source states is left out, not supplied from memory. '
+            'Never write code, commands or API names for a new release from memory: show code only when a source shows it. '
             'Do not list what the sources fail to mention. If they do not state the exact figure or fact asked for, say so in one short sentence, '
             'then give the closest information they DO contain (for example another region\'s price, the launch price, the latest known result) with its citation. '
             'Cite the supporting source inline after each sourced fact using the exact ID shown in square brackets after its source number. '

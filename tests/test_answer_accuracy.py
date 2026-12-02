@@ -236,6 +236,7 @@ class EvidenceFocusTests(unittest.TestCase):
         context, _ = citation_context([{"id": "K1", "title": "t", "url": "https://a.example", "excerpt": "x" * 50, "fetchStatus": "FETCHED"}],
                                       query="DPDP Act penalties")
         self.assertIn("left out, not supplied from memory", context)
+        self.assertIn("show code only when a source shows it", context)
 
 
 class AnswerShapeTests(unittest.TestCase):

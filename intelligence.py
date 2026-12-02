@@ -98,9 +98,10 @@ _NO_VISUAL = re.compile(r"\b(?:no|without|skip|avoid|don'?t (?:use|include|add|d
                         r"(?:any\s+|a\s+|the\s+)?(?:diagrams?|flow\s?charts?|charts?|tables?|visuals?|formatting|markdown|bullets?|bullet points|headings?)\b(?!\s+(?:borders?|lines?|grid|headers?|styl\w*|colou?rs?|captions?|titles?))"
                         r"|\bplain[- ]text\b|\btext only\b", re.I)
 _DIAGRAM_SYNTAX = ("```mermaid block. Use \"flowchart TD\" (\"flowchart LR\" for a short chain), or \"sequenceDiagram\" for messages "
-                   "between parties, or \"mindmap\" for a topic breakdown. Flowchart syntax only: A[\"Short label\"] --> B[\"Short label\"], "
-                   "decisions as C{\"Question?\"} with -->|Yes| and -->|No| links; labels under six words in double quotes; no "
-                   "style, classDef, click or HTML; at most 12 boxes")
+                   "between parties, or \"mindmap\" for a topic breakdown. Flowchart syntax only: A[\"Title<br/>short description\"] --> B[\"Title<br/>short description\"], "
+                   "parallel parts as A --> B & C, start and end as S([\"Input\"]), "
+                   "decisions as C{\"Question?\"} with -->|Yes| and -->|No| links; titles under six words in double quotes; no "
+                   "style, classDef, click or other HTML; at most 12 boxes")
 
 
 def _no_visuals(text: str) -> bool:
