@@ -2,7 +2,7 @@
 import React from 'react';
 import {describe,it,expect,afterEach,vi} from 'vitest';
 import {render,screen,cleanup,fireEvent} from '@testing-library/react';
-import {buildDiagram,parseFlowchart,parseSequence,parseMindmap,diagramKind,cleanLabel,wrapText,edgePath,approxMeasure} from './diagram.js';
+import {buildDiagram,blockLayout,splitFrontmatter,splitBlockLabel,blockIcon,parseFlowchart,parseSequence,parseMindmap,diagramKind,cleanLabel,wrapText,edgePath,approxMeasure} from './diagram.js';
 import {DiagramBlock} from './diagramView.jsx';
 import {RICH_ANSWER,DIAGRAM_GALLERY} from './fixtures/richAnswer.js';
 afterEach(cleanup);
@@ -37,7 +37,7 @@ describe('flowchart parsing',()=>{
 
 describe('flowchart layout',()=>{
   it('stacks a top-down chain in order with no overlapping boxes',()=>{
-    const d = buildDiagram(blocks(RICH_ANSWER)[0]);
+    const d = buildDiagram(blocks(RICH_ANSWER)[0], approxMeasure, {blocks: false});
     const ys = d.nodes.map(n => n.y);
     expect([...ys].sort((a, b) => a - b)).toEqual(ys);
     for (const [i, a] of d.nodes.entries()) for (const b of d.nodes.slice(i + 1)) expect(overlaps(a, b)).toBe(false);
@@ -77,6 +77,50 @@ describe('flowchart layout',()=>{
   });
 });
 
+describe('block diagrams',()=>{
+  it('turns a straight top-down chain into stacked blocks in order',()=>{
+    const d = buildDiagram(blocks(RICH_ANSWER)[0]);
+    expect(d.kind).toBe('blocks');
+    expect(d.rows.every(r => r.items.length === 1)).toBe(true);
+  });
+  it('draws an architecture as tinted layers around a card grid with icons',()=>{
+    const d = buildDiagram('---\ntitle: Offline AI application architecture\n---\nflowchart TD\n UI["User interface<br/>Chat · Voice · Files"] --> O[Application orchestrator]\n O --> L[LLM inference] & M[Memory] & R[RAG engine] & T[Tool system]\n L & M & R & T --> I["Local infrastructure<br/>GPU · CPU · SQLite"]');
+    expect(d.kind).toBe('blocks');
+    expect(d.title).toBe('Offline AI application architecture');
+    expect(d.architecture).toBe(true);
+    expect(d.rows.map(r => r.kind)).toEqual(['band', 'band', 'cards', 'band']);
+    expect(d.rows.map(r => r.tone)).toEqual([0, 1, 0, 2]);
+    expect(d.rows[2].items.map(i => i.icon)).toEqual(['brain', 'memory', 'search', 'tool']);
+    expect(d.rows[0].items[0]).toMatchObject({title: 'User interface', detail: 'Chat · Voice · Files'});
+  });
+  it('puts parallel steps side by side and keeps one-to-one lanes aligned',()=>{
+    const fan = buildDiagram('flowchart TD\n Q([User query]) --> K["Keyword search<br/>Exact terms"] & V["Vector search<br/>Meaning"]\n K & V --> F[Result fusion and reranking] --> B([Best matching context])');
+    expect(fan.rows.map(r => r.kind)).toEqual(['endpoint', 'parallel', 'step', 'endpoint']);
+    const lanes = blockLayout(parseFlowchart('flowchart TD\n S --> A & B\n A --> A2\n B --> B2'));
+    expect(lanes.rows[2].items.map(i => i.id)).toEqual(['A2', 'B2']);
+    const crossed = blockLayout(parseFlowchart('flowchart TD\n S --> A & B\n B --> A2\n A --> B2'));
+    expect(crossed.rows[2].items.map(i => i.id)).toEqual(['B2', 'A2']);
+  });
+  it('keeps the box-and-arrow drawing whenever blocks would hide what the arrows say',()=>{
+    const svg = (src) => expect(buildDiagram(src).kind).toBe('flowchart');
+    svg('flowchart TD\n A --> B{OK?}\n B --> C');            // a decision
+    svg('flowchart TD\n A -->|yes| B --> C');                 // a labelled link
+    svg('flowchart TD\n A --> B --> C --> A');                // a loop
+    svg('flowchart TD\n A --> B --> C\n A --> C');            // a link that skips a row
+    svg('flowchart TD\n A --> B & C\n B --> D\n C --> E\n B --> E'); // partial cross links
+    svg('flowchart BT\n A --> B');                            // bottom-up
+  });
+  it('reads front matter titles, label details and icons',()=>{
+    expect(splitFrontmatter('---\ntitle: "Voice pipeline"\n---\nflowchart TD\nA-->B')).toEqual({title: 'Voice pipeline', body: 'flowchart TD\nA-->B'});
+    expect(diagramKind('---\ntitle: X\n---\nsequenceDiagram')).toBe('sequence');
+    expect(splitBlockLabel('Text-to-Speech — Generate natural speech')).toEqual({title: 'Text-to-Speech', detail: 'Generate natural speech'});
+    expect(splitBlockLabel('Pre-processing step')).toEqual({title: 'Pre-processing step', detail: ''});
+    expect(blockIcon('Microphone input')).toBe('mic');
+    expect(blockIcon('Vector database')).toBe('database');
+    expect(blockIcon('Totally unrelated')).toBe('');
+  });
+});
+
 describe('sequence and mind map parsing',()=>{
   it('reads participants, aliases, arrows, notes, blocks and autonumber',()=>{
     const s = parseSequence(blocks(DIAGRAM_GALLERY)[3]);
@@ -109,7 +153,7 @@ describe('sequence and mind map parsing',()=>{
 
 describe('DiagramBlock',()=>{
   it('draws a finished diagram as SVG with every label as text, never markup',()=>{
-    const {container} = render(<DiagramBlock source={'flowchart TD\n A["<img src=x onerror=alert(1)>"] --> B[Done]'} />);
+    const {container} = render(<DiagramBlock source={'flowchart TD\n A["<img src=x onerror=alert(1)>"] --> B{Done?}'} />);
     const svg = container.querySelector('svg.diagram-svg');
     expect(svg).toBeTruthy();
     expect(container.querySelector('img')).toBeNull();
@@ -121,13 +165,34 @@ describe('DiagramBlock',()=>{
     expect(screen.getByRole('status').textContent).toContain('Drawing diagram');
     expect(container.querySelector('svg.diagram-svg')).toBeNull();
   });
-  it('falls back to the source with a plain note when it cannot draw',()=>{
-    render(<DiagramBlock source={'gantt\n title Plan'} />);
-    expect(screen.getByRole('note').textContent).toMatch(/not drawn offline yet; showing its source/);
+  it('falls back to the source with a plain note when neither engine can draw',async()=>{
+    render(<DiagramBlock source={'gantt\n title Plan'} renderFallback={async () => { throw new Error('bad'); }} />);
+    expect((await screen.findByRole('note')).textContent).toMatch(/could not be drawn; showing its source/);
     expect(screen.getByLabelText('Diagram source').textContent).toContain('gantt');
     cleanup();
-    render(<DiagramBlock source={'flowchart TD\n A -> B'} />);
-    expect(screen.getByRole('note').textContent).toBe('This diagram could not be drawn; showing its source.');
+    render(<DiagramBlock source={'flowchart TD\n A -> B'} renderFallback={async () => { throw new Error('bad'); }} />);
+    expect((await screen.findByRole('note')).textContent).toBe('This diagram could not be drawn; showing its source.');
+  });
+  it('hands kinds it does not draw to the bundled Mermaid and shows its sanitised drawing',async()=>{
+    const fallback = vi.fn(async () => '<svg viewBox="0 0 10 10"><text>state chart</text></svg>');
+    const {container} = render(<DiagramBlock source={'stateDiagram-v2\n [*] --> Idle'} renderFallback={fallback} />);
+    expect(screen.getByRole('status').textContent).toContain('Drawing diagram');
+    await screen.findByLabelText('Zoom in');
+    expect(fallback).toHaveBeenCalledWith('stateDiagram-v2\n [*] --> Idle', true);
+    expect(container.querySelector('.diagram-mermaid-svg svg').textContent).toBe('state chart');
+    fireEvent.click(screen.getByLabelText('Zoom in'));
+    expect(container.querySelector('.diagram-mermaid-svg').style.width).toBe('13px');
+  });
+  it('draws a pipeline as blocks: titles and descriptions as plain text, arrows between rows',()=>{
+    const {container} = render(<DiagramBlock source={'flowchart TD\n A([Microphone input]) --> B["Speech-to-Text<br/>Convert speech into text"]\n B --> C["<img src=x onerror=alert(1)>"] --> D([Speaker output])'} />);
+    expect(container.querySelector('svg.diagram-svg')).toBeNull();
+    expect(container.querySelector('img')).toBeNull();
+    const boxes = [...container.querySelectorAll('.dg-box')];
+    expect(boxes.map(b => b.querySelector('.dg-box-title').textContent)).toEqual(['Microphone input', 'Speech-to-Text', '<img src=x onerror=alert(1)>', 'Speaker output']);
+    expect(boxes[1].querySelector('.dg-box-detail').textContent).toBe('Convert speech into text');
+    expect(boxes[0].classList.contains('dg-endpoint')).toBe(true);
+    expect(container.querySelectorAll('.dg-arrow')).toHaveLength(3);
+    expect(screen.getByLabelText('Copy diagram source')).toBeTruthy();
   });
   it('toggles to the source and copies it',async()=>{
     const onCopy = vi.fn(async () => true);

@@ -1,5 +1,5 @@
 // Imported only by Vite DEV with ?mock. Never contacts native tools or the network.
-import { RICH_ANSWER, DIAGRAM_GALLERY } from "./fixtures/richAnswer.js";
+import { RICH_ANSWER, DIAGRAM_GALLERY, BLOCKS_GALLERY } from "./fixtures/richAnswer.js";
 const signal = () => {
   const listeners = new Set();
   return {
@@ -132,6 +132,11 @@ export function createMockAdapter({
     ...(new URLSearchParams(location.search).has("error") ? [
       { id: 7, role: "user", content: "Explain LLM and SLM in a short table." },
       { id: 8, role: "assistant", error: true, content: "Error: The local model exhausted its response budget. Diagnostic: tools-6dae6de77e60" },
+    ] : []),
+    // Block diagram fixture (?mock&blocks): block flows, an architecture, a Mermaid state chart and highlighted code.
+    ...(new URLSearchParams(location.search).has("blocks") ? [
+      { id: 9, role: "user", content: "Show the pipeline, the architecture and the reranking code." },
+      { id: 10, role: "assistant", content: BLOCKS_GALLERY },
     ] : []),
     // Rendering fixture (?mock&render): KaTeX math, a long code block with line numbers, a table toolbar.
     ...(new URLSearchParams(location.search).has("render") ? [
@@ -337,7 +342,7 @@ export function createMockAdapter({
       // "mock:rich" streams the sample answer that exercises every block the answer renderer draws.
       // "mock:search" first plays the live research steps the real engine emits (intelligenceProgress), then that answer.
       const searching = /^mock:search\b/.test(text);
-      const words = /^mock:(?:rich|search)\b/.test(text) ? RICH_ANSWER.split(" ") : /^mock:diagrams\b/.test(text) ? DIAGRAM_GALLERY.split(" ") : (
+      const words = /^mock:(?:rich|search)\b/.test(text) ? RICH_ANSWER.split(" ") : /^mock:diagrams\b/.test(text) ? DIAGRAM_GALLERY.split(" ") : /^mock:blocks\b/.test(text) ? BLOCKS_GALLERY.split(" ") : (
         "This response is streamed by the development mock adapter. No model or tool is running. " +
         text +
         " "

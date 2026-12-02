@@ -35,8 +35,17 @@ export function wrapText(text, maxWidth, measure = approxMeasure) {
   return lines.length ? lines : [""];
 }
 
+// Mermaid front matter ("---\ntitle: …\n---") names the diagram; the rest is the diagram itself.
+export function splitFrontmatter(source = "") {
+  const text = String(source);
+  const m = /^\s*---[ \t]*\n([\s\S]*?)\n[ \t]*---[ \t]*(?:\n|$)/.exec(text);
+  if (!m) return { title: "", body: text };
+  const t = /^\s*title\s*:\s*(.+)$/m.exec(m[1]);
+  return { title: t ? cleanLabel(t[1].trim().replace(/^(["'])([\s\S]*)\1$/, "$2")) : "", body: text.slice(m[0].length) };
+}
+
 export function diagramKind(source = "") {
-  const first = String(source).split("\n").map((l) => l.trim()).find((l) => l && !l.startsWith("%%")) || "";
+  const first = splitFrontmatter(source).body.split("\n").map((l) => l.trim()).find((l) => l && !l.startsWith("%%")) || "";
   if (/^(?:flowchart|graph)\b/i.test(first)) return "flowchart";
   if (/^sequenceDiagram\b/.test(first)) return "sequence";
   if (/^mindmap\b/.test(first)) return "mindmap";
@@ -443,12 +452,115 @@ export function layoutSequence(seq, measure = approxMeasure) {
   return { kind: "sequence", width: Math.ceil(contentRight + shift + M), height: Math.ceil(bottom + M), actors: placedActors, rows, lifelineBottom: bottom };
 }
 
+// ---------- Block diagrams ----------
+// Owner 2026-12-02 (screen recording): pipelines and system overviews read best as stacked blocks with a title and a
+// short description, a small arrow between rows, side-by-side boxes for parallel parts and a card grid for a layer of
+// components, the way online assistants show them. A flowchart takes this form when the rows say everything its
+// arrows say: no decisions, no labelled or looping links, every link going one row down, and rows that are either
+// fan-out/fan-in or complete or one-to-one between neighbours. Anything else keeps the box-and-arrow drawing.
+const ICON_WORDS = [
+  ["mic", /\b(?:mic(?:rophone)?|voice input|speech input|record(?:ing)?)\b/i],
+  ["speaker", /\b(?:speakers?|audio output|speaker output|playback|sound)\b/i],
+  ["shield", /\b(?:secur\w*|permissions?|auth\w*|login|sign[- ]?in|privacy|safety|encrypt\w*)\b/i],
+  ["database", /\b(?:databases?|db|sqlite|storage|vector (?:index|store|db)|index(?:es)?|cache)\b/i],
+  ["brain", /\b(?:llm|language model|models?|inference|reasoning|ai|brain|neural)\b/i],
+  ["memory", /\b(?:memory|history|context)\b/i],
+  ["search", /\b(?:search\w*|retriev\w*|query|queries|rag|rerank\w*|lookup)\b/i],
+  ["globe", /\b(?:web|internet|online|browser|research|website|http\w*|url)\b/i],
+  ["file", /\b(?:files?|documents?|docs?|pdfs?|chunks?|text)\b/i],
+  ["image", /\b(?:images?|vision|camera|photos?|video|media|pictures?)\b/i],
+  ["tool", /\b(?:tools?|plugins?|integrations?|actions?)\b/i],
+  ["agent", /\b(?:agents?|workflows?|orchestrat\w*|planner|automation)\b/i],
+  ["cpu", /\b(?:cpu|gpu|hardware|ram|vram|compute|infrastructure)\b/i],
+  ["server", /\b(?:servers?|backend|api|services?|engine)\b/i],
+  ["chat", /\b(?:chat|messages?|ui|user interface|interface|front\s?end|app)\b/i],
+  ["user", /\b(?:users?|client|customer|person|you)\b/i],
+  ["settings", /\b(?:settings|config\w*|preferences)\b/i],
+  ["output", /\b(?:output|result|response|answer|report)\b/i],
+];
+export function blockIcon(text = "") {
+  for (const [name, re] of ICON_WORDS) if (re.test(text)) return name;
+  return "";
+}
+
+// "Title<br/>detail" or "Title — detail" becomes a bold title over a quieter description.
+export function splitBlockLabel(label = "") {
+  const lines = String(label).split("\n").map((l) => l.trim()).filter(Boolean);
+  if (lines.length > 1) return { title: lines[0], detail: lines.slice(1).join(" ") };
+  const one = lines[0] || "";
+  const m = /^(.{2,48}?)\s+[—–-]\s+(.+)$/.exec(one);
+  return m ? { title: m[1], detail: m[2] } : { title: one, detail: "" };
+}
+
+export function blockLayout(graph, title = "") {
+  if (!graph || !["TD", "TB", "LR"].includes(graph.dir)) return null;
+  const nodes = graph.nodes, n = nodes.length;
+  if (n < 2 || n > 32) return null;
+  if (nodes.some((v) => v.shape === "diamond" || v.shape === "hexagon")) return null;
+  const edges = graph.edges.filter((e) => e.style !== "invisible");
+  if (edges.some((e) => e.label || e.from === e.to || e.both)) return null;
+  const index = new Map(nodes.map((v, i) => [v.id, i]));
+  const seen = new Set(), pairs = [];
+  for (const e of edges) { const k = e.from + "\u0000" + e.to; if (!seen.has(k)) { seen.add(k); pairs.push([index.get(e.from), index.get(e.to)]); } }
+  if (!pairs.length) return null;
+  // Topological order (a cycle means it is not a pipeline) and longest-path rows.
+  const indeg = new Array(n).fill(0), out = nodes.map(() => []);
+  for (const [a, b] of pairs) { indeg[b]++; out[a].push(b); }
+  const order = [], queue = nodes.map((_, i) => i).filter((i) => !indeg[i]);
+  const left = [...indeg];
+  while (queue.length) { const v = queue.shift(); order.push(v); for (const t of out[v]) if (!--left[t]) queue.push(t); }
+  if (order.length < n) return null;
+  const rank = new Array(n).fill(0);
+  for (const v of order) for (const t of out[v]) rank[t] = Math.max(rank[t], rank[v] + 1);
+  if (pairs.some(([a, b]) => rank[b] !== rank[a] + 1)) return null; // a link that skips a row
+  const depth = Math.max(...rank) + 1;
+  if (depth < 2 && n > 1) return null;
+  let rows = Array.from({ length: depth }, () => []);
+  nodes.forEach((v, i) => rows[rank[i]].push(i));
+  if (rows.some((r) => !r.length || r.length > 8)) return null;
+  for (let r = 0; r < depth - 1; r++) if (rows[r].some((i) => !out[i].length)) return null; // a dead end mid-flow
+  for (let r = 0; r < depth - 1; r++) {
+    const A = rows[r], B = rows[r + 1];
+    if (A.length === 1 || B.length === 1) continue;
+    const links = pairs.filter(([a, b]) => rank[a] === r && rank[b] === r + 1);
+    if (links.length === A.length * B.length) continue; // every box feeds every box
+    // One-to-one lanes: order the next row under its partners.
+    if (A.length === B.length && links.length === A.length && A.every((a) => links.filter(([x]) => x === a).length === 1) && B.every((b) => links.filter(([, y]) => y === b).length === 1)) {
+      rows[r + 1] = A.map((a) => links.find(([x]) => x === a)[1]);
+      continue;
+    }
+    return null;
+  }
+  const grid = rows.some((r) => r.length >= 3);
+  const groupLabel = (r) => {
+    const g = nodes[r[0]].group;
+    return g != null && r.length > 1 && r.every((i) => nodes[i].group === g) ? (graph.groups[g]?.label || "") : "";
+  };
+  const endpointShape = (v) => v.shape === "stadium" || v.shape === "round" || v.shape === "circle";
+  let band = 0;
+  rows = rows.map((r, ri) => {
+    const single = r.length === 1;
+    const end = single && (ri === 0 || ri === depth - 1) && depth >= 3 && endpointShape(nodes[r[0]]);
+    const kind = end ? "endpoint" : single ? (grid ? "band" : "step") : r.length >= 3 ? "cards" : "parallel";
+    const items = r.map((i) => {
+      const { title: head, detail } = splitBlockLabel(nodes[i].label);
+      return { id: nodes[i].id, title: head, detail, icon: kind === "endpoint" || kind === "cards" ? blockIcon(nodes[i].label) : "" };
+    });
+    return { kind, items, label: groupLabel(r), tone: kind === "band" ? band++ % 4 : 0 };
+  });
+  return { kind: "blocks", title, architecture: grid, rows };
+}
+
 // Parse and lay out any supported diagram; throws on syntax this engine does not draw.
-export function buildDiagram(source, measure = approxMeasure) {
+export function buildDiagram(input, measure = approxMeasure, { blocks = true } = {}) {
+  const { title, body: source } = splitFrontmatter(input);
   const kind = diagramKind(source);
-  if (kind === "flowchart") return layoutFlowchart(parseFlowchart(source), measure);
-  if (kind === "mindmap") return { ...layoutFlowchart(parseMindmap(source), measure), mindmap: true };
-  if (kind === "sequence") return layoutSequence(parseSequence(source), measure);
+  if (kind === "flowchart") {
+    const graph = parseFlowchart(source);
+    return (blocks && blockLayout(graph, title)) || { ...layoutFlowchart(graph, measure), title };
+  }
+  if (kind === "mindmap") return { ...layoutFlowchart(parseMindmap(source), measure), mindmap: true, title };
+  if (kind === "sequence") return { ...layoutSequence(parseSequence(source), measure), title };
   const error = new Error(`“${kind}” diagrams are not drawn offline yet`); error.unsupported = true; throw error;
 }
 

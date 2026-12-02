@@ -1,6 +1,7 @@
-import React, { useMemo, useRef, useState } from "react";
-import { Check, Code2, Copy, Download, Network } from "lucide-react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import { ArrowDown, Brain, Check, Code2, Copy, Cpu, Database, Download, FileOutput, FileText, Globe, History, Image as ImageIcon, MessageSquare, Mic, Network, Search, Server, Settings, ShieldCheck, User, Volume2, Workflow, Wrench, ZoomIn, ZoomOut } from "lucide-react";
 import { buildDiagram, edgePath, approxMeasure, DIAGRAM_FONT, DIAGRAM_LINE } from "./diagram.js";
+import { isDarkTheme, renderMermaid } from "./mermaidRender.js";
 
 // Canvas text metrics when a DOM is present (labels fit their boxes); the estimate otherwise.
 let canvasMeasure = null;
@@ -90,20 +91,98 @@ function Sequence({ d, uid }) {
   </>;
 }
 
+const ICONS = { mic: Mic, speaker: Volume2, shield: ShieldCheck, database: Database, brain: Brain, memory: History, search: Search, globe: Globe, file: FileText, image: ImageIcon, tool: Wrench, agent: Workflow, cpu: Cpu, server: Server, chat: MessageSquare, user: User, settings: Settings, output: FileOutput };
+
+function BlockItem({ item, kind }) {
+  const Icon = item.icon ? ICONS[item.icon] : null;
+  return <div className={`dg-box dg-${kind}`}>
+    {kind === "endpoint" && Icon && <Icon size={16} className="dg-endpoint-icon" aria-hidden="true" />}
+    <div className="dg-box-title">{kind === "cards" && Icon && <Icon size={13} aria-hidden="true" />}<span>{item.title}</span></div>
+    {item.detail && <div className="dg-box-detail">{item.detail}</div>}
+  </div>;
+}
+
+// Stacked blocks (diagram.js blockLayout): every label is a text node, never markup.
+function BlockDiagram({ d, tools }) {
+  return <figure className={"dg-blocks" + (d.architecture ? " dg-architecture" : "")} aria-label={d.title ? `${d.title} diagram` : "Block diagram"}>
+    {tools}
+    {d.title && <figcaption className="dg-blocks-title">{d.title}</figcaption>}
+    <ol className="dg-rows">
+      {d.rows.map((row, i) => <li key={i} className="dg-row-wrap">
+        {i > 0 && <ArrowDown size={14} className="dg-arrow" aria-hidden="true" />}
+        {row.label && <div className="dg-row-label">{row.label}</div>}
+        <div className={`dg-row dg-row-${row.kind} dg-tone-${row.tone}`} style={{ "--cols": row.kind === "cards" ? (row.items.length === 3 ? 3 : 2) : row.items.length }}>
+          {row.items.map((item) => <BlockItem key={item.id} item={item} kind={row.kind} />)}
+        </div>
+      </li>)}
+    </ol>
+  </figure>;
+}
+
+// Drag to pan a zoomed diagram (mouse or pen; touch keeps native scrolling).
+function usePan(ref) {
+  return {
+    onPointerDown: (e) => {
+      const el = ref.current;
+      if (!el || e.pointerType === "touch" || e.button !== 0 || (el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight)) return;
+      const start = { x: e.clientX, y: e.clientY, left: el.scrollLeft, top: el.scrollTop };
+      el.classList.add("is-panning");
+      const move = (ev) => { el.scrollLeft = start.left - (ev.clientX - start.x); el.scrollTop = start.top - (ev.clientY - start.y); };
+      const up = () => { el.classList.remove("is-panning"); window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", up); };
+      window.addEventListener("pointermove", move); window.addEventListener("pointerup", up);
+    },
+  };
+}
+
+const ZOOMS = [0.5, 0.75, 1, 1.25, 1.5, 2, 3];
+// A Mermaid drawing keeps its natural size (a small chart is not blown up to the column width); at 100% and below
+// it still shrinks to fit, and zooming in past 100% scrolls.
+export function mermaidSize(svg, zoom) {
+  const natural = Number((/viewBox="[-\d.]+[\s,]+[-\d.]+[\s,]+([\d.]+)/.exec(svg || "") || [])[1]) || 0;
+  if (!natural) return { width: `${zoom * 100}%` };
+  return { width: `${Math.round(natural * zoom)}px`, maxWidth: zoom > 1 ? "none" : "100%" };
+}
+
 let diagramSeq = 0;
 
-export function DiagramBlock({ source, streaming = false, onCopy, onSave }) {
+export function DiagramBlock({ source, streaming = false, onCopy, onSave, renderFallback = renderMermaid }) {
   const [view, setView] = useState("diagram");
   const [copied, setCopied] = useState(false);
+  const [zoom, setZoom] = useState(1);
+  const [fallback, setFallback] = useState(null); // {svg} from Mermaid, {failed} when it could not draw either
   const svgRef = useRef(null);
+  const scrollRef = useRef(null);
+  const pan = usePan(scrollRef);
   const uid = useMemo(() => "dg" + (++diagramSeq), []);
   const built = useMemo(() => {
     if (streaming) return null;
     try { return { d: buildDiagram(source, measurer()) }; } catch (error) { return { error }; }
   }, [source, streaming]);
   const d = built?.d;
-  const title = d ? (d.mindmap ? KIND_LABEL.mindmap : KIND_LABEL[d.kind]) : "Diagram";
+  // What the offline engine cannot draw goes to the bundled Mermaid once the block is complete.
+  // Its colours are baked into the drawing, so a theme switch redraws it.
+  const [dark, setDark] = useState(isDarkTheme);
+  useEffect(() => {
+    if (!built?.error || typeof MutationObserver === "undefined") return undefined;
+    const watch = new MutationObserver(() => setDark(isDarkTheme()));
+    watch.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+    return () => watch.disconnect();
+  }, [built]);
+  useEffect(() => {
+    setFallback(null);
+    if (streaming || !built?.error || !renderFallback) return undefined;
+    let alive = true;
+    Promise.resolve().then(() => renderFallback(source, dark)).then((svg) => { if (alive) setFallback({ svg }); }, (error) => { if (alive) setFallback({ failed: true, error }); });
+    return () => { alive = false; };
+  }, [built, source, streaming, renderFallback, dark]);
+  const title = d ? (d.kind === "blocks" ? "Diagram" : d.mindmap ? KIND_LABEL.mindmap : KIND_LABEL[d.kind]) : "Diagram";
   const copy = async () => { if (await onCopy?.(source)) { setCopied(true); window.setTimeout(() => setCopied(false), 1400); } };
+  const step = (dir) => setZoom((z) => ZOOMS[Math.min(ZOOMS.length - 1, Math.max(0, ZOOMS.indexOf(z) + dir))] ?? 1);
+  const zoomTools = <>
+    <button type="button" className="code-copy-btn" onClick={() => step(-1)} disabled={zoom <= ZOOMS[0]} aria-label="Zoom out" title="Zoom out"><ZoomOut size={14} aria-hidden="true" /></button>
+    <button type="button" className="code-copy-btn dg-zoom-level" onClick={() => setZoom(1)} aria-label="Reset zoom" title="Fit to width">{Math.round(zoom * 100)}%</button>
+    <button type="button" className="code-copy-btn" onClick={() => step(1)} disabled={zoom >= ZOOMS.at(-1)} aria-label="Zoom in" title="Zoom in"><ZoomIn size={14} aria-hidden="true" /></button>
+  </>;
   const saveSvg = () => {
     const svg = svgRef.current; if (!svg) return;
     const clone = svg.cloneNode(true);
@@ -118,25 +197,40 @@ export function DiagramBlock({ source, streaming = false, onCopy, onSave }) {
     clone.insertBefore(style, clone.firstChild);
     onSave?.("diagram.svg", new XMLSerializer().serializeToString(clone));
   };
+  const drawn = !!d || !!fallback?.svg;
+  const toggle = drawn && <button type="button" className="code-copy-btn" aria-pressed={view === "code"} onClick={() => setView((v) => v === "code" ? "diagram" : "code")} title={view === "code" ? "Show diagram" : "Show diagram source"} aria-label={view === "code" ? "Show diagram" : "Show diagram source"}>{view === "code" ? <Network size={14} aria-hidden="true" /> : <Code2 size={14} aria-hidden="true" />}</button>;
+  const copyButton = <button type="button" className="code-copy-btn" onClick={copy} aria-label={copied ? "Diagram source copied" : "Copy diagram source"} title="Copy diagram source">{copied ? <Check size={13} aria-hidden="true" /> : <Copy size={13} aria-hidden="true" />}<span>{copied ? "Copied" : "Copy"}</span></button>;
   const header = <div className="code-block-header diagram-header">
-    <span className="code-lang-tag diagram-tag"><Network size={13} aria-hidden="true" />{title}</span>
+    <span className="code-lang-tag diagram-tag"><Network size={13} aria-hidden="true" />{d?.title || title}</span>
     <div className="code-toolbar-actions">
-      {d && <button type="button" className="code-copy-btn" aria-pressed={view === "code"} onClick={() => setView((v) => v === "code" ? "diagram" : "code")} title={view === "code" ? "Show diagram" : "Show diagram source"} aria-label={view === "code" ? "Show diagram" : "Show diagram source"}>{view === "code" ? <Network size={14} aria-hidden="true" /> : <Code2 size={14} aria-hidden="true" />}</button>}
-      <button type="button" className="code-copy-btn" onClick={copy} aria-label={copied ? "Diagram source copied" : "Copy diagram source"} title="Copy diagram source">{copied ? <Check size={13} aria-hidden="true" /> : <Copy size={13} aria-hidden="true" />}<span>{copied ? "Copied" : "Copy"}</span></button>
-      {d && view === "diagram" && <button type="button" className="code-copy-btn" onClick={saveSvg} aria-label="Download diagram as SVG" title="Download as SVG"><Download size={14} aria-hidden="true" /></button>}
+      {drawn && view === "diagram" && d?.kind !== "blocks" && zoomTools}
+      {toggle}
+      {copyButton}
+      {drawn && view === "diagram" && d?.kind !== "blocks" && <button type="button" className="code-copy-btn" onClick={saveSvg} aria-label="Download diagram as SVG" title="Download as SVG"><Download size={14} aria-hidden="true" /></button>}
     </div>
   </div>;
-  if (streaming) return <div className="code-block diagram-block diagram-pending" role="status">{header}<div className="diagram-placeholder"><span className="activity-spinner" aria-hidden="true" />Drawing diagram…</div></div>;
-  if (!d || view === "code") return <div className="code-block diagram-block">
+  const pending = <div className="diagram-placeholder"><span className="activity-spinner" aria-hidden="true" />Drawing diagram…</div>;
+  if (streaming) return <div className="code-block diagram-block diagram-pending" role="status">{header}{pending}</div>;
+  if (built?.error && !fallback) return <div className="code-block diagram-block diagram-pending" role="status">{header}{pending}</div>;
+  if (!drawn || view === "code") return <div className="code-block diagram-block">
     {header}
-    {!d && <div className="diagram-note" role="note">{built?.error?.unsupported ? built.error.message + "; showing its source." : "This diagram could not be drawn; showing its source."}</div>}
+    {!drawn && <div className="diagram-note" role="note">{built?.error?.unsupported ? built.error.message.replace("are not drawn offline yet", "could not be drawn") + "; showing its source." : "This diagram could not be drawn; showing its source."}</div>}
     <pre tabIndex={0} aria-label="Diagram source"><code>{source}</code></pre>
   </div>;
-  const minWidth = Math.min(d.width, Math.max(320, d.width * 0.62));
+  if (d?.kind === "blocks") return <div className="diagram-block diagram-blocks-wrap">
+    <BlockDiagram d={d} tools={<div className="dg-blocks-tools code-toolbar-actions">{toggle}{copyButton}</div>} />
+  </div>;
+  if (!d) return <div className="code-block diagram-block">
+    {header}
+    <div ref={scrollRef} className="diagram-scroll diagram-mermaid" tabIndex={0} aria-label="Diagram, scroll for more" {...pan}>
+      <div ref={svgRef} className="diagram-mermaid-svg" role="img" aria-label="Diagram" style={mermaidSize(fallback.svg, zoom)} dangerouslySetInnerHTML={{ __html: fallback.svg }} />
+    </div>
+  </div>;
+  const minWidth = Math.min(d.width, Math.max(320, d.width * 0.62)) * zoom;
   return <div className="code-block diagram-block">
     {header}
-    <div className="diagram-scroll" tabIndex={0} aria-label={`${title} diagram, scroll for more`}>
-      <svg ref={svgRef} className="diagram-svg" role="img" aria-label={`${title} diagram`} viewBox={`0 0 ${d.width} ${d.height}`} width={d.width} style={{ maxWidth: "100%", minWidth }} preserveAspectRatio="xMidYMin meet">
+    <div ref={scrollRef} className="diagram-scroll" tabIndex={0} aria-label={`${title} diagram, scroll for more`} {...pan}>
+      <svg ref={svgRef} className="diagram-svg" role="img" aria-label={`${title} diagram`} viewBox={`0 0 ${d.width} ${d.height}`} width={d.width * zoom} style={{ maxWidth: zoom > 1 ? "none" : "100%", minWidth }} preserveAspectRatio="xMidYMin meet">
         {d.kind === "sequence" ? <Sequence d={d} uid={uid} /> : <Flowchart d={d} uid={uid} />}
       </svg>
     </div>

@@ -126,3 +126,62 @@ pie title Share
   "B" : 60
 \`\`\`
 `;
+
+// "mock:blocks": the ChatGPT-style block flows, an architecture, Mermaid-only kinds and highlighted code.
+export const BLOCKS_GALLERY = `A voice assistant runs as a short pipeline:
+
+\`\`\`mermaid
+---
+title: Offline voice assistant pipeline
+---
+flowchart TD
+  A([Microphone input]) --> B["Speech-to-Text<br/>Convert speech into text"]
+  B --> C["Language model<br/>Understand and plan the reply"]
+  C --> D["Text-to-Speech<br/>Generate natural speech"]
+  D --> E([Speaker output])
+\`\`\`
+
+The application is layered like this:
+
+\`\`\`mermaid
+---
+title: Offline AI application architecture
+---
+flowchart TD
+  UI["User interface<br/>Chat · Voice · Files"] --> O["Application orchestrator<br/>Routes every request"]
+  O --> L["LLM inference<br/>Local model"] & M["Memory<br/>Facts and history"] & R["RAG engine<br/>Search your files"] & T["Tool system<br/>Actions and agents"]
+  L & M & R & T --> I["Local infrastructure<br/>GPU · CPU · SQLite"]
+\`\`\`
+
+Hybrid search runs both searches side by side:
+
+\`\`\`mermaid
+flowchart TD
+  Q([User query]) --> K["Keyword search<br/>Exact terms"] & V["Vector search<br/>Meaning"]
+  K & V --> F[Result fusion and reranking] --> B([Best matching context])
+\`\`\`
+
+A model download moves through these states:
+
+\`\`\`mermaid
+stateDiagram-v2
+  [*] --> Queued
+  Queued --> Downloading
+  Downloading --> Verifying
+  Verifying --> Ready
+  Downloading --> Failed
+  Failed --> Queued
+\`\`\`
+
+And the reranking step in code:
+
+\`\`\`python
+def fuse(keyword_hits, vector_hits, k=60):
+    """Reciprocal rank fusion of two ranked lists."""
+    scores = {}
+    for hits in (keyword_hits, vector_hits):
+        for rank, doc in enumerate(hits):
+            scores[doc] = scores.get(doc, 0) + 1 / (k + rank)
+    return sorted(scores, key=scores.get, reverse=True)
+\`\`\`
+`;

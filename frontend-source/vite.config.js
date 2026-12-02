@@ -42,6 +42,8 @@ export default defineConfig({
   resolve: {
     alias: {
       "@": path.resolve(__dirname, "./src"),
+      // One KaTeX copy: Mermaid's math labels use the vendored build the chat already lazy-loads.
+      katex: path.resolve(__dirname, "./src/vendor/katex/katex.mjs"),
     },
   },
 });
