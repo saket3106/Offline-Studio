@@ -5853,14 +5853,23 @@ function App() {
   const [modelHealth, setModelHealth] = useState({});
   const [ramReminderDismissed, setRamReminderDismissed] = useState(false);
   // Free RAM dips for a moment while the app itself loads a model (measured 0.1 GB on zx, 2.3 GB at the lowest
-  // one-minute sample of the same run). Warn only when it stays low for 15 s.
-  const lowRam = Number(modelHealth.freeRamBytes) > 0 && Number(modelHealth.freeRamBytes) < 512 * 1024 * 1024;
+  // one-minute sample of the same run). Warn only when a fresh reading 15 s later is still low: the status kept
+  // from the load is not re-read on its own (zy showed 0.3 GB while Windows had 3.6 GB free).
+  const isLowRam = bytes => Number(bytes) > 0 && Number(bytes) < 512 * 1024 * 1024;
+  const lowRam = isLowRam(modelHealth.freeRamBytes);
   const [lowRamLasting, setLowRamLasting] = useState(false);
   useEffect(() => {
     if (!lowRam) { setLowRamLasting(false); return; }
-    const timer = setTimeout(() => setLowRamLasting(true), 15000);
-    return () => clearTimeout(timer);
-  }, [lowRam]);
+    let alive = true;
+    const timer = setTimeout(async () => {
+      const raw = await call(bridge, "getModelStatus").catch(() => null);
+      const fresh = typeof raw === "string" ? parse(raw, {}) : raw;
+      if (!alive || !fresh || typeof fresh !== "object") return;
+      setModelHealth(fresh);
+      setLowRamLasting(isLowRam(fresh.freeRamBytes));
+    }, 15000);
+    return () => { alive = false; clearTimeout(timer); };
+  }, [lowRam, bridge]);
 
   const [attachment, setAttachment] = useState([]);
 
