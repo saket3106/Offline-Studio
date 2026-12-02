@@ -1039,10 +1039,9 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 .code-copy-btn[aria-pressed=true] { color: rgb(var(--foreground)); border-color: rgb(var(--line-strong)); }
 .code-block pre code { display: block; width: max-content; min-width: 100%; white-space: pre; font: inherit; }
 .code-wrapped pre code { width: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
-.code-block .hljs { background: transparent; color: rgb(var(--foreground)); }
-.code-block :is(.hljs-keyword,.hljs-selector-tag,.hljs-literal,.hljs-title) { color: rgb(var(--foreground)); font-weight: 600; }
-.code-block :is(.hljs-comment,.hljs-quote) { color: var(--text-muted); font-style: italic; }
-.code-block :is(.hljs-string,.hljs-number,.hljs-attr,.hljs-built_in,.hljs-params) { color: var(--text-secondary); }
+/* Shiki tokens (highlight.js module): both theme colours ride on each span, the active theme picks one. */
+.code-block .shiki-code span { color: var(--shiki-dark); font-style: var(--shiki-dark-font-style, inherit); }
+:root[data-theme="light"] .code-block .shiki-code span { color: var(--shiki-light); font-style: var(--shiki-light-font-style, inherit); }
 .markdown code:not(pre code) {
   padding: 2px 5px;
   border-radius: 4px;

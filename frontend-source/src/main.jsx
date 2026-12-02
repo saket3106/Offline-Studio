@@ -20,7 +20,8 @@ if (typeof window !== "undefined") window.addEventListener(CONTRACT_ERROR_EVENT,
 
 import remarkGfm from "remark-gfm";
 
-import rehypeHighlight from "rehype-highlight";
+import { rehypePlugins, safeUrl } from "./markdownSafety.js";
+import { cachedTokens, highlightTokens, shikiLanguage } from "./highlight.js";
 
 import { ArrowLeft,
   Server, BookOpen, Bot,
@@ -3190,6 +3191,20 @@ function CodeBlock({ node, children, bridge, ...props }) {
 
 
 
+  // A block is complete once streaming has moved past it; only complete blocks are highlighted (once, cached).
+  const complete = !streamingTail || (node?.position?.end?.offset ?? 0) < streamingTail - 4;
+  const highlightable = complete && !!shikiLanguage(lang);
+  const [tokens, setTokens] = useState(() => (highlightable ? cachedTokens(lang, source.replace(/\n$/, "")) : null));
+  useEffect(() => {
+    if (!highlightable) { setTokens(null); return undefined; }
+    let alive = true;
+    const code = source.replace(/\n$/, "");
+    const hit = cachedTokens(lang, code);
+    if (hit) { setTokens(hit); return undefined; }
+    highlightTokens(lang, code).then((t) => { if (alive) setTokens(t); }).catch(() => { if (alive) setTokens(null); });
+    return () => { alive = false; };
+  }, [highlightable, lang, source]);
+
   if (lang.toLowerCase() === "math") return <MathView tex={source.replace(/\n$/, "")} display />;
   // A diagram still being written shows a placeholder; finished ones are drawn offline (diagram.js).
   if (lang.toLowerCase() === "mermaid") return <DiagramBlock source={source.replace(/\n$/, "")} streaming={!!streamingTail && (node?.position?.end?.offset ?? 0) >= streamingTail - 4} onCopy={(text) => copyLocalText(bridge, text)} onSave={(name, text) => saveText(bridge, name, text)} />;
@@ -3247,7 +3262,11 @@ function CodeBlock({ node, children, bridge, ...props }) {
 
       {codeCheck&&<div className="code-check-result" role="status">{codeCheck.valid?'Syntax passed · not executed':codeCheck.error}{codeCheck.warnings?.map(w=><p key={w}>{w}</p>)}</div>}
 
-      {numbered ? <div className="code-body"><div className="code-gutter" aria-hidden="true">{Array.from({ length: lineCount }, (_, i) => i + 1).join("\n")}</div><pre {...props}>{children}</pre></div> : <pre {...props}>{children}</pre>}
+      {(() => {
+        // Shiki tokens carry both theme colours as CSS variables; untouched text keeps the plain block until then.
+        const body = tokens ? <code className={`language-${lang} shiki-code`}>{tokens.map((line, i) => <React.Fragment key={i}>{i > 0 && "\n"}{line.map((t, j) => <span key={j} style={t.style}>{t.content}</span>)}</React.Fragment>)}</code> : children;
+        return numbered ? <div className="code-body"><div className="code-gutter" aria-hidden="true">{Array.from({ length: lineCount }, (_, i) => i + 1).join("\n")}</div><pre {...props}>{body}</pre></div> : <pre {...props}>{body}</pre>;
+      })()}
 
     </div>
 
@@ -3329,7 +3348,8 @@ function AssistantActivity({ status, activity, elapsedSeconds }) {
 
 const markdownPlugins = [remarkGfm];
 
-const highlightPlugins = [rehypeHighlight];
+// Defence in depth: react-markdown never renders raw HTML, and the HTML tree is still sanitised (GitHub's schema,
+// plus the app's own offlinegpt:// links to past chats). Code highlighting happens per block in CodeBlock (Shiki).
 
 const AssistantMarkdown = React.memo(function AssistantMarkdown({ content, bridge, streaming = false }) {
 
@@ -3348,7 +3368,7 @@ const AssistantMarkdown = React.memo(function AssistantMarkdown({ content, bridg
 
   }), [bridge]);
 
-  return <StreamingTailContext.Provider value={streamingTail}><ReactMarkdown urlTransform={url=>url.startsWith("offlinegpt://")?url:/^(https?:|mailto:|#)/i.test(url)?url:""} remarkPlugins={markdownPlugins} rehypePlugins={streaming ? undefined : highlightPlugins} components={components}>{markdown}</ReactMarkdown></StreamingTailContext.Provider>;
+  return <StreamingTailContext.Provider value={streamingTail}><ReactMarkdown urlTransform={safeUrl} remarkPlugins={markdownPlugins} rehypePlugins={rehypePlugins} components={components}>{markdown}</ReactMarkdown></StreamingTailContext.Provider>;
 
 });
 
