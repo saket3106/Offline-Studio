@@ -81,8 +81,10 @@ def prepare(prior_name, name):
     tracked = tracked_sources()
     # Root-level .py entries become hidden imports of the exe, so only already-sealed
     # root modules are kept; new entries are limited to UI styles and unit tests.
-    # C4: Vite emits the 512/1024/2048 px template previews as hashed WebP files beside imageThumbs.js.
-    names = set(old) | {n for n in NEW_FILES if (SOURCE / n).is_file()} | {'ui/assets/' + p.name for p in (SOURCE / 'ui/assets').glob('*.webp')} | {n for n in tracked if n.startswith('tests/test_') and (SOURCE / n).is_file()}
+    # The whole built ui/ folder ships (the spec collects it and install checks every file), so every file Vite
+    # emitted is sealed: template previews (C4 WebP), and the lazy chunks of Mermaid diagrams and Shiki grammars.
+    built_ui = {p.relative_to(SOURCE).as_posix() for p in (SOURCE / 'ui').rglob('*') if p.is_file()}
+    names = set(old) | {n for n in NEW_FILES if (SOURCE / n).is_file()} | built_ui | {n for n in tracked if n.startswith('tests/test_') and (SOURCE / n).is_file()}
     names = {n for n in names if (SOURCE / n).is_file()}
     new = {n: digest(SOURCE / n) for n in sorted(names)}
     for n in [n for n in new if '/' not in n and n.endswith('.py')]:
