@@ -5852,6 +5852,15 @@ function App() {
 
   const [modelHealth, setModelHealth] = useState({});
   const [ramReminderDismissed, setRamReminderDismissed] = useState(false);
+  // Free RAM dips for a moment while the app itself loads a model (measured 0.1 GB on zx, 2.3 GB at the lowest
+  // one-minute sample of the same run). Warn only when it stays low for 15 s.
+  const lowRam = Number(modelHealth.freeRamBytes) > 0 && Number(modelHealth.freeRamBytes) < 512 * 1024 * 1024;
+  const [lowRamLasting, setLowRamLasting] = useState(false);
+  useEffect(() => {
+    if (!lowRam) { setLowRamLasting(false); return; }
+    const timer = setTimeout(() => setLowRamLasting(true), 15000);
+    return () => clearTimeout(timer);
+  }, [lowRam]);
 
   const [attachment, setAttachment] = useState([]);
 
@@ -7867,7 +7876,7 @@ function App() {
 
        {savedResponses&&<Dialog.Root open onOpenChange={open=>{if(!open)setSavedResponses(null)}}><Dialog.Portal><Dialog.Backdrop className="library-compare-backdrop"/><Dialog.Popup className="library-compare-dialog"><Dialog.Title>Bookmarked responses</Dialog.Title><Dialog.Description>Saved responses remain attached to their original conversations.</Dialog.Description>{!savedResponses.length&&<p>No bookmarked responses.</p>}{savedResponses.map(item=><button key={item.messageId} className="bookmark-result" onClick={async()=>{setSavedResponses(null);await loadChat(item.chatId);setTimeout(()=>scrollToSourceMessage(item.messageId),150);}}><strong>{item.title}</strong><span>{item.content}</span></button>)}<Dialog.Close className="details-btn">Close bookmarks</Dialog.Close></Dialog.Popup></Dialog.Portal></Dialog.Root>}
 
-      {!ramReminderDismissed && Number(modelHealth.freeRamBytes)>0 && Number(modelHealth.freeRamBytes)<512*1024*1024 && <aside className="local-reminder" role="status"><span>Low available RAM ({(modelHealth.freeRamBytes/(1024**3)).toFixed(1)} GB). Close unused apps before loading a larger model. <button type="button" onClick={()=>setRamReminderDismissed(true)}>Dismiss</button></span></aside>}
+      {!ramReminderDismissed && lowRam && lowRamLasting && <aside className="local-reminder" role="status"><span>Low available RAM ({(modelHealth.freeRamBytes/(1024**3)).toFixed(1)} GB). Close unused apps before loading a larger model. <button type="button" onClick={()=>setRamReminderDismissed(true)}>Dismiss</button></span></aside>}
 
       {liveScreenOn && <aside className="live-screen-indicator" role="status" aria-live="polite">
         <span className="live-screen-dot" aria-hidden="true"/><span>Live Screen on</span>
