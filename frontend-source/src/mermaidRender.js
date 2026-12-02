@@ -23,6 +23,15 @@ function themeConfig(dark) {
   };
 }
 
+// Models often write flowchart edge labels in a state diagram (`A --> |OK| B`); Mermaid then draws "|OK|" as a
+// state of its own and the chart falls apart. State transitions carry their label after a colon: `A --> B : OK`.
+export function normalizeMermaid(source) {
+  const text = String(source);
+  if (!/^\s*stateDiagram/m.test(text)) return text;
+  return text.replace(/^([ \t]*)(\S[^\n]*?)[ \t]*-->[ \t]*\|([^|\n]+)\|[ \t]*([^\s:][^:\n]*?)[ \t]*$/gm,
+    (m, pad, from, label, to) => `${pad}${from} --> ${to} : ${label.trim()}`);
+}
+
 // Renders one diagram to sanitized SVG markup; calls are serialised because Mermaid's configuration is global.
 export function renderMermaid(source, dark = isDarkTheme()) {
   const job = queue.then(async () => {
@@ -30,7 +39,7 @@ export function renderMermaid(source, dark = isDarkTheme()) {
     mermaid.initialize(themeConfig(dark));
     const id = "oss-mermaid-" + ++seq;
     try {
-      const { svg } = await mermaid.render(id, String(source));
+      const { svg } = await mermaid.render(id, normalizeMermaid(source));
       const clean = purify.sanitize(svg, { USE_PROFILES: { svg: true, svgFilters: true }, ADD_TAGS: ["style"] });
       if (!/<svg[\s>]/.test(clean)) throw new Error("The diagram produced no drawing");
       return clean;
