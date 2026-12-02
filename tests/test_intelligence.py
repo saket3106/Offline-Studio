@@ -238,7 +238,9 @@ class IntelligenceLayerTests(unittest.TestCase):
         self.assertIn("function markdownAstText(node)", source)
         self.assertIn("const source = markdownAstText(node) || reactText(children);", source)
         self.assertNotIn("String(child?.props?.children || \"\")", source)
-        self.assertIn('<pre {...props}>{children}</pre>', source)
+        # The pre holds the Shiki tokens of a finished block, else the original element children (never coerced text).
+        self.assertIn('<pre {...props}>{body}</pre>', source)
+        self.assertIn(': children;', source)
         self.assertIn('aria-hidden="true"', source)
         self.assertIn("function stripUiControlArtifacts(value)", source)
         self.assertIn("copyLocalText(bridge, responseText)", source)
