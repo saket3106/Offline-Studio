@@ -459,6 +459,13 @@ export function spokenPrefix(text, spoken, spokenLength) {
 
 // Long chats mount their most recent messages first. The window never starts on an assistant reply whose question
 // is hidden, so the first visible message is always one the person sent.
+// Whether the chat keeps following its newest message after a scroll event. Near the end it always does. Farther
+// away it still does when it was following and the view did not move up: content that grew below (a diagram drawn,
+// code coloured, maths typeset) fires a scroll event too, and only a move up means the person scrolled away.
+export function followsEnd(wasFollowing, distanceFromEnd, top, previousTop) {
+  return distanceFromEnd < 120 || (!!wasFollowing && top >= previousTop - 1);
+}
+
 export const CHAT_RENDER_WINDOW = 80;
 export function chatRenderStart(messages, count = CHAT_RENDER_WINDOW) {
   const list = messages || [];

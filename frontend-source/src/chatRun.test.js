@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {chatRunReply,chatRenderStart,CHAT_RENDER_WINDOW,canQueueMessage} from './uiLogic.js';
+import {chatRunReply,chatRenderStart,CHAT_RENDER_WINDOW,canQueueMessage,followsEnd} from './uiLogic.js';
 
 test('a finished PC command is answered in chat', () => {
   const r = chatRunReply({status: 'done', reply: '', steps: [{tool: 'volume', status: 'done', message: 'Volume set to about 30%.'}]});
@@ -42,4 +42,11 @@ test('a message typed during an answer is queued only when it is plain text', ()
   assert.equal(canQueueMessage({...base, attachments: 1}), false);
   assert.equal(canQueueMessage({...base, tool: 'image'}), false);
   assert.equal(canQueueMessage({...base, queued: {value: 'first'}}), false);  // one at a time
+});
+
+test('a chat keeps following its end when content grows below, not when the person scrolls up', () => {
+  assert.equal(followsEnd(true, 316, 5727, 5727), true);    // a diagram finished drawing under the view
+  assert.equal(followsEnd(true, 400, 5300, 5727), false);   // scrolled up
+  assert.equal(followsEnd(false, 316, 5727, 5727), false);  // was reading older messages; growth keeps it there
+  assert.equal(followsEnd(false, 40, 9000, 8000), true);    // scrolled back down to the end
 });

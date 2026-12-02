@@ -118,7 +118,9 @@
 .conversation { display: flex; flex-direction: column; flex: 1; min-height: 0; overflow: hidden; text-align: left; }
 .conversation-scroll, .conversation-viewport { display: flex; flex-direction: column; flex: 1; min-height: 0; overflow: hidden; }
 .conversation-viewport { overflow-y: auto; }
-.conversation-inner { max-width: var(--content-width, 860px); margin: 0 auto; padding: 24px 20px 40px 20px; width: 100%; box-sizing: border-box; text-align: left; }
+/* flex-shrink 0: the column grows with its messages, so the follow-the-end ResizeObserver sees late growth
+   (diagrams, code colours, maths). Shrunk to the viewport it never resized and long chats opened short of the end. */
+.conversation-inner { max-width: var(--content-width, 860px); margin: 0 auto; padding: 24px 20px 40px 20px; width: 100%; box-sizing: border-box; text-align: left; flex-shrink: 0; }
 .message-row { margin-bottom: 28px; text-align: left; }
 .user-message { display: flex; justify-content: flex-end; }
 .user-bubble { background: var(--bg-surface-2); color: var(--text-primary); padding: 10px 16px; border-radius: 20px 20px 4px 20px; max-width: min(76%, 640px); font-size: var(--reading-size, 15px); line-height: 1.55; border: 1px solid var(--border-hairline); text-align: left; }
