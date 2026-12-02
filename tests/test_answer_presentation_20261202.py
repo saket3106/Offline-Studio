@@ -16,7 +16,7 @@ class DiagramPlanTests(unittest.TestCase):
             plan = response_plan(text)
             self.assertEqual(plan['kind'], 'diagram', text)
             for phrase in ('```mermaid', 'flowchart TD', 'sequenceDiagram', 'mindmap', 'at most 12 boxes', 'no style, classDef',
-                           'Title<br/>short description', 'A --> B & C', 'S(["Input"])'):
+                           'Title<br/>short description', 'A --> B & C', 'S(["Input"])', 'stateDiagram-v2', 'one ID per box'):
                 self.assertIn(phrase, plan['guidance'], text)
 
     def test_processes_invite_one_diagram_and_simple_questions_do_not(self):
