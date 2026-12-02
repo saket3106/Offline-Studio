@@ -12,6 +12,9 @@ const BURST_CALLS = 15;               // one bridge method called this often wit
 // Called once per audio chunk / burst / batch by design: timed, never flagged as repeated calls.
 const STREAMING = new Set(["pushLiveVoiceAudio", "markLiveVoiceSpeech", "checkWakeWord", "reportDiagnostics", "getDiagnostics"]);
 const SKIP_CONSOLE = /^View failed to render/;
+// "ResizeObserver loop completed with undelivered notifications" is a layout notice browsers raise when a resize
+// callback changes layout (diagrams, the composer); nothing failed and no frame was lost.
+const BENIGN_ERROR = /^ResizeObserver loop (?:completed with undelivered notifications|limit exceeded)/;
 
 let state = null;
 let early = [];                       // events from before the bridge connected (the first screen of the run)
@@ -93,6 +96,7 @@ export function installDiagnostics(bridge) {
   } catch { /* longtask timing unavailable */ }
   window.addEventListener("error", (event) => {
     if (!event?.message && event?.target && event.target !== window) return; // a failed <img>/<script>: not a script error
+    if (BENIGN_ERROR.test(event?.message || "")) return; // the browser's own layout notice, not an app error
     push({ type: "js_error", message: clip(event.message || event.error?.message), place: placeOf(event.error, event.filename, event.lineno, event.colno), stack: frameLines(event.error) });
   });
   window.addEventListener("unhandledrejection", (event) => {

@@ -595,7 +595,9 @@ class RunDiagnostics:
             def qt_messages(mode, context, message):
                 if mode in (QtMsgType.QtWarningMsg, QtMsgType.QtCriticalMsg, QtMsgType.QtFatalMsg):
                     text = str(message)
-                    if 'js:' not in text:  # page console lines come through diagnostics.js with their own place
+                    # Page console lines come through diagnostics.js with their own place; the browser's ResizeObserver
+                    # layout notice is not an app error (nothing failed).
+                    if 'js:' not in text and 'ResizeObserver loop' not in text:
                         self.warning(_clip(text, 300), source='qt', place=_clip(f'{context.file or "qt"}:{context.line}', 120))
                 if previous_qt:
                     previous_qt(mode, context, message)

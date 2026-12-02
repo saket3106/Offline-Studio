@@ -22,6 +22,8 @@ describe('run diagnostics collector', () => {
     document.body.appendChild(button);
     button.click();
     console.warn('Slow image for', 'private-file.png');
+    window.dispatchEvent(new ErrorEvent('error', {message: 'ResizeObserver loop completed with undelivered notifications.'}));
+    window.dispatchEvent(new ErrorEvent('error', {message: 'boom', error: new Error('boom')}));
     diagFlush();
     const batch = batches.at(-1);
     const text = JSON.stringify(batch);
@@ -31,6 +33,8 @@ describe('run diagnostics collector', () => {
     expect(batch.events).toContainEqual({type: 'click', label: 'button.chat-row-menu.icon-button'});
     expect(batch.events).toContainEqual({type: 'console_warn', message: 'Slow image for'});
     expect(text).not.toMatch(/secret|private-file/);
+    const errors = batch.events.filter(e => e.type === 'js_error').map(e => e.message);
+    expect(errors).toEqual(['boom']);   // the browser's ResizeObserver layout notice is not an app error
     expect(batch.ipc.reportDiagnostics).toBeUndefined();
     vi.useRealTimers();
   });
