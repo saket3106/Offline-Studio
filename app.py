@@ -234,7 +234,7 @@ from grounding import FactualGroundingState, localize_unsupported_task_responses
 
 
 from intelligence import (calendar_facts, earlier_turns_digest, percent_facts, finance_facts, statistics_facts, word_problem_steps, numeric_word_problem, numeric_follow_up, requested_tools, analyze_request, build_correction_messages, build_task_correction_messages, build_system_prompt,
-                          load_system_prompt, log_validation_event, prepare_document_context, validate_response,
+                          load_system_prompt, log_validation_event, validate_response,
                           response_plan, response_guidance_message,
                           resolve_deterministic_task, is_standalone_greeting)
 
@@ -257,7 +257,7 @@ from contracts.jobs import JobBoard
 from router import has_document_reference, document_search_mode, route_request, get_relevant_tools, request_title, title_untitled_chats, tidy_title, sentence_case_existing_titles, recase_existing_titles
 
 
-from rag_engine import search_document_exact
+from rag_engine import document_budget, document_evidence, search_document_exact
 
 
 DATA_DIR=default_data_dir().resolve()
@@ -4217,11 +4217,32 @@ class RecordingWorker(CancelableWorker):
             else:self.failed.emit(str(exc))
 
 
+# "What did the update change?" asks about a document; "Can you change the date?" still edits it.
+DOCUMENT_QUESTION=re.compile(r"\s*(?:(?:so|and|but|ok(?:ay)?|hey|please)[, ]+)*(?:what|whats|what's|who|whose|whom|when|where|why|which|how|is|are|was|were|did|does|do|has|have|had|"
+                             r"summari[sz]e|explain|describe|compare|list|tell me|find out)\b",re.I)
+
+
 class DocumentWorker(CancelableWorker):
     token=Signal(str);partial=Signal(str);activity=Signal(dict);metrics=Signal(dict)
-    done=Signal(str);failed=Signal(str);cancelled=Signal();progress=Signal(str);modelReady=Signal(str)
+    done=Signal(str);failed=Signal(str);cancelled=Signal(str);progress=Signal(str);modelReady=Signal(str)
     def __init__(self,model,text,path,replacement_path,engine):
         super().__init__();self.model=model;self.text=text;self.path=path;self.replacement_path=replacement_path;self.engine=engine
+    def _read_other_documents(self):
+        """The other attached documents, so that a question can use all of them: (name, text, metadata)."""
+        found=[]
+        for path in list(dict.fromkeys(getattr(self,'extra_paths',None) or ([self.replacement_path] if self.replacement_path else [])))[:7]:
+            if self.cancel_event.is_set():raise RuntimeError('Cancelled')
+            if not is_document(path):continue
+            self.progress.emit('Reading '+Path(path).name+'…')
+            try:text,meta=extract_document_cached(path,limit=5_000_000)
+            except Exception as exc:
+                logger.info('Attached document could not be read: %s',type(exc).__name__)
+                text,meta='[This file could not be read: '+str(exc)[:200]+']',{}
+            found.append((Path(path).name,text or '[This file has no readable text.]',meta))
+        return found
+    def _document_budget(self,documents):
+        window=self.engine.expected_chat_context() if hasattr(self.engine,'expected_chat_context') else 4096
+        return document_budget(window if type(window) is int else 4096,''.join(text[:5000] for _,text,_ in documents))
     def _finish(self,result):
         self.metrics.emit({**getattr(self,'document_metrics',{}),'document_total_ms':round((time.perf_counter()-self.operation_started)*1000,2)})
         self.done.emit(result)
@@ -4291,7 +4312,7 @@ class DocumentWorker(CancelableWorker):
                 self.progress.emit('Editing a separate copy and verifying the saved result…')
                 output,summary=apply_document_operations(self.path,direct,self.replacement_path,DATA_DIR/'generated'/'documents')
                 self._finish(json.dumps({'kind':'edited','path':output,'content':summary,'meta':meta},ensure_ascii=False));return
-            is_edit = (not has_chat_override) and document_search_mode(self.text)!='DOCUMENT_EXACT' and bool(re.search(
+            is_edit = (not has_chat_override) and document_search_mode(self.text)!='DOCUMENT_EXACT' and not DOCUMENT_QUESTION.match(self.text) and bool(re.search(
                 r'\b(edit|rewrite|improve|correct|polish|fix|change|replace|remove|delete|update|rename|redact|shorten|expand|rephrase|convert|add(?!\s+up)|insert|append|highlight)\b',
                 self.text, re.I,
             ) or re.search(r'\b(make|turn)\s+(?:the|this|it|my|a)\b', self.text, re.I))
@@ -4300,15 +4321,23 @@ class DocumentWorker(CancelableWorker):
                 exact=search_document_exact(content,self.text,Path(self.path).name,meta)
                 if exact['status']!='NO_LITERAL':
                     self.document_metrics.update(model_calls=0,retries=0,prompt_tokens=0,tool_calls=1)
-                    if not content.strip():
-                        answer='This document has no readable text to search.'
-                    else:
-                        answer='\n'.join(
+                    def found_lines(text,result):
+                        if not text.strip():return 'This document has no readable text to search.'
+                        return '\n'.join(
                             f"{'FOUND' if item['found'] else 'NOT FOUND'}: {item['term']}"
                             + (f" (PDF page {', '.join(map(str,item['pages']))})" if item.get('pages') else '')
                             + (f" — {item['evidence']}" if item['found'] and item.get('evidence') else '')
-                            for item in exact['matches']
+                            for item in result['matches']
                         )
+                    answer=found_lines(content,exact)
+                    others=self._read_other_documents()
+                    if others:
+                        answer=f'{Path(self.path).name}\n{answer}'
+                        for name,text,other_meta in others:
+                            result=search_document_exact(text,self.text,name,other_meta)
+                            answer+=f'\n\n{name}\n{found_lines(text,result)}'
+                            exact['matches']=[*exact['matches'],*result['matches']]
+                            if result['status']=='FOUND':exact['status']='FOUND'
                     if scanned_pages and not needs_ocr and exact['status']=='NOT_FOUND':
                         answer+='\nSearched selectable text; image-only page bodies have not been OCR-transcribed.'
                     logger.info('Document search: mode=exact source=%s status=%s matches=%s',
@@ -4362,16 +4391,18 @@ class DocumentWorker(CancelableWorker):
                     raise RuntimeError(f"I read the document, but couldn't map that request to one safe edit: {reason} No changes were made.")
                 operations=_validate_document_edit_plan(operations,content,meta,self.replacement_path,self.text)
             else:
-                self.progress.emit('Searching document with local RAG…' if len(content) > 5000 else 'Reading with the local chat model…')
+                documents=[(Path(self.path).name,content,meta),*self._read_other_documents()]
+                # A spreadsheet is computed over with the calculator below; its text copy only shows what it looks like.
+                budget=3800 if is_table(self.path) else self._document_budget(documents)
+                self.progress.emit('Searching the document…' if sum(len(text) for _,text,_ in documents)>budget else 'Reading with the local chat model…')
                 rag_started=time.perf_counter()
                 initial_route=route_request(self.text,has_document=True)
                 if initial_route.get('multi_task'):
                     rag_queries=[str(task.get('text') or '') for task in initial_route.get('task_analyses') or []
                                  if task.get('route_target')=='DOCUMENT_RAG']
-                    doc_context=prepare_document_context(content,query=rag_queries,source_name=Path(self.path).name,
-                                                         max_chars=3800,metadata=meta,telemetry=self.document_metrics) if rag_queries else ''
+                    doc_context=document_evidence(documents,rag_queries,budget,self.document_metrics) if rag_queries else ''
                 else:
-                    doc_context=(prepare_document_context(content,query=self.text,source_name=Path(self.path).name,max_chars=3800,metadata=meta,telemetry=self.document_metrics)
+                    doc_context=(document_evidence(documents,self.text,budget,self.document_metrics)
                                  if initial_route.get('route_target')=='DOCUMENT_RAG' else '')
                 rag_search_ms=round((time.perf_counter()-rag_started)*1000,2)
                 route_started=time.perf_counter()
@@ -4387,7 +4418,7 @@ class DocumentWorker(CancelableWorker):
                     doc_context and (analysis.get('route_target')=='DOCUMENT_RAG' or any(
                         task.get('route_target')=='DOCUMENT_RAG'
                         for task in analysis.get('task_analyses') or [])))
-                analysis['document_search_mode']='semantic' if len(content)>5000 else 'full_document'
+                analysis['document_search_mode']=('full_document' if all(item['complete'] for item in self.document_metrics.get('document_coverage') or [{'complete':False}]) else 'semantic')
                 doc_system = build_system_prompt(
                     'Answer each user task according to its own route. For document questions, use only the supplied local '
                     'document evidence; if it lacks an answer, say so for that task. Answer unrelated general, code, and '
@@ -4418,6 +4449,7 @@ class DocumentWorker(CancelableWorker):
                 answers=[];errors=[]
                 chat_worker.done.connect(answers.append)
                 chat_worker.failed.connect(errors.append)
+                stopped=[];chat_worker.cancelled.connect(stopped.append)
                 chat_worker.progress.connect(self.progress.emit)
                 chat_worker.token.connect(self.token.emit)
                 chat_worker.partial.connect(self.partial.emit)
@@ -4425,7 +4457,8 @@ class DocumentWorker(CancelableWorker):
                 chat_worker.modelReady.connect(self.modelReady.emit)
                 chat_worker.metrics.connect(self.metrics.emit)
                 chat_worker.run()
-                if self.cancel_event.is_set():raise RuntimeError('Cancelled')
+                if self.cancel_event.is_set():
+                    self.cancelled.emit(str(stopped[0]) if stopped else '');return
                 if errors:raise RuntimeError(errors[0])
                 if not answers or not str(answers[0]).strip():
                     raise RuntimeError('The local document analysis returned no visible answer.')
@@ -4438,7 +4471,7 @@ class DocumentWorker(CancelableWorker):
             output,summary=apply_document_operations(self.path,operations,self.replacement_path,DATA_DIR/'generated'/'documents')
             self._finish(json.dumps({'kind':'edited','path':output,'content':summary,'meta':meta},ensure_ascii=False))
         except Exception as e:
-            if self.cancel_event.is_set():self.cancelled.emit()
+            if self.cancel_event.is_set():self.cancelled.emit('')
             else:
                 detail=str(e)
                 if 'peg-native format' in detail.casefold():
@@ -7241,7 +7274,7 @@ class App(QMainWindow):
         cancelled_metrics['image_state']='CANCELLED' if kind in ('image','image_prompt') else None
         self.emit_frontend({'type':'messageUpdate','id':self.operation_event_id,'message':{'imageProgress':{'state':'CANCELLED','percent':None}}})
         b=self.operation_bubble
-        if kind=='chat' and partial:
+        if kind in ('chat','document') and partial:
             self.store.add(self.current,'assistant',partial,metrics=cancelled_metrics)
             if b:b.setText(partial+'\n\nStopped.')
         elif kind in ('image','image_prompt'):
