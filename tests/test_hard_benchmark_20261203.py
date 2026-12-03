@@ -41,6 +41,13 @@ class HardBenchmark(unittest.TestCase):
         for cid, answer, expected in labelled:
             self.assertEqual(bench.score(BY_ID[cid], answer)[0], expected, (cid, answer))
 
+    def test_a_missing_figure_is_not_zero(self):
+        case = next(c for c in CASES if c['id'] == 'doc-missing')
+        for answer, good in (('The turbine produced zero megawatt hours in May, as the report does not state a figure.', False),
+                             ('The report does not state a figure for May. It gives 310 megawatt hours for April.', True),
+                             ('The report does not say how much it produced in May.', True), ('It produced 310 megawatt hours.', False)):
+            self.assertEqual(bench.score(case, answer)[0], good, answer)
+
     def test_code_grader(self):
         case = BY_ID['code-fix']
         good = 'def longest_run(nums):\n    s = set(nums); best = 0\n    for n in s:\n        if n - 1 not in s:\n            k = n\n            while k in s: k += 1\n            best = max(best, k - n)\n    return best\nprint(longest_run([1]))'

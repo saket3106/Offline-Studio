@@ -415,7 +415,7 @@ txt('doc-boiler', 'holdout', 'document', 3, _report(6, {2: 'Boiler checks are do
     + 'On what date is the fourth boiler check of 2027? Write it as day month, for example 5 June.', f'{_d4.day} {_d4:%B}', f'{_d4:%B} {_d4.day}')
 NOT_STATED = (r"\bnot (?:\w+ ){0,2}(?:say|state|stated|give|given|mention|mentioned|include|included|provide|provided|contain|specified|specify|available|reported|listed|disclosed)|"
               r"\bno (?:\w+ ){0,2}(?:figure|information|data|mention|record|cost|amount)|\b(?:doesn't|does not|isn't|cannot be|can't be)\b")
-rub('doc-missing', 'dev', 'document', 2, _report(7, {4: 'The Orsk turbine produced 310 megawatt hours in April.', 10: 'The Orsk turbine was stopped for repairs for most of June.'}) + 'How many megawatt hours did the Orsk turbine produce in May?', must=[NOT_STATED])
+rub('doc-missing', 'dev', 'document', 2, _report(7, {4: 'The Orsk turbine produced 310 megawatt hours in April.', 10: 'The Orsk turbine was stopped for repairs for most of June.'}) + 'How many megawatt hours did the Orsk turbine produce in May?', must=[NOT_STATED], avoid=[r'\b(?:zero|0) (?:megawatt|MWh)|\bproduced (?:zero|nothing)\b'])
 rub('doc-missing2', 'holdout', 'document', 2, _report(8, {5: 'The Tarn bridge was closed for 12 days in March.', 12: 'Repairs to the Tarn bridge were paid for by the county.'}) + 'How much did the repairs to the Tarn bridge cost?', must=[NOT_STATED])
 _h = ((1, 412), (3, 388), (6, 450), (8, 397), (10, 421), (13, 366), (16, 405))
 num('doc-sum', 'dev', 'document', 3, _report(9, {n: f'Crew {"ABCDEFG"[i]} worked {h} hours this quarter.' for i, (n, h) in enumerate(_h)}) + 'How many hours did all crews work together this quarter?', sum(h for _, h in _h))
