@@ -848,6 +848,8 @@ class ConversationMemory:
         if exclude_message_id is not None:filters.append('h.message_id<>?');args.append(int(exclude_message_id))
         if since is not None:filters.append('h.created>=?');args.append(float(since))
         if until is not None:filters.append('h.created<?');args.append(float(until))
+        # The chat, project and date asked for also bind the neighbouring and related records added below.
+        scope_sql,scope_args=''.join(' AND '+f for f in filters[3:]),list(args)
         if source_ids is not None:
             ids=list(dict.fromkeys(int(mid) for mid in source_ids))[:32]
             if not ids:return {'status':'NO_MATCH','sources':[],'total':0,'durationMs':round((time.perf_counter()-started)*1000,2)}
@@ -882,7 +884,7 @@ class ConversationMemory:
             if neighbors and not timeline:
                 ids={r[0] for r in rows};nearby=[]
                 for row in rows[:3]:
-                    extra=self.con.execute("SELECT h.message_id,h.chat_id,h.role,h.created,h.body,h.metrics,c.title FROM history_entries h JOIN chats c ON c.id=h.chat_id WHERE h.chat_id=? AND h.chat_id NOT IN (SELECT chat_id FROM history_exclusions) AND h.chat_id NOT IN (SELECT chat_id FROM chat_trash) AND (? IS NULL OR h.message_id<>?) AND "+primary_history_sql()+" ORDER BY abs(h.message_id-?) LIMIT 5",(row[1],exclude_message_id,exclude_message_id,row[0])).fetchall()
+                    extra=self.con.execute("SELECT h.message_id,h.chat_id,h.role,h.created,h.body,h.metrics,c.title FROM history_entries h JOIN chats c ON c.id=h.chat_id WHERE h.chat_id=? AND h.chat_id NOT IN (SELECT chat_id FROM history_exclusions) AND h.chat_id NOT IN (SELECT chat_id FROM chat_trash) AND "+primary_history_sql()+scope_sql+" ORDER BY abs(h.message_id-?) LIMIT 5",(row[1],*scope_args,row[0])).fetchall()
                     for r in extra:
                         if r[0] not in ids and len(nearby)<4:nearby.append(r);ids.add(r[0])
                 for cand in [r[4] for r in (rows[:3]+nearby)]:
@@ -890,7 +892,7 @@ class ConversationMemory:
                         kw=m[1].lower()
                         if len(kw)>2 and kw not in STOP:
                             action_fts=f'"{kw}" AND "change"'
-                            cross=self.con.execute("SELECT h.message_id,h.chat_id,h.role,h.created,h.body,h.metrics,c.title FROM history_entries h JOIN chats c ON c.id=h.chat_id JOIN history_fts ON history_fts.rowid=h.message_id WHERE history_fts MATCH ? AND h.chat_id NOT IN (SELECT chat_id FROM history_exclusions) AND h.chat_id NOT IN (SELECT chat_id FROM chat_trash) AND (? IS NULL OR h.message_id<>?) AND "+primary_history_sql()+" ORDER BY h.created LIMIT 3",(action_fts,exclude_message_id,exclude_message_id)).fetchall()
+                            cross=self.con.execute("SELECT h.message_id,h.chat_id,h.role,h.created,h.body,h.metrics,c.title FROM history_entries h JOIN chats c ON c.id=h.chat_id JOIN history_fts ON history_fts.rowid=h.message_id WHERE history_fts MATCH ? AND h.chat_id NOT IN (SELECT chat_id FROM history_exclusions) AND h.chat_id NOT IN (SELECT chat_id FROM chat_trash) AND "+primary_history_sql()+scope_sql+" ORDER BY h.created LIMIT 3",(action_fts,*scope_args)).fetchall()
                             for cr in cross:
                                 if cr[0] not in ids and len(nearby)<6:nearby.append(cr);ids.add(cr[0])
                 rows.extend(nearby);related_count=len(nearby)

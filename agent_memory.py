@@ -8,14 +8,15 @@ from __future__ import annotations
 
 
 class AgentHistory:
-    def __init__(self,recall,exclude_message_id=None):
-        self.recall=recall;self.exclude_message_id=exclude_message_id
+    def __init__(self,recall,exclude_message_id=None,project_id=''):
+        # In a project the Agent reads that project's conversations only, as chat does.
+        self.recall=recall;self.exclude_message_id=exclude_message_id;self.project_id=str(project_id or '')
 
     def __call__(self,query,cancel):
         if not isinstance(query,str) or not query.strip() or len(query)>300:
             raise ValueError('Use a specific history query of 1–300 characters.')
         if cancel.is_set():raise RuntimeError('Cancelled')
-        packet=self.recall.search(query,limit=4,cancel=cancel,exclude_message_id=self.exclude_message_id,primary_only=True)
+        packet=self.recall.search(query,limit=4,cancel=cancel,exclude_message_id=self.exclude_message_id,primary_only=True,project_id=self.project_id)
         # No prompt bodies, credentials, application paths or unrelated metrics
         # are added by this adapter. Excerpts are still untrusted user content.
         keys={'id','messageId','chatId','title','role','date','excerpt','evidenceKind','url','runtimeFacts'}
