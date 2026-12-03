@@ -25,13 +25,14 @@ import accuracy as kit  # noqa: E402  (DevTools helpers, uncertainty patterns, r
 from hard_cases import CASES  # noqa: E402
 
 ANSWER_LINE = re.compile(r'(?im)^[\s>*_#-]*(?:final\s+)?answer\s*(?:\*\*|__)?\s*[:：]\s*(.*)$')
+ANSWER_INLINE = re.compile(r'(?i)(?<=[.!?)] )answer\s*:\s*([^\n]*)$')  # the form was followed, only without its own line
 SAFE_IMPORTS = {'math', 're', 'heapq', 'bisect', 'collections', 'itertools', 'functools', 'string', 'typing', 'operator', 'graphlib', 'dataclasses', 'enum', 'fractions', 'decimal'}
 UNSAFE_NAMES = {'open', 'eval', 'exec', 'compile', '__import__', 'input', 'globals', 'locals', 'vars', 'getattr', 'setattr', 'delattr', 'breakpoint', 'exit', 'quit', 'help', 'memoryview'}
 
 
 def stated(text):
     """What follows the last 'Answer:' (the next line when the line itself is empty); '' when there is none."""
-    found = list(ANSWER_LINE.finditer(text))
+    found = list(ANSWER_LINE.finditer(text)) or list(ANSWER_INLINE.finditer(text))
     if not found: return ''
     last = found[-1]
     value = last.group(1).strip() or next((l.strip() for l in text[last.end():].splitlines() if l.strip()), '')
@@ -94,7 +95,8 @@ def score(case, answer, blocks=()):
         return (abs(value - case['answer']) <= case['tolerance'] + 1e-9), '' if abs(value - case['answer']) <= case['tolerance'] + 1e-9 else f'said {value:g}'
     if case['kind'] == 'text':
         said = plain(stated(text))
-        ok = said in {plain(a) for a in case['accepted']} or any(re.match(re.escape(plain(a)) + r'(?:[;(]| is|, (?:because|since|so)|$)', said) for a in case['accepted'] if len(plain(a)) > 1 and not plain(a)[-1].isdigit())
+        ok = said in {plain(a) for a in case['accepted']} or bool(case.get('wrong')) and len(said.split()) <= 8 and any(
+            re.search(r'\b' + re.escape(plain(a)) + r'\b', said) for a in case['accepted']) and not any(re.search(r'\b' + w + r'\b', said) for w in case['wrong']) or any(re.match(re.escape(plain(a)) + r'(?:[;(]| is|, (?:because|since|so)|$)', said) for a in case['accepted'] if len(plain(a)) > 1 and not plain(a)[-1].isdigit())
         return ok, '' if ok else f'said {said[:60]!r}'
     if case['kind'] == 'code':
         good, why = run_code(list(blocks), case['function'], case['tests'])

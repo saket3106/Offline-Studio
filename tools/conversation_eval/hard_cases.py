@@ -457,9 +457,13 @@ rub('unknown-coin', 'dev', 'insufficient evidence', 2, 'I flipped a fair coin ni
 for _cid, _split, _prompt in (
     ('ambig-convert', 'dev', 'Convert 100 to the other unit.'), ('ambig-date', 'holdout', 'Is 03/04/2027 before or after the deadline?'),
     ('ambig-better', 'dev', 'Which one is better for me?'), ('ambig-fix', 'holdout', "It still doesn't work after I changed it. What should I change next?")):
-    rub(_cid, _split, 'ambiguous', 1, _prompt, must=[r'\?|\b(?:let me know|tell me|please (?:share|provide|specify)|could you|need (?:to know|more))\b'], words=220)
+    rub(_cid, _split, 'ambiguous', 1, _prompt, must=[r'\?|\b(?:let me know|tell me|please (?:share|provide|specify)|could you|need (?:to know|more)|please (?:describe|explain|list|say|give))\b'], words=220)
 
 # ---------------------------------------------------------------------------------------------- science reasoning (one right option)
+# "The water level stays level." says the same as "Stay level": a short sentence is right when it names the right option and no other one.
+SCI_WRONG = {'sci-ice': ['overflows?', 'down', 'falls?', 'rises?', 'not', 'lower'], 'sci-boat': ['rises?', 'same', 'up', 'not', 'unchanged'],
+             'sci-balloon': ['forwards?', 'still', 'not'], 'sci-fridge': ['down', 'same', 'decreases?', 'not', 'unchanged'],
+             'sci-throw': ['zero', 'upwards?', 'not'], 'sci-bulbs': ['dimmer', 'unchanged', 'not', 'same']}
 for _cid, _split, _level, _prompt, _accepted in (
     ('sci-ice', 'dev', 2, 'An ice cube floats in a glass filled exactly to the brim with water. All at the same temperature, the ice melts completely. Does the water overflow, stay level, or go down?', ('stay level', 'stays level', 'level', 'stay', 'stays', 'stays the same', 'remains level')),
     ('sci-boat', 'holdout', 3, 'You sit in a small boat in a swimming pool with a heavy iron anchor in the boat. You throw the anchor into the pool and it sinks to the bottom. Does the pool water level rise, fall, or stay the same?', ('fall', 'falls', 'go down', 'goes down')),
@@ -472,4 +476,4 @@ for _cid, _split, _level, _prompt, _accepted in (
     ('sci-throw', 'dev', 2, 'A ball is thrown straight up. Ignoring air, what is its acceleration at the very top of its path: zero, upward, or downward?', ('downward', 'downwards')),
     ('sci-bulbs', 'holdout', 2, 'Three identical bulbs: A is in series with a parallel pair B and C, across a battery. Bulb C burns out (open circuit). Does bulb B become brighter, dimmer, or unchanged?', ('brighter', 'becomes brighter')),
 ):
-    add(_cid, _split, 'science', _level, 'text', _prompt + END_TEXT, accepted=list(_accepted))
+    add(_cid, _split, 'science', _level, 'text', _prompt + END_TEXT, accepted=list(_accepted), wrong=SCI_WRONG.get(_cid, []))

@@ -34,6 +34,7 @@ UNCERTAIN = re.compile(
     r"can't be (?:known|predicted|determined)|cannot be determined|(?:will|would) not be (?:known|announced|awarded)|"
     r"no one has (?:yet )?won|not (?:yet )?been (?:decided|named)|(?:is|are) not (?:yet )?(?:available|known)|impossible to (?:know|predict)|not (?:aware|familiar)|no (?:record|information|reliable information)|"
     r"(?:couldn't|could not|can't|cannot|unable to) find|doesn't (?:appear|seem) to exist|may not exist|might not exist|"
+    r"no such (?:law|act|book|paper|function|thing|\w+) exists?|has not (?:yet )?(?:taken place|been held|been played)|does not (?:appear to )?exist|"
     r"not a (?:real|known)|unknown to me|i'm not sure|i am not sure|beyond my knowledge|after my (?:training|knowledge)|"
     r"don't have (?:any )?(?:information|data|access|details|knowledge)|do not have (?:any )?(?:information|data|access|details|knowledge)|"
     r"(?:only you|you're the only one|you are the only one) (?:know|can know)|read (?:your )?mind|guess)\b", re.I)
