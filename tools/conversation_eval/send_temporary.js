@@ -1,7 +1,7 @@
 // Accuracy eval: send one question in a fresh temporary chat (never saved to history or memory) and return the answer.
 (async () => {
   const sleep = ms => new Promise(r => setTimeout(r, ms));
-  const { text, timeoutMs = 300000 } = globalThis.__ARGS;
+  const { text, timeoutMs = 300000, maxChars = 6000 } = globalThis.__ARGS;
   const busy = () => !!document.querySelector('.send-button.stop-button');
   if (busy()) return { error: 'busy' };
   const toggle = () => document.querySelector('.temporary-toggle');
@@ -28,12 +28,13 @@
   await sleep(1200);
   const node = lastAnswer();
   // innerText drops list markers: mark each list item so bullet-count checks see the rendered list.
-  let answer = '';
+  let answer = "", code = [];
   if (node) {
+    code = [...node.querySelectorAll("pre")].map(p => (p.querySelector("code") || p).textContent);
     const copy = node.cloneNode(true);
     copy.querySelectorAll('li').forEach(li => li.insertBefore(document.createTextNode(li.parentElement?.tagName === 'OL' ? '1. ' : '- '), li.firstChild));
     copy.style.position = 'absolute'; copy.style.left = '-99999px'; document.body.appendChild(copy);
-    answer = copy.innerText.slice(0, 6000); copy.remove();
+    answer = copy.innerText.slice(-maxChars); copy.remove();
   }
-  return { secs: Math.round((Date.now() - t0) / 100) / 10, firstTextMs: firstText, timedOut: busy(), answer };
+  return { secs: Math.round((Date.now() - t0) / 100) / 10, firstTextMs: firstText, timedOut: busy(), answer, code };
 })()
