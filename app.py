@@ -8745,7 +8745,8 @@ class DesktopBridge(QObject):
                 if self.backend.busy and request_id==self.backend.operation_event_id:
                     self.backend._response_metrics.setdefault(request_id,{}).setdefault('frontend',{}).update(record)
                 with self.backend.store.lock:
-                    rows=self.backend.store.con.execute("SELECT id,metrics FROM messages WHERE role='assistant' AND metrics LIKE ?",('%'+request_id+'%',)).fetchall()
+                    # Only the newest messages: reading every stored answer took 0.12 s of the interface thread per reply.
+                    rows=self.backend.store.con.execute("SELECT id,metrics FROM messages WHERE id>(SELECT coalesce(max(id),0)-200 FROM messages) AND role='assistant' AND metrics LIKE ?",('%'+request_id+'%',)).fetchall()
                     for mid,raw_metrics in rows:
                         try:metrics=json.loads(raw_metrics or '{}')
                         except ValueError:continue
@@ -9318,7 +9319,7 @@ class DesktopBridge(QObject):
     def checkWakeWord(self,request_id,data,rate):
         """Checks one speech burst (16-bit mono PCM, base64, at most 8 s) for "Hey Studio"; the answer is a wakeResult event."""
         if load_config().get('wake_word')!='on':return json.dumps({'ok':False,'error':'The wake word is off.'})
-        if getattr(self.backend,'voice_mode_active',False):return json.dumps({'ok':False,'error':'Live Voice is already listening.'})
+        if getattr(self.backend,'voice_mode_active',False):return json.dumps({'ok':False,'busy':True})  # a burst cut just before the call started
         pcm=base64.b64decode(str(data or ''),validate=True)
         if not 0<len(pcm)<=int(rate)*2*8:return json.dumps({'ok':False,'error':'A wake check takes one short burst of speech.'})
         lock=getattr(self,'_wake_lock',None)

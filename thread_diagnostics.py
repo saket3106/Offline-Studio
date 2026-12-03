@@ -86,6 +86,7 @@ import uuid
 from pathlib import Path
 
 FRAME_MS = 16.7          # one frame at 60 Hz
+PAGE_PAUSE_MS = 120000  # no page task runs this long: the PC slept in the middle of one
 UI_BLOCK_MS = 100        # a synchronous call on the UI thread longer than this is a visible stall
 SLOW_MS = 1000           # background work longer than this is slow (unless its category allows more)
 CATEGORY_SLOW_MS = {'llm': 20000, 'model': 30000, 'speech': 8000, 'image': 120000, 'worker': 15000, 'startup': 8000}
@@ -473,6 +474,9 @@ class RunDiagnostics:
                 self.breadcrumb('action', str(item.get('label') or ''))
             elif kind == 'long_task':
                 ms = float(item.get('duration_ms') or 0)
+                if ms > PAGE_PAUSE_MS:
+                    self.breadcrumb('state', 'page paused (the PC slept)')
+                    continue
                 self.counts['frontend_long_tasks'] += 1
                 self.counts['frontend_dropped_frames'] += int(ms // FRAME_MS)
                 with self.lock:
