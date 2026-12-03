@@ -5379,7 +5379,7 @@ class App(QMainWindow):
                 with open(folder/'turn_trace.jsonl','a',encoding='utf-8') as handle:
                     handle.write(json.dumps({'ts':round(time.time(),3),'purpose':'restore_after_'+kind,'modelLoadMs':ms})+'\n')
             except Exception:logger.debug('Restore trace failed',exc_info=True)
-            try:QTimer.singleShot(0,lambda:self._push_model_health('loaded'))
+            try:self.frontend_bridge.assistantMainCall.emit(lambda:self._push_model_health('loaded'))  # a QTimer started here, in a plain thread, never fires
             except Exception:swallowed()
         threading.Thread(target=load,name='chat-restore',daemon=True).start()
         return 'loading'
@@ -8402,7 +8402,8 @@ class DesktopBridge(QObject):
             from intelligence_engine import SecretStore
             secret=SecretStore(DATA_DIR);secret.path=DATA_DIR/'assistant-mail.dpapi'
             self.assistant=AssistantHost(DATA_DIR,load_config,lambda payload:self.event.emit(json.dumps(payload)),
-                engine_getter=lambda:self.backend.engines,secret_store=secret)
+                engine_getter=lambda:self.backend.engines,secret_store=secret,
+                on_due=lambda message,missed=False:self.assistantMainCall.emit(lambda:self._assistant_due(message,missed)))
             self.assistant_timer=QTimer(self);self.assistant_timer.setInterval(15000)
             self.assistant_timer.timeout.connect(lambda:threading.Thread(target=self.assistant.poll_outbox,name='assistant-outbox',daemon=True).start())
             self.assistant_timer.start()
@@ -8421,9 +8422,7 @@ class DesktopBridge(QObject):
                 self.assistantMainCall.emit(capture)
                 if not done.wait(10):raise RuntimeError('Screenshot timed out.')
                 if errors:raise RuntimeError(errors[0])
-            def timer_done(message):
-                self.event.emit(json.dumps({'type':'assistantNotice','message':message}))
-                QTimer.singleShot(0,lambda:self._assistant_announce(message))
+            def timer_done(message):self.assistantMainCall.emit(lambda:self._assistant_due(message))
             def screen_look(question):
                 # Live Screen: the newest in-memory frame goes to the local vision model; nothing is written to disk.
                 live_screen=DesktopBridge._live_screen(self)
@@ -8452,7 +8451,7 @@ class DesktopBridge(QObject):
                 return ('Live Screen is on. Ask me about anything on your screen.' if on
                         else "Live Screen is off. I can't see your screen now.")
             control=pc_control.PCControl(screenshot=grab,notify=timer_done,app_index=self.assistant.index,
-                                         screen_look=screen_look,screen_switch=screen_switch)
+                                         screen_look=screen_look,screen_switch=screen_switch,reminder_engine=self.assistant.reminders)
             def publish_assistant(payload):
                 self.event.emit(json.dumps(payload))
                 run=payload.get('run',{})
@@ -8473,12 +8472,14 @@ class DesktopBridge(QObject):
     def _assistant_agent(self):
         self._assistant_host();return self.assistant_agent
 
-    def _assistant_announce(self,message):
-        # Timers and reminders are spoken through the normal speech output when available.
-        try:
-            self._ensure_speech()
-            if self.speech is not None:self.speech.speak('assistant-notice-'+str(int(time.time()*1000)),message)
+    def _assistant_due(self,message,missed=False):
+        """A timer or reminder is due (GUI thread): a toast in the window, a Windows notification, and spoken when nothing else talks."""
+        if missed:QTimer.singleShot(4000,lambda:self.event.emit(json.dumps({'type':'notice','text':message})))  # found at startup, before the page listens
+        else:self.event.emit(json.dumps({'type':'notice','text':message}))
+        try:self.notifyTaskComplete(message)
         except Exception:swallowed()
+        if not missed and load_config().get('assistant_speak_replies',True) and not self.backend.voice_mode_active and not self.backend.busy:
+            self.speakResponse('assistant-notice-'+str(int(time.time()*1000)),message)
 
     @Slot(str,result=str)
     @checked

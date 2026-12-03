@@ -79,9 +79,10 @@ def step_answer(text: str):
 class AssistantHost:
     def __init__(self, data_dir, cfg_getter, emit, engine_getter=None, secret_store=None, app_index=None, power=None,
                  sender=aa.send_email, launcher=aa.launch_app, draft_fn=None, classify_fn=None, browser=aa.open_in_browser, messenger=aa.open_whatsapp,
-                 whatsapp_send=None):
+                 whatsapp_send=None, on_due=None):
         self.data_dir = Path(data_dir)
         self.cfg_getter, self.emit, self.engine_getter = cfg_getter, emit, engine_getter
+        self.on_due = on_due or (lambda message, missed=False: self.emit and self.emit({"type": "assistantNotice", "message": message}))
         self.secret = secret_store
         self.index = app_index or aa.AppIndex()
         self.power = power or aa.PowerController()
@@ -127,15 +128,14 @@ class AssistantHost:
             return ""
 
     def _notify_reminder(self, message: str):
-        if self.emit:
-            self.emit({"type": "assistant_notification", "message": message})
+        self.on_due(message)
 
     def _on_missed_reminders(self, items: list[dict]):
-        if items and self.emit:
+        if items:
             count = len(items)
             titles = ", ".join(f"'{it.get('text', '')}'" for it in items[:3])
             summary = f"Missed reminder{'s' if count > 1 else ''} while Offline Studio was closed: {titles}"
-            self.emit({"type": "assistant_notification", "message": summary, "missed": True})
+            self.on_due(summary, True)
 
     def settings(self) -> dict:
         cfg = self.cfg()

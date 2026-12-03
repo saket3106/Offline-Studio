@@ -1817,6 +1817,9 @@ export const EVENTS = {
   "messageId": "id?",
   "targetChatId": "id"
  },
+ "notice": {
+  "text": "str"
+ },
  "recolorRequested": {
   "image": "any"
  },

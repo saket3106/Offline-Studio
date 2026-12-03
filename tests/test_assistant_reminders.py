@@ -161,6 +161,29 @@ class TestReminderEngine(unittest.TestCase):
 
             engine.stop()
 
+    def test_a_due_reminder_and_the_missed_ones_reach_the_app(self):
+        from assistant_host import AssistantHost
+        with tempfile.TemporaryDirectory() as tmpdir:
+            (Path(tmpdir) / "assistant_reminders.json").write_text(json.dumps(
+                [{"id": "a", "text": "Call the bank", "due_at": 1.0, "status": "pending"}]), encoding="utf-8")
+            due = []
+            host = AssistantHost(tmpdir, dict, lambda payload: None, on_due=lambda message, missed=False: due.append((message, missed)))
+            self.assertEqual(len(due), 1); self.assertIn("Call the bank", due[0][0]); self.assertTrue(due[0][1])
+            pc.PCControl(reminder_engine=host.reminders).timer(0.001, "Reminder: Drink water")
+            deadline = time.time() + 5
+            while len(due) < 2 and time.time() < deadline: time.sleep(0.02)
+            host.reminders.stop()
+            self.assertEqual(due[1:], [("Reminder: Drink water", False)])
+
+    def test_the_app_saves_reminders_and_shows_them_from_any_thread(self):
+        # A QTimer started in a threading.Timer thread never fires, so a due reminder was never spoken; and without
+        # reminder_engine a reminder was gone when the app closed (2026-12-03).
+        source = (Path(__file__).resolve().parent.parent / "app.py").read_text(encoding="utf-8")
+        wiring = source[source.index("def _assistant_host(self)"):source.index("def _assistant_due(")]
+        self.assertIn("reminder_engine=self.assistant.reminders", wiring)
+        self.assertIn("def timer_done(message):self.assistantMainCall.emit(", wiring)
+        self.assertNotIn("QTimer.singleShot", wiring)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -197,7 +197,7 @@ Detailed notes per area live in `docs/` (MAIN_APPLICATION.md, MODEL_RUNTIME.md, 
 | `windowCommand` | command: str | json | Window menu commands: full screen (F11) and page zoom (Ctrl =, Ctrl -, Ctrl 0). Zoom lasts for this session. |
 | `workspaceRequest` | action: str, raw: str (JSON) | json |  |
 
-### Events (41)
+### Events (42)
 
 | Event | Fields | Notes |
 |---|---|---|
@@ -226,6 +226,7 @@ send raised the "internal mismatch" toast (recording 2026-11-18, frames 03 and 0
 | `messages` | messages: array |  |
 | `modelHealth` | status: object, reason: any? |  |
 | `navigateChat` | targetChatId: id, messageId: id? |  |
+| `notice` | text: str | One sentence shown as a toast: a due reminder or timer, a damaged settings file. |
 | `recolorRequested` | image: any |  |
 | `reminderDismissed` | id: id? |  |
 | `speechAudio` | op: str, seq: int | Web audio sink for Read aloud (op: start/chunk/end/stop). |

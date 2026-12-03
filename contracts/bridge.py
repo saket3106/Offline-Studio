@@ -225,6 +225,7 @@ EVENTS = (
     E('appearancePreferences', {'preferences': 'object'}),
     E('assistantAction', {'card': 'object', 'chatId': 'id?'}),
     E('assistantNotice', {'message': 'str'}),
+    E('notice', {'text': 'str'}, 'One sentence shown as a toast: a due reminder or timer, a damaged settings file.'),
     E('assistantRun', {'run': 'object'}),
     E('busy', {'value': 'bool', 'status': 'str'}),
     E('trayCommand', {'command': 'str'}, 'A tray menu item: run that app command (newChat or voiceConversation) with the window in front.'),
