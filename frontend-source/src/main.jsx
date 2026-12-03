@@ -348,9 +348,11 @@ function useDesktopBridge() {
           window.bridgeRef = b;
           setBridge(b);
         });
-      } else if (attempts < 60) {
+      } else if (attempts < 180) {
+        // 3 s of quick tries, then once a second for two minutes: a PC busy starting up is slow, not broken.
         attempts++;
-        setTimeout(init, 50);
+        if (attempts === 70 && window.qt) showToast("Still connecting to the app…");
+        setTimeout(init, attempts < 60 ? 50 : 1000);
       }
     };
     init();
@@ -3633,7 +3635,7 @@ const Message = React.memo(function Message({ message: sourceMessage, bridge, vo
 
     try {
 
-      if (!await copyLocalText(bridge, responseText)) return;
+      if (!await copyLocalText(bridge, responseText)) { showToast("The response could not be copied."); return; }
 
       setCopied(true);
 
@@ -3657,7 +3659,7 @@ const Message = React.memo(function Message({ message: sourceMessage, bridge, vo
 
         window.setTimeout(() => setUserCopied(false), 1500);
 
-      }
+      } else showToast("The message could not be copied.");
 
     } catch {}
 
@@ -3681,9 +3683,9 @@ const Message = React.memo(function Message({ message: sourceMessage, bridge, vo
 
         setLocalAttachment(res.path);
 
-      }
+      } else showToast(res?.error || "The PDF could not be created.");
 
-    } catch {}
+    } catch { showToast("The PDF could not be created."); }
 
     finally {
 
@@ -4544,7 +4546,15 @@ function Composer({ autoRead = false, onAutoReadChange, bridge, chatId, busy, bu
 
   // Enter while an answer is being written queues the message (text only); it is sent when the answer finishes.
   const [queued, setQueued] = useState(null);
-  useEffect(() => { setQueued(null); }, [chatId]);
+  const queuedRef = useRef(null); queuedRef.current = queued;
+  useEffect(() => () => {
+    if (!queuedRef.current) return;
+    // Leaving this chat before the answer ended: keep the waiting message as this chat's draft instead of losing it.
+    const rest = String(draft.current.text || "").trim();
+    draft.current = { ...draft.current, text: queuedRef.current.value + (rest ? "\n\n" + rest : "") }; draftDirty.current = false;
+    bridge?.savePromptDraft?.(chatId || '', JSON.stringify(draft.current));
+    showToast("Your waiting message was kept as a draft in that chat.");
+  }, [chatId]);
   useEffect(() => {
     if (busy || !queued) return;
     const item = queued; setQueued(null);
@@ -4747,7 +4757,7 @@ function Composer({ autoRead = false, onAutoReadChange, bridge, chatId, busy, bu
 
     <div className={`composer-shell ${expanded?"is-expanded":"is-compact"}${attachment.length?" has-attachments":""}`}>
 
-      {(attachment.length > 0 || uploads.length > 0) && <div className="attachment-strip">{attachment.map((file) => <FilePill key={file.path} file={file} onRemove={() => setAttachment((files) => files.filter((old) => old.path !== file.path))} />)}{uploads.map((file) => <FilePill key={file.id} file={file} onRemove={() => { cancelledUploads.current.add(file.id); setUploads(items => items.filter(item => item.id !== file.id)); }} />)}</div>}
+      {(attachment.length > 0 || uploads.length > 0) && <div className="attachment-strip">{attachment.map((file) => <FilePill key={file.path} file={file} onRemove={() => setAttachment((files) => files.filter((old) => old.path !== file.path))} />)}{uploads.map((file) => <FilePill key={file.id} file={file} onRemove={() => { if (file.preview) URL.revokeObjectURL(file.preview); cancelledUploads.current.add(file.id); setUploads(items => items.filter(item => item.id !== file.id)); }} />)}</div>}
 
       {queued && <div className="queued-message" role="status"><span className="queued-message-text">Sends when this answer finishes: {queued.value}</span><button type="button" className="secondary-button" onClick={() => { setText(queued.value); setQueued(null); }}>Edit</button></div>}
       <textarea ref={input} value={text} onChange={(e) => { clearVoiceError?.(); if (!voiceActive) voiceRange.current = null; setTranscriptOptions([]); draftDirty.current=true;setText(e.target.value); }} onPaste={handlePaste} onKeyDown={(e) => { if (e.key === "Escape" && tool === "image" && showImageStrip && !stripHidden) { e.preventDefault(); setStripHidden(true); return; } if (e.key === "Backspace" && tool && !text && !e.ctrlKey) { e.preventDefault(); setTool(null); return; } if (e.key === "ArrowUp" && !text && !attachment.length && !uploads.length && !e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey && !e.nativeEvent.isComposing && onEditLast?.()) { e.preventDefault(); return; } const action = composerKeyAction(e); if (action === "send") { e.preventDefault(); if (!busy) send(); else queueMessage(); } else if (action === "indent") { e.preventDefault(); const textarea = input.current; if (textarea) { const start = textarea.selectionStart ?? 0; const end = textarea.selectionEnd ?? 0; const nextVal = text.substring(0, start) + "    " + text.substring(end); setText(nextVal); requestAnimationFrame(() => { textarea.selectionStart = textarea.selectionEnd = start + 4; }); } } }} placeholder={(tool === "image" && imageStyle ? (attachment.length ? "Add a note for the restyle (optional)…" : "Subject…") : "") || COMPOSER_TOOLS[tool]?.placeholder || (attachment.length ? "Tell Offline Studio what to do with this file…" : "Ask anything")} rows={1} aria-label="Message input" aria-describedby="composer-shortcuts" />
@@ -5827,7 +5837,8 @@ function App() {
   const [renderCount, setRenderCount] = useState(CHAT_RENDER_WINDOW);
 
   const [query, setQuery] = useState("");
-  const [filterOpen, setFilterOpen] = useState(false); // E4: the sidebar filter opens from the search icon only
+  const [filterOpen, setFilterOpen] = useState(false); // E4: the sidebar filter opens from the search icon, Ctrl F or Edit > Find
+  const openFind = () => { setSidebarOpen(true); setFilterOpen(true); window.setTimeout(() => document.getElementById("history-filter")?.focus(), 60); };
 
   const [searchIds,setSearchIds]=useState(null);
 
@@ -6776,7 +6787,7 @@ function App() {
     call(bridge, "currentChat").then((id) => { if (id) loadChat(id); });
 
     const onHistory = () => syncChats();
-    const onBranchFrom = async (e) => { const cid = currentChatRef.current; if (!cid) return; const r = parse(await call(bridge, "branchChat", cid, String(e.detail?.messageId || "")), {}); if (r.ok) { await syncChats(); await loadChat(r.chatId); } else setStatus(r.error || "Could not branch this conversation."); };
+    const onBranchFrom = async (e) => { const cid = currentChatRef.current; if (!cid) return; const r = parse(await call(bridge, "branchChat", cid, String(e.detail?.messageId || "")), {}); if (r.ok) { await syncChats(); await loadChat(r.chatId); } else showToast(r.error || "Could not branch this conversation."); };
     window.addEventListener("studio:branch-from", onBranchFrom);
 
     const onStatus = (value) => setStatus(value);
@@ -7263,7 +7274,7 @@ function App() {
 
             <ActionMenu.Item onClick={()=>{pendingChatRename.current=chat;}}><Pencil size={15}/>Rename chat</ActionMenu.Item>
 
-            <ActionMenu.Item onClick={async()=>{const r=parse(await call(bridge,"branchChat",chat.id,""),{});if(r.ok){await syncChats();await loadChat(r.chatId)}else setStatus(r.error||"Could not branch this conversation.")}}><Layers size={15}/>Branch chat</ActionMenu.Item>
+            <ActionMenu.Item onClick={async()=>{const r=parse(await call(bridge,"branchChat",chat.id,""),{});if(r.ok){await syncChats();await loadChat(r.chatId)}else showToast(r.error||"Could not branch this conversation.")}}><Layers size={15}/>Branch chat</ActionMenu.Item>
 
             <ActionMenu.Item onClick={()=>archiveChat(chat)}><Archive size={15}/>Archive chat</ActionMenu.Item>
 
@@ -7290,11 +7301,11 @@ function App() {
 
     const result = typeof raw === "string" ? parse(raw, {}) : raw;
 
-    if (!result?.ok) { setRemovingChatId(""); setStatus(result?.error || "Could not delete this chat."); return; }
+    if (!result?.ok) { setRemovingChatId(""); showToast(result?.error || "Could not delete this chat."); return; }
     await syncChats(); setRemovingChatId("");
     showToast("Moved to Recently deleted", { label: "Undo", run: async () => {
       const back = parse(await call(bridge, "manageChats", JSON.stringify([chat.id]), true), {});
-      if (!back?.ok) setStatus(back?.error || "Could not restore this chat."); await syncChats();
+      if (!back?.ok) showToast(back?.error || "Could not restore this chat."); await syncChats();
     } });
 
   };
@@ -7321,9 +7332,9 @@ function App() {
 
     const result=parse(await call(bridge,"manageChats",JSON.stringify(ids),trashMode),{});
 
-    if (!result?.ok) {setStatus(result?.error || "Conversation operation failed.");return;}
+    if (!result?.ok) {showToast(result?.error || "Conversation operation failed.");return;}
 
-    setStatus(`${result.count} conversations ${trashMode ? "restored" : "moved to Recently deleted"}.`);
+    showToast(`${result.count} conversations ${trashMode ? "restored" : "moved to Recently deleted"}.`);
 
     setSelectedChatIds([]);await syncChats();
 
@@ -7345,13 +7356,13 @@ function App() {
     const ids = navigationChats.map(c => c.id);
     if (!ids.length) return;
     const result=parse(await call(bridge,"exportChats",JSON.stringify(ids)),{});
-    if (!result.cancelled) setStatus(result.ok ? `${result.count} conversations exported locally.` : result.error || "Export failed.");
+    if (!result.cancelled) showToast(result.ok ? `${result.count} conversations exported locally.` : result.error || "Export failed.");
   };
   const exportSelected = async () => {
 
     const result=parse(await call(bridge,"exportChats",JSON.stringify(selectedChatIds)),{});
 
-    if (!result.cancelled) setStatus(result.ok ? `${result.count} conversations exported locally.` : result.error || "Export failed.");
+    if (!result.cancelled) showToast(result.ok ? `${result.count} conversations exported locally.` : result.error || "Export failed.");
 
   };
 
@@ -7404,7 +7415,7 @@ function App() {
     setMessages((items) => items.map((m) => m.id === "run-" + run.id ? {...m, content, status: content ? "" : "Working on it…", streaming: !content} : m));
     if (!final || !entry.chat || entry.saved) return;
     entry.saved = true;
-    Promise.resolve(call(bridge, "recordAssistantTurn", entry.chat, entry.text, content)).catch(() => {});
+    Promise.resolve(call(bridge, "recordAssistantTurn", entry.chat, entry.text, content)).catch(() => showToast("This command ran, but it could not be saved in the chat."));
     delete chatRunsRef.current[run.id];
   };
 
@@ -7484,7 +7495,15 @@ function App() {
     const live = [...messages].reverse().find(m => m.role === "assistant" && (m.taskType === "image" || m.activeKind === "image" || m.imageAction) && m.status);
     return live?.status || status;
   }, [busy, status, messages]);
-  const send = async (text, file, studio = null) => {
+  const sending = useRef(false);
+  // Between Enter and the first word there are several awaits; a second message sent in that gap would stop the first.
+  const send = async (text, file, studio = null, edited = false) => {
+    if (sending.current) return false;
+    sending.current = true;
+    try { return await sendNow(text, file, studio, edited); }
+    finally { sending.current = false; }
+  };
+  const sendNow = async (text, file, studio, edited) => {
     if (chatNavigationPending.current) {
       showToast("Wait for the conversation to open.");
       return false;
@@ -7497,7 +7516,7 @@ function App() {
     if (useAgent && autoAgentRef.current && agentInfo?.active !== true && !continuesAgent) { useAgent = false; autoAgentRef.current = false; setAgentMode(false); }
     // Local assistant actions (open/play an app, gaming mode, email) become a confirm card
     // instead of a chat turn; nothing runs until the user confirms on the card.
-    if (!useAgent && !imageBrief && !(file || []).length && bridge?.assistantPlan) {
+    if (!useAgent && !imageBrief && !edited && !(file || []).length && bridge?.assistantPlan) {
       let plan = {}; try { plan = parse(await call(bridge, "assistantPlan", text), {}); } catch { plan = {}; }
       if (plan?.ok && plan.card) { setAssistantCards(cards => mergeAssistantCard(cards, plan.card)); return true; }
       if (plan?.ok && plan.run) {
@@ -7511,7 +7530,7 @@ function App() {
         return true;
       }
     }
-    try {await materializeChat();} catch(error) {setStatus(error.message);return false;}
+    try {await materializeChat();} catch(error) {showToast(error.message);return false;}
 
     // One smart chat box: multi-step file / project / code jobs go to the local Agent automatically.
     if (!useAgent && !imageBrief && !voiceMode && agentInfo?.available === true && bridge?.routeMessage) {
@@ -7564,7 +7583,7 @@ function App() {
 
   };
 
-  const setThemeTo = async (next) => { if (next === theme) return; writeUI("themeMode",next);writeTheme(next);window.dispatchEvent(new Event("offline-studio-display"));try { await preferenceRequest(bridge,"saveAppearancePreferences",JSON.stringify({theme:next})); } catch(e) {setStatus(e.message);} };
+  const setThemeTo = async (next) => { if (next === theme) return; writeUI("themeMode",next);writeTheme(next);window.dispatchEvent(new Event("offline-studio-display"));try { await preferenceRequest(bridge,"saveAppearancePreferences",JSON.stringify({theme:next})); } catch(e) {showToast(e.message);} };
   const openAgentDesk = () => { if (agentInfo?.available !== true) return; autoAgentRef.current=false;setAgentMode(true);setActiveView("chat");setInspectorOpen(true); };
   const navigateTo = (view) => { setActiveView(view); if (view === "library") loadLibrary(false); };
   const navBind = useRef({});
@@ -7585,7 +7604,7 @@ function App() {
     window.addEventListener("studio:open-settings", onOpenSettings);
     return () => { window.removeEventListener("studio:navigate", onNavigate); window.removeEventListener("studio:open-settings", onOpenSettings); };
   }, []);
-  const handleTheme = async () => { writeUI("themeMode",theme === "dark" ? "light" : "dark");writeTheme(theme === "dark" ? "light" : "dark");window.dispatchEvent(new Event("offline-studio-display"));try { await preferenceRequest(bridge,"saveAppearancePreferences",JSON.stringify({theme:theme === "dark" ? "light" : "dark"})); } catch(e) {setStatus(e.message);} };
+  const handleTheme = async () => { writeUI("themeMode",theme === "dark" ? "light" : "dark");writeTheme(theme === "dark" ? "light" : "dark");window.dispatchEvent(new Event("offline-studio-display"));try { await preferenceRequest(bridge,"saveAppearancePreferences",JSON.stringify({theme:theme === "dark" ? "light" : "dark"})); } catch(e) {showToast(e.message);} };
 
   const openSettings = (section = "Chat") => { setSettingsSection(section); setSettingsOpen(true); };
   navBind.current = { navigateTo, openSettings };
@@ -7640,7 +7659,7 @@ function App() {
     importData: () => openSettings("Memory"), exportConversation: () => { if (chatId && messages.length) exportConversation(); else showToast("Open a conversation to export it."); },
     closeChat: () => { setActiveView("chat"); newChat(); }, quit: () => bridge?.closeApp?.(),
     undo: () => editCommand("undo"), redo: () => editCommand("redo"), cut: () => editCommand("cut"), copy: () => editCommand("copy"), paste: () => editCommand("paste"), delete: () => editCommand("delete"), selectAll: () => editCommand("selectAll"),
-    find: () => { setSidebarOpen(true); requestAnimationFrame(() => document.querySelector(".history-search")?.focus()); }, settings: () => setSettingsOpen(true),
+    find: openFind, settings: () => setSettingsOpen(true),
     toggleSidebar: () => setSidebarOpen(open => !open), toggleSidePanel, toggleStatusBar, commandPalette: () => setCommandOpen(true),
     back: () => goHistory(-1), forward: () => goHistory(1), previousChat: () => stepChat(-1), nextChat: () => stepChat(1),
     zoomIn: () => windowCommand("zoomIn"), zoomOut: () => windowCommand("zoomOut"), zoomReset: () => windowCommand("zoomReset"), fullScreen: () => windowCommand("fullscreen"),
@@ -7693,11 +7712,11 @@ function App() {
 
       else if (key === "k") {event.preventDefault();setCommandOpen(true);}
       else if (key === "/") {event.preventDefault();setShortcutsOpen(true);}
-      else if (key === "f") {event.preventDefault();setSidebarOpen(true);requestAnimationFrame(()=>document.querySelector(".history-search")?.focus());}
+      else if (key === "f") {event.preventDefault();openFind();}
 
 
 
-      else if (key === "c" && event.shiftKey) { const last = [...messages].reverse().find((m) => m.role === "assistant" && !m.streaming && String(m.content || "").trim()); if (last) { event.preventDefault(); copyLocalText(bridge, String(last.content)).then((ok) => setStatus(ok ? "Copied the last response." : "Could not copy the last response.")); } }
+      else if (key === "c" && event.shiftKey) { const last = [...messages].reverse().find((m) => m.role === "assistant" && !m.streaming && String(m.content || "").trim()); if (last) { event.preventDefault(); copyLocalText(bridge, String(last.content)).then((ok) => showToast(ok ? "Copied the last response." : "Could not copy the last response.")); } }
 
       else if (key === "b" && event.shiftKey) { event.preventDefault(); toggleSidePanel(); }
       else if (key === "b") { event.preventDefault(); setSidebarOpen((open) => !open); }
@@ -7760,11 +7779,14 @@ function App() {
   const editMessageAt = useCallback(async (message, text) => {
     const sourceId = message.sourceMessageId ?? message.id;
     const result = parse(await call(bridge, "branchFromMessage", String(sourceId), text), {});
-    if (!result.ok) { setStatus(result.error || "This message could not be edited."); return; }
+    if (!result.ok) { showToast(result.error || "This message could not be edited."); return; }
     const list = Array.isArray(result.messages) ? result.messages : [];
     setMessages(list);
     setBranchHint({ at: list.length, branch: { forkIndex: result.forkIndex, slot: (result.count || 2) - 1, count: result.count || 2 } });
-    send(text, []);
+    // The files of the edited message go with its new text; an edit is always a chat message, never a PC command.
+    const paths = message.attachments?.length ? message.attachments : message.attachment ? [message.attachment] : [];
+    const files = paths.map(item => typeof item === "string" ? { path: item, kind: paths.length === 1 ? message.fileKind : undefined } : item).filter(item => item?.path);
+    if (await send(text, files, null, true) === false) { setComposerPrefill(text); setAttachment(files); showToast("The edited message was not sent. It is in the message box."); }
   }, [bridge, send]);
   const editMessageHandler = useRef(editMessageAt);
   useLayoutEffect(() => { editMessageHandler.current = editMessageAt; }, [editMessageAt]);
@@ -7772,7 +7794,7 @@ function App() {
   const switchBranch = useCallback(async (forkIndex, slot) => {
     if (busy) return;
     const result = parse(await call(bridge, "switchBranch", forkIndex, slot), {});
-    if (!result.ok) { setStatus(result.error || "That version could not be opened."); return; }
+    if (!result.ok) { showToast(result.error || "That version could not be opened."); return; }
     setBranchHint(null);
     setMessages(Array.isArray(result.messages) ? result.messages : []);
   }, [bridge, busy]);
@@ -7851,7 +7873,7 @@ function App() {
               <ActionMenu.Portal><ActionMenu.Positioner side="bottom" align="start" sideOffset={6} collisionPadding={8} className="action-menu-positioner"><ActionMenu.Popup finalFocus={()=>pendingTitleRename.current?false:true} className="action-menu-popup" aria-label="This conversation">
                 <ActionMenu.Item onClick={async()=>{await call(bridge,"pinChat",current.id,!current.pinned);await syncChats()}}><Pin size={15}/>{current.pinned?"Unpin chat":"Pin chat"}</ActionMenu.Item>
                 <ActionMenu.Item onClick={()=>{pendingTitleRename.current=true}}><Pencil size={15}/>Rename chat</ActionMenu.Item>
-                <ActionMenu.Item onClick={async()=>{const r=parse(await call(bridge,"branchChat",current.id,""),{});if(r.ok){await syncChats();await loadChat(r.chatId)}else setStatus(r.error||"Could not branch this conversation.")}}><Layers size={15}/>Branch chat</ActionMenu.Item>
+                <ActionMenu.Item onClick={async()=>{const r=parse(await call(bridge,"branchChat",current.id,""),{});if(r.ok){await syncChats();await loadChat(r.chatId)}else showToast(r.error||"Could not branch this conversation.")}}><Layers size={15}/>Branch chat</ActionMenu.Item>
                 <ActionMenu.Item onClick={exportConversation}><Download size={15}/>Export conversation</ActionMenu.Item>
                 <ActionMenu.Item onClick={()=>archiveChat(current)}><Archive size={15}/>{current.archived?"Unarchive chat":"Archive chat"}</ActionMenu.Item>
                 <ActionMenu.Item className="danger-action" onClick={event=>deleteChat(event,current)}><Trash2 size={15}/>Move to Recently deleted</ActionMenu.Item>
@@ -7860,7 +7882,7 @@ function App() {
           })()}
           {activeView==="chat"&&<ModelSelector modelHealth={modelHealth} currentChat={chatId} bridge={bridge} busy={busy||voiceMode} onRefresh={refreshModelHealth} onOpenChat={loadChat} onOpenSettings={()=>openSettings("Chat")}/>}
         </div>
-        <div className="topbar-right">{activeView==="chat"&&<IconButton className={"temporary-toggle"+(temporary?" is-on":"")} title={temporary?"Temporary chat is on · Ctrl Shift N":"Temporary chat · Ctrl Shift N"} aria-pressed={temporary} onClick={toggleTemporary}><MessageCircleDashed size={18}/></IconButton>}<StatusChip modelHealth={modelHealth} busy={busy} status={status} elapsedSeconds={elapsedSeconds} messages={messages} voiceMode={voiceMode} attention={assistantRuns.some(r=>r.status==="awaiting")?"Needs your OK":""} onRuntime={()=>openSettings("Model Status")} onUnload={async()=>{const r=parse(await call(bridge,"unloadModels"),{});if(!r.ok)throw new Error(r.error||"Unload failed");refreshModelHealth?.();}} onUnloadModel={async kind=>{const r=parse(await call(bridge,"unloadModel",kind),{});if(!r.ok)throw new Error(r.error||"Unload failed");if(r.status)setModelHealth(r.status);refreshModelHealth?.();}}/><TaskTray cards={assistantCards} runs={assistantRuns.filter(r => r.source === "chat" || r.source === "voice").slice(0, 10)} renderRun={run => <RunCard run={run} onDecide={(runId, index, allow) => call(bridge, "assistantDecide", runId, index, !!allow)} onCancel={runId => call(bridge, "assistantStop", runId)} onOpenFile={async path => { const r = parse(await call(bridge, "assistantOpenFile", path), {}); setStatus(r?.ok ? r.message : (r?.error || "Could not open that file.")); }}/>} onExecute={(id, overrides) => { setAssistantCards(cards => mergeAssistantCard(cards, {id, status: "running", error: ""})); call(bridge, "assistantExecute", id, JSON.stringify(overrides || {})); }} onCancel={async id => { const r = parse(await call(bridge, "assistantCancel", id), {}); setAssistantCards(cards => r?.card ? mergeAssistantCard(cards, r.card) : cards.filter(c => c.id !== id)); }} onDismiss={id => setAssistantCards(cards => cards.filter(c => c.id !== id))} onHideToast={id => setAssistantCards(cards => cards.map(c => c.id === id ? {...c, toastHidden: true} : c))} onSaveEmail={async data => parse(await call(bridge, "saveAssistantSettings", JSON.stringify(data)), {})} onStopRun={runId => call(bridge, "assistantStop", runId)} onDismissRun={runId => setAssistantRuns(runs => runs.filter(r => r.id !== runId))}/><IconButton title="Search · Ctrl K" aria-label="Search commands" onClick={()=>setCommandOpen(true)}><Search size={18}/></IconButton><IconButton title="Workspace context" aria-expanded={inspectorOpen} onClick={()=>setInspectorOpen(v=>!v)}><SlidersHorizontal size={18}/></IconButton><WorkspaceMenu label="Workspace actions" items={[
+        <div className="topbar-right">{activeView==="chat"&&<IconButton className={"temporary-toggle"+(temporary?" is-on":"")} title={temporary?"Temporary chat is on · Ctrl Shift N":"Temporary chat · Ctrl Shift N"} aria-pressed={temporary} onClick={toggleTemporary}><MessageCircleDashed size={18}/></IconButton>}<StatusChip modelHealth={modelHealth} busy={busy} status={status} elapsedSeconds={elapsedSeconds} messages={messages} voiceMode={voiceMode} attention={assistantRuns.some(r=>r.status==="awaiting")?"Needs your OK":""} onRuntime={()=>openSettings("Model Status")} onUnload={async()=>{const r=parse(await call(bridge,"unloadModels"),{});if(!r.ok)throw new Error(r.error||"Unload failed");refreshModelHealth?.();}} onUnloadModel={async kind=>{const r=parse(await call(bridge,"unloadModel",kind),{});if(!r.ok)throw new Error(r.error||"Unload failed");if(r.status)setModelHealth(r.status);refreshModelHealth?.();}}/><TaskTray cards={assistantCards} runs={assistantRuns.filter(r => r.source === "chat" || r.source === "voice").slice(0, 10)} renderRun={run => <RunCard run={run} onDecide={(runId, index, allow) => call(bridge, "assistantDecide", runId, index, !!allow)} onCancel={runId => call(bridge, "assistantStop", runId)} onOpenFile={async path => { const r = parse(await call(bridge, "assistantOpenFile", path), {}); showToast(r?.ok ? r.message : (r?.error || "Could not open that file.")); }}/>} onExecute={(id, overrides) => { setAssistantCards(cards => mergeAssistantCard(cards, {id, status: "running", error: ""})); call(bridge, "assistantExecute", id, JSON.stringify(overrides || {})); }} onCancel={async id => { const r = parse(await call(bridge, "assistantCancel", id), {}); setAssistantCards(cards => r?.card ? mergeAssistantCard(cards, r.card) : cards.filter(c => c.id !== id)); }} onDismiss={id => setAssistantCards(cards => cards.filter(c => c.id !== id))} onHideToast={id => setAssistantCards(cards => cards.map(c => c.id === id ? {...c, toastHidden: true} : c))} onSaveEmail={async data => parse(await call(bridge, "saveAssistantSettings", JSON.stringify(data)), {})} onStopRun={runId => call(bridge, "assistantStop", runId)} onDismissRun={runId => setAssistantRuns(runs => runs.filter(r => r.id !== runId))}/><IconButton title="Search · Ctrl K" aria-label="Search commands" onClick={()=>setCommandOpen(true)}><Search size={18}/></IconButton><IconButton title="Workspace context" aria-expanded={inspectorOpen} onClick={()=>setInspectorOpen(v=>!v)}><SlidersHorizontal size={18}/></IconButton><WorkspaceMenu label="Workspace actions" items={[
           {id:"export-chat",label:"Export conversation",Icon:Download,hint:"Ctrl E",disabled:!chatId||!messages.length,run:exportConversation},
           {id:"appearance",label:"Appearance",Icon:Sun,run:()=>openSettings("Appearance")},
           {id:"about",label:"About Offline Studio",Icon:Info,run:()=>setAboutOpen(true)},
@@ -7894,13 +7916,13 @@ function App() {
       {localReminders.length>0 && <aside className="local-reminder" role="status">{localReminders.map(r=><span key={r.id}>{r.title} <button onClick={async()=>{await workspaceCall(bridge,'reminderDismiss',{id:r.id});setLocalReminders(v=>v.filter(x=>x.id!==r.id))}}>Dismiss</button></span>)}</aside>}
 
       <ViewBoundary key={activeView} onHome={()=>setActiveView("chat")}>{activeView === "assistant" ? <AssistantWorkspace runs={assistantRuns.filter(run => run.source === "assistant" || run.source === "assistant-voice")}
-          onCommand={async text => { const r = parse(await call(bridge, "assistantCommand", text), {}); if (r?.run) setAssistantRuns(runs => mergeRun(runs, r.run)); else if (r?.error) setStatus(r.error); }}
+          onCommand={async text => { const r = parse(await call(bridge, "assistantCommand", text), {}); if (r?.run) setAssistantRuns(runs => mergeRun(runs, r.run)); else if (r?.error) showToast(r.error); }}
           onQuick={async (tool, args) => parse(await call(bridge, "assistantQuick", tool, JSON.stringify(args || {})), {})}
           onClearHistory={() => setAssistantRuns(runs => runs.filter(run => !["assistant", "assistant-voice"].includes(run.source) || ["planning", "running", "awaiting"].includes(run.status)))}
           isSpeaking={String(globalSpeech?.messageId || "").startsWith("assistant-typed-") && globalSpeech?.state === "speaking"}
           onDecide={(runId, index, allow) => call(bridge, "assistantDecide", runId, index, !!allow)}
           onCancel={runId => call(bridge, "assistantStop", runId)}
-          onOpenFile={async path => { const r = parse(await call(bridge, "assistantOpenFile", path), {}); setStatus(r?.ok ? r.message : (r?.error || "Could not open that file.")); }}
+          onOpenFile={async path => { const r = parse(await call(bridge, "assistantOpenFile", path), {}); showToast(r?.ok ? r.message : (r?.error || "Could not open that file.")); }}
           settings={assistantSettings}
           onSettings={async patch => { setAssistantSettings(s => ({...s, ...patch})); await call(bridge, "saveAssistantSettings", JSON.stringify(patch)); }}
           voiceActive={voiceMode} liveSession={liveSession} voiceError={voiceError} onLiveControl={liveControl} voiceTranscript={voicePartial || voiceEvent?.text || ""} voiceTranscriptPartial={!!voicePartial} onToggleVoice={toggleLiveVoiceMode}
@@ -7976,7 +7998,7 @@ function App() {
       </section>}</ViewBoundary>
 
     </main>
-    <ArtifactPane onOpen={closeInspectorForArtifact} items={sideItems} onOpenSource={async item=>{const r=parse(await call(bridge,"openIntelligenceSource",item.packetId,item.sourceId),{});if(!r.ok)showToast(r.error||"That source could not be opened.");}} onOpenFile={item=>bridge?.openFile?.(item.path)}/>
+    <ViewBoundary><ArtifactPane chatId={chatId} onOpen={closeInspectorForArtifact} items={sideItems} onOpenSource={async item=>{const r=parse(await call(bridge,"openIntelligenceSource",item.packetId,item.sourceId),{});if(!r.ok)showToast(r.error||"That source could not be opened.");}} onOpenFile={item=>bridge?.openFile?.(item.path)}/></ViewBoundary>
     {inspectorOpen&&<button type="button" className="inspector-dismiss" aria-label="Close workspace context" onClick={()=>setInspectorOpen(false)}/>}
     <ContextInspector open={inspectorOpen} autonomy={agentInfo?.autonomy} onClose={()=>{setInspectorOpen(false);requestAnimationFrame(()=>document.querySelector('[title="Workspace context"]')?.focus())}} agentMode={agentMode} agentPanel={<AgentWorkspacePanel inlineApprovals={!!bridge?.approveAgent} bridge={bridge} chatId={chatId} info={agentInfo} onInfo={setAgentInfo} request={agentRequest} error={agentError} onAttach={file=>setAttachment(items=>[...items.filter(item=>item.path!==file.path),file].slice(-4))} onOpenMcpManager={() => setMcpManagerOpen(true)} onDisable={() => {setAgentMode(false);setInspectorOpen(false)}}/>} attachments={attachment} messages={messages} bridge={bridge} modelHealth={modelHealth} onModels={()=>openSettings("Model Manager")} onImages={()=>openSettings("Image Generation")} liveSession={liveSession} onVoice={toggleLiveVoiceMode} onLiveControl={liveControl} activeView={activeView}/>
     <ToastHost />
@@ -8036,7 +8058,7 @@ function App() {
 const root=createRoot(document.getElementById("root"));
 if(import.meta.env.DEV && location.pathname==='/__ui-kit') {
   import('./UIKit.jsx').then(({default:UIKit})=>root.render(<UIKit/>));
-} else root.render(<MotionConfig reducedMotion="user"><App /></MotionConfig>);
+} else root.render(<MotionConfig reducedMotion="user"><ViewBoundary><App /></ViewBoundary></MotionConfig>);
 
 // Settings > Email account: the one place to connect, check and disconnect the sending account.
 function EmailAccountSettings({ bridge }) {

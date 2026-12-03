@@ -70,8 +70,11 @@ export function previewDocument(lang, source) {
 
 const VIEWS = [["preview", "Preview", Eye], ["code", "Code", CodeXml], ["split", "Split", Columns2]];
 
-export function ArtifactPane({ onOpen, items = null, onOpenSource, onOpenFile }) {
+export function ArtifactPane({ chatId = "", onOpen, items = null, onOpenSource, onOpenFile }) {
   const [artifact, setArtifact] = useState(null);
+  // A preview belongs to the chat it was opened from; another chat starts without it.
+  const openedIn = useRef(chatId);
+  useEffect(() => { const before = openedIn.current; openedIn.current = chatId; if (before && before !== chatId) setArtifact(null); }, [chatId]);
   const [indexOpen, setIndexOpen] = useState(false);
   const [tab, setTab] = useState("code");
   const shown = useRef(false);

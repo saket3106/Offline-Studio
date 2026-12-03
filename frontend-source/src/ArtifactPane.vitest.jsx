@@ -41,4 +41,13 @@ describe('code artifact pane',()=>{
   expect(screen.queryByLabelText('Code preview')).toBeNull();
   cleanup();
  });
+ it('closes when another chat opens, not when the first message names the chat',()=>{
+  const view=render(<ArtifactPane chatId=""/>);
+  act(()=>openArtifact({lang:'python',source:'print(1)'}));
+  view.rerender(<ArtifactPane chatId="a"/>);
+  expect(screen.queryByLabelText('Code preview')).not.toBeNull();
+  view.rerender(<ArtifactPane chatId="b"/>);
+  expect(screen.queryByLabelText('Code preview')).toBeNull();
+  cleanup();
+ });
 });

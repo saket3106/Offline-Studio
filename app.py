@@ -9013,7 +9013,12 @@ class DesktopBridge(QObject):
     @Slot(str,str)
     @Slot(str,str,float)
     @checked
-    def sendMessage(self,text,paths_json,client_t0=None):self.backend.send(text,paths_json,client_t0=client_t0)
+    def sendMessage(self,text,paths_json,client_t0=None):
+        # A message that arrives while an answer is being written must never stop that answer (backend.send toggles).
+        if self.backend.busy:
+            logger.warning('A message arrived while an answer was being written; it was not sent.')
+            self.backend.push_messages();return
+        self.backend.send(text,paths_json,client_t0=client_t0)
 
     @Slot(str,str,result=str)
     @checked
