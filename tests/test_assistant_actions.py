@@ -280,5 +280,23 @@ class VerbAsNoun(unittest.TestCase):
             self.assertEqual(aa.detect(text)["query"], name, text)
 
 
+
+class DescribedOpenTests(unittest.TestCase):
+    """A sentence that only describes something open, running or starting is not a request to launch an app (2026-12-04)."""
+
+    def test_descriptions_are_conversation(self):
+        for text in ('In a sealed room, a running refrigerator is left with its door open for an hour. Does the temperature go up, go down, or stay the same?',
+                     'My shop is open until nine. Write a sign for it.', 'A tap is left open for 20 minutes and fills 3 litres a minute. How much water is that?',
+                     'Two machines run for 6 hours and make 40 parts an hour. How many parts?', 'The children play outside. Finish the story.',
+                     'My car will not start in winter. Any idea?', 'The kids always play football, then they eat.'):
+            self.assertIsNone(aa.detect(text), text)
+
+    def test_requests_still_open_apps(self):
+        for text, name in (('open Spotify', 'Spotify'), ('can you open Notepad please', 'Notepad'), ("I'm bored, launch Steam", 'Steam'), ('hey studio open Chrome', 'Chrome'),
+                           ('I want to play GTA 5', 'GTA 5'), ('open For Honor', 'For Honor'), ('close this and open Excel', 'Excel'), ('I feel like playing Valorant', 'Valorant')):
+            found = aa.detect(text)
+            self.assertTrue(found and found['kind'] == 'launch' and found['query'] == name, (text, found))
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -982,6 +982,22 @@ _CLAUSE_START = re.compile(r"(?:\b(?:and|then|also|please)|[,;:.!?])\s*$", re.I)
 _NOT_APP = re.compile(r"^(?:a|an|the|some|with|music|song|video|it|this|that|again|game|games|over|around|chess with me|a game with me)$", re.I)
 
 
+# Right before the verb in a request ("can you open", "I want to play", "and run", "now start").
+_ASKING = re.compile(r"(?:\b(?:please|you|to|just|now|let'?s|let\s+me|and|then|also|so|ok|okay|hey|hi|yes|no|gonna|wanna)|[,;:.!?])\s*$", re.I)
+_DESCRIBED = re.compile(r"\b(?:the|an?|its?|his|her|their|our|your|my|this|that|these|those|every|each|two|three|is|are|was|were|be|been|being|left|stays?|kept|with|has|have|had|when|while|if)\b", re.I)
+_TIME_OR_PLACE = re.compile(r"^(?:for|at|until|till|when|while|during|in|on|by|all|every|each|from|to|as|if|with|without|between|after|before)\b", re.I)
+
+
+def _asks_to_open(before: str, play) -> bool:
+    """False when the verb describes something: "a refrigerator is left with its door open for an hour" opened a launch card for the app
+    that looked most like "for an hour", and the question got no answer (2026-12-04)."""
+    if not before.strip() or re.match(r"(?:i(?:'m| am)?\s|feel|want|wanna|let)", play.group(0), re.I):
+        return True
+    if _TIME_OR_PLACE.match(play.group("name")):
+        return False
+    return bool(_ASKING.search(before)) or len(before.split()) <= 3 and not _DESCRIBED.search(before)
+
+
 # Launch/mode verbs only: "write"/"get"/"set" are everyday chat and would add a model call to every turn.
 _ACTION_VERB = re.compile(r"\b(?:open|launch|start|play|boot|fire\s+up|turn\s+(?:on|off)|switch\s+(?:to|on|off)|enable|activate|put\s+on)\b", re.I)
 
@@ -1119,7 +1135,8 @@ def detect(text: str) -> dict | None:
     play = _PLAY.search(t)
     # "launch price", "start date", "run time": the verb is a noun inside a question, not a command.
     if play and (_VERB_AS_NOUN.match(play.group("name"))
-                 or (play.start() > 0 and _QUESTION_LEAD.match(t) and not _CLAUSE_START.search(t[:play.start()]))):
+                 or (play.start() > 0 and _QUESTION_LEAD.match(t) and not _CLAUSE_START.search(t[:play.start()]))
+                 or not _asks_to_open(t[:play.start()], play)):
         play = None
     if play:
         name = play.group("name").strip(" .'")
