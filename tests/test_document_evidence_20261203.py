@@ -37,7 +37,7 @@ class EvidenceTests(unittest.TestCase):
             with self.subTest(request=request):
                 evidence = document_evidence([('long.txt', report(), {})], request, 12000)
                 self.assertIn('Section 1.', evidence)
-                self.assertIn('Section 120.', evidence)
+                self.assertIn('topic number 120 is discussed', evidence)
                 self.assertIn('Something missing from them may still be elsewhere', evidence)
 
     def test_long_pdf_excerpts_name_their_pages(self):

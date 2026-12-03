@@ -393,7 +393,9 @@ def prepare_document_context(content: str, query: str = '', source_name: str = '
         if take <= 0:
             break
         excerpt = chunk.text[:take]
-        if take < len(chunk.text):
+        if take < len(chunk.text) and spread and chunk is ranked[-1][0]:
+            excerpt = '[excerpt] ' + chunk.text[-take:].split(' ', 1)[-1]  # how the document ends, not how its last part begins
+        elif take < len(chunk.text):
             excerpt = excerpt.rsplit(' ', 1)[0] + ' [excerpt truncated]'
         selected.append((DocumentChunk(chunk.chunk_id, chunk.source_name, chunk.chunk_index, excerpt, chunk.metadata), score))
         available -= len(excerpt) + 100
@@ -419,10 +421,11 @@ def prepare_document_context(content: str, query: str = '', source_name: str = '
 
 
 # Requests about the whole document, where no word of the question can be looked up in it.
+_WHOLE = r"(?:it|(?:this|these|the)(?: (?:whole|entire|full|attached|uploaded))?(?: (?:document|file|pdf|paper|report|book|attachment|article|contract)s?)?)"
 OVERVIEW_REQUEST = re.compile(
     r"\b(?:summar(?:y|i[sz]e|i[sz]ed|ies)|tl;?dr|overview|outline|gist|key (?:points?|takeaways?|ideas?)|main (?:points?|ideas?|topics?)|"
-    r"highlights|recap)\b|\bwhat(?:'s| is| are)? (?:this|these|it|the (?:document|file|pdf|paper|report|book)s?)(?: all)? about\b|"
-    r"\b(?:explain|translate|rewrite|review|proofread) (?:this|these|it|the (?:whole |entire |full )?(?:document|file|pdf|paper|report)s?)\b", re.I)
+    r"highlights|recap)\b|\bwhat(?:'s| is| are) " + _WHOLE + r"(?: all)? about\b|"
+    r"\b(?:explain|translate|rewrite|review|proofread) " + _WHOLE + r"\s*(?:[.?!]|$|(?:in)?to\b|for me\b|please\b)", re.I)
 
 
 def spread_chunks(chunks: list[DocumentChunk], count: int) -> list[DocumentChunk]:
