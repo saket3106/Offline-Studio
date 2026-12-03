@@ -5,6 +5,7 @@ import ast
 import builtins
 from contextlib import redirect_stdout
 from dataclasses import dataclass
+import heapq
 import io
 import os
 from pathlib import Path
@@ -1263,6 +1264,52 @@ _REAL_BUILTINS = frozenset(name for name in dir(builtins) if not name.startswith
 _AUDIT_SET_OK = {'__module__', '__qualname__', '__name__', '__doc__', '__bases__', '__defaults__'}  # namedtuple, NamedTuple and slots dataclasses
 
 
+def _fixed(value):
+    """A state as something that can be remembered: the local model often writes sets and lists."""
+    if isinstance(value, (set, frozenset)):
+        return frozenset(_fixed(item) for item in value)
+    if isinstance(value, (list, tuple)):
+        return tuple(_fixed(item) for item in value)
+    return value
+
+
+def cheapest(start, moves, done):
+    """The cheapest way from start to a state for which done(state) holds: (total cost, states on the way), or None.
+    moves(state) gives a (cost, next state) pair for every allowed move. The model describes the puzzle and this searches
+    (2026-12-04: its own searches stopped at the first move, added both walkers' times or crashed)."""
+    start = _fixed(start)
+    best, before, queue, order = {start: 0}, {start: None}, [(0, 0, start)], 0
+    while queue:
+        cost, _, state = heapq.heappop(queue)
+        if cost > best[state]:
+            continue
+        if done(state) if callable(done) else state == _fixed(done):
+            way = []
+            while state is not None:
+                way.append(state)
+                state = before[state]
+            return cost, way[::-1]
+        for step, following in moves(state) or ():
+            if step < 0:
+                raise ValueError('cheapest: a move has a negative cost')
+            following, total = _fixed(following), cost + step
+            if total < best.get(following, float('inf')):
+                order += 1
+                best[following], before[following] = total, state
+                heapq.heappush(queue, (total, order, following))
+        if len(best) > 300000:
+            raise ValueError('cheapest: too many states; leave out of the state what does not matter')
+    return None
+
+
+def hint_holds(code, guess, right_place=0, wrong_place=0):
+    """True when exactly so many digits of guess are right and in the right place, and right but in the wrong place. Named
+    numbers: with a returned pair the model mixed up the order of the two (2026-12-04)."""
+    code, guess = (str(v) if isinstance(v, (str, int)) else ''.join(map(str, v)) for v in (code, guess))
+    right = sum(a == b for a, b in zip(code, guess))
+    return (right, sum(min(code.count(d), guess.count(d)) for d in set(guess)) - right) == (right_place, wrong_place)
+
+
 def _compute_environment(out, helpers):
     """The module the program runs in: named pure functions only, never the real modules or builtins."""
     import builtins
@@ -1400,7 +1447,7 @@ def _compute_environment(out, helpers):
     system.exit = leave
     program = types.ModuleType('__main__')
     if helpers:
-        program.__dict__.update(_calc_helpers())
+        program.__dict__.update(_calc_helpers(), cheapest=cheapest, hint_holds=hint_holds)
         program.__dict__.update(_calc_constants())
         for name in ('set', 'dict', 'reversed', 'format', 'chr', 'ord', 'hex', 'bin', 'divmod'):
             program.__dict__.pop(name, None)  # the real builtins
@@ -1774,9 +1821,27 @@ def _check_sentence(rows) -> str:
     return text + (' Look at ' + ('this result' if len(look) == 1 else 'these results') + ' yourself: ' + '; '.join(look) + '.' if look else '')
 
 
+def _without_rewritten_helpers(code: str) -> str:
+    """The model often writes a ready-made helper again, wrongly (a first-come queue that ignores the
+    costs). A definition with the same name and the same parameters is left out, so the tested one is used."""
+    if not re.search(r'^def (?:cheapest|hint_holds)\(', code, re.M):
+        return code
+    try:
+        body = ast.parse(code).body
+    except (SyntaxError, ValueError, RecursionError, MemoryError):
+        return code
+    lines = code.split('\n')
+    for node in body:
+        if isinstance(node, ast.FunctionDef) and (node.name, [arg.arg for arg in node.args.args]) in (
+                ('cheapest', ['start', 'moves', 'done']), ('hint_holds', ['code', 'guess', 'right_place', 'wrong_place'])):
+            lines[node.lineno - 1:node.end_lineno] = [''] * (node.end_lineno - node.lineno + 1)  # error lines keep their numbers
+    return '\n'.join(lines)
+
+
 def run_compute(code: str, cancelled=None, table: dict | None = None) -> CodeExecutionResult:
     """A calculation: the small in-process evaluator answers most in about a millisecond; a program it cannot hold
     (imports, break, lambda, recursion, big loops) runs in the compute worker."""
+    code = _without_rewritten_helpers(code)
     quick = run_calculation(code, timeout_seconds=4.0 if table else 1.0, table=table)
     if quick.success or (table and len(table.get('rows') or []) > 20000):
         return quick

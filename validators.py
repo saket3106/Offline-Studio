@@ -735,8 +735,14 @@ class ForbiddenWordsValidator(BaseValidator):
         if not forbidden:
             return ValidationResult(valid=True, validator_name=self.name)
 
-        folded = response.casefold()
-        found = [word for word in forbidden if word.casefold() in folded]
+        blocks = extract_code_blocks(response, language="python") if re.search(r"\b(?:python|function|code|script|program)\b", str(context.get("prompt") or context.get("text") or ""), re.I) else []
+        if blocks:
+            # "Do not use eval" is about the code: a sentence that says eval is not used is not a violation (2026-12-04).
+            code = re.sub(r"#[^\n]*", "", "\n".join(blocks))
+            found = [word for word in forbidden if re.search(rf"(?<!\w){re.escape(word)}(?!\w)", code, re.I)]
+        else:
+            folded = response.casefold()
+            found = [word for word in forbidden if word.casefold() in folded]
 
         if found:
             return ValidationResult(
@@ -1253,7 +1259,7 @@ class PythonSyntaxValidator(BaseValidator):
         if not blocks:
             if category == "coding" and (
                 re.search(r"\b(?:provide|write|correct|return|give|fix)\s+(?:the\s+)?(?:corrected\s+)?python\s+(?:function|code)\b", prompt, re.I)
-                or re.search(r"\bdef\s+\w+\b", prompt)
+                or re.search(r"\bdef\s+\w+\b", prompt) and not re.search(r"\bwhat (?:exactly |precisely )?(?:does|will|would|is|do)\b[^?\n]*\b(?:print|output|return|display|result)", prompt, re.I)
             ):
                 return ValidationResult(
                     valid=False,

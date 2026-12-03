@@ -362,6 +362,21 @@ def response_plan(text: str, analysis: dict[str, Any] | None = None, history_tur
         return plan("overview", "medium",
                     "Overview request: answer directly in two or three sentences, then give the main points as five to eight "
                     "\"- **Aspect:** detail\" bullets with the specific figures, names and dates you have (about 150-250 words).")
+    asked = _LAST_QUESTION.search(value) if words > 40 and category not in {"writing", "summarization"} else None
+    if asked and len(value) - asked.end(1) < 200 and _ONE_FACT.search(asked.group(1)) and not _EXPLAIN.search(asked.group(1)) and not _ADVICE.search(asked.group(1)):
+        # A word problem or a pasted report with one question used to get the explanation plan: an example nobody asked for and
+        # "This matters because ..." (8 of 63 answers), and once "zero" for a figure the report does not give (2026-12-04).
+        if words > 200:
+            # Facts that belong together stand far apart in a report (a time, its later correction, a rule that refers to both).
+            return plan("question", "medium",
+                        "One question about a long text: first go through the whole text and name, each in a few words, every line that bears on "
+                        "the question: the rule, the people, times or figures it refers to, and any later correction, exception or replacement (the later one counts). "
+                        "Then combine them step by step into the specific name, time or figure. No extra example and no closing remark on why it matters. "
+                        "Only when no combination of lines gives the answer, say that the text does not state it; a missing figure is not zero.")
+        return plan("question", "medium",
+                    "One question about the details given: a fact that is asked for goes in the first sentence; for a result that has to be worked out "
+                    "give the short steps and then the result. Use general knowledge where the question needs it. No extra example, advice or "
+                    "closing remark on why it matters.")
     if _EXPLAIN.search(value) or category in {"writing", "summarization"} or words > 40:
         return plan("explanation", "detailed",
                     "Explanation: open with a direct one or two sentence answer, then organize the important detail "
@@ -1429,6 +1444,8 @@ _COMPUTE_EXCLUDE = re.compile(r"```|\b(?:latest|tonight|current(?:ly)?|news|weat
 _AGGREGATE = re.compile(r"\b(?:in total|together|altogether|combined|overall|sum|total|average|mean|difference|remaining|left|after all|"
                         r"how (?:many|much) (?:more|less|fewer)|per (?:day|week|month|year|person|unit)|percent(?:age)?|ratio)\b", re.I)
 _NUMBER_WORD = re.compile(r"\d|\b(?:two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|twenty|thirty|fifty|hundred|thousand|dozen)\b", re.I)
+_ONE_FACT = re.compile(r"\b(?:how (?:many|much|long|old|far|tall|often)|who|whom|whose|when|where|which|what (?:is|are|was|were|day|time|year|date|number|percentage|does \w+ have))\b", re.I)
+_ADVICE = re.compile(r"\b(?:should|best|better|recommend|advise|suggest|think|opinion)\b", re.I)
 _LAST_QUESTION = re.compile(r"([^.?!\n]*\?)[^?]*$")
 
 
@@ -1476,6 +1493,35 @@ def puzzle_question(text: str) -> bool:
 PUZZLE_NOTE = ("Solve it with a program that tries every possibility (itertools.permutations or itertools.product), keeps those for which every "
                "condition in the question holds, each condition as its own line, and prints all that remain. Trust the printed result. "
                "If nothing remains, a condition is written wrongly: correct it. If several remain, say so and name all of them.")
+
+_CHEAPEST_WAY = re.compile(r"\b(?:cross(?:es|ing)? (?:a|the) (?:\w+ )?(?:river|bridge|lake|canyon|stream|desert|tunnel)|ferry|rowing boat|jugs?|pour(?:s|ing)? (?:water|from|between)|"
+                           r"(?:fewest|minimum|least|smallest)(?: possible)?(?: number of)? (?:moves|steps|crossings|trips|pours|button presses)|"
+                           r"(?:shortest|cheapest|quickest|fastest) (?:path|route|way from))\b", re.I)
+_DIGIT_HINTS = re.compile(r"\bdigits? (?:is|are) (?:correct|right)\b", re.I)
+
+
+def compute_note(text: str, puzzle: bool) -> str:
+    """How to write the program for this question, with the ready-made search or comparison it can use."""
+    note = PUZZLE_NOTE if puzzle else COMPUTE_NOTE
+    if _DIGIT_HINTS.search(text or ""):
+        note += (" hint_holds(code, guess, right_place, wrong_place) already exists: do not define it. "
+                 "Use this program with one condition per hint of the question:\n"
+                 "import itertools\n"
+                 "for p in itertools.product('0123456789', repeat=3):\n"
+                 "    code = ''.join(p)\n"
+                 "    if hint_holds(code, '123', right_place=0, wrong_place=1) and hint_holds(code, '456', right_place=1, wrong_place=0):\n"
+                 "        print(code)")
+    elif _CHEAPEST_WAY.search(text or ""):
+        note += (" cheapest(start, moves, done) already exists: it goes through the states by lowest total cost and returns (total cost, states on the way). "
+                 "Do not write a search, a queue or cheapest itself. Write only moves(state), which returns a list with one (cost, next state) for every allowed "
+                 "move; the cost is 1 when only the number of moves counts. A state is a tuple with everything that changes: what or who is where, and on which side the boat or light is. Example, from 1 to 100 "
+                 "by adding 1 or doubling:\n"
+                 "def moves(state):\n"
+                 "    n, = state\n"
+                 "    return [(1, (n + 1,)), (1, (n * 2,))]\n"
+                 "print(cheapest((1,), moves, lambda state: state == (100,)))")
+    return note
+
 
 _ONE_ANSWER = re.compile(r"\bwhat is the (?:code|number|combination|order|answer)\b|\bwhich one\b|\bwho (?:is|was|sits|owns|drinks|has|lives|won|did)\b", re.I)
 

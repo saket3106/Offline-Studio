@@ -238,7 +238,7 @@ from image_pipeline import ImageValidationError, validate_image_file, write_norm
 from grounding import FactualGroundingState, localize_unsupported_task_responses, decompose_request_tasks, normalize_task_id
 
 
-from intelligence import (calendar_facts, earlier_turns_digest, percent_facts, finance_facts, statistics_facts, word_problem_steps, numeric_word_problem, numeric_follow_up, compute_question, COMPUTE_NOTE, puzzle_question, PUZZLE_NOTE, suspicious_result, program_to_run, program_output_note, testable_code_request, requested_tools, analyze_request, build_correction_messages, build_task_correction_messages, build_system_prompt,
+from intelligence import (calendar_facts, earlier_turns_digest, percent_facts, finance_facts, statistics_facts, word_problem_steps, numeric_word_problem, numeric_follow_up, compute_question, puzzle_question, compute_note, suspicious_result, program_to_run, program_output_note, testable_code_request, requested_tools, analyze_request, build_correction_messages, build_task_correction_messages, build_system_prompt,
                           load_system_prompt, log_validation_event, validate_response,
                           response_plan, response_guidance_message,
                           resolve_deterministic_task, is_standalone_greeting)
@@ -3114,7 +3114,7 @@ class ChatWorker(CancelableWorker):
                         if isinstance(allowed,RequiredTools):
                             # Runtimes that do not enforce tool_choice=required still get an explicit instruction for this round.
                             tool_note='Call the '+' or '.join(sorted(set(allowed)&forced_tools))+' tool now, before writing any answer, with the whole computation in its arguments. Do not work the numbers out in the reply; answer briefly after the tool result.'
-                            if self.analysis.get('compute_question'):tool_note+=' '+(PUZZLE_NOTE if self.analysis.get('puzzle') else COMPUTE_NOTE)
+                            if self.analysis.get('compute_question'):tool_note+=' '+compute_note(prompt_text,self.analysis.get('puzzle'))
                             if short_program[0]:tool_note+=' Your last program was cut off because it was too long: send a short one, at most 25 lines, with no comments.'
                             if workflow.rounds==0:round_messages=with_tool_note(active_messages,tool_note)
                         print(f"[INFERENCE] Round {tool_rounds+1} | Messages: {len(active_messages)} | Allowed tools: {allowed}")
@@ -3276,6 +3276,9 @@ class ChatWorker(CancelableWorker):
                                         # Not an answer ("inf", an empty list, three codes for one lock): one more program, with more freedom.
                                         doubted_result[0]=True;execution['status']='failed';retry_temperature[0]=0.7
                                         result=str(result)+'\n'+doubt
+                                if name=='calculator' and self.analysis.get('compute_question') and str(result).startswith('Error') and workflow.rounds<3:
+                                    # tool_choice=required does not stop the local model from writing prose first: it then worked the sum out by hand, wrongly.
+                                    result=str(result)+'\nThe program did not finish, so there is no result yet. Correct that line and call the calculator again now with the whole corrected program. Do not work it out by hand.'
                                 tool_messages.append({'role': 'tool', 'tool_call_id': call_id, 'name': name, 'content': str(result)[:12000]})
 
                             if not assistant_calls:
@@ -3313,6 +3316,12 @@ class ChatWorker(CancelableWorker):
                         retained_visible=visible
                         self.partial.emit(visible)
                     if visible and ramble_guard and not is_multi_task and not thinking_retry[0] and recovery_prefix[0] is None and (ramble_stop[0] or self_correction_loop(visible)) and not self.analysis.get('thinking_off'):
+                        from validators import trim_to_complete_sentence
+                        retained_visible=trim_to_complete_sentence(visible)  # what is shown if the second attempt runs out of time
+                        if workflow.seconds_left<40:
+                            self.analysis['response_incomplete']=True
+                            self.partial.emit(retained_visible)
+                            return retained_visible,retained_visible
                         thinking_retry[0]=True;ramble_stop[0]=False;recovery_retry_count+=1
                         self.analysis['self_correction_retry']=True
                         active_messages=[dict(message) for message in request_messages]

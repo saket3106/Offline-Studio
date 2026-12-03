@@ -9,7 +9,8 @@ import unittest
 from pathlib import Path
 
 import code_engine
-from code_engine import run_compute, run_python
+from code_engine import cheapest, hint_holds, run_compute, run_python
+from intelligence import COMPUTE_NOTE, compute_note
 from tool_registry import CalculatorTool
 
 
@@ -195,6 +196,52 @@ class CalculatorTests(unittest.TestCase):
 
     def test_an_argument_with_a_side_effect_runs_once(self):
         self.assertEqual(code_engine.run_calculation('def f(x):\n    return x\na = [1, 2, 3]\nf(a.pop())\nprint(len(a))').stdout, '2\n')
+
+
+class PuzzleHelperTests(unittest.TestCase):
+    def test_the_cheapest_way_is_found_in_the_worker(self):
+        # Four people, one light, two at a time: 1, 2, 5 and 10 minutes are crossed in 17.
+        run = run_compute("""
+times = {'a': 1, 'b': 2, 'c': 5, 'd': 10}
+from itertools import combinations
+def moves(state):
+    here, light = state
+    side = here if light == 0 else set(times) - set(here)
+    found = []
+    for size in (1, 2):
+        for group in combinations(side, size):
+            rest = set(here) - set(group) if light == 0 else set(here) | set(group)
+            found.append((max(times[p] for p in group), (rest, 1 - light)))
+    return found
+print(cheapest((set(times), 0), moves, lambda state: not state[0])[0])
+""")
+        self.assertEqual(run.stdout.strip().split('\n')[-1], '17', run.error_message)
+
+    def test_a_rewritten_search_does_not_replace_the_real_one(self):
+        run = run_compute("def cheapest(start, moves, done):\n    import math\n    return 'wrong'\nprint(cheapest(1, lambda n: [(1, n + 1), (5, n + 2)], 3)[0])")
+        self.assertEqual(run.stdout.strip().split('\n')[-1], '2', run.error_message)
+        run = run_compute("def hint_holds(code, guess, right_place, wrong_place):\n    return 9\nprint(hint_holds('042', '206', 0, 2))")
+        self.assertEqual(run.stdout.strip().split('\n')[-1], 'True', run.error_message)
+        own = run_compute("def cheapest(prices):\n    import math\n    return min(prices)\nprint(cheapest([3, 2]))")
+        self.assertEqual(own.stdout.strip().split('\n')[-1], '2', own.error_message)
+
+    def test_no_way_negative_costs_and_endless_states(self):
+        self.assertIsNone(cheapest(0, lambda n: [], 5))
+        self.assertEqual(cheapest(0, lambda n: [(1, n + 1), (1, n * 2)] if n < 50 else [], 10)[0], 5)
+        with self.assertRaises(ValueError): cheapest(0, lambda n: [(-1, n + 1)], 5)
+        with self.assertRaises(ValueError): cheapest(0, lambda n: [(1, n + 1)], -1)
+
+    def test_digits_are_compared_like_a_lock_hint(self):
+        self.assertTrue(hint_holds('042', '042', right_place=3)); self.assertTrue(hint_holds('042', 206, wrong_place=2))
+        self.assertTrue(hint_holds(('0', '4', '2'), '682', 1, 0)); self.assertTrue(hint_holds('112', '211', 1, 2))
+        self.assertTrue(hint_holds([0, 4, 2], '738')); self.assertFalse(hint_holds('042', '206', right_place=2))
+
+    def test_only_fitting_questions_hear_about_them(self):
+        self.assertIn('cheapest(', compute_note('What is the least total time to cross the river?  Three hikers cross a river.', False))
+        self.assertIn('hint_holds(', compute_note('741: one digit is correct but in the wrong place. What is the code?', True))
+        for text in ('What is the sum of all primes below 100?', 'Pour decisions: what is the probability of two sixes?'):
+            self.assertNotIn('hint_holds', compute_note(text, False))
+        self.assertEqual(compute_note('What is the sum of all primes below 100?', False), COMPUTE_NOTE)
 
 
 if __name__ == '__main__':

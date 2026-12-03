@@ -7,11 +7,12 @@ from unittest.mock import patch
 
 from document_tools import pasted_table
 from code_engine import check_written_code, run_checks
-from intelligence import (analyze_request, compute_question, program_output_note, program_to_run, puzzle_question, resolve_deterministic_task,
+from intelligence import (analyze_request, compute_question, program_output_note, program_to_run, puzzle_question, resolve_deterministic_task, response_plan, validate_response,
                           testable_code_request as code_to_test)
 from logic_engine import solve_structured_planning
 from model_runtime import starts_tool_call, without_tool_calls
 from tests.test_tool_workflow import ScriptedEngine, call
+from validators import self_correction_loop
 from tool_registry import ToolRegistry
 
 GOOD = 'def double(n):\n    return n * 2'
@@ -149,6 +150,46 @@ class WrittenCodeTests(unittest.TestCase):
         self.assertEqual(rows, [(False, 'f(1)', 'does not finish')])
 
 
+class FalseNoteTests(unittest.TestCase):
+    """"Some requested details may not be fully met." under two correct answers (2026-12-04)."""
+    ASK = 'Write a Python function calc(expr) that evaluates an arithmetic string. Do not use eval, exec, compile or ast.'
+
+    def test_a_forbidden_function_counts_only_in_the_code(self):
+        good = '```python\ndef calc(expr):\n    # no eval here\n    return len(expr)\n```\nIt evaluates the string without using eval.'
+        self.assertEqual(validate_response(good, analyze_request(self.ASK)), [])
+        bad = '```python\ndef calc(expr):\n    return eval(expr)\n```'
+        self.assertTrue(any('eval' in failure for failure in validate_response(bad, analyze_request(self.ASK))))
+
+    def test_a_share_in_a_sentence_is_not_a_calculation_to_show(self):
+        ask = 'A sample has a half-life of 8 days. After how many days is exactly 1/32 of it left?'
+        self.assertEqual(validate_response('After 40 days, exactly 1/32 of the sample remains.', analyze_request(ask)), [])
+        self.assertTrue(validate_response('It is five.', analyze_request('What is 144/12?')))
+
+    def test_what_does_this_print_needs_no_code(self):
+        code = "```python\ndef f():\n    return 'A'\nprint(f())\n```"
+        self.assertEqual(validate_response('It prints A.', analyze_request('What exactly does this program print?\n' + code)), [])
+        self.assertTrue(validate_response('It is fine now.', analyze_request('Fix this Python function:\n' + code)))
+
+
+class LongQuestionTests(unittest.TestCase):
+    def test_one_question_after_a_long_text_gets_a_direct_answer(self):
+        report = 'The turbine ran in April and produced 310 megawatt hours. ' * 25
+        for text in (report + 'How many megawatt hours did it produce in May?', report + '\n\nWho is the deputy in July?\n\nFinish with one line.'):
+            plan = response_plan(text, analyze_request(text))
+            self.assertEqual(plan['kind'], 'question'); self.assertIn('missing figure is not zero', plan['guidance'])
+
+    def test_a_word_problem_is_not_called_a_text_with_missing_facts(self):
+        ask = ("A healthy woman has a brother with a recessive condition carried on the X chromosome. Her parents are both healthy, and her partner "
+               "is healthy too. They are expecting a son. What is the probability that he has the condition?\n\nFinish with one line in the form 'Answer: <answer>'.")
+        plan = response_plan(ask, analyze_request(ask))
+        self.assertEqual(plan['kind'], 'question'); self.assertNotIn('not state', plan['guidance']); self.assertIn('general knowledge', plan['guidance'])
+
+    def test_explanations_and_advice_keep_their_plan(self):
+        story = 'I moved to a new flat last month and the neighbours are loud every night, so I sleep badly and I am tired at work. ' * 3
+        for ask in ('How does sound insulation work?', 'Why do people do this?', 'Can you explain what I can do?', 'What should I do?', 'What is the best way to sleep here?'):
+            self.assertNotEqual(response_plan(story + ask, analyze_request(story + ask))['kind'], 'question', ask)
+
+
 class ToolCallTextTests(unittest.TestCase):
     def test_a_tool_call_written_as_text_is_not_an_answer(self):
         self.assertEqual(without_tool_calls('<tool_call>\n<function=calculator>\n<parameter=expression>1+1'), '')
@@ -186,6 +227,7 @@ class AnswerFlowTests(unittest.TestCase):
 
         def completion(messages, **kwargs):
             result = ask(messages, **kwargs)
+            if callable(result): result()
             if finish: engine.runtime.last_generation_diagnostics['finish_reason'] = finish.pop(0)
             if isinstance(result, str) and kwargs.get('on_token'):
                 for piece in (result[i:i + 6] for i in range(0, len(result), 6)): kwargs['on_token'](piece)
@@ -223,6 +265,24 @@ class AnswerFlowTests(unittest.TestCase):
                                       prompt='What is the sum of all integers from 0 to 9?', tools=('calculator',), calculator_first=True, compute_question=True)
         self.assertLess(engine.requests[1][1]['temperature'], 0.7); self.assertEqual(engine.requests[2][1]['temperature'], 0.7)
         self.assertIn('already failed', engine.requests[2][0][-1]['content'])
+
+    def test_a_crashed_program_is_corrected_not_worked_out_by_hand(self):
+        # math-bayes 2026-12-04: a misspelled name in the program, then 1.9 % by hand instead of 31.2 %.
+        _, engine, _, _ = self.answer([call('calculator', expression='a = 5\nprint(b)'), call('calculator', expression='a = 5\nprint(a)'), 'It is 5.'],
+                                      prompt='What is the probability?', tools=('calculator',), calculator_first=True, compute_question=True)
+        self.assertTrue(engine.requests[1][1]['allowed_tools'].required)
+        self.assertIn('Do not work it out by hand', engine.requests[1][0][-1]['content'])
+        self.assertNotIn('by hand', engine.requests[2][0][-1]['content'])
+
+    def test_a_draft_survives_a_second_attempt_that_runs_out_of_time(self):
+        # logic-lock 2026-12-04: 182 s, then "Couldn't finish the answer" although a draft was there.
+        draft = 'The code is 042. Wait, let me check that. No, that is wrong. Wait, let me re-check. Hold on, let me recount. Wait, actually it is 042.'
+        self.assertTrue(self_correction_loop(draft))
+        for left, requests in ((20, 1), (100, 2)):
+            with patch('tool_workflow.ToolWorkflowBudget.seconds_left', property(lambda budget: left)):
+                def broken(*_, **__): raise RuntimeError('time budget')
+                text, engine, _, _ = self.answer([draft, broken], prompt='What is the code of the lock?', tools=())
+            self.assertIn('The code is 042.', text); self.assertEqual(len(engine.requests), requests)
 
     def test_a_result_that_cannot_be_the_answer_is_computed_once_more(self):
         _, engine, _, _ = self.answer([call('calculator', expression="print('inf')"), call('calculator', expression='print(22)'), 'It takes 22 minutes.'],
