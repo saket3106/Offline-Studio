@@ -182,7 +182,9 @@ class ToolWorkflowTests(unittest.TestCase):
     def test_final_instruction_does_not_create_a_new_user_turn(self):
         original=[{'role':'user','content':'Original task'},{'role':'tool','content':'Actual evidence'}]
         result=synthesis_messages(original,'tool_call_budget')
-        self.assertEqual(result[1:],original);self.assertEqual(original[0]['role'],'user')
+        self.assertEqual([m['role'] for m in result],['system','user','tool'])
+        self.assertEqual(result[1],original[0]);self.assertEqual(original[1]['content'],'Actual evidence')
+        self.assertTrue(result[2]['content'].startswith('Actual evidence'+chr(10)));self.assertIn('No more tool calls',result[2]['content'])
 
     def test_entire_history_request_is_timeline(self):
         from conversation_memory import memory_intent

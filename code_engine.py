@@ -1,7 +1,8 @@
-"""Static code analysis and bounded deterministic checks. No arbitrary execution."""
+"""Static code analysis, the bounded in-process evaluator and the locked-down compute worker (a child process)."""
 from __future__ import annotations
 
 import ast
+import builtins
 from contextlib import redirect_stdout
 from dataclasses import dataclass
 import io
@@ -517,7 +518,10 @@ class _BoundedInterpreter:
             return slice(*(self.expr(p,env) if p is not None else None for p in (n.lower,n.upper,n.step)))
         if isinstance(n,ast.Subscript): return self.bounded(self.expr(n.value,env)[self.expr(n.slice,env)])
         if isinstance(n,ast.Call) and isinstance(n.func,ast.Name) and not n.keywords:
-            name=n.func.id; args=[self.expr(a,env) for a in n.args]
+            return self.call(n.func.id,[self.expr(a,env) for a in n.args])
+        raise ValueError('Python construct unavailable in bounded checks: '+type(n).__name__)
+
+    def call(self,name,args):
             if name=='print':
                 text=' '.join(str(a) for a in args)+'\n'
                 if len(self.output)+len(text)>self.max_chars: raise ValueError('Output limit exceeded')
@@ -536,7 +540,6 @@ class _BoundedInterpreter:
             allowed={'len':len,'range':range,'sum':sum,'min':min,'max':max,'abs':abs,'round':round,'int':int,'float':float,'str':str,'bool':bool,'sorted':sorted,'list':list,'tuple':tuple,'all':all,'any':any,'enumerate':lambda v:list(enumerate(v)),'zip':lambda *v:list(zip(*v))}
             if name not in allowed: raise ValueError('Call unavailable in bounded checks: '+name)
             return self.bounded(allowed[name](*args))
-        raise ValueError('Python construct unavailable in bounded checks: '+type(n).__name__)
 
     def assign(self,n,value,env):
         if not isinstance(n,ast.Name): raise ValueError('Only local variable assignment is supported')
@@ -1074,9 +1077,7 @@ class _CalcInterpreter(_BoundedInterpreter):
                 return self.bounded(sorted(*args, reverse=bool(kwargs['reverse'])))
             if kwargs:
                 raise ValueError('Keyword arguments are unavailable for ' + name + '()')
-            # User functions and the base builtins run in the base interpreter (arguments are evaluated again there;
-            # evaluation has no side effects other than print, which is handled above).
-            return super().expr(n, env)
+            return self.call(name, args)  # user functions and the base builtins
         if isinstance(n, ast.Attribute):
             raise ValueError('Attribute access is unavailable in calculations')
         return super().expr(n, env)
@@ -1151,3 +1152,638 @@ _PROGRAM_HINT = re.compile(
 def looks_like_calculation_program(text: str) -> bool:
     """True when the calculator input is a program (several statements or a helper call), not one expression."""
     return bool(_PROGRAM_HINT.search(text or ''))
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# Compute worker (2026-12-03): real Python for calculations and for checking code the model wrote, in a child process
+# that has nothing to steal and nowhere to send it. Four independent layers; every one fails closed:
+#   1. compute_policy: no double-underscore access, no introspection attributes, no string-driven attribute lookup.
+#   2. The program sees only a short list of builtins and module copies that hold named pure functions.
+#   3. An audit hook refuses files, network, processes, the registry, ctypes and new imports for the process lifetime.
+#   4. Windows: low integrity token without privileges, a job with one process, memory/CPU/time limits and no UI access,
+#      an empty environment. The child is created suspended and runs only after all of that is in place.
+# ---------------------------------------------------------------------------------------------------------------
+COMPUTE_FLAG = '--compute-worker'
+COMPUTE_SECONDS = 6.0
+COMPUTE_MEMORY = 256 * 1024 * 1024
+_COMPUTE_FILE = '<program>'
+_NAME_OK = {'__name__', '__debug__', '__slots__', '__doc__', '__hash__'}
+_METHOD_OK = {f'__{name}__' for name in (
+    'init new post_init call len bool repr str format hash eq ne lt le gt ge iter next reversed contains getitem setitem '
+    'delitem missing add sub mul matmul truediv floordiv mod divmod pow lshift rshift and or xor neg pos abs invert round '
+    'trunc floor ceil int float complex index radd rsub rmul rmatmul rtruediv rfloordiv rmod rdivmod rpow rlshift rrshift '
+    'rand ror rxor iadd isub imul imatmul itruediv ifloordiv imod ipow ilshift irshift iand ior ixor enter exit length_hint').split()}
+_ATTRIBUTE_OK = _METHOD_OK | {'__name__', '__qualname__', '__doc__', '__class__', '__mro__', '__setattr__'}
+_DEFINE_OK = _METHOD_OK | {'__getattr__', '__setattr__', '__delattr__', '__get__', '__set__', '__delete__', '__set_name__',
+                           '__init_subclass__', '__class_getitem__', '__del__', '__copy__', '__deepcopy__'}
+_INTROSPECTION = re.compile(r'(?:gi|cr|ag|f|tb|co|func)_(?:frame|code|yieldfrom|await|origin|running|suspended|back|builtins|'
+                            r'globals|locals|lasti|lineno|trace\w*|next|consts|names|closure|defaults|dict)$|_evaluate$')
+
+
+def _is_dunder(name):
+    return name.startswith('__') and name.endswith('__')
+
+
+def _attribute_allowed(name):
+    return not _INTROSPECTION.match(name) and (not _is_dunder(name) or name in _ATTRIBUTE_OK)
+
+
+def compute_policy(tree):
+    """Raise ValueError when the program uses something the compute worker never allows."""
+    def no(node, what):
+        raise ValueError(f'line {getattr(node, "lineno", "?")}: {what} is not available here')
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Attribute):
+            if not _attribute_allowed(node.attr):
+                no(node, '.' + node.attr)
+            if node.attr in ('__class__', '__mro__') and not isinstance(node.ctx, ast.Load):
+                no(node, 'assigning ' + node.attr)
+        elif isinstance(node, ast.Name):
+            if _is_dunder(node.id) and node.id not in _NAME_OK:
+                no(node, node.id)
+        elif isinstance(node, (ast.AsyncFunctionDef, ast.Await, ast.AsyncFor, ast.AsyncWith)):
+            no(node, 'async code')
+        elif isinstance(node, (ast.FunctionDef, ast.ClassDef)):
+            if _is_dunder(node.name) and node.name not in _DEFINE_OK:
+                no(node, 'defining ' + node.name)
+        elif isinstance(node, ast.MatchClass):
+            # Positional class patterns read attributes named by a string (__match_args__).
+            if node.patterns:
+                no(node, 'a class pattern with positional parts (write Point(x=0) instead of Point(0))')
+            for name in node.kwd_attrs:
+                if not _attribute_allowed(name) or _is_dunder(name):
+                    no(node, name)
+        elif isinstance(node, (ast.Import, ast.ImportFrom)):
+            names = [a.asname for a in node.names] + [a.name for a in node.names if isinstance(node, ast.ImportFrom)]
+            if any(name and _is_dunder(name) for name in names) or getattr(node, 'level', 0):
+                no(node, 'that import')
+        else:
+            names = [getattr(node, field, None) for field in ('arg', 'name', 'rest')] + list(getattr(node, 'names', None) or [])
+            if any(isinstance(name, str) and _is_dunder(name) for name in names):
+                no(node, 'that name')
+
+
+_COMPUTE_MODULES = {
+    'math': None, 'cmath': None, 'bisect': None, 'heapq': None, 'fractions': ('Fraction',),
+    'itertools': None, 'statistics': (
+        'mean', 'fmean', 'median', 'median_low', 'median_high', 'median_grouped', 'mode', 'multimode', 'stdev', 'pstdev', 'variance',
+        'pvariance', 'harmonic_mean', 'geometric_mean', 'quantiles', 'covariance', 'correlation', 'linear_regression', 'NormalDist', 'StatisticsError'),
+    'decimal': ('Decimal', 'getcontext', 'setcontext', 'localcontext', 'Context', 'ROUND_HALF_UP', 'ROUND_HALF_EVEN', 'ROUND_HALF_DOWN', 'ROUND_UP',
+                'ROUND_DOWN', 'ROUND_CEILING', 'ROUND_FLOOR', 'InvalidOperation', 'DivisionByZero', 'DecimalException', 'Inexact', 'Overflow'),
+    'collections': ('Counter', 'defaultdict', 'deque', 'OrderedDict', 'namedtuple', 'ChainMap', 'UserDict', 'UserList', 'UserString'),
+    'collections.abc': ('Iterable', 'Iterator', 'Mapping', 'MutableMapping', 'Sequence', 'MutableSequence', 'Set', 'MutableSet', 'Callable', 'Hashable',
+                        'Sized', 'Container', 'Collection', 'Generator', 'Reversible', 'KeysView', 'ValuesView', 'ItemsView'),
+    'functools': ('reduce', 'partial', 'lru_cache', 'cache', 'cmp_to_key', 'total_ordering', 'cached_property', 'partialmethod'),
+    'operator': ('add', 'sub', 'mul', 'truediv', 'floordiv', 'mod', 'pow', 'neg', 'pos', 'abs', 'eq', 'ne', 'lt', 'le', 'gt', 'ge', 'and_', 'or_',
+                 'xor', 'inv', 'invert', 'not_', 'truth', 'is_', 'is_not', 'contains', 'concat', 'countOf', 'indexOf', 'getitem', 'setitem',
+                 'delitem', 'itemgetter', 'lshift', 'rshift', 'matmul', 'index', 'iadd', 'isub', 'imul'),
+    're': ('compile', 'match', 'fullmatch', 'search', 'sub', 'subn', 'split', 'findall', 'finditer', 'escape', 'purge', 'error', 'Pattern', 'Match',
+           'RegexFlag', 'I', 'IGNORECASE', 'M', 'MULTILINE', 'S', 'DOTALL', 'X', 'VERBOSE', 'A', 'ASCII', 'U', 'UNICODE'),
+    'datetime': ('date', 'datetime', 'time', 'timedelta', 'timezone', 'tzinfo', 'UTC', 'MINYEAR', 'MAXYEAR'),
+    'calendar': ('monthrange', 'isleap', 'leapdays', 'weekday', 'month_name', 'month_abbr', 'day_name', 'day_abbr', 'monthcalendar', 'timegm',
+                 'MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY', 'SATURDAY', 'SUNDAY'),
+    'string': ('ascii_letters', 'ascii_lowercase', 'ascii_uppercase', 'digits', 'hexdigits', 'octdigits', 'punctuation', 'printable', 'whitespace', 'capwords'),
+    'random': ('random', 'randint', 'randrange', 'choice', 'choices', 'sample', 'shuffle', 'uniform', 'gauss', 'normalvariate', 'seed', 'getrandbits',
+               'triangular', 'betavariate', 'expovariate', 'Random'),
+    'copy': ('copy', 'deepcopy'), 'json': ('dumps', 'loads', 'JSONDecodeError'),
+    'enum': ('Enum', 'IntEnum', 'StrEnum', 'Flag', 'IntFlag', 'auto', 'unique'), 'abc': ('ABC', 'ABCMeta', 'abstractmethod'),
+    'dataclasses': ('field', 'fields', 'asdict', 'astuple', 'replace', 'is_dataclass', 'FrozenInstanceError', 'InitVar', 'KW_ONLY'),
+    'contextlib': ('contextmanager', 'suppress', 'nullcontext', 'closing'), 'io': ('StringIO', 'BytesIO'),
+    'textwrap': ('dedent', 'indent', 'wrap', 'fill', 'shorten'), 'numbers': ('Number', 'Complex', 'Real', 'Rational', 'Integral'),
+    'time': ('perf_counter', 'perf_counter_ns', 'monotonic', 'process_time', 'time', 'time_ns', 'strftime', 'localtime', 'gmtime', 'struct_time'),
+    'array': ('array',), '__future__': ('annotations',), 'typing': (), 'sys': (),
+    '_strptime': ('_strptime_datetime',),  # datetime.strptime asks the program's own import for it
+}
+_COMPUTE_BUILTINS = (
+    'abs all any ascii bin bool bytearray bytes callable chr classmethod complex delattr dict dir divmod enumerate filter float format '
+    'frozenset hash hex id int isinstance issubclass iter len list map max memoryview min next object oct ord pow print property range '
+    'repr reversed round set slice sorted staticmethod str sum super tuple type zip NotImplemented Ellipsis __build_class__').split()
+_AUDIT_OK = {'compile', 'exec', 'sys._getframe', 'sys._getframemodulename', 'builtins.id', 'sys.unraisablehook', 'time.sleep'}
+_REAL_BUILTINS = frozenset(name for name in dir(builtins) if not name.startswith('_') and name not in ('copyright', 'credits', 'license', 'exit', 'quit'))
+_AUDIT_SET_OK = {'__module__', '__qualname__', '__name__', '__doc__', '__bases__', '__defaults__'}  # namedtuple, NamedTuple and slots dataclasses
+
+
+def _compute_environment(out, helpers):
+    """The module the program runs in: named pure functions only, never the real modules or builtins."""
+    import builtins
+    import importlib
+    import types
+    import keyword
+
+    def copy_of(name, names):
+        real = importlib.import_module(name)
+        module = types.ModuleType(name)
+        for item in (names if names is not None else [n for n in dir(real) if not n.startswith('_')]):
+            if hasattr(real, item) and not isinstance(getattr(real, item), types.ModuleType):
+                setattr(module, item, getattr(real, item))
+        return module
+
+    modules = {name: copy_of(name, names) for name, names in _COMPUTE_MODULES.items()}
+    import dataclasses
+    import functools
+
+    def safe_name(name):
+        if type(name) is not str or not _attribute_allowed(name):
+            raise AttributeError(f'{str(name)[:60]!r} is not available here')
+        return name
+
+    def safe_getattr(target, name, *default):
+        return getattr(target, safe_name(name), *default)
+
+    def safe_setattr(target, name, value):
+        if _is_dunder(safe_name(name)):
+            raise AttributeError(f'{name!r} cannot be set here')
+        setattr(target, name, value)
+
+    def safe_hasattr(target, name):
+        return hasattr(target, safe_name(name))
+
+    def safe_vars(target):
+        if isinstance(target, (type, types.ModuleType, types.FunctionType)):
+            raise TypeError('vars() works only on plain objects here')
+        return dict(vars(target))
+
+    def wraps(wrapped, *_):  # the real one copies attributes named by strings, __globals__ included
+        def apply(wrapper):
+            for name in ('__name__', '__qualname__', '__doc__'):
+                if hasattr(wrapped, name):
+                    setattr(wrapper, name, getattr(wrapped, name))
+            return wrapper
+        return apply
+
+    def attrgetter(*names):
+        for name in names:
+            for part in (name.split('.') if type(name) is str else [name]):
+                safe_name(part)
+
+        def read(target, path):
+            for part in path.split('.'):
+                target = getattr(target, part)
+            return target
+        return lambda target: read(target, names[0]) if len(names) == 1 else tuple(read(target, name) for name in names)
+
+    made = set()
+
+    def dataclass(cls=None, /, **options):
+        def build(target):
+            # dataclasses writes source from field names; a class made with type() can carry any string there.
+            for base in type.__dict__['__mro__'].__get__(target)[1:]:
+                if '__dataclass_fields__' in base.__dict__ and base not in made:
+                    raise TypeError('That base class is not available here')
+            notes = target.__dict__.get('__annotations__', {})
+            if type(notes) is not dict or any(type(name) is not str or not name.isidentifier() or keyword.iskeyword(name) or _is_dunder(name)
+                                              for name in notes):
+                raise TypeError('Field names must be plain identifiers')
+            note = type.__dict__['__doc__'].__get__(target)
+            if not note:
+                target.__doc__ = ' '  # without one, dataclasses reads the code objects of the class to write it
+            result = dataclasses.dataclass(target, **options)
+            result.__doc__ = note
+            made.add(result)
+            return result
+        return build if cls is None else build(cls)
+
+    modules['functools'].wraps = wraps
+    modules['functools'].update_wrapper = lambda wrapper, wrapped, *_: wraps(wrapped)(wrapper)
+    modules['operator'].attrgetter = attrgetter
+    modules['dataclasses'].dataclass = dataclass
+    modules['time'].sleep = lambda seconds: None
+    modules['collections'].abc = modules['collections.abc']
+
+    class Hint:
+        def __class_getitem__(cls, item):
+            return cls
+    typing = modules['typing']
+    for name in ('Any Optional Union List Dict Set FrozenSet Tuple Deque DefaultDict Counter OrderedDict Type Callable Iterable Iterator Sequence Mapping '
+                 'MutableMapping MutableSequence Generator Hashable Literal Final ClassVar Protocol Generic Self NoReturn Never Annotated Text Concatenate '
+                 'Awaitable Coroutine AsyncIterator Collection Sized Container Reversible SupportsInt SupportsFloat TypeAlias TypeGuard').split():
+        setattr(typing, name, type(name, (Hint,), {}))
+    typing.TypedDict = type('TypedDict', (dict,), {})
+    typing.TypeVar = typing.ParamSpec = lambda name, *_, **__: type('TypeVar', (Hint,), {})
+    typing.NewType = lambda name, kind: kind
+    typing.cast = lambda kind, value: value
+    typing.overload = typing.final = typing.runtime_checkable = typing.override = lambda item: item
+    typing.TYPE_CHECKING = False
+    real_typing = importlib.import_module('typing')
+    typing.NamedTuple = real_typing.NamedTuple
+    system = modules['sys']
+    system.maxsize, system.version_info, system.version, system.byteorder = sys.maxsize, sys.version_info, sys.version, sys.byteorder
+    system.float_info, system.int_info, system.argv = sys.float_info, sys.int_info, ['program.py']
+    system.getsizeof, system.intern, system.getrecursionlimit = sys.getsizeof, sys.intern, sys.getrecursionlimit
+    limit, digits = sys.setrecursionlimit, sys.set_int_max_str_digits
+    system.setrecursionlimit = lambda depth: limit(max(100, min(int(depth), 20000)))
+    system.set_int_max_str_digits = lambda count: digits(max(640, min(int(count) or 50000, 50000)))
+    system.stdout = system.stderr = out
+
+    def load(name, globals=None, locals=None, fromlist=(), level=0):
+        module = modules.get(name) if type(name) is str and not level else None
+        if module is None:
+            raise ModuleNotFoundError(f'{str(name)[:60]!r} is not available in this check (only pure standard-library modules are)', name=str(name))
+        for item in fromlist or ():
+            if item != '*' and not hasattr(module, item):
+                raise ImportError(f'{item!r} of {name} is not available in this check')
+        return module if fromlist else modules[name.split('.')[0]]
+
+    def show(*values, sep=' ', end='\n', file=None, flush=False):
+        print(*values, sep=sep, end=end, file=out if file is None else file)
+
+    def no_input(prompt=''):
+        raise RuntimeError('input() has no keyboard here; call the functions with example values instead')
+
+    def leave(code=None):
+        raise SystemExit(code)
+
+    allowed = {name: getattr(builtins, name) for name in _COMPUTE_BUILTINS}
+    allowed.update({name: value for name, value in vars(builtins).items() if isinstance(value, type) and issubclass(value, BaseException)})
+    allowed.update({'True': True, 'False': False, 'None': None, '__debug__': True, '__import__': load, 'getattr': safe_getattr, 'setattr': safe_setattr,
+                    'hasattr': safe_hasattr, 'vars': safe_vars, 'print': show, 'input': no_input, 'exit': leave, 'quit': leave})
+    system.exit = leave
+    program = types.ModuleType('__main__')
+    if helpers:
+        program.__dict__.update(_calc_helpers())
+        program.__dict__.update(_calc_constants())
+        for name in ('set', 'dict', 'reversed', 'format', 'chr', 'ord', 'hex', 'bin', 'divmod'):
+            program.__dict__.pop(name, None)  # the real builtins
+    program.__dict__['__builtins__'] = allowed
+    return program
+
+
+class _AssertValues(ast.NodeTransformer):
+    """assert a == b  ->  the failure names both values, so the reader can see what the code returned."""
+    def visit_Assert(self, node):
+        self.generic_visit(node)
+        if node.msg is None and isinstance(node.test, ast.Compare) and len(node.test.ops) == 1:
+            test = node.test
+            left, right = ast.Name('__seen', ast.Store()), ast.Name('__want', ast.Store())
+            test.left, test.comparators = ast.NamedExpr(left, test.left), [ast.NamedExpr(right, test.comparators[0])]
+            node.msg = ast.Call(ast.Name('__assert_note', ast.Load()), [ast.Name('__seen', ast.Load()), ast.Name('__want', ast.Load())], [])
+        return node
+
+    def visit_ClassDef(self, node):
+        return node  # names like __seen would be mangled inside a class body
+
+
+class _Output:
+    def __init__(self, limit):
+        self.parts, self.size, self.limit = [], 0, limit
+
+    def write(self, text):
+        if type(text) is not str:
+            text = str.__str__(text)
+        room = self.limit - self.size
+        if room <= 0 or len(text) > room:
+            self.parts.append(text[:max(0, room)])
+            self.size = self.limit
+            raise RuntimeError(f'More than {self.limit} characters were printed; print only the result')
+        self.parts.append(text)
+        self.size += len(text)
+        return len(text)
+
+    def flush(self):
+        pass
+
+
+def _compute_program(request):
+    """Run one program inside the worker. Returns the reply; never raises for anything the program does."""
+    out = _Output(int(request.get('max_chars') or 4000))
+    code = str(request.get('code') or '')
+    reply = {'ok': False, 'out': '', 'error': '', 'unsupported': False}
+    try:
+        tree = ast.parse(code, _COMPUTE_FILE)
+        compute_policy(tree)
+    except SyntaxError as exc:
+        reply['error'] = f'SyntaxError at line {exc.lineno}: {exc.msg}'
+        return reply
+    except ValueError as exc:
+        reply.update(error=str(exc), unsupported=True)
+        return reply
+    program = _compute_environment(out, bool(request.get('helpers')))
+    env = program.__dict__
+    table = request.get('table')
+    if table:
+        env.update(table_helpers(table))
+        env['rows'] = table['rows']
+    env['__assert_note'] = lambda seen, want: f'left side was {repr(seen)[:300]}, right side was {repr(want)[:300]}'
+    tail = None
+    if request.get('echo') and tree.body and isinstance(tree.body[-1], ast.Expr):
+        tail = ast.fix_missing_locations(ast.Expression(tree.body.pop().value))
+    tree = ast.fix_missing_locations(_AssertValues().visit(tree))
+    main = sys.modules['__main__']
+    sys.modules['__main__'] = program
+    sys.set_int_max_str_digits(50000)
+    closed = [True]
+
+    def deny(event, args):
+        if closed[0] and event not in _AUDIT_OK and not (event == 'object.__setattr__' and args[1] in _AUDIT_SET_OK):
+            raise PermissionError('Files, network, processes and system access are not available here')
+    try:
+        runnable = compile(tree, _COMPUTE_FILE, 'exec')
+        last = compile(tail, _COMPUTE_FILE, 'eval') if tail is not None else None
+        sys.addaudithook(deny)
+        try:
+            exec(runnable, env)
+            if last is not None:
+                value = eval(last, env)
+                if value is not None:
+                    out.write((value if type(value) is str else repr(value)) + '\n')
+            reply['ok'] = True
+        except SystemExit as exc:
+            reply['ok'] = exc.code in (None, 0)
+            reply['error'] = '' if reply['ok'] else 'The program ended with ' + repr(exc.code)[:200]
+        except BaseException as exc:
+            try:
+                message = str.__str__(str(exc))[:600]  # the program's own __str__ may run here, with the hook closed
+            except BaseException:
+                message = ''
+            line, trace = None, exc.__traceback__
+            closed[0] = False  # reading a frame is itself an audited event; no program code runs in this loop
+            while trace is not None:
+                if trace.tb_frame.f_code.co_filename == _COMPUTE_FILE:
+                    line = trace.tb_lineno
+                trace = trace.tb_next
+            closed[0] = True
+            lines = code.split('\n')
+            source = lines[line - 1].strip()[:200] if line and line <= len(lines) else ''
+            reply['error'] = f'{type(exc).__name__}: {message}' + (f' (line {line}: {source})' if line else '')
+            if isinstance(exc, RecursionError):
+                reply['error'] += '. The function keeps calling itself: the stopping case is never reached or the argument does not get smaller; a loop that builds up from small cases avoids this'
+            # open, input and the like exist in Python but not here: that is not an error of the program.
+            missing = isinstance(exc, NameError) and getattr(exc, 'name', None) in _REAL_BUILTINS
+            reply['unsupported'] = missing or isinstance(exc, (ModuleNotFoundError, ImportError, PermissionError)) or 'is not available here' in message \
+                or 'input() has no keyboard' in message
+    finally:  # the hook stays closed: finalizers of the program's objects may still run
+        sys.modules['__main__'] = main
+        reply['out'] = ''.join(out.parts)
+    return reply
+
+
+def compute_worker_main():
+    """Entry point of the child process: one JSON request on stdin, one JSON reply on stdout."""
+    import json
+    if sys.stdin is None or sys.stdout is None:  # a windowed exe: use the inherited handles
+        import ctypes
+        import msvcrt
+        kernel = ctypes.WinDLL('kernel32')
+        kernel.GetStdHandle.restype = ctypes.c_void_p
+        reader = os.fdopen(msvcrt.open_osfhandle(kernel.GetStdHandle(-10), os.O_RDONLY | os.O_BINARY), 'rb')
+        writer = os.fdopen(msvcrt.open_osfhandle(kernel.GetStdHandle(-11), os.O_BINARY), 'wb')
+    else:
+        reader, writer = sys.stdin.buffer, sys.stdout.buffer
+    request = json.loads(reader.read().decode('utf-8'))
+    reply = _compute_program(request)
+    writer.write(json.dumps(reply, ensure_ascii=True).encode('ascii'))
+    writer.flush()
+    os._exit(0)
+
+
+def _restrict_process(process, seconds):
+    """Put the suspended child into its job and lower its token before its first instruction. Returns the job."""
+    import ctypes
+    import win32api
+    import win32con
+    import win32job
+    import win32security
+    job = win32job.CreateJobObject(None, '')
+    limits = win32job.QueryInformationJobObject(job, win32job.JobObjectExtendedLimitInformation)
+    limits['BasicLimitInformation']['LimitFlags'] = (
+        win32job.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | win32job.JOB_OBJECT_LIMIT_PROCESS_MEMORY | win32job.JOB_OBJECT_LIMIT_JOB_MEMORY |
+        win32job.JOB_OBJECT_LIMIT_ACTIVE_PROCESS | win32job.JOB_OBJECT_LIMIT_PROCESS_TIME | win32job.JOB_OBJECT_LIMIT_DIE_ON_UNHANDLED_EXCEPTION)
+    limits['BasicLimitInformation']['ActiveProcessLimit'] = 1
+    limits['BasicLimitInformation']['PerProcessUserTimeLimit'] = int((seconds + 2) * 10_000_000)
+    limits['ProcessMemoryLimit'] = limits['JobMemoryLimit'] = COMPUTE_MEMORY
+    win32job.SetInformationJobObject(job, win32job.JobObjectExtendedLimitInformation, limits)
+    win32job.SetInformationJobObject(job, win32job.JobObjectBasicUIRestrictions, {'UIRestrictionsClass': 0xFF})
+    win32job.AssignProcessToJobObject(job, int(process._handle))
+    token = win32security.OpenProcessToken(int(process._handle), win32con.TOKEN_ADJUST_DEFAULT | win32con.TOKEN_QUERY | win32con.TOKEN_ADJUST_PRIVILEGES)
+    try:
+        win32security.AdjustTokenPrivileges(token, True, [])
+        low = win32security.ConvertStringSidToSid('S-1-16-4096')
+        win32security.SetTokenInformation(token, win32security.TokenIntegrityLevel, (low, 0x20))
+    finally:
+        win32api.CloseHandle(token)
+    resume = ctypes.WinDLL('ntdll').NtResumeProcess
+    resume.argtypes = [ctypes.c_void_p]
+    resume.restype = ctypes.c_long
+    if resume(int(process._handle)) < 0:
+        raise RuntimeError('The compute worker could not be started safely')
+    return job
+
+
+def run_python(code: str, seconds: float = COMPUTE_SECONDS, max_chars: int = 4000, helpers: bool = False, echo: bool = False,
+               cancelled=None, table: dict | None = None) -> CodeExecutionResult:
+    """Run a program in the compute worker. helpers adds the calculator's functions, echo prints a final bare expression.
+    A result with returncode 2 means the program was not run (or not finished) because it needs something that is not
+    available here; it says nothing about whether the program is right."""
+    import json
+    import threading
+    import time
+    if len(code) > 40000:
+        return CodeExecutionResult(False, error_message='The program is too long to run here', returncode=2)
+    try:
+        compute_policy(ast.parse(code))
+    except SyntaxError as exc:
+        return CodeExecutionResult(False, error_message=f'SyntaxError at line {exc.lineno}: {exc.msg}', returncode=1)
+    except (ValueError, RecursionError, MemoryError) as exc:
+        return CodeExecutionResult(False, error_message=str(exc) or type(exc).__name__, returncode=2)
+    if os.name != 'nt':
+        return CodeExecutionResult(False, error_message='Running programs is available on Windows only', returncode=2)
+    frozen = getattr(sys, 'frozen', False)
+    # A virtual environment's python.exe starts a second process, which the job forbids.
+    command = [sys.executable, COMPUTE_FLAG] if frozen else [getattr(sys, '_base_executable', sys.executable), '-I', '-S', '-B', str(Path(__file__).resolve()), COMPUTE_FLAG]
+    environment = {key: os.environ[key] for key in ('SystemRoot', 'WINDIR') if key in os.environ}
+    environment.update({'PYTHONDONTWRITEBYTECODE': '1', 'PYTHONUTF8': '1'})
+    request = json.dumps({'code': code, 'max_chars': max_chars, 'helpers': helpers, 'echo': echo, 'table': table and {key: table.get(key) for key in ('columns', 'rows', 'numeric')}}, default=str).encode('utf-8')
+    process = job = None
+    timed_out = False
+    received = bytearray()
+    try:
+        process = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=environment,
+                                   cwd=tempfile.gettempdir(), creationflags=subprocess.CREATE_NO_WINDOW | 0x00000004)
+        job = _restrict_process(process, seconds)
+
+        def read():
+            try:
+                while len(received) < 1024 * 1024:
+                    chunk = process.stdout.read1(65536)
+                    if not chunk:
+                        return
+                    received.extend(chunk)
+            except (ValueError, OSError):
+                pass
+        reader = threading.Thread(target=read, daemon=True, name='compute-worker-output')
+        reader.start()
+        try:
+            process.stdin.write(request)
+            process.stdin.close()
+        except OSError:
+            pass
+        deadline = time.monotonic() + seconds
+        while process.poll() is None:
+            if time.monotonic() >= deadline or (cancelled is not None and cancelled()):
+                timed_out = True
+                break
+            reader.join(.02)
+            if not reader.is_alive():
+                process.wait(timeout=1)
+        if not timed_out:
+            reader.join(1)
+    except Exception as exc:
+        return CodeExecutionResult(False, error_message=f'The program could not be started: {type(exc).__name__}: {exc}', returncode=2)
+    finally:
+        if process is not None:
+            process.kill()
+            if job is not None:
+                job.Close()
+            process.wait(timeout=5)
+            for pipe in (process.stdin, process.stdout):
+                try:
+                    pipe.close()
+                except OSError:
+                    pass
+    if timed_out:
+        return CodeExecutionResult(False, error_message=f'The program was still running after {seconds:g} seconds and was stopped', returncode=1, timed_out=True)
+    try:
+        reply = json.loads(received.decode('ascii'))
+    except ValueError:
+        return CodeExecutionResult(False, error_message='The program used too much memory or time, or crashed, and was stopped', returncode=1)
+    return CodeExecutionResult(bool(reply['ok']), stdout=str(reply['out']), error_message=str(reply['error']),
+                               returncode=0 if reply['ok'] else 2 if reply['unsupported'] else 1)
+
+
+CHECKS_NOTE = (
+    "Do not write the solution. Write only checks for it: one Python code block with 8 assert statements, one per line, of the form "
+    "assert f(input) == expected. First each example and each rule in the request, then the edge cases it mentions or implies. Keep the "
+    "inputs so small that you are certain of every expected value, and take the expected value from the request. Where the request does "
+    "not say what happens, write no check. The code defines: {names}")
+SECOND_SOLUTION_NOTE = (
+    "Work in two parts. Part 1, at most 180 words: list every rule in the request, say for each what the code must do, and trace by hand "
+    "the one case that is easiest to get wrong. Part 2: the complete code in one Python code block. Use these names: {names}")
+_PYTHON_BLOCK = re.compile(r"```[ \t]*(?:python3?|py)?[ \t]*\n(.*?)(?:```|\Z)", re.S | re.I)
+
+
+def written_code(answer: str) -> tuple[str, str]:
+    """The definitions in an answer's Python blocks and their signatures ('' when there are none that parse)."""
+    blocks = []
+    for block in _PYTHON_BLOCK.findall(answer or ''):
+        try:
+            if any(isinstance(node, (ast.FunctionDef, ast.ClassDef)) for node in ast.parse(block).body):
+                blocks.append(block.rstrip())
+        except (SyntaxError, ValueError, RecursionError, MemoryError):
+            continue
+    code = '\n\n'.join(blocks)
+    names = []
+    for node in ast.parse(code).body if code else []:
+        if isinstance(node, ast.FunctionDef) and not node.name.startswith('_'):
+            names.append(f'{node.name}({ast.unparse(node.args)})')
+        elif isinstance(node, ast.ClassDef):
+            names.append(f'class {node.name}: ' + ', '.join(f'{part.name}({ast.unparse(part.args)})' for part in node.body if isinstance(part, ast.FunctionDef)))
+    return code, '; '.join(names)[:800]
+
+
+def written_checks(text: str) -> list[str]:
+    """The conditions of the assert statements in a reply, without duplicates; a line that is not Python is skipped."""
+    found = []
+    for block in _PYTHON_BLOCK.findall(text or '') or [text or '']:
+        try:
+            body = ast.parse(block).body
+        except (SyntaxError, ValueError, RecursionError, MemoryError):
+            body = []
+            for line in block.split('\n'):
+                try:
+                    body += ast.parse(line.strip()).body
+                except (SyntaxError, ValueError, RecursionError, MemoryError):
+                    continue
+        found += [ast.unparse(node.test) for node in body if isinstance(node, ast.Assert)]
+    return list(dict.fromkeys(item for item in found if len(item) < 600))[:12]
+
+
+def run_checks(code: str, checks: list[str], cancelled=None) -> list[tuple[bool, str, str]] | None:
+    """(passed, what was called, what came back) for every check; None when the code cannot be run here at all."""
+    lines, calls = [], []
+    for index, check in enumerate(checks):
+        node = ast.parse(check, mode='eval').body
+        # "f(x) == y": the value of f(x) tells more than True or False.
+        split = isinstance(node, ast.Compare) and len(node.ops) == 1
+        calls.append(ast.unparse(node.left) if split else check)
+        test = ast.unparse(ast.Compare(ast.Name('seen_value', ast.Load()), node.ops, node.comparators)) if split else 'seen_value'
+        lines += ['try:', f'    seen_value = ({calls[-1]})', f'    seen_text = repr(seen_value)[:200]',
+                  f"    print('\\ncheck {index}:', int(bool({test})), seen_text)",
+                  'except Exception as seen_error:', f"    print('\\ncheck {index}:', 0, 'raises ' + type(seen_error).__name__)"]
+    run = run_python(code.rstrip() + '\n\n' + '\n'.join(lines), max_chars=40000, cancelled=cancelled)
+    if run.returncode == 2:
+        return None
+    seen = {int(m[1]): (m[2] == '1', m[3].strip()) for m in re.finditer(r'^check (\d+): ([01]) (.*)$', run.stdout, re.M)} if run.success else {}
+    missing = 'does not finish' if run.timed_out else (run.error_message or 'fails').split('. ')[0][:160]
+    return [(*(seen.get(index, (False, missing)))[:1], calls[index], seen.get(index, (False, missing))[1]) for index in range(len(checks))]
+
+
+def check_written_code(answer: str, ask, cancelled=None, quiet: bool = False, incomplete: bool = False, progress=None) -> tuple[str, dict]:
+    """Run the code of a finished answer on checks written from the request alone, and correct it when a second, separately
+    written solution does better on them. ask(note, max_tokens, temperature) puts one more question about the same request to the model.
+
+    A failed check alone proves nothing: in 8 of 15 problems the local model got at least one expected value wrong
+    (2026-12-03). So the answer is replaced only when the second solution passes checks the first one fails, and never
+    when both give the same result. Returns the answer to show and what happened; quiet adds no sentence to the answer."""
+    outcome = {'checks': 0, 'passed': 0, 'corrected': False}
+    code, names = written_code(answer)
+    broken = '' if names else '; '.join(re.findall(r'^(?:def|class) (\w+.*?):?[ \t]*$', '\n'.join(_PYTHON_BLOCK.findall(answer)), re.M))[:800]
+    if not names and not broken:
+        return answer, outcome
+    checks = written_checks(ask(CHECKS_NOTE.format(names=names or broken), 800, 0.2))
+    if not checks:
+        return answer, outcome
+    first = run_checks(code, checks, cancelled) if names else [(False, check, 'cannot run: the code has a syntax error') for check in checks]
+    if first is None:
+        return answer, outcome
+    outcome.update(checks=len(checks), passed=sum(row[0] for row in first), first=''.join(str(int(row[0])) for row in first))
+    if incomplete or not all(row[0] for row in first):
+        if progress:
+            progress('A check failed. Writing a second version…')
+        # One separately written version; another one, with more freedom, only while nothing passes half of the checks.
+        other, second = '', None
+        for freedom in (0.2, 0.7):
+            candidate, candidate_names = written_code(ask(SECOND_SOLUTION_NOTE.format(names=names or broken), 1800, freedom))
+            rows = run_checks(candidate, checks, cancelled) if candidate_names else None
+            if rows and (second is None or sum(row[0] for row in rows) > sum(row[0] for row in second)):
+                other, second = candidate, rows
+            if 2 * max(outcome['passed'], sum(row[0] for row in second or ())) >= len(checks):
+                break
+        if second:
+            outcome['second'] = ''.join(str(int(row[0])) for row in second)
+            better = [i for i, row in enumerate(second) if row[0] and not first[i][0]]
+            worse = [i for i, row in enumerate(first) if row[0] and not second[i][0]]
+            if len(better) > len(worse):
+                outcome.update(corrected=True, passed=sum(row[0] for row in second), first_passed=outcome['passed'])
+                block = f'```python\n{other}\n```'
+                if quiet:
+                    return block, outcome
+                _, call, seen = first[better[0]]
+                reason = 'The first version was cut off' if incomplete else f'The first version failed a check: `{call}` {seen if seen.startswith(("raises", "does not", "cannot")) else "returned `" + seen + "`"}'
+                return f'{reason}. This one was written again from the request:\n\n{block}\n\n{_check_sentence(second)}'.rstrip(), outcome
+    sentence = '' if quiet or incomplete else _check_sentence(first)
+    return f'{answer.rstrip()}\n\n{sentence}'.rstrip() if sentence else answer, outcome
+
+
+def _check_sentence(rows) -> str:
+    """What was tested, in one or two sentences; nothing when fewer than half of the checks say something."""
+    passed, rest = sum(row[0] for row in rows), [row for row in rows if not row[0]]
+    if passed < 2 or passed * 2 < len(rows):
+        return ''
+    text = f'Tested here: {passed} checks passed.'
+    look = [f'`{call}` ' + (seen if seen.startswith(('raises', 'does not', 'cannot')) else f'returns `{seen}`') for _, call, seen in rest if '`' not in call + seen and len(call) < 160][:2]
+    return text + (' Look at ' + ('this result' if len(look) == 1 else 'these results') + ' yourself: ' + '; '.join(look) + '.' if look else '')
+
+
+def run_compute(code: str, cancelled=None, table: dict | None = None) -> CodeExecutionResult:
+    """A calculation: the small in-process evaluator answers most in about a millisecond; a program it cannot hold
+    (imports, break, lambda, recursion, big loops) runs in the compute worker."""
+    quick = run_calculation(code, timeout_seconds=4.0 if table else 1.0, table=table)
+    if quick.success or (table and len(table.get('rows') or []) > 20000):
+        return quick
+    full = run_python(code, helpers=True, echo=True, cancelled=cancelled, table=table)
+    return full if full.returncode != 2 or not quick.error_message else CodeExecutionResult(
+        False, stdout=full.stdout, error_message=full.error_message or quick.error_message, returncode=2)
+
+
+if __name__ == '__main__' and COMPUTE_FLAG in sys.argv:
+    compute_worker_main()

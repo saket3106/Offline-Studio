@@ -209,6 +209,11 @@ def solve_structured_planning(text: str) -> dict[str, Any] | None:
         return None
 
     all_tids = {m.group(1).strip().upper() for m in valid_matches}
+    # A report that says "crew G worked 405 hours" twelve times is not a plan (hard set 2026-12-03: one task "WORKED",
+    # total 405 hours). A plan names two tasks or more and is about finishing them.
+    if len(all_tids) < 2 or len(all_tids) < len(valid_matches) / 2 or not re.search(
+            r"\b(?:after|depends?|before|once|start\w*|finish\w*|complet\w*|schedule|plan|parallel|critical path|prerequisite\w*)\b", text, re.I):
+        return None
     tasks: dict[str, dict[str, Any]] = {}
     unit = "hours"
 

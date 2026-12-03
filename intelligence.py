@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 import hashlib
 import os
+import ast
 import re
 import time
 import uuid
@@ -170,6 +171,9 @@ def _names_product(text: str) -> bool:
         return product_brand(value) and bool(re.search(r"\b(?:upcoming|latest|newest|new|recent|next|current)\b", value, re.I))
     except Exception:
         return False
+
+
+_FORM_ASKED = re.compile(r"\b(?:finish|end|conclude|answer|reply|respond)\s+(?:with|in|as)\b|\bin the form\b|\bin this format\b", re.I)
 
 
 def _question_parts(text: str) -> int:
@@ -839,6 +843,9 @@ def resolve_deterministic_task(task: dict[str, Any], document_text: str | None =
     clock = clock_answer(prompt) or calendar_answer(prompt)
     if clock:
         return {"answer": clock, "tool": "datetime", "status": "succeeded"}
+    # "…Finish with one line in the form 'Answer: <number>'": a fixed shortcut cannot follow that (hard set 2026-12-03).
+    if _FORM_ASKED.search(prompt):
+        return None
     if route == "CALCULATOR":
         # Guard: an aggregate prompt containing multiple questions or non-math tasks
         # must never be answered as a single calculator calculation.
@@ -1403,6 +1410,159 @@ def numeric_follow_up(text: str, earlier_user_texts) -> bool:
     if not t.strip() or len(t) > 300 or _WP_EXCLUDE.search(t) or not _WP_ASK.search(t) or not _FOLLOW_UP.search(t):
         return False
     return any(numeric_word_problem(str(u or "")) for u in list(earlier_user_texts or [])[-3:])
+
+# ---- Questions whose answer can be computed or tested instead of remembered (2026-12-03). On the hard set the model got
+# 259 for "integers to 1000 divisible by 3 or 5 but not 7" (401), 1 for 7^222 mod 13 (12) and 1,116 for a sum of primes
+# (1,216): short confident answers worked out in its head. Pure text rules, so ordinary chat pays nothing.
+_COMPUTE = re.compile(
+    r"\b(?:how many (?:[\w-]+ ){0,4}(?:ways|integers?|numbers?|digits?|arrangements?|permutations?|combinations?|subsets?|paths?|primes?|"
+    r"divisors?|factors?|solutions?|triangles?|squares?|rectangles?|words|strings|sequences?|handshakes?|games|trailing zeros?|zeros?|pairs?|teams?|"
+    r"committees?|routes?|steps|moves|terms)|(?:in )?how many (?:different |distinct )?ways|number of (?:different |distinct )?(?:ways|arrangements)|"
+    r"remainder|modulo|mod \d|divisible by|prime (?:numbers?|factors?)|primes\b|digit sum|sum of (?:all|the (?:first|digits|squares|even|odd|primes))|"
+    r"(?:greatest|highest) common|least common|lowest common|fibonacci|probability|expected (?:value|number))\b", re.I)
+_OPTIMISE = re.compile(  # needs two figures or more: "maximum time to keep rice in the fridge? 3 days?" is not a calculation
+    r"\b(?:at least one|(?:shortest|longest|earliest|minimum|maximum|least|fewest|smallest|largest|greatest|cheapest) (?:possible |total |positive |whole |number of )*"
+    r"(?:time|number|integer|cost|distance|total|amount|value|days|minutes|hours|moves|steps|coins|trips|weighings)|average speed)\b", re.I)
+_COMPUTE_EXCLUDE = re.compile(r"```|\b(?:latest|tonight|current(?:ly)?|news|weather|stock|share price|exchange rate|essay|story|poem|"
+                              r"what (?:is|does|are) (?:a |an |the )?(?:probability|prime numbers?|expected value|remainder)(?: mean)?\s*\?|"
+                              r"code|script|function|program|javascript|python)\b", re.I)
+_AGGREGATE = re.compile(r"\b(?:in total|together|altogether|combined|overall|sum|total|average|mean|difference|remaining|left|after all|"
+                        r"how (?:many|much) (?:more|less|fewer)|per (?:day|week|month|year|person|unit)|percent(?:age)?|ratio)\b", re.I)
+_NUMBER_WORD = re.compile(r"\d|\b(?:two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|twenty|thirty|fifty|hundred|thousand|dozen)\b", re.I)
+_LAST_QUESTION = re.compile(r"([^.?!\n]*\?)[^?]*$")
+
+
+def compute_question(text: str) -> bool:
+    """A counting, number-theory, probability, optimisation or add-it-up question that a short program answers exactly."""
+    t = str(text or "")
+    if not t.strip() or len(t) > 12000:
+        return False
+    if len(t) <= 1200:
+        return bool(_NUMBER_WORD.search(t) and not _COMPUTE_EXCLUDE.search(t)
+                    and (_COMPUTE.search(t) or len(_WP_NUMBER.findall(t)) >= 3 and _OPTIMISE.search(t)))
+    # A long pasted text with figures in it: only when the question itself asks to combine them.
+    asked = _LAST_QUESTION.search(t)
+    return bool(asked and _WP_ASK.search(asked.group(1)) and _AGGREGATE.search(asked.group(1)) and len(_WP_NUMBER.findall(t)) >= 3
+                and not _WP_EXCLUDE.search(asked.group(1)))
+
+
+COMPUTE_NOTE = ("Find the answer with a program that follows the question's own words: count by going through every case (range, "
+                "itertools) or simulate it step by step, instead of using a formula you remember. Include every part of the question "
+                "(all distances, all times, every condition). range(n) stops before n: use "
+                "range(limit + 1) when the limit counts too. Print the final result. Keep it under 30 lines and do not reason in comments.")
+
+# A puzzle with a few names or places and several conditions: a program tries every possibility; the model in its head picks
+# the first one that looks right ("The knights are Ana and Cleo.").
+_PUZZLE_KIND = re.compile(r"\bknaves?\b|\btruth[- ]?tellers?\b|\balways (?:lies|lie|tells? the truth)\b|\bstatements?\b.{0,80}\b(?:is|are) (?:true|false)\b|"
+                          r"\bdigits? (?:is|are) (?:correct|right)\b|\blogic puzzle\b", re.I | re.S)
+_PUZZLE_CONDITION = re.compile(r"\b(?:neither|nor|directly|immediately|somewhere|next to|adjacent|opposite|between|ahead of|behind|in front of|to the (?:left|right)|"
+                               r"(?:is|does|do|has|have|was|are|did) not|isn't|doesn't|didn't|exactly|different|same|older|younger|taller|shorter|heavier|lighter|"
+                               r"faster|slower|before|after|first|second|third|fourth|fifth|last|only if|but not both|either)\b", re.I)
+_PUZZLE_PERSONAL = re.compile(r"\b(?:I|I'm|me|my|we|our|should|advice|feel|feels|story|essay|poem|script|python|history|novel|film|movie)\b")
+
+
+def puzzle_question(text: str) -> bool:
+    """A closed puzzle (who sits where, who lies, which code) whose possibilities a program can go through."""
+    t = str(text or "")
+    if not 40 < len(t) <= 2000 or "?" not in t and not re.search(r"\b(?:name|list|find|determine|work out)\b", t, re.I) or _PUZZLE_PERSONAL.search(t):
+        return False
+    if _PUZZLE_KIND.search(t):
+        return True
+    names = [w for w in re.findall(r"\b[A-Z][a-z]+\b", t)]
+    return (sum(names.count(w) >= 2 for w in set(names) - {"The", "If", "What", "Who", "Which", "How", "One", "Each", "When", "Where", "Is", "It", "In", "A"}) >= 3
+            and len(_PUZZLE_CONDITION.findall(t)) >= 3 and bool(re.search(r"\b(?:who|what|which|where|how many|name every|list|in (?:what|which) order)\b", t, re.I)))
+
+
+PUZZLE_NOTE = ("Solve it with a program that tries every possibility (itertools.permutations or itertools.product), keeps those for which every "
+               "condition in the question holds, each condition as its own line, and prints all that remain. Trust the printed result. "
+               "If nothing remains, a condition is written wrongly: correct it. If several remain, say so and name all of them.")
+
+_ONE_ANSWER = re.compile(r"\bwhat is the (?:code|number|combination|order|answer)\b|\bwhich one\b|\bwho (?:is|was|sits|owns|drinks|has|lives|won|did)\b", re.I)
+
+
+def suspicious_result(result: str, question: str, puzzle: bool) -> str:
+    """Why a program's printed result cannot be the answer ('' when it may be): nothing was found, or several answers
+    remain for a puzzle that asks for one. The program is then written once more before anything is answered."""
+    text = str(result or "").strip()
+    if not text.startswith("Output:"):
+        return ""
+    text = text[7:].strip()
+    if re.fullmatch(r"(?:[\w .]*[:=]\s*)?(?:[-+]?inf|nan|None|\[\]|\(\)|\{\}|set\(\)|\(no output.*)", text, re.I):
+        return "Nothing was found, so the program is wrong: a condition or a step is missing or written wrongly. Simplify it and go through the cases again."
+    if puzzle and _ONE_ANSWER.search(question or ""):
+        rows = [row for row in text.split("\n") if row.strip()]
+        listed = re.fullmatch(r"\[(.+)\]", text, re.S)
+        several = len(re.findall(r"'[^']+'|\([^()]+\)", listed[1])) if listed and len(rows) == 1 else 0
+        if 2 <= several <= 20 and len(set(re.findall(r"'[^']+'|\([^()]+\)", listed[1]))) == several and not re.search(r"\border\b", question, re.I):
+            return ("Several possibilities remain but the question has one answer, so a condition is too loose. Write each condition exactly "
+                    "(\"one is correct\" means exactly one and no other), count per digit or name, and run it again.")
+    return ""
+
+
+_OUTPUT_ASK = re.compile(r"\b(?:what (?:exactly )?(?:does|will|would|is|do|gets?)\b[^?\n]{0,80}\b(?:print|printed|output|outputs|return|returned|display|result)|"
+                         r"(?:predict|give|tell me|find|what is|what's) the (?:exact )?(?:output|result)|output of (?:this|the following))", re.I)
+
+
+def program_to_run(text: str) -> str:
+    """The Python program in a message that asks what it prints, or ''."""
+    t = str(text or "")
+    if len(t) > 20000 or not _OUTPUT_ASK.search(t):
+        return ""
+    blocks = re.findall(r"```[ \t]*(\w*)[^\n]*\n(.*?)```", t, re.S)
+    if len(blocks) > 1 or (blocks and blocks[0][0].lower() not in ("", "python", "py", "python3")):
+        return ""
+    if blocks:
+        code = blocks[0][1]
+    else:  # pasted without a fence: the lines from the first statement to the last line that still parses with them
+        lines = t.split("\n")
+        start = next((i for i, line in enumerate(lines) if re.match(r"(?:import |from \w+ import|def |class |for |while |@|print\(|\w+ = )", line)), None)
+        if start is None:
+            return ""
+        code = ""
+        for end in range(len(lines), start, -1):
+            try:
+                ast.parse("\n".join(lines[start:end]))
+            except (SyntaxError, ValueError):
+                continue
+            code = "\n".join(lines[start:end])
+            break
+    try:
+        tree = ast.parse(code)
+    except (SyntaxError, ValueError):
+        return ""
+    prints = any(isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id == "print" for n in ast.walk(tree))
+    return code if prints else ""
+
+
+def program_output_note(code: str) -> str:
+    """What the program really prints, from running it in the compute worker; '' when it could not be run there."""
+    from code_engine import run_python
+    run = run_python(code)
+    if run.returncode == 2 or run.timed_out or not (run.success or run.stdout or run.error_message):
+        return ""
+    shown = "```\n" + run.stdout[:3000].rstrip("\n") + "\n```" if run.stdout.strip() else "(nothing)"
+    note = f"The app ran this exact program just now. It printed:\n{shown}\n"
+    if not run.success:
+        note += f"Then it stopped with {run.error_message[:500]}.\n"
+    return note + ("This is the real output. Give exactly this as the result, then explain briefly why the program produces it. "
+                   "Do not contradict it.")
+
+
+_CODE_ASK = re.compile(r"\b(?:write|create|implement|make|give me|build|complete|fix|correct|debug|repair|optimi[sz]e|refactor|return a corrected)\b", re.I)
+_CODE_THING = re.compile(r"\b(?:function|method|class|algorithm|generator|decorator|implementation|corrected version|\w+\([\w, =\[\]\"'*:]*\))", re.I)
+_CODE_NOT = re.compile(r"\b(?:tkinter|pygame|flask|django|fastapi|pandas|numpy|matplotlib|requests|selenium|scrap(?:e|ing|er)|api|gui|website|web app|"
+                       r"html|css|javascript|typescript|java|c\+\+|c#|rust|golang|kotlin|swift|sql|bash|powershell|file|files|folder|csv|excel|pdf|"
+                       r"database|sqlite|socket|server|thread\w*|async\w*|subprocess|regex pattern only|discord|telegram|bot|pytorch|tensorflow|django)\b", re.I)
+
+
+def testable_code_request(text: str) -> bool:
+    """A request for a self-contained Python function or class: it can be written, run with examples and then shown."""
+    t = str(text or "")
+    if not t.strip() or len(t) > 6000 or not re.search(r"\bpython\b|```\s*(?:python|py)\b|^\s*def \w+\(", t, re.I | re.M):
+        return False
+    said = re.sub(r"```.*?```", " ", t, flags=re.S)
+    return bool(_CODE_ASK.search(said) and _CODE_THING.search(said) and not _CODE_NOT.search(said))
+
 
 _STEP_WORDS = re.compile(r"\b(?:then|after\s+that|afterwards|next|finally)\b|\bhalf\s+of\s+(?:what|the\s+rest|them|those)\b|"
                          r"\bwhat(?:'s|\s+is)\s+left\b|\bthe\s+rest\b|\bremaining\b", re.I)

@@ -161,6 +161,10 @@ def synthesis_messages(messages, reason):
     original user turn together with its tool evidence as old conversation.
     """
     result = [dict(m) for m in messages]
+    if result and result[-1].get('role') == 'tool':
+        # The newest text weighs most: without this a model that still wants a tool writes the call as its answer (2026-12-03).
+        result[-1]['content'] = str(result[-1].get('content') or '') + (
+            '\n\n(No more tool calls are possible. Write the answer to the user now as normal text; code goes in a code block.)')
     instruction = (
         '\nRUNTIME FINAL-ANSWER STAGE. Tool execution has stopped (' + reason + '). '
         'Answer the original user request now using the existing context and actual tool results. '

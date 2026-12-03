@@ -11,6 +11,11 @@ if __name__=='__main__' and '--offline-agent-test-worker' in sys.argv:
     raise SystemExit(test_worker(sys.argv[2],sys.argv[3]))
 
 
+if __name__=='__main__' and len(sys.argv)==2 and sys.argv[1]=='--compute-worker':
+    from code_engine import compute_worker_main
+    compute_worker_main()
+
+
 if __name__=='__main__' and '--offline-mcp-server' in sys.argv:
     from agent_mcp import serve
     position=sys.argv.index('--offline-mcp-server')
@@ -215,7 +220,7 @@ from integrated_runtime import (quiet_child_errors, stage_voice_audio, default_d
                                 physical_memory_status, available_cuda_memory, resolve_path)
 
 
-from model_runtime import message_visible_text,engine_visible_text
+from model_runtime import message_visible_text,engine_visible_text,starts_tool_call
 
 
 from recordings.transcript import is_audio
@@ -233,7 +238,7 @@ from image_pipeline import ImageValidationError, validate_image_file, write_norm
 from grounding import FactualGroundingState, localize_unsupported_task_responses, decompose_request_tasks, normalize_task_id
 
 
-from intelligence import (calendar_facts, earlier_turns_digest, percent_facts, finance_facts, statistics_facts, word_problem_steps, numeric_word_problem, numeric_follow_up, requested_tools, analyze_request, build_correction_messages, build_task_correction_messages, build_system_prompt,
+from intelligence import (calendar_facts, earlier_turns_digest, percent_facts, finance_facts, statistics_facts, word_problem_steps, numeric_word_problem, numeric_follow_up, compute_question, COMPUTE_NOTE, puzzle_question, PUZZLE_NOTE, suspicious_result, program_to_run, program_output_note, testable_code_request, requested_tools, analyze_request, build_correction_messages, build_task_correction_messages, build_system_prompt,
                           load_system_prompt, log_validation_event, validate_response,
                           response_plan, response_guidance_message,
                           resolve_deterministic_task, is_standalone_greeting)
@@ -1913,6 +1918,7 @@ WHISPER_LARGE_MIN_VRAM=1900*1024*1024
 WHISPER_LIGHTER={'ggml-large-v3-q5_0.bin':'ggml-large-v3-turbo-q5_0.bin','ggml-large-v3.bin':'ggml-large-v3-turbo-q5_0.bin'}
 def _whisper_name(model):
     return str(model.name if isinstance(model,Path) else Path(str(model)).name).casefold()
+CODE_ONLY=re.compile(r'\b(?:only (?:the |python )?code|code only|just (?:the )?code|no explanations?|without (?:any )?explanations?|reply with (?:only )?python code|nothing else)\b',re.I)
 def with_tool_note(messages,note):
     """Copy of messages with a one-round tool instruction on the newest user message (DECISIONS 2026-11-30). The next
     round drops it; on the system prompt that change sat ~1700 tokens into a 3000-token prompt, outside Gemma's sliding
@@ -2920,6 +2926,8 @@ class ChatWorker(CancelableWorker):
             completed_stream_tasks=set()
             recovery_prefix=[None]
             replacement_stream=[False]
+            # A program sent again unchanged after it failed: the next try is asked for with more freedom.
+            retry_temperature=[None];short_program=[False];doubted_result=[False];held_stream=[False]
             # A visible draft that keeps second-guessing itself is stopped and asked again with hidden thinking.
             ramble_stop=[False];thinking_retry=[False]
             ramble_guard=not self.analysis.get('voice_mode') and self.analysis.get('category') not in {'writing','creative','document'}
@@ -2935,6 +2943,11 @@ class ChatWorker(CancelableWorker):
                 if ramble_guard and not thinking_retry[0] and not is_multi_task and len(out)%12==0 and self_correction_loop(''.join(out)):
                     ramble_stop[0]=True;return
                 if review_pending or recovery_prefix[0] is not None:return
+                if len(out)==1:held_stream[0]=False
+                if len(out)<=12 or held_stream[0]:
+                    joined=''.join(out)
+                    if starts_tool_call(joined):held_stream[0]=True;return
+                    if held_stream[0]:held_stream[0]=False;t=joined
                 if len(out)==1 and str(t or '').strip():self._emit_activity('Generating answer',stream_completed[0],current_stream_task[0])
                 if req_t4 is None and str(t or '').strip():req_t4=now_t
                 if not is_multi_task:
@@ -2959,6 +2972,7 @@ class ChatWorker(CancelableWorker):
                             self._emit_activity('Generating answer',stream_completed[0],active)
             profile=self.analysis.get('profile') or {}
             max_tokens=int(profile.get('max_tokens') or 1200)
+            if self.analysis.get('check_code'):max_tokens=max(1800,max_tokens)  # a function cut off at 450 tokens (exact_format) is worth nothing
             temperature=float(profile.get('temperature') if profile.get('temperature') is not None else 0.2)
             top_p=float(profile.get('top_p') if profile.get('top_p') is not None else 0.92)
             category=self.analysis.get('category','normal')
@@ -2987,6 +3001,7 @@ class ChatWorker(CancelableWorker):
             reminder_allowed=reminder_authorized(self.analysis.get('prompt',''))
             from tool_workflow import ToolWorkflowBudget, WorkflowCancellation, StopWhen, equivalent_key, READ_ONLY, synthesis_messages,calculator_answer_failures,calculator_evidence
             workflow=ToolWorkflowBudget(max_tokens)
+            if self.analysis.get('compute_question'):workflow.max_output_tokens=max(8000,workflow.max_output_tokens)
             workflow_cancel=WorkflowCancellation(self.cancel_event,workflow)
             tool_cache=workflow.cache
             tool_registry=ToolRegistry(memory_search if recall else None,document_search if getattr(self,'workspace',None) else None,recall.reminder if recall and reminder_allowed else None,table=getattr(self,'table',None))
@@ -3059,7 +3074,7 @@ class ChatWorker(CancelableWorker):
 
                         raise RuntimeError('The local model exhausted its response budget. Diagnostic: '+workflow.reference)
                     allowed=relevant_tools if tool_override is None else tool_override
-                    if workflow.rounds==0 and allowed and set(allowed)&forced_tools and not any(t.get('tool') in forced_tools and t.get('status')=='succeeded' for t in tool_executions):
+                    if workflow.rounds<3 and allowed and set(allowed)&forced_tools and not any(t.get('tool') in forced_tools and t.get('status')=='succeeded' for t in tool_executions):
                         # The user asked for a tool, or the numbers need the calculator: the first request must call one.
                         allowed=RequiredTools(allowed)
                     pending_calculator='calculator' in (allowed or []) and not any(t.get('tool')=='calculator' and t.get('status')=='succeeded' for t in tool_executions)
@@ -3081,6 +3096,8 @@ class ChatWorker(CancelableWorker):
                     if final_stage:token_limit=max(1024,token_limit)
                     # Hidden thinking (retry, or a reasoning question routed to thinking) needs room for the answer after it.
                     if thinking_retry[0] or (self.analysis.get('reasoning_effort')=='high' and not final_stage and recovery_prefix[0] is None):token_limit=max(2400,token_limit)
+                    # A whole program goes into the call: cut off at a short answer's limit it is lost (2026-12-03).
+                    if isinstance(allowed,RequiredTools) and self.analysis.get('compute_question'):token_limit=max(1600,token_limit)
                     if allowed:token_limit=min(token_limit,max(128,workflow.tokens_left-workflow.final_reserve_tokens))
                     else:token_limit=min(token_limit,max(128,workflow.tokens_left))
                     out.clear()
@@ -3097,13 +3114,15 @@ class ChatWorker(CancelableWorker):
                         if isinstance(allowed,RequiredTools):
                             # Runtimes that do not enforce tool_choice=required still get an explicit instruction for this round.
                             tool_note='Call the '+' or '.join(sorted(set(allowed)&forced_tools))+' tool now, before writing any answer, with the whole computation in its arguments. Do not work the numbers out in the reply; answer briefly after the tool result.'
-                            round_messages=with_tool_note(active_messages,tool_note)
+                            if self.analysis.get('compute_question'):tool_note+=' '+(PUZZLE_NOTE if self.analysis.get('puzzle') else COMPUTE_NOTE)
+                            if short_program[0]:tool_note+=' Your last program was cut off because it was too long: send a short one, at most 25 lines, with no comments.'
+                            if workflow.rounds==0:round_messages=with_tool_note(active_messages,tool_note)
                         print(f"[INFERENCE] Round {tool_rounds+1} | Messages: {len(active_messages)} | Allowed tools: {allowed}")
                         generated=self.engine.chat_completion(
                             round_messages,progress=stream_progress,on_token=on_tok,
                             cancel_event=StopWhen(workflow_cancel,ramble_stop),max_tokens=token_limit,
-                            temperature=request_temperature,connection_callback=self._set_connection,
-                            top_p=request_top_p,allowed_tools=allowed,
+                            temperature=request_temperature if retry_temperature[0] is None else retry_temperature[0],connection_callback=self._set_connection,
+                            top_p=request_top_p if retry_temperature[0] is None else 0.95,allowed_tools=allowed,
                             model=self.model,
                             **({'reasoning_effort':'high'} if thinking_retry[0] else {'reasoning_effort':('low' if recovered or final_stage and not effort_override else effort_override or self.analysis.get('reasoning_effort'))} if effort_override or self.analysis.get('reasoning_effort') else {}),
                         )
@@ -3200,6 +3219,11 @@ class ChatWorker(CancelableWorker):
                                     rejected=('unavailable tool' if name not in allowed else
                                               tool_registry.validate_tool_call(name,call.get('arguments')) or '')
                                     if rejected:break
+                                if rejected and runtime_diag.get('finish_reason')=='length' and isinstance(allowed,RequiredTools) and not short_program[0]:
+                                    # The program was cut off, not wrong: ask once for a short one instead of giving the tool up.
+                                    short_program[0]=True
+                                    self._debug_task_trace('TOOL_CUT_OFF',reason=str(rejected)[:200])
+                                    continue
                                 if rejected:
                                     workflow.final_reason='invalid_tool_call'
                                     self._debug_task_trace('TOOL_REJECTED',reason=str(rejected)[:200])
@@ -3246,6 +3270,12 @@ class ChatWorker(CancelableWorker):
                                 if name == 'calculator':
                                     execution.update(calculatorExpression=arguments.get('expression', ''), calculatorResult=str(result))
                                 tool_executions.append(execution)
+                                if name=='calculator' and self.analysis.get('compute_question') and execution['status']=='succeeded' and not doubted_result[0]:
+                                    doubt=suspicious_result(str(result),prompt_text,self.analysis.get('puzzle'))
+                                    if doubt:
+                                        # Not an answer ("inf", an empty list, three codes for one lock): one more program, with more freedom.
+                                        doubted_result[0]=True;execution['status']='failed';retry_temperature[0]=0.7
+                                        result=str(result)+'\n'+doubt
                                 tool_messages.append({'role': 'tool', 'tool_call_id': call_id, 'name': name, 'content': str(result)[:12000]})
 
                             if not assistant_calls:
@@ -3256,7 +3286,10 @@ class ChatWorker(CancelableWorker):
                                     *tool_messages,
                                 ]
                                 if all(item.get('cacheHit') for item in tool_executions[-len(calls):]):
-                                    if pending_calculator:
+                                    if isinstance(allowed,RequiredTools) and retry_temperature[0] is None and all(item.get('status')=='failed' for item in tool_executions[-len(calls):]):
+                                        retry_temperature[0]=0.7
+                                        active_messages[-1]['content']+='\nThis is exactly the program that already failed. Find the mistake named above and send a changed one.'
+                                    elif pending_calculator:
                                         workflow.search_phase_closed = True
                                     else:
                                         workflow.final_reason = 'repeated_equivalent_search'
@@ -3334,6 +3367,12 @@ class ChatWorker(CancelableWorker):
                         'The selected local model completed without a visible answer after one safe recovery attempt. Diagnostic: '+workflow.reference
                     )
             request_messages=self.messages
+            if self.analysis.get('run_program'):
+                # The message asks what a program prints: run it and give the model the real output.
+                self.progress.emit('Running the program…')
+                program_note=program_output_note(self.analysis['run_program'])
+                self.analysis['program_was_run']=bool(program_note)
+                if program_note:request_messages=with_tool_note(request_messages,program_note)
             pending = []
             if precomputed and self.analysis.get('multi_task'):
                 pending=[normalize_task_id(task_id) for task_id in self.analysis.get('expected_task_ids') or []
@@ -3359,6 +3398,29 @@ class ChatWorker(CancelableWorker):
             try:
                 req_t3 = time.perf_counter()
                 visible_total,total_text=request_visible_response(request_messages,temperature,top_p)
+                if self.analysis.get('check_code') and visible_total and not is_multi_task:
+                    # The answer is on screen; now its code is run on checks written from the request alone (DECISIONS 2026-12-03).
+                    from code_engine import check_written_code
+                    def ask_about_code(note,limit,freedom):
+                        reply=self.engine.chat_completion(with_tool_note(request_messages,note),progress=self.progress.emit,on_token=lambda _:None,cancel_event=self.cancel_event,
+                            max_tokens=limit,temperature=freedom,connection_callback=self._set_connection,top_p=0.95,allowed_tools=[],model=self.model)
+                        if self.cancel_event.is_set():raise RuntimeError('Cancelled')
+                        used=getattr(getattr(self.engine,'runtime',None),'last_generation_diagnostics',None) or {}
+                        write_turn_trace(self,{**used,'prompt_tokens':used.get('prompt_token_count'),'generated_tokens':used.get('generated_token_count')},purpose='code_check')
+                        return engine_visible_text(self.engine,reply) if isinstance(reply,str) else ''
+                    self.progress.emit('Testing the code…')
+                    try:
+                        checked,outcome=check_written_code(visible_total,ask_about_code,cancelled=self.cancel_event.is_set,quiet=bool(CODE_ONLY.search(self.analysis.get('prompt',''))),
+                            incomplete=bool(self.analysis.get('response_incomplete')),progress=self.progress.emit)
+                    except Exception as check_error:  # the finished answer is worth more than its check
+                        if self.cancel_event.is_set():raise
+                        swallowed();checked,outcome=visible_total,{'checks':0,'passed':0,'corrected':False,'error':type(check_error).__name__}
+                    self.analysis['code_checked']=outcome
+                    print(f'[CODE_CHECK] {outcome}')
+                    if checked!=visible_total:
+                        if outcome['corrected']:self.analysis['response_incomplete']=self.analysis['response_truncated_by_length']=False
+                        visible_total=total_text=checked
+                        self.partial.emit(checked)
                 if review_pending:
                     self.progress.emit('Checking the proposed design for inconsistent assumptions and failure cases…')
                     review_pending=False;review_calls=1
@@ -6147,6 +6209,17 @@ class App(QMainWindow):
         # did that arithmetic itself and got it wrong (DECISIONS 2026-12-01).
         elif configured_effort=='auto' and not analysis.get('multi_task') and ((profile['mode'] in ('deep','standard') and numeric_word_problem(text)) or numeric_follow_up(text,[m['content'] for m in recent if m['role']=='user' and isinstance(m['content'],str)])):
             profile={'mode':'standard','effort':'medium'};analysis['calculator_first']=True
+        # What can be computed or tested is computed or tested before the answer (DECISIONS 2026-12-03, answer checking).
+        if configured_effort=='auto' and not analysis.get('multi_task') and not compact:
+            from document_tools import pasted_table
+            if not getattr(self,'voice_mode_active',False):
+                analysis['run_program']=program_to_run(text)
+                analysis['check_code']=not analysis['run_program'] and testable_code_request(text)
+                if not analysis['run_program'] and not analysis['check_code'] and table_question(text):analysis['pasted_table']=pasted_table(text)
+            analysis['puzzle']=not analysis.get('run_program') and not analysis.get('check_code') and puzzle_question(text)
+            if not analysis.get('run_program') and not analysis.get('check_code') and (analysis.get('pasted_table') or analysis['puzzle'] or compute_question(text)):
+                analysis['calculator_first']=analysis['compute_question']=True
+                if profile['mode']=='quick':profile={'mode':'standard','effort':'medium'}
         # Web research supplies the evidence: hidden thinking only burns the 4k context (2400 tokens, 62 s, then a
         # discarded answer and a 7 s recovery from shortened evidence; measured on 20261114n). Answer directly.
         # Only fetched web pages count: saved-knowledge notes come with every message (no sources) and switched
@@ -6336,7 +6409,7 @@ class App(QMainWindow):
                 self._voice_speech_gate=SpeechPreview(1000 if analysis.get('voice_long_response') else None)
                 if self.frontend_bridge.speech:self.frontend_bridge.speech.start_stream(self.operation_event_id)
             except Exception:swallowed()
-        thr=QThread();w=ChatWorker(active_model,msgs,self.engines,analysis);w.text=current_text;w.recall=self.store.recall;w.workspace=self.store.workspace;w.chat_id=self.current;w.moveToThread(thr);thr.started.connect(w.run);w.progress.connect(self.on_worker_progress);w.modelReady.connect(self.model_ready);w.token.connect(self.on_chat_token);w.partial.connect(self.on_chat_partial);w.activity.connect(self.on_chat_activity);w.metrics.connect(self.on_chat_metrics)
+        thr=QThread();w=ChatWorker(active_model,msgs,self.engines,analysis);w.text=current_text;w.table=analysis.pop('pasted_table',None);w.recall=self.store.recall;w.workspace=self.store.workspace;w.chat_id=self.current;w.moveToThread(thr);thr.started.connect(w.run);w.progress.connect(self.on_worker_progress);w.modelReady.connect(self.model_ready);w.token.connect(self.on_chat_token);w.partial.connect(self.on_chat_partial);w.activity.connect(self.on_chat_activity);w.metrics.connect(self.on_chat_metrics)
         self.set_busy(True,'Thinking…' if first_status=='Thinking…' else 'Starting local chat…');self.register_worker('chat',thr,w,[(w.done,self.answer_done),(w.failed,self.answer_failed),(w.cancelled,self.worker_cancelled)]);thr.start()
     def completed_metrics(self):
         measured=dict(getattr(self,'_response_metrics',{}).pop(self.operation_event_id,{}) or {})
@@ -9950,7 +10023,10 @@ class DesktopBridge(QObject):
             attachments=data.get('attachments',[])
             if not isinstance(attachments,list) or len(attachments)>50:raise ValueError('Invalid draft attachments.')
             with self.backend.store.lock,self.backend.store.con:
-                if cid and not self.backend.store.con.execute('SELECT 1 FROM chats WHERE id=?',(cid,)).fetchone():raise ValueError('Conversation no longer exists.')
+                if cid and not self.backend.store.con.execute('SELECT 1 FROM chats WHERE id=?',(cid,)).fetchone():
+                    # Leaving a temporary or deleted chat with an empty message box: nothing to keep, so not a failure.
+                    if not data.get('text') and not attachments:return json.dumps({'ok':True})
+                    raise ValueError('Conversation no longer exists.')
                 if not data.get('text') and not attachments:self.backend.store.con.execute('DELETE FROM intelligence_meta WHERE key=?',('draft:'+cid,))
                 else:self.backend.store.con.execute('INSERT OR REPLACE INTO intelligence_meta VALUES(?,?)',('draft:'+cid,json.dumps(data,ensure_ascii=False)))
             return json.dumps({'ok':True})

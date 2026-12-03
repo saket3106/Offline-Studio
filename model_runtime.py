@@ -48,7 +48,23 @@ def engine_visible_text(engine,content):
     from integrated_runtime import visible_assistant_text
     behavior=getattr(getattr(engine,'runtime',None),'behavior',None)
     architecture=behavior.family.value if isinstance(behavior,ModelBehavior) else None
-    return visible_assistant_text(content,architecture=architecture)
+    return without_tool_calls(visible_assistant_text(content,architecture=architecture))
+
+
+_TOOL_CALL_TEXT=re.compile(r'^[ \t]*<tool_call>\s*(?:<function=|\{).*?(?:</tool_call>|\Z)',re.S|re.M)
+
+
+def without_tool_calls(text):
+    """Drop tool calls a model wrote as plain text when no tool was offered; they are never an answer. Code blocks are kept."""
+    if '<tool_call>' not in text:return text
+    parts=re.split(r'(^```.*?(?:^```[ \t]*$|\Z))',text,flags=re.S|re.M)
+    return ''.join(part if index%2 else _TOOL_CALL_TEXT.sub('',part) for index,part in enumerate(parts)).strip()
+
+
+def starts_tool_call(text):
+    """The streamed text so far is, or may become, a tool call written as text: nothing of it is shown yet."""
+    head=text.lstrip()[:11]
+    return bool(head) and ('<tool_call>'.startswith(head))
 
 
 class Family(str,Enum):

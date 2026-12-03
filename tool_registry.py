@@ -21,7 +21,7 @@ from abc import ABC, abstractmethod
 from pathlib import Path
 from typing import Any
 
-from code_engine import SafeCodeRunner, looks_like_calculation_program, run_calculation
+from code_engine import SafeCodeRunner, looks_like_calculation_program, run_compute, run_python
 from math_engine import extract_and_evaluate_math, safe_eval_expression
 
 
@@ -41,13 +41,13 @@ class BaseTool(ABC):
 class CalculatorTool(BaseTool):
     name = "calculator"
     description = ("Compute exactly instead of estimating. Give one arithmetic expression ('827 * 439'), or a short "
-                   "Python-style calculation program: variables, for/while loops, def, list comprehensions, f-strings "
-                   "and print(); end with print() or a final expression. Helpers: sqrt, log, exp, sin/cos/tan, floor, "
+                   "Python program (variables, loops, def, comprehensions; itertools, math, fractions, collections, "
+                   "functools and datetime can be imported); end with print() or a final expression. Helpers: sqrt, log, exp, sin/cos/tan, floor, "
                    "ceil, factorial, comb, gcd, mean, median, mode, stdev, variance, quantiles, Fraction, Decimal, "
                    "compound(principal, rate_percent, years, per_year=1, contribution=0), emi(principal, "
                    "annual_rate_percent, months), percent_change(old, new), percent_of(percent, value), "
                    "days_between('2026-01-01', '2026-12-25'), add_days(date, n), add_months(date, n), weekday(date), "
-                   "today(). No imports, files or network. Use the user's actual numbers. A word problem with several "
+                   "today(). No files or network. Use the user's actual numbers. A word problem with several "
                    "steps (\"then\", \"half of what is left\") is a program, one named step per line: have = 3; have -= 1; "
                    "have += 4; have -= have / 2; print(have). Never a flat expression such as 3 - 1 + 4 / 2, where "
                    "precedence halves only the 4.")
@@ -69,21 +69,22 @@ class CalculatorTool(BaseTool):
             from code_engine import TABLE_HELP
             self.description = (self.description + f" The attached spreadsheet {table.get('name', '')} is loaded: "
                                 f"{len(table.get('rows') or [])} rows; columns {', '.join(table.get('columns') or [])[:1500]}. "
-                                "Table helpers: " + TABLE_HELP)
+                                "`rows` is the sheet as a list of dicts, one per row, for anything row by row (price * units): "
+                                "sum(r['a'] * r['b'] for r in rows). Table helpers: " + TABLE_HELP)
 
     def execute(self, expression: str = "", **kwargs) -> str:
         expr = str(expression or "").strip()
         if not expr:
             return "Error: No expression provided to calculate."
         if self.table is not None:
-            run = run_calculation(expr, table=self.table)
+            run = run_compute(expr, table=self.table)
             if run.success:
                 return "Output:\n" + (run.stdout.strip() or "(no output: end with print() or a final expression)")
             partial = ("\nOutput before the error:\n" + run.stdout.strip()) if run.stdout.strip() else ""
             return f"Error: Calculation failed: {run.error_message}{partial}"
         if looks_like_calculation_program(expr):
             # Several statements or a helper call: the bounded calculation interpreter (no exec, imports or I/O).
-            run = run_calculation(expr)
+            run = run_compute(expr)
             if run.success:
                 return "Output:\n" + (run.stdout.strip() or "(no output: end with print() or a final expression)")
             partial = ("\nOutput before the error:\n" + run.stdout.strip()) if run.stdout.strip() else ""
@@ -100,7 +101,7 @@ class CalculatorTool(BaseTool):
             return f"Result: {val}"
         except Exception as exc:
             # Valid Python the plain evaluator lacks (sum(range(5)), sorted(...)): the bounded calculation interpreter.
-            run = run_calculation(expr)
+            run = run_compute(expr)
             if run.success and run.stdout.strip():
                 return "Output:\n" + run.stdout.strip()
             # Try full natural language math extractor
@@ -270,24 +271,40 @@ class FileSearchTool(BaseTool):
 
 class PythonRunnerTool(BaseTool):
     name = "python_runner"
-    description = "Check Python syntax. Arbitrary source execution is disabled unless a verified runner is configured."
+    description = ("Run a self-contained Python 3 program and return what it prints. Standard library without files, network, processes or "
+                   "keyboard input; about 6 seconds. To check a function, put only its definition in `code` and assert statements in `tests`.")
     parameters_schema = {
         "type": "object",
         "properties": {
             "code": {
                 "type": "string",
-                "description": "Python source code to test or run.",
+                "description": "Python source code to run.",
+            },
+            "tests": {
+                "type": "string",
+                "description": "Optional assert statements that run after the code, one per line.",
             }
         },
         "required": ["code"],
     }
 
     def __init__(self, code_runner: SafeCodeRunner | None = None):
-        self.runner = code_runner or SafeCodeRunner(enabled=False)
+        self.runner = code_runner
 
-    def execute(self, code: str = "", **kwargs) -> str:
+    def execute(self, code: str = "", tests: str = "", **kwargs) -> str:
         if not code.strip():
             return "Error: No code provided."
+        if self.runner is None:
+            program = code.rstrip() + ("\n\n" + tests.strip() + "\n" if tests.strip() else "\n")
+            run = run_python(program)
+            printed = "\nPrinted:\n" + run.stdout.strip() if run.stdout.strip() else ""
+            if run.success:
+                count = len(re.findall(r"^\s*assert\b", tests, re.M))
+                return "Status: Success" + (f". The code ran and all {count} tests passed." if count else "") + (printed or "" if count else printed or "\n(no output)")
+            if run.returncode == 2:
+                return f"Status: Not run. {run.error_message}. This says nothing about whether the code is right.{printed}"
+            return (f"Error: {run.error_message}{printed}\nDecide from the request whether the code or the test is wrong, correct that one, "
+                    "and call python_runner again with the complete code and tests.")
         res = self.runner.run(code)
         if res.success:
             if not self.runner.enabled:
@@ -815,11 +832,11 @@ def spec_problems(spec):
 
 _CHAT_PROFILE = {
     # name: (category, permission, backend, timeout, thread_safe, requires)
-    "calculator": ("computation", "none", "math_engine.safe_eval_expression + code_engine.run_calculation (bounded AST interpreter)", 5, True, None),
+    "calculator": ("computation", "none", "math_engine.safe_eval_expression + code_engine.run_compute (bounded interpreter, then the locked-down compute worker)", 12, True, None),
     "datetime": ("computation", "none", "local clock", 5, True, None),
     "system_info": ("system", "read", "platform and GPU queries", 15, True, None),
     "file_search": ("files", "read", "FileSearchTool (allowed root only, traversal-protected)", 15, True, "file_search_root"),
-    "python_runner": ("computation", "none", "code_engine.SafeCodeRunner (syntax check; execution disabled)", 10, True, None),
+    "python_runner": ("computation", "none", "code_engine.run_python (locked-down compute worker)", 12, True, None),
     "memory_search": ("memory", "read", "conversation_memory.ConversationMemory.search", 30, False, "memory_search"),
     "document_search": ("documents", "read", "workspace document index (rag)", 30, False, "workspace"),
     "reminder_create": ("assistant", "mutate", "ConversationMemory.reminder (local notification record)", 5, False, "reminder_allowed"),
@@ -835,7 +852,7 @@ def _chat_spec(item):
         input_schema=item["parameters"], backend=backend, permission=permission,
         approval="user_request" if permission == "mutate" else "none", timeout_seconds=timeout,
         thread_safe=thread_safe, requires=requires, chat_discoverable=True,
-        limitation="Python source is syntax-checked, never executed" if name == "python_runner" else "")
+        limitation="No files, network, processes or packages; 256 MB and about 6 seconds" if name == "python_runner" else "")
 
 
 def _agent_category(name):

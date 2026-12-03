@@ -125,8 +125,6 @@ def _trim_generation_log(path, limit=GENERATION_LOG_LIMIT):
         _runtime_logger.warning("Could not trim the generation log: %s", exc)
 
 
-
-
 class EmptyVisibleResponseError(RuntimeError):
     """Completion ended but contained no safe user-facing assistant text."""
 

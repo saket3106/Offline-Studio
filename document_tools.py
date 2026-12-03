@@ -429,6 +429,34 @@ def read_table(path: str | Path) -> dict:
             grid.append(row[:TABLE_MAX_COLUMNS])
             if len(grid) > TABLE_MAX_ROWS:
                 break
+    return _table(grid, path.name, sheet)
+
+
+def pasted_table(text: str) -> dict | None:
+    """Rows of comma- or tab-separated values typed or pasted into a message, as a table; None when there are none."""
+    lines = str(text or "").replace("\r", "").split("\n")
+    best: list[str] = []
+    for delimiter in ("\t", ","):
+        block: list[str] = []
+        for line in lines + [""]:
+            cells = line.count(delimiter)
+            if cells >= 2 and (not block or cells == block[0].count(delimiter)):
+                block.append(line)
+                continue
+            if len(block) > len(best):
+                best = block
+            block = [line] if cells >= 2 else []
+    if len(best) < 4 or len(best) > 5000:
+        return None
+    grid = list(csv.reader(io.StringIO("\n".join(best)), delimiter="\t" if best[0].count("\t") >= 2 else ","))
+    # A header of names over rows that hold numbers; three sentences with two commas each are not a table.
+    if any(_table_number(cell) is not None for cell in grid[0]) or any(len(cell.split()) > 5 for row in grid for cell in row):
+        return None
+    table = _table(grid, "in the message", "")
+    return table if table["numeric"] else None
+
+
+def _table(grid: list, name: str, sheet: str) -> dict:
     grid = [row for row in grid if any(str(cell).strip() for cell in row)]
     if not grid:
         raise ValueError("The spreadsheet is empty.")
@@ -451,7 +479,7 @@ def read_table(path: str | Path) -> dict:
             for row in cells:
                 row[index] = _table_number(row[index]) if row[index] else None
     rows = [dict(zip(columns, row)) for row in cells]
-    return {"name": path.name, "sheet": sheet, "columns": columns, "rows": rows, "numeric": numeric, "truncated": truncated}
+    return {"name": name, "sheet": sheet, "columns": columns, "rows": rows, "numeric": numeric, "truncated": truncated}
 
 
 _TABLE_QUESTION = re.compile(
