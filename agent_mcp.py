@@ -555,6 +555,35 @@ _SWITCH = re.compile(r'^(?:/[A-Za-z?][A-Za-z0-9:+-]*|-{1,2}[A-Za-z0-9][\w.:+-]*)
 _URL = re.compile(r'^[A-Za-z][A-Za-z0-9+.-]*://')
 
 
+# cmd.exe's own commands that change files or start things: `del/q/s;path` runs del, whatever the rest of the word says.
+_CMD_BUILTINS = {'del', 'erase', 'rd', 'rmdir', 'move', 'ren', 'rename', 'copy', 'xcopy', 'robocopy', 'start', 'call', 'for', 'if', 'set',
+                 'mklink', 'md', 'mkdir', 'assoc', 'ftype', 'cmd', 'powershell', 'pwsh'}
+# Arguments that make a read-only program write, delete or launch something (matched on the original words).
+_RISKY_ARGS = {
+    'git': re.compile(r'^(?:-O.*|--open-files-in-pager.*|--output(?:=.*)?|--ext-diff|--textconv|-c|--exec-path.*)$'),
+    'cmake': re.compile(r'^-E$', re.I),
+    'rg': re.compile(r'^--(?:pre|hostname-bin)(?:=.*)?$'),
+    'sort': re.compile(r'^(?:/o.*|/t.*|-o.*|--output.*|--compress-program.*)$', re.I),
+    'find': re.compile(r'^-(?:delete|exec(?:dir)?|ok(?:dir)?|fprint.*|fls)$', re.I),
+    'tree': re.compile(r'^-o$'),
+}
+
+
+def _leading_command(word, root):
+    """The program cmd.exe starts for this word when it is not the whole word, else ''.
+
+    Outside quotes cmd.exe ends a command name at ; , = and at a switch: `del/q;.\type` is `del`, not `type`.
+    A leading folder (`./gradlew`, `node_modules/.bin/eslint`) is still a path.
+    """
+    head = re.split(r'[;,=/]', word.lstrip('@'), maxsplit=1)[0]
+    if head == word.lstrip('@'):
+        return ''
+    name = _program_name(head)
+    if not re.search(r'[;,=]', word) and name not in _CMD_BUILTINS | _BLOCKED_PROGRAMS and (head in ('', '.', '..') or os.path.isdir(os.path.join(root or '.', head))):
+        return ''
+    return name or word
+
+
 def _program_name(word):
     name = re.split(r'[\\/]', word.lstrip('@'))[-1].casefold()
     for suffix in ('.exe', '.cmd', '.bat', '.com'):
@@ -643,9 +672,13 @@ def command_risk(command, root, protected=()):
     blocked_probe = re.sub(r'[\\/]', ' ', plain)
     if _COMMAND_BLOCKED.search(text) or _COMMAND_BLOCKED.search(plain) or _COMMAND_BLOCKED.search(blocked_probe):
         return {'tier': 'blocked', 'reasons': ['System-level or obfuscated command; never run by the agent.']}
+    # A folder that holds the app or its data cannot be given to a shell: `cd`, wildcards and recursive commands reach
+    # the protected folders without naming them.
+    if root_path and any(_within(value, form) and not _within(form, value) for value in protected_paths for form in root_forms):
+        return {'tier': 'blocked', 'reasons': ['The authorized folder contains Offline Studio’s own program or data folder. Choose the project’s own folder to run commands.']}
     segments, redirects, flags = _cmd_parse(text)
     for words in segments:
-        if _program_name(words[0]) in _BLOCKED_PROGRAMS:
+        if {_program_name(words[0]), _leading_command(words[0], root_path)} & _BLOCKED_PROGRAMS:
             return {'tier': 'blocked', 'reasons': ['System-level command; never run by the agent.']}
     if 'caret' in flags:
         reasons.append('Uses ^ escapes.')
@@ -669,7 +702,8 @@ def command_risk(command, root, protected=()):
             path_words.append(target)
     for words in segments:
         for word in words:
-            path_words.extend([word] + word.split('=')[1:])
+            # cmd.exe separates words at ; , and = too: `type a;..\..\x` reads ..\..\x.
+            path_words.extend([word] + (re.split('[;,=]', word) if re.search('[;,=]', word) else []))
     seen = set()
     for piece in path_words:
         piece = ntpath.expandvars(piece).strip()
@@ -701,6 +735,11 @@ def command_risk(command, root, protected=()):
     for words in segments:
         program = _program_name(words[0])
         rest = ' ' + ' '.join(words[1:]).casefold()
+        leading = _leading_command(words[0], root_path)
+        if leading:
+            reasons.append('Starts "' + leading[:60] + '", which is not on the read/test/build list.')
+        if program in _RISKY_ARGS and any(_RISKY_ARGS[program].match(word) for word in words[1:]):
+            reasons.append(program + ' would write, delete or start another program with these options.')
         if program == 'git':
             sub = words[1].casefold() if len(words) > 1 else ''
             if sub not in _SAFE_GIT or _RISKY_GIT_ARGS.search(rest + ' '):
