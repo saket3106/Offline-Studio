@@ -391,6 +391,14 @@ DB_PATH=DATA_DIR/'offline_gpt.sqlite3'
 RUNTIME_CONFIG=load_config()
 
 
+def update_config(**values):
+    """Change some settings and keep the rest as they are now, also when another thread saves at the same moment."""
+    from integrated_runtime import CONFIG_LOCK
+    with CONFIG_LOCK:
+        config=load_config();config.update(values);save_config(config)
+        return config
+
+
 AUTO_MEMORY=os.getenv('AUTO_MEMORY','1') not in ('0','false','False')
 
 
@@ -749,6 +757,9 @@ def migrate_message_tree(con,up=True):
 
 
 LIBRARY_DISCOVERY_DELAY_S=8.0
+ANSWER_DRAFT_SECONDS=5  # at most this much of a streaming answer is lost in a crash
+
+
 class Store:
     def __init__(self,background_discovery=False):
         self.con=sqlite3.connect(DB_PATH,check_same_thread=False)
@@ -871,6 +882,42 @@ class Store:
             self.discard_temporary()
         except Exception as exc:
             logger.warning(f"Temporary chat cleanup error: {exc}")
+        try:self.recover_answer_draft()
+        except Exception as exc:logger.warning(f"Unfinished answer recovery error: {exc}")
+        self.workspace.after_restore=self._after_restore
+
+    def _after_restore(self):
+        """A backup from before branching has no fork tables; without them editing a message failed until a restart."""
+        self.replacement_response=None
+        with self.lock:
+            if not message_tree_migrated(self.con):migrate_message_tree(self.con,True)
+
+    def save_answer_draft(self,cid,operation,text):
+        """Keep the answer so far. Never waits: the interface thread calls this while text is streaming."""
+        if not self.lock.acquire(blocking=False):return False
+        try:
+            with self.con:self.con.execute("INSERT OR REPLACE INTO intelligence_meta VALUES('answer_draft',?)",
+                                           (json.dumps({'chat':cid,'operation':operation,'text':text},ensure_ascii=False),))
+            return True
+        finally:self.lock.release()
+
+    def clear_answer_draft(self):
+        with self.lock,self.con:self.con.execute("DELETE FROM intelligence_meta WHERE key='answer_draft'")
+
+    def recover_answer_draft(self):
+        """The app ended while an answer was being written: put what was on screen back into the chat, once."""
+        with self.lock:
+            row=self.con.execute("SELECT value FROM intelligence_meta WHERE key='answer_draft'").fetchone()
+            if not row:return None
+            draft=json.loads(row[0]);cid=str(draft.get('chat') or '');text=str(draft.get('text') or '').strip()
+            last=self.con.execute('SELECT role FROM messages WHERE chat_id=? ORDER BY id DESC LIMIT 1',(cid,)).fetchone()
+            recovered=None
+            # Only a question that is still waiting: a saved answer, or one being regenerated, is never replaced.
+            if text and last and last[0]=='user':
+                recovered=self.add(cid,'assistant',text,metrics={'request_id':draft.get('operation'),'stopped_by_user':True,'recovered_after_exit':True})
+                logger.info('An unfinished answer was recovered into its chat (%d characters).',len(text))
+            self.clear_answer_draft()
+            return recovered
 
     def temporary_ids(self):
         with self.lock:row=self.con.execute("SELECT value FROM intelligence_meta WHERE key='temporary_chats'").fetchone()
@@ -900,9 +947,6 @@ class Store:
         ids=self.temporary_ids();targets=[i for i in ids if cid is None or i==str(cid)]
         for i in targets:
             self.delete_chat(i);self.drop_branches(i)
-            with self.lock,self.con:
-                for table in ('history_entries','history_episodes'):self.con.execute(f'DELETE FROM {table} WHERE chat_id=?',(i,))
-                self.con.execute('DELETE FROM history_exclusions WHERE chat_id=?',(i,));self.con.execute('DELETE FROM history_dirty WHERE chat_id=?',(i,))
         self._save_temporary([i for i in ids if i not in targets])
         return len(targets)
     # ---------- branching ----------
@@ -1068,12 +1112,24 @@ class Store:
                 exists=self.con.execute('SELECT 1 FROM chats WHERE id=?',(cid,)).fetchone()
                 if not exists:
                     self.con.rollback();return False
+                marked=[r[0] for r in self.con.execute('SELECT id FROM messages WHERE chat_id=?',(cid,))]
                 self.con.execute('DELETE FROM messages WHERE chat_id=?',(cid,))
                 for table in ('message_forks','message_branches'):
                     try:self.con.execute(f'DELETE FROM {table} WHERE chat_id=?',(cid,))
                     except sqlite3.DatabaseError:pass
                 self.con.execute('DELETE FROM chats WHERE id=?',(cid,))
                 self.con.execute('DELETE FROM chat_trash WHERE chat_id=?',(cid,))
+                # Everything else that keeps this chat's words or settings. Research a person saved stays: it is their note.
+                for table,where in (('history_entries','chat_id=?'),('history_episodes','chat_id=?'),('history_exclusions','chat_id=?'),
+                                    ('assistant_project_chats','chat_id=?'),('chat_effort','chat_id=?'),('studio_research','chat_id=? AND saved=0'),
+                                    ('history_dirty','chat_id=?')):
+                    try:self.con.execute(f'DELETE FROM {table} WHERE {where}',(cid,))
+                    except sqlite3.OperationalError:pass  # an optional table this database does not have yet
+                try:
+                    self.con.execute('DELETE FROM intelligence_meta WHERE key=?',('draft:'+cid,))
+                    self.con.executemany('DELETE FROM intelligence_meta WHERE key=?',[('bookmark:'+str(i),) for i in marked])
+                    self.con.executemany('DELETE FROM message_feedback WHERE message_id=?',[(f'{cid}:{i}',) for i in marked])
+                except sqlite3.OperationalError:pass
                 self.con.commit();return True
             except Exception:
                 self.con.rollback();raise
@@ -1119,10 +1175,11 @@ class Store:
                 '(SELECT 1 FROM chat_trash WHERE chat_id=chats.id)', (cid,),
             ).fetchone()
         return row[0] or 'Chat' if row else None
-    def add(self,cid,role,content,attachment='',metrics=''):
+    def add(self,cid,role,content,attachment='',metrics='',separate=False):
+        """separate: an exchange of its own (phone, PC command), never the new version of an answer being regenerated."""
         with self.lock:
             raw_metrics = json.dumps(metrics,ensure_ascii=False) if isinstance(metrics,dict) else (str(metrics) if metrics else '')
-            if role=='assistant' and self.replacement_response and self.replacement_response[0]==cid:
+            if role=='assistant' and not separate and self.replacement_response and self.replacement_response[0]==cid:
                 mid=self.replacement_response[1]
                 old=self.con.execute('SELECT content,attachment,metrics FROM messages WHERE id=? AND chat_id=?',(mid,cid)).fetchone()
                 if old is None:raise ValueError('The response to regenerate is no longer available.')
@@ -5622,7 +5679,11 @@ class App(QMainWindow):
             if self.close_after_stop:QTimer.singleShot(0,self.close)
         self.emit_frontend({'type':'busy','value':bool(v),'status':text or ('Working…' if v else 'Ready')})
         if not v:
-            self._live_reply=None
+            self._live_reply=None;App._end_answer_draft(self)
+            # A regeneration that ended without a new answer (stopped before it started) gives the old answer back.
+            # After this call, because a failure is stored as the new version right after the busy state ends.
+            ended=getattr(self.store,'replacement_response',None)
+            if ended:QTimer.singleShot(0,lambda:App._release_replacement(self,ended))
             QTimer.singleShot(0,lambda:App._adopt_viewed_chat(self))
         bridge=getattr(self,'frontend_bridge',None)
         if bridge and getattr(self,'voice_mode_active',False):
@@ -5742,7 +5803,9 @@ class App(QMainWindow):
         self.explicit_memory_saved=False
         if re.match(r'^(?:please\s+)?remember (?:that|my|to)\b',text,re.I):
             from memory_manager import is_sensitive
-            if len(text)<=500 and not is_sensitive(text):self.memory.explicit_save(text);self.explicit_memory_saved=True
+            # A Temporary chat leaves nothing behind, so nothing from it goes to memory; the answer says so.
+            if self.current in self.store.temporary_ids():self.explicit_memory_saved='temporary'
+            elif len(text)<=500 and not is_sensitive(text):self.memory.explicit_save(text);self.explicit_memory_saved=True
         stored=json.dumps(files,ensure_ascii=False) if len(files)>1 else att
         self.attachment='';self.attach.setToolTip('Attach image or document')
         if not rows:
@@ -5986,7 +6049,7 @@ class App(QMainWindow):
         self.answer(text)
     def route_done(self,text,att,obj):
         action=obj.get('action','chat');prompt=obj.get('prompt',text);cands=obj.get('memory_candidates',[])
-        if AUTO_MEMORY:
+        if AUTO_MEMORY and self.current not in self.store.temporary_ids():
             for m in cands[:5]:
                 if isinstance(m,dict) and m.get('text'):self.memory.explicit_save(m['text'])
         if action=='chat':self.answer(text)
@@ -6141,7 +6204,8 @@ class App(QMainWindow):
         if evidence:system+='\n'+evidence
         project=self.store.recall.project_context(self.current)
         if project:system+='\nUser-selected project context, subordinate to application security and permissions: '+fit_text_to_token_budget(json.dumps(project,ensure_ascii=False),220)
-        if getattr(self,'explicit_memory_saved',False):system+='\nRuntime action: the user explicitly requested remembering this preference, and it was saved locally. Confirm naturally; no file execution was authorized.'
+        if getattr(self,'explicit_memory_saved',False)=='temporary':system+='\nRuntime fact: this is a Temporary chat, so nothing was saved to memory. Say that briefly; it can be saved from a normal chat or in Settings > Memory.'
+        elif getattr(self,'explicit_memory_saved',False):system+='\nRuntime action: the user explicitly requested remembering this preference, and it was saved locally. Confirm naturally; no file execution was authorized.'
         system+='\nAnswer directly at the requested depth. Help with studying, homework and exam-style answers (for example a 10-mark answer) directly: that is normal learning help, not dishonesty. Never claim the text model itself sees images or hears audio; separate local tools do that. Do not invent capability availability.'
         from tool_registry import is_app_capability_question,capability_context,CAPABILITY_ANSWER,CAPABILITY_SPOKEN
         app_question=is_app_capability_question(text)
@@ -6337,6 +6401,10 @@ class App(QMainWindow):
         if not self.busy or not live or live.get('chatId')!=cid:return None
         return dict(live['message'])
 
+    def _release_replacement(self,ended):
+        if self.store.replacement_response is not ended:return
+        self.store.replacement_response=None;self.push_messages()
+
     def _adopt_viewed_chat(self):
         """The reply has finished: the chat the user opened while it was being written becomes the current one."""
         view=getattr(self,'view_chat',None)
@@ -6385,6 +6453,21 @@ class App(QMainWindow):
         if getattr(self,'voice_mode_active',False) and self.frontend_bridge and self.frontend_bridge.speech:
             try:App._sync_voice_stream(self,getattr(self,'_voice_stream_visible','')+str(t))
             except Exception:swallowed()
+        App._keep_answer_draft(self)
+    def _keep_answer_draft(self):
+        """Every few seconds while an answer streams; Temporary chats are never written down."""
+        live=getattr(self,'_live_reply',None);now=time.monotonic()
+        if not live or now-getattr(self,'_answer_draft_at',0)<ANSWER_DRAFT_SECONDS:return
+        self._answer_draft_at=now;text=str(live['message'].get('content') or '');store=self.store
+        try:
+            if len(text)<80 or getattr(store,'replacement_response',None) or self.current in store.temporary_ids():return
+            if store.save_answer_draft(self.current,self.operation_event_id,text):self._answer_draft_saved=True
+        except Exception:swallowed()
+    def _end_answer_draft(self):
+        if not getattr(self,'_answer_draft_saved',False):return
+        self._answer_draft_saved=False
+        try:self.store.clear_answer_draft()
+        except Exception:swallowed()
     def on_chat_activity(self,data):
         if not App._owns_chat_callback(self):return
         self.emit_frontend({'type':'activity','id':self.operation_event_id,'activity':data})
@@ -7818,6 +7901,7 @@ class DesktopBridge(QObject):
         self.workspace_jobs={};self.workspace_finished_ids=set();self.workspace_busy=False;self.jobs=JobBoard(lambda e:self.event.emit(json.dumps(e)))
         self.workspaceThreadFinished.connect(self._workspace_thread_finished)
         self.assistantMainCall.connect(self._assistant_main_call)
+        QTimer.singleShot(8000,self._config_notice)
         self.backup_timer=QTimer(self);self.backup_timer.setInterval(60000);self.backup_timer.timeout.connect(self._scheduled_backup);self.backup_timer.start()
         self.speech=None;self.speech_id='';self.speech_text='';self.speech_position=0;self.speech_error=''
         # Spoken answers play through the web UI so Chromium's echo canceller removes them
@@ -7907,7 +7991,7 @@ class DesktopBridge(QObject):
         """Agent permission level, saved at once: 'risky_only' (default) or 'full_access'."""
         result=self.agent.set_autonomy(mode)
         if result.get('ok'):
-            cfg=load_config();cfg['agent_autonomy']=result['autonomy'];save_config(cfg)
+            update_config(agent_autonomy=result['autonomy'])
         return json.dumps(result)
     @Slot(str,result=str)
     @checked
@@ -7974,11 +8058,19 @@ class DesktopBridge(QObject):
             app=QApplication.instance()
             if app:app.quit()
     @Slot()
+    def _config_notice(self):
+        import integrated_runtime as runtime
+        aside,runtime.CONFIG_SET_ASIDE=runtime.CONFIG_SET_ASIDE,None
+        if aside:self.event.emit(json.dumps({'type':'notice','text':f'The settings file was damaged, so the default settings are in use. The old file was kept as {aside.name}.'}))
     def _scheduled_backup(self):
         cfg=load_config()
         if not cfg.get('backup_schedule_enabled') or self.backend.busy or self.workspace_jobs:return
         hours=max(1,min(168,int(cfg.get('backup_interval_hours',24))))
-        if time.time()-getattr(self,'last_auto_backup',0)<hours*3600:return
+        if not getattr(self,'last_auto_backup',0):
+            folder=Path(cfg.get('backup_directory') or self.backend.store.workspace.directory/'backups')
+            try:self.last_auto_backup=max((p.stat().st_mtime for p in folder.glob('conversations-*.sqlite3')),default=0)
+            except OSError:self.last_auto_backup=0
+        if time.time()-self.last_auto_backup<hours*3600:return
         self.last_auto_backup=time.time()
         self.workspaceRequest('backup',json.dumps({'folder':cfg.get('backup_directory') or '', 'retain':cfg.get('backup_retention',10)}))
     @Slot(str,str,result=str)
@@ -8467,7 +8559,7 @@ class DesktopBridge(QObject):
             if not known:return json.dumps({'ok':False,'error':'Conversation not found.'})
             request=str(request or '').strip()[:4000];reply=str(reply or '').strip()[:8000]
             if not request or not reply:return json.dumps({'ok':False,'error':'Nothing to save.'})
-            store.add(cid,'user',request);store.add(cid,'assistant',reply)
+            store.add(cid,'user',request);store.add(cid,'assistant',reply,separate=True)
             return json.dumps({'ok':True})
         except Exception as exc:return json.dumps({'ok':False,'error':str(exc)[:300]})
     @Slot(str,str,result=str)
@@ -8494,7 +8586,9 @@ class DesktopBridge(QObject):
     @checked
     def saveAssistantSettings(self,raw):
         try:
-            data=json.loads(raw or '{}');host=self._assistant_host();cfg=load_config()
+            data=json.loads(raw or '{}');host=self._assistant_host();cfg=load_config();before=dict(cfg)
+            # Signing in takes seconds; only what changed here is saved, over the settings as they are by then.
+            changed=lambda:{k:v for k,v in cfg.items() if k not in before or before[k]!=v}
             from assistant_actions import smtp_preset,valid_email
             if data.get('email') and not valid_email(data['email']):return json.dumps({'ok':False,'error':'That email address is not valid.'})
             mapping={'enabled':'assistant_actions_enabled','email':'assistant_email','name':'assistant_sender_name','smtpHost':'assistant_smtp_host','smtpPort':'assistant_smtp_port','smtpUser':'assistant_smtp_user','autoLowRisk':'assistant_auto_low_risk','speakReplies':'assistant_speak_replies'}
@@ -8502,7 +8596,7 @@ class DesktopBridge(QObject):
                 if key in data:cfg[name]=data[key]
             if data.get('disconnect'):
                 host.secret.save('');cfg['assistant_email']='';cfg['assistant_smtp_host']='';cfg['assistant_smtp_user']=''
-                save_config(cfg);return json.dumps({'ok':True,'settings':host.settings()})
+                update_config(**changed());return json.dumps({'ok':True,'settings':host.settings()})
             if data.get('email'):
                 from assistant_actions import find_smtp,server_from_text
                 preset=find_smtp(data['email']) or server_from_text(data.get('smtpHost'))
@@ -8515,7 +8609,7 @@ class DesktopBridge(QObject):
                 # Sign in once now, so a wrong password is reported here and not when a scheduled email is due.
                 try:cfg['assistant_smtp_port']=verify_login(cfg,password)
                 except ValueError as exc:return json.dumps({'ok':False,'error':str(exc)})
-            save_config(cfg)
+            update_config(**changed())
             if password:host.secret.save(password)
             return json.dumps({'ok':True,'settings':host.settings()})
         except Exception as exc:
@@ -8752,7 +8846,7 @@ class DesktopBridge(QObject):
         """Turns run diagnostics on (a new run starts now) or off (this run's report is finished and kept)."""
         from thread_diagnostics import DIAG
         try:
-            save_config({**load_config(),'diagnostics_enabled':bool(enabled)})
+            update_config(diagnostics_enabled=bool(enabled))
             if enabled and not DIAG.enabled:start_run_diagnostics()
             elif not enabled and DIAG.enabled:DIAG.set_enabled(False)
         except Exception as exc:return json.dumps({'ok':False,'error':str(exc)})
@@ -9214,7 +9308,7 @@ class DesktopBridge(QObject):
     @Slot(bool,result=str)
     @checked
     def setWakeWord(self,enabled):
-        cfg=load_config();cfg['wake_word']='on' if enabled else 'off';save_config(cfg)
+        update_config(wake_word='on' if enabled else 'off')
         self.backend.set_wake_word(bool(enabled))
         DesktopBridge._wake_tray(self,bool(enabled))
         self.event.emit(json.dumps({'type':'wakeWord','enabled':bool(enabled)}))
@@ -9455,7 +9549,7 @@ class DesktopBridge(QObject):
     def setImageDetail(self,level):
         """Detail picker: saved at once; the next new image uses it."""
         try:
-            level=normalize_detail_level(level);cfg=load_config();cfg['flux_detail_level']=level;save_config(cfg)
+            level=normalize_detail_level(level);cfg=update_config(flux_detail_level=level)
             try:self.backend.engines.cfg['flux_detail_level']=level
             except Exception:swallowed()
             return json.dumps({'ok':True,'value':{'level':level,'fast':flux_step_distilled(cfg.get('flux_model'))}})
@@ -10552,7 +10646,7 @@ def check_for_update(timeout=10,opener=None):
         logger.info('Update check failed: %s',exc)
         result['error']='Could not reach GitHub. Check the internet connection and try again.'
     try:
-        config=load_config();config['update_last_result']={k:result[k] for k in ('ok','current','latest','url','newer','checked') if k in result};save_config(config)
+        update_config(update_last_result={k:result[k] for k in ('ok','current','latest','url','newer','checked') if k in result})
     except Exception:swallowed()
     return result
 
@@ -10620,7 +10714,7 @@ def phone_chat_saver(store,notify):
                 chats[conversation]=cid
                 while len(chats)>200:chats.pop(next(iter(chats)))
             store.add(cid,'user',messages[-1].get('content',''))
-            store.add(cid,'assistant',reply)
+            store.add(cid,'assistant',reply,separate=True)
         notify(cid)
     return save
 
@@ -10640,22 +10734,22 @@ def save_desktop_preferences(values,engines=None,backend=None):
     for name,value in values.items():
         if type(value) is not bool:raise ValueError(f'{name} must be on or off.')
     if 'summon_shortcut' in values:
-        config=load_config();config['summon_shortcut']=values['summon_shortcut'];save_config(config)
+        update_config(summon_shortcut=values['summon_shortcut'])
         if _summon_shortcut is not None:
             _summon_shortcut.register() if values['summon_shortcut'] else _summon_shortcut.unregister()
     if 'start_at_login' in values:set_start_at_login(values['start_at_login'])
     if 'update_check' in values:
-        config=load_config();config['update_check']=values['update_check'];save_config(config)
+        update_config(update_check=values['update_check'])
     if 'phone_access' in values:
-        config=load_config();config['phone_access']=values['phone_access'];save_config(config)
+        update_config(phone_access=values['phone_access'])
         if values['phone_access']:
             if engines is None:raise ValueError('Phone access needs the running app.')
             start_phone_access(engines,backend)
         elif _phone_access is not None:_phone_access.stop()
     if 'phone_save_chats' in values:
-        config=load_config();config['phone_save_chats']=values['phone_save_chats'];save_config(config)
+        update_config(phone_save_chats=values['phone_save_chats'])
     if 'tray_icon' in values:
-        config=load_config();config['tray_icon']=values['tray_icon'];save_config(config)
+        update_config(tray_icon=values['tray_icon'])
         if _tray_window is not None:set_main_tray(_tray_window,values['tray_icon'])
     if values.get('phone_new_code') and _phone_access is not None and _phone_access.running:_phone_access.new_code()
     return desktop_preferences()

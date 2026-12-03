@@ -3756,7 +3756,7 @@ const Message = React.memo(function Message({ message: sourceMessage, bridge, vo
         : <div className={`markdown assistant-markdown ${message.streaming ? "streaming-active" : ""}`}><AssistantMarkdown streaming={message.streaming || spokenActive} content={linkCitations(markMath(message.streaming || spokenActive?stabilizeStreamingMarkdown(shownText):shownText),(message.intelligence||message.metrics?.intelligence)?.sources,usedMemorySources(message))} bridge={bridge} /></div>)}
 
       {assistant && !message.streaming && !message.status && message.metrics?.response_truncated_by_length && <p className="response-footnote" role="status">Stopped at the length limit. <button type="button" className="text-action" onClick={() => onPrefillPrompt?.("Continue from where you stopped.")}>Continue</button></p>}
-      {assistant && !message.streaming && !message.status && message.metrics?.stopped_by_user && <div className="stopped-badge" role="status"><span className="stopped-dot" aria-hidden="true"/>Response stopped<button type="button" className="text-action" onClick={() => onPrefillPrompt?.("Continue from where you stopped.")}>Continue generation</button><button type="button" className="text-action" onClick={() => window.dispatchEvent(new CustomEvent("studio:branch-from", { detail: { messageId: message.id } }))}>Branch from here</button></div>}
+      {assistant && !message.streaming && !message.status && message.metrics?.stopped_by_user && <div className="stopped-badge" role="status"><span className="stopped-dot" aria-hidden="true"/>{message.metrics?.recovered_after_exit ? "The app closed before this answer was finished" : "Response stopped"}<button type="button" className="text-action" onClick={() => onPrefillPrompt?.("Continue from where you stopped.")}>Continue generation</button><button type="button" className="text-action" onClick={() => window.dispatchEvent(new CustomEvent("studio:branch-from", { detail: { messageId: message.id } }))}>Branch from here</button></div>}
       {assistant && !message.streaming && !message.status && message.metrics?.validation_status==="partial" && !message.metrics?.response_truncated_by_length && !message.metrics?.memory_plain_answer && <p className="response-footnote" role="status" title="Open the ⋯ menu for response details">Some requested details may not be fully met.</p>}
       {assistant && isImage && <ImageResultCard message={message} bridge={bridge} onOpenLightbox={onOpenLightbox} canRegenerate={canRegenerate} onPrefillPrompt={onPrefillPrompt} />}
 
@@ -6964,6 +6964,8 @@ function App() {
         loadLibrary();
 
       }
+
+      if (event.type === "notice" && event.text) showToast(event.text);
 
       if (event.type === "libraryUpdated") {
 

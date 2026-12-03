@@ -254,7 +254,11 @@ class KnowledgeStore:
             with self.lock:stat_row=self.con.execute('SELECT size,mtime_ns FROM workspace_documents WHERE id=?',(row[1],)).fetchone()
             try:stat=path.stat()
             except OSError:continue
-            if stat_row is None or (stat.st_size,stat.st_mtime_ns)!=tuple(stat_row):continue
+            if stat_row is None:continue
+            if (stat.st_size,stat.st_mtime_ns)!=tuple(stat_row):
+                # Same length, newer time: often only saved or copied again. The hash decides, and is then remembered.
+                if stat.st_size!=stat_row[0] or LocalEmbedding._digest(path)!=row[8]:continue
+                with self.lock,self.con:self.con.execute('UPDATE workspace_documents SET mtime_ns=? WHERE id=?',(stat.st_mtime_ns,row[1]))
             key=(row[1],row[2],row[4]//500)
             if key in seen:continue
             seen.add(key);citation='K'+hashlib.sha256((row[0]+row[8]).encode()).hexdigest()[:16]

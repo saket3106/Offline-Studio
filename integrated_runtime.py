@@ -233,14 +233,43 @@ DEFAULT_CONFIG = {
 }
 
 
-def load_config():
-    if CONFIG_PATH.exists():
+CONFIG_LOCK = threading.RLock()  # held across load, change and save, so two writers never undo each other
+CONFIG_SET_ASIDE = None  # where an unreadable settings file went, for a notice once the window is open
+
+
+def _saved_config():
+    global CONFIG_SET_ASIDE
+    for attempt in range(5):
         try:
-            saved = json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
-        except Exception as exc:
+            raw = CONFIG_PATH.read_bytes()
+            break
+        except FileNotFoundError:
+            return {}
+        except OSError as exc:
+            # Locked for a moment (antivirus, backup): never fall back to defaults, the next save would erase the settings.
+            if attempt == 4:
+                raise RuntimeError(f"Cannot read {CONFIG_PATH}: {exc}") from exc
+            time.sleep(0.1)
+    try:
+        saved = json.loads(raw.decode("utf-8-sig"))
+        if not isinstance(saved, dict):
+            raise ValueError("not a settings object")
+        return saved
+    except ValueError as exc:
+        # A damaged file must not stop the app from starting. It is kept beside the new one, never deleted.
+        aside = CONFIG_PATH.with_name(f"{CONFIG_PATH.stem}.unreadable-{time.strftime('%Y%m%d-%H%M%S')}.json")
+        try:
+            os.replace(CONFIG_PATH, aside)
+        except OSError:
             raise RuntimeError(f"Cannot read {CONFIG_PATH}: {exc}") from exc
-    else:
-        saved = {}
+        CONFIG_SET_ASIDE = aside
+        logging.getLogger(__name__).error("The settings file could not be read (%s); it was kept as %s and the default settings are used.", exc, aside.name)
+        return {}
+
+
+def load_config():
+    with CONFIG_LOCK:
+        saved = _saved_config()
     result = {**DEFAULT_CONFIG, **saved}
     # Keep the bundled engine as the default; the external engine is opt-in.
     legacy_bundled = str(result.get("chat_model", "")).strip().lower() in {"", "gpt-oss-20b-local"}
@@ -3207,9 +3236,10 @@ class EngineManager:
                     try:
                         # Only when the saved setting is this very mismatched file (never a test's
                         # temporary engine, and never over a setting the owner changed meanwhile).
-                        saved=load_config();chosen=str(saved.get('vision_projector') or '')
-                        if chosen and resolve_path(chosen)==projector:
-                            saved['vision_projector']=str(candidate);save_config(saved)
+                        with CONFIG_LOCK:
+                            saved=load_config();chosen=str(saved.get('vision_projector') or '')
+                            if chosen and resolve_path(chosen)==projector:
+                                saved['vision_projector']=str(candidate);save_config(saved)
                     except Exception:pass
 
                     return candidate

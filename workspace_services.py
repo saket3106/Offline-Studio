@@ -129,6 +129,7 @@ def integrity_summary(report):
 
 
 class LocalWorkspace:
+    after_restore=None  # the Store adds its own tables back to an older backup
     def __init__(self,con,lock,directory):
         self.con=con;self.lock=lock;self.directory=Path(directory)
         with self.lock:
@@ -276,6 +277,14 @@ class LocalWorkspace:
         for (content,) in self.con.execute("SELECT content FROM messages WHERE content IS NOT NULL"):
             normalized=str(content).replace('\\','/').casefold()
             if str(path).replace('\\','/').casefold() in normalized or path.as_uri().casefold() in normalized:raise ValueError('File is linked in a saved conversation. Keep its Trash reference instead.')
+        # Other versions of a message (edited branches, regenerated answers) show their pictures again when opened.
+        names={path.name.casefold(),json.dumps(path.name)[1:-1].casefold()}
+        def kept_versions():
+            yield from self.con.execute("SELECT metrics FROM messages WHERE metrics LIKE '%response_versions%'")
+            if self.con.execute("SELECT 1 FROM sqlite_master WHERE name='message_branches'").fetchone():yield from self.con.execute('SELECT payload FROM message_branches')
+        for (stored,) in kept_versions():
+            folded=str(stored or '').casefold()
+            if any(name in folded for name in names):raise ValueError('File is used by another version of a conversation. Hide its Library reference instead.')
         for child,parent in self.con.execute('SELECT image_id,parent_id FROM image_versions'):
             if (child==iid and parent and parent not in selected) or (parent==iid and child not in selected):
                 raise ValueError('An unselected version depends on this image. Hide the reference or select the whole independent version group.')
@@ -531,6 +540,7 @@ class LocalWorkspace:
         from knowledge_engine import KnowledgeStore
         ConversationMemory(self.con,self.lock,self.directory).migrate()
         KnowledgeStore(self)
+        if self.after_restore:self.after_restore()
         return {**info,'checkpoint':checkpoint}
 
     def collection(self,name):
@@ -591,6 +601,9 @@ class LocalWorkspace:
                     self.con.execute('INSERT INTO workspace_documents VALUES(?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET hash=excluded.hash,size=excluded.size,mtime_ns=excluded.mtime_ns,metadata=excluded.metadata,indexed=excluded.indexed',(doc_id,str(path),digest,st.st_size,st.st_mtime_ns,json.dumps(meta),time.time()))
                     self.con.execute('DELETE FROM document_chunks WHERE document_id=?',(doc_id,))
                     self.con.executemany('INSERT INTO document_chunks VALUES(?,?,?,?,?,?,?)',chunks)
+            elif (previous[2],previous[3])!=(st.st_size,st.st_mtime_ns):
+                # Saved again without a change: the index is still right, and search compares size and time.
+                with self.lock,self.con:self.con.execute('UPDATE workspace_documents SET size=?,mtime_ns=? WHERE id=?',(st.st_size,st.st_mtime_ns,doc_id))
             if collection_id:
                 with self.lock,self.con:
                     if not self.con.execute('SELECT 1 FROM document_collections WHERE id=?',(collection_id,)).fetchone():raise ValueError('Collection is unavailable.')

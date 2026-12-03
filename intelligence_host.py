@@ -130,8 +130,9 @@ class IntelligenceHost(QObject):
         if QMessageBox.question(self.bridge.window,'Test discovery provider',f"Send this test query to the configured provider?\n\n{query}\n\nProvider: {cfg['research_provider']}\nScope: {capabilities.get('breadth','')}\n\nThe query contains no local documents or chat history.",QMessageBox.Yes|QMessageBox.No,QMessageBox.No)!=QMessageBox.Yes:raise PermissionError('Provider test cancelled.')
         return engine.probe_provider(query,NetworkGrant.issue(uuid.uuid4().hex,query))
     def save_settings(self,raw):
-        from integrated_runtime import load_config,save_config
-        args=json.loads(raw);allowed={key:value for key,value in args.items() if key in DEFAULTS};current=load_config();validated=settings({**current,**allowed});save_config({**current,**validated})
+        from integrated_runtime import CONFIG_LOCK,load_config,save_config
+        args=json.loads(raw);allowed={key:value for key,value in args.items() if key in DEFAULTS}
+        with CONFIG_LOCK:current=load_config();validated=settings({**current,**allowed});save_config({**current,**validated})
         value=self.state();self.backend.emit_frontend({'type':'intelligenceSettings','value':value});return value
     def research_plan(self,text,mode):
         """What to research for this message: the message itself, or with the subject an earlier message named."""

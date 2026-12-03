@@ -1181,7 +1181,11 @@ def import_history(recall,path,cancel=None):
     if path.suffix.lower() not in ('.json','.md','.txt') or not path.is_file() or path.stat().st_size>10*1024**2:raise ValueError('Select a local JSON/Markdown/text export no larger than 10 MB.')
     raw=path.read_bytes();digest=hashlib.sha256(raw).hexdigest()
     with recall.lock:existing=recall.con.execute('SELECT chat_ids FROM intelligence_imports WHERE digest=?',(digest,)).fetchone()
-    if existing:return {'imported':False,'unchanged':True,'chatIds':json.loads(existing[0])}
+    if existing:
+        kept=json.loads(existing[0] or '[]')
+        with recall.lock:present=any(recall.con.execute('SELECT 1 FROM chats WHERE id=?',(cid,)).fetchone() for cid in kept)
+        if present:return {'imported':False,'unchanged':True,'chatIds':kept}
+        # Every chat of that import was deleted since: the person wants them back.
     text=raw.decode('utf-8-sig')
     if path.suffix.lower()=='.json':
         data=json.loads(text);records=data if isinstance(data,list) else (data.get('chats') or data.get('conversations') or [data]) if isinstance(data,dict) else None
@@ -1207,7 +1211,7 @@ def import_history(recall,path,cancel=None):
         for cid,title,rows in normalized:
             recall.con.execute('INSERT INTO chats(id,title,updated) VALUES(?,?,?)',(cid,title+' · imported',time.time()))
             recall.con.executemany('INSERT INTO messages(chat_id,role,content,created,attachment,metrics) VALUES(?,?,?,?,?,?)',rows)
-        recall.con.execute('INSERT INTO intelligence_imports VALUES(?,?)',(digest,json.dumps([r[0] for r in normalized])))
+        recall.con.execute('INSERT OR REPLACE INTO intelligence_imports VALUES(?,?)',(digest,json.dumps([r[0] for r in normalized])))
     return {'imported':True,'messages':count,'chatIds':[r[0] for r in normalized],'sourceFilePreserved':True,'sourceClaimsNotRuntimeVerification':True}
 
 def memory_action(recall,action,args,cancel=None):

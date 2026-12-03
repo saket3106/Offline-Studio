@@ -21,7 +21,7 @@ class FakeStore:
         self.chats[cid] = title
         return cid
 
-    def add(self, cid, role, content, attachment='', metrics=''):
+    def add(self, cid, role, content, attachment='', metrics='', separate=False):
         self.messages.append((cid, role, content))
 
     def chat_exists(self, cid):

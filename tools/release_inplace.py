@@ -273,9 +273,24 @@ def rollback(name):
     tag = f'pre-{name}'
     backups = next((d for d in (UPDATE_BACKUPS, ROOT / 'Backups' / 'Application-backups', APP / 'backups')
                     if (d / f'Offline Studio.exe.bak-{tag}').is_file()), UPDATE_BACKUPS)
-    shutil.copy2(backups / f'Offline Studio.exe.bak-{tag}', APP / 'Offline Studio.exe')
-    with zipfile.ZipFile(backups / f'ui-{tag}.zip') as z: z.extractall(APP / 'ui')
-    print('Restored', digest(APP / 'Offline Studio.exe'))
+    saved_exe, saved_ui = backups / f'Offline Studio.exe.bak-{tag}', backups / f'ui-{tag}.zip'
+    # Prepare and check the whole previous version first, then swap it in like an install: an interrupted or damaged
+    # rollback never leaves half of each version, and files only the newer interface had do not stay behind.
+    receipt = CURRENT / name / 'BUILD_RESULT.json'
+    expected = json.loads(receipt.read_text())['previousExeSha256'] if receipt.is_file() else digest(saved_exe)
+    stamp = time.strftime('%Y%m%d-%H%M%S')
+    stage, retained = APP.parent / f'rollback-{stamp}-staging', APP.parent / f'rollback-{stamp}-replaced'
+    stage.mkdir(); retained.mkdir()
+    shutil.copy2(saved_exe, stage / 'Offline Studio.exe')
+    if digest(stage / 'Offline Studio.exe') != expected:
+        raise SystemExit('The saved program file is damaged; nothing was changed.')
+    with zipfile.ZipFile(saved_ui) as z:
+        if z.testzip():
+            raise SystemExit('The saved interface files are damaged; nothing was changed.')
+        z.extractall(stage / 'ui')
+    swap_artifacts(APP, stage, retained, expected, artifact_hashes(stage / 'ui'))
+    stage.rmdir()
+    print('Restored', digest(APP / 'Offline Studio.exe'), '- the replaced version is in', retained)
 
 
 if __name__ == '__main__':
