@@ -1,4 +1,12 @@
-# Offline Studio — checkpoint (2026-12-02, Claude session)
+# Offline Studio — checkpoint (2026-12-03, Claude session)
+
+## Current job (2026-12-03): master engineering mandate + answer checks
+Owner: "Yes, start" (answer checks, hard test set first) and the pasted MASTER ENGINEERING MANDATE (audit, baseline, fix, test, release, report; "do not stop after the audit"; offline, no new dependencies, no push, no v1.3.0 yet). Docs: docs/engineering/ (local only).
+Done and committed: c0208b2, cc66d58 (tools/conversation_eval/hard_bench.py, 126 questions), 29e78f0, 3518cff, d51cbdf, 4754617, a3f451c, 85b3c13, 62d438c (audit fixes).
+Committed: answer checks = code_engine compute worker, intelligence.compute_question / puzzle_question / testable_code_request / program_to_run, document_tools.pasted_table, ChatWorker tested-code flow. Tests test_answer_checks_20261203, test_compute_worker_20261203.
+Baseline (installed zz, label baseline-zz): 81/126; dev 45/63, holdout 36/63. Tune on dev only; ONE holdout comparison at the end.
+Done 2026-12-04: suite 3329/0, vitest 291, npm test 115; reminders are saved, shown and spoken (were lost on close). Next: system_bench "after" -> ONE holdout run -> release after zz -> live check (reminder too) -> docs/engineering report.
+Bench app from source needs OFFLINE_STUDIO_DEV_APP_DIR=...\OfflineGPT\Application; a run keeps finished cases per label (new label = new run).
 
 ## Mission / current phase
 Owner video review 2026-11-27 (voice like Alexa / Google talk mode). Owner decisions: music = wake word + duck; TTS = fix Kokoro Hindi now, research IndicF5-class voices later and ASK before any download; WhatsApp = confirm then send; Live Screen mode = its own phase after these fixes (on/off switch, visible indicator, local only, saves nothing). Owner added: reply in the language spoken (English / Hindi / Marathi / Hinglish), for recognition and speech.
