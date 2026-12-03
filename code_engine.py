@@ -1583,13 +1583,44 @@ def compute_worker_main():
     os._exit(0)
 
 
+def _lower_token(handle):
+    """Take every privilege from the process and set its integrity level to low, so it cannot write to the user's files.
+    Through ctypes: the installed app carries no win32security module."""
+    import ctypes
+    from ctypes import wintypes
+
+    class SidAndAttributes(ctypes.Structure):
+        _fields_ = [('Sid', ctypes.c_void_p), ('Attributes', wintypes.DWORD)]
+
+    advapi, kernel = ctypes.WinDLL('advapi32', use_last_error=True), ctypes.WinDLL('kernel32', use_last_error=True)
+    advapi.OpenProcessToken.argtypes = [wintypes.HANDLE, wintypes.DWORD, ctypes.POINTER(wintypes.HANDLE)]
+    advapi.AdjustTokenPrivileges.argtypes = [wintypes.HANDLE, wintypes.BOOL, ctypes.c_void_p, wintypes.DWORD, ctypes.c_void_p, ctypes.c_void_p]
+    advapi.ConvertStringSidToSidW.argtypes = [wintypes.LPCWSTR, ctypes.POINTER(ctypes.c_void_p)]
+    advapi.GetLengthSid.argtypes = [ctypes.c_void_p]; advapi.GetLengthSid.restype = wintypes.DWORD
+    advapi.SetTokenInformation.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD]
+    kernel.CloseHandle.argtypes = [wintypes.HANDLE]; kernel.LocalFree.argtypes = [ctypes.c_void_p]
+
+    def must(done):
+        if not done:
+            raise ctypes.WinError(ctypes.get_last_error())
+
+    token, low = wintypes.HANDLE(), ctypes.c_void_p()
+    must(advapi.OpenProcessToken(handle, 0x80 | 0x08 | 0x20, ctypes.byref(token)))  # adjust default, query, adjust privileges
+    try:
+        must(advapi.AdjustTokenPrivileges(token, True, None, 0, None, None))
+        must(advapi.ConvertStringSidToSidW('S-1-16-4096', ctypes.byref(low)))
+        label = SidAndAttributes(low, 0x20)
+        must(advapi.SetTokenInformation(token, 25, ctypes.byref(label), ctypes.sizeof(label) + advapi.GetLengthSid(low)))  # 25: integrity level
+    finally:
+        if low:
+            kernel.LocalFree(low)
+        kernel.CloseHandle(token)
+
+
 def _restrict_process(process, seconds):
     """Put the suspended child into its job and lower its token before its first instruction. Returns the job."""
     import ctypes
-    import win32api
-    import win32con
     import win32job
-    import win32security
     job = win32job.CreateJobObject(None, '')
     limits = win32job.QueryInformationJobObject(job, win32job.JobObjectExtendedLimitInformation)
     limits['BasicLimitInformation']['LimitFlags'] = (
@@ -1601,13 +1632,7 @@ def _restrict_process(process, seconds):
     win32job.SetInformationJobObject(job, win32job.JobObjectExtendedLimitInformation, limits)
     win32job.SetInformationJobObject(job, win32job.JobObjectBasicUIRestrictions, {'UIRestrictionsClass': 0xFF})
     win32job.AssignProcessToJobObject(job, int(process._handle))
-    token = win32security.OpenProcessToken(int(process._handle), win32con.TOKEN_ADJUST_DEFAULT | win32con.TOKEN_QUERY | win32con.TOKEN_ADJUST_PRIVILEGES)
-    try:
-        win32security.AdjustTokenPrivileges(token, True, [])
-        low = win32security.ConvertStringSidToSid('S-1-16-4096')
-        win32security.SetTokenInformation(token, win32security.TokenIntegrityLevel, (low, 0x20))
-    finally:
-        win32api.CloseHandle(token)
+    _lower_token(int(process._handle))
     resume = ctypes.WinDLL('ntdll').NtResumeProcess
     resume.argtypes = [ctypes.c_void_p]
     resume.restype = ctypes.c_long

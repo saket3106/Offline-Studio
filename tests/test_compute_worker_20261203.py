@@ -163,6 +163,14 @@ class ContainmentTests(unittest.TestCase):
             code_engine._restrict_process = real
         self.assertEqual(seen, {'level': 'S-1-16-4096', 'privileges': [], 'limit': 1})
 
+    def test_only_modules_the_installed_app_carries_are_used(self):
+        """win32security was used here and is not in the app's files: the release check stopped the build (2026-12-04)."""
+        import re
+        from pathlib import Path
+        source = (Path(__file__).resolve().parents[1] / 'code_engine.py').read_text(encoding='utf-8')
+        used = set(re.findall(r'^\s*(?:import|from)\s+(win32\w*|pywintypes|ntsecuritycon)', source, re.M))
+        self.assertLessEqual(used, {'win32api', 'win32con', 'win32job', 'win32pdh', 'win32evtlog', 'pywintypes'})
+
     def test_if_the_limits_cannot_be_set_nothing_runs(self):
         real = code_engine._restrict_process
 
