@@ -3135,13 +3135,18 @@ class ChatWorker(CancelableWorker):
                                     workflow.final_reason = 'tool_batch_budget'
                                     continue
                                 # Validate every native call before executing any
-                                # sibling. One unsafe call invalidates the batch.
+                                # sibling. One unsafe call invalidates the batch:
+                                # nothing runs and the answer is written without it.
+                                rejected=''
                                 for call in calls:
                                     name=str(call.get('name') or '').strip()
-                                    if name not in allowed:
-                                        raise RuntimeError('Rejected complete native tool batch: unavailable tool '+name)
-                                    invalid=tool_registry.validate_tool_call(name,call.get('arguments'))
-                                    if invalid:raise RuntimeError('Rejected complete native tool batch: '+invalid)
+                                    rejected=('unavailable tool' if name not in allowed else
+                                              tool_registry.validate_tool_call(name,call.get('arguments')) or '')
+                                    if rejected:break
+                                if rejected:
+                                    workflow.final_reason='invalid_tool_call'
+                                    self._debug_task_trace('TOOL_REJECTED',reason=str(rejected)[:200])
+                                    continue
                                 capability_context.catalog=capability_registry.discover('chat',capability_state,allowed).ids
                                 workflow.rounds += 1
                             tool_rounds = workflow.rounds
@@ -10547,7 +10552,8 @@ def phone_answer(engines):
     """One phone reply on the model loaded on this PC (the engine's lease queues it behind a PC answer)."""
     def answer(messages,on_token,cancel_event):
         engines.chat_completion([{'role':'system','content':PHONE_SYSTEM}]+list(messages),on_token=on_token,
-                                cancel_event=cancel_event,max_tokens=1500,temperature=0.6)
+                                cancel_event=cancel_event,max_tokens=1500,temperature=0.6,
+                                allowed_tools=[])  # no tools on the phone: a tool call there would leave the reply empty
     return answer
 
 

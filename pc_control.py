@@ -1334,9 +1334,7 @@ Write-Output 'Unverified'
             Tool("get_time", "low", "Get current system time", {}, lambda a: self.get_time()),
             Tool("get_date", "low", "Get current system date", {}, lambda a: self.get_date()),
             Tool("open_recent_downloads", "low", "Reveal the latest downloaded file in Explorer",
-                 {"open_file": "true to open directly (optional)", "confirm": "true to confirm opening executable (optional)"},
-                 lambda a: self.open_recent_downloads(open_file=str(a.get("open_file", "")).lower() in {"true", "1", "yes"},
-                                                      confirm_dangerous=str(a.get("confirm", "")).lower() in {"true", "1", "yes"})),
+                 {}, lambda a: self.open_recent_downloads()),  # reveal only: a model must not open, or confirm, a download by itself
             Tool("play_music", "low", "Play music on YouTube or locally", {"query": "song name", "source": "youtube | local"}, lambda a: self.play_music(a.get("query", ""), a.get("source", "youtube"))),
             Tool("show_player", "low", "Bring the background music/video player window to the front", {}, lambda a: self.show_player()),
             Tool("cancel", "low", "Cancel active action or timer", {}, lambda a: self.cancel_action()),

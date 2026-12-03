@@ -359,7 +359,7 @@ class ModelRuntimeTests(unittest.TestCase):
                         self.assertEqual('chat_template_kwargs' in payload,arch=='gpt-oss')
                         self.assertEqual('chat_template_kwargs' in template,arch=='gpt-oss')
                         self.assertEqual(payload['model'],'Model metadata name')
-                        self.assertNotIn('hidden reasoning',runtime.last_generation_diagnostics['raw_output_preview'])
+                        self.assertNotIn('hidden reasoning',json.dumps(runtime.last_generation_diagnostics));self.assertNotIn('raw_output_preview',runtime.last_generation_diagnostics)
         finally:server.shutdown();server.server_close();thread.join(2)
         self.assertFalse(thread.is_alive())
 

@@ -98,6 +98,33 @@ quiet_child_errors()
 
 
 _runtime_logger = logging.getLogger("offline_gpt.runtime")
+GENERATION_LOG_LIMIT = 8 * 1024 * 1024
+_generation_logs_checked = set()
+
+
+def _trim_generation_log(path, limit=GENERATION_LOG_LIMIT):
+    """intelligence.log keeps measurements only. Once per run: cut the answer previews that versions before 2026-12-03
+    wrote into it (they included Temporary Chats), and past the limit keep the newest half."""
+    key = str(path)
+    if key in _generation_logs_checked:
+        return
+    _generation_logs_checked.add(key)
+    try:
+        if not path.is_file():
+            return
+        data = path.read_bytes()
+        kept = re.sub(rb'"raw_output_preview": "(?:[^"\\]|\\.)*"(?:, )?', b'', data)
+        if len(kept) > limit:
+            kept = kept[-limit // 2:]
+            kept = kept[kept.find(b'\n') + 1:]
+        if kept != data:
+            fresh = path.with_suffix('.log.tmp')
+            fresh.write_bytes(kept)
+            os.replace(fresh, path)
+    except OSError as exc:
+        _runtime_logger.warning("Could not trim the generation log: %s", exc)
+
+
 
 
 class EmptyVisibleResponseError(RuntimeError):
@@ -1418,6 +1445,7 @@ class _LocalLlamaServer:
         self.log_dir.mkdir(exist_ok=True)
         path = self.log_dir / "intelligence.log"
         try:
+            _trim_generation_log(path)
             with path.open("a", encoding="utf-8", errors="replace") as stream:
                 stream.write(json.dumps({"event": "chat_generation", **self.last_generation_diagnostics}, ensure_ascii=False) + "\n")
         except OSError as exc:
@@ -2050,7 +2078,7 @@ class _LocalLlamaServer:
         first=dict(self.last_generation_diagnostics or {})
         progress('Writing the answer…')
         self._capped_reasoning=None
-        result=self._complete_once(capped_answer_messages(messages,notes), context, answer_reserve(max_tokens), temperature, cancel_event, on_token, progress, memory_profile, connection_callback, top_p, None, 'low', response_schema)
+        result=self._complete_once(capped_answer_messages(messages,notes), context, answer_reserve(max_tokens), temperature, cancel_event, on_token, progress, memory_profile, connection_callback, top_p, [], 'low', response_schema)
         second=self.last_generation_diagnostics=dict(self.last_generation_diagnostics or {})
         second['reasoning_capped']=True;second['reasoning_cap_tokens']=first.get('reasoning_cap_tokens')
         second['reasoning_tokens']=first.get('reasoning_tokens') or first.get('reasoning_delta_count')
@@ -2286,8 +2314,6 @@ class _LocalLlamaServer:
             answer = "".join(parts).strip() or parsed["text"].strip()
             generation_diagnostics.update({
                 "raw_output_length": len(raw_output),
-                # Preview only content already classified as user-visible; never store reasoning text.
-                "raw_output_preview": parsed["text"][:240],
                 "reasoning_present": bool(generation_diagnostics.get("reasoning_present") or parsed["reasoning_present"]),
                 "final_present": bool(generation_diagnostics.get("final_present") or parsed["explicit_final"]),
                 "stream_buffer_length": len(raw_output),

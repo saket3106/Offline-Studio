@@ -28,6 +28,7 @@ MAX_MESSAGES = 40
 MAX_MESSAGE_CHARS = 8000
 LOCKOUT_TRIES = 5
 LOCKOUT_SECONDS = 60
+CODE_TRIES = 30  # wrong codes from all addresses together before a new code replaces the old one
 COOKIE = 'studio_phone'
 
 
@@ -75,6 +76,8 @@ class PhoneAccess:
         self.code = ''
         self.tokens: set[str] = set()
         self.failures: dict[str, list[float]] = {}
+        self.wrong = 0
+        self.fixed_host = host is not None
         self.lock = threading.Lock()
         self.server = None
         self.thread = None
@@ -100,7 +103,8 @@ class PhoneAccess:
         if self.running:
             return True
         self.error = ''
-        hosts = [self.host] if self.host else private_ipv4_addresses()
+        # Asked again at every start: the router may have given this PC another address since the last one.
+        hosts = [self.host] if self.fixed_host else private_ipv4_addresses()
         if not hosts:
             self.error = 'This PC is not on a home network (no private network address was found).'
             return False
@@ -137,16 +141,22 @@ class PhoneAccess:
             self.failures[client] = recent
             if len(recent) >= LOCKOUT_TRIES:
                 raise PermissionError('Too many wrong codes. Wait a minute and try again.')
-            if not self.code or not secrets.compare_digest(str(code).strip(), self.code):
+            if not self.code or not secrets.compare_digest(str(code).strip().encode('utf-8', 'replace'), self.code.encode()):
                 recent.append(now)
+                # A guesser can change address, so wrong codes from everywhere together also retire the code.
+                self.wrong += 1
+                if self.wrong >= CODE_TRIES:
+                    self.code = f'{secrets.randbelow(1_000_000):06d}'
+                    self.wrong = 0
                 return None
+            self.wrong = 0
             token = secrets.token_urlsafe(32)
             self.tokens.add(token)
             return token
 
     def authorized(self, token: str) -> bool:
         with self.lock:
-            return bool(token) and any(secrets.compare_digest(token, known) for known in self.tokens)
+            return bool(token) and any(secrets.compare_digest(token.encode('utf-8', 'replace'), known.encode()) for known in self.tokens)
 
 
 def clean_messages(value) -> list[dict]:
@@ -334,6 +344,9 @@ const newId=()=>Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,1
 let conv=kept.get('studio-conv')||newId();let history=[];
 try{const saved=JSON.parse(kept.get('studio-history')||'[]');if(Array.isArray(saved))history=saved.filter(m=>m&&typeof m.content==='string'&&(m.role==='user'||m.role==='assistant'))}catch{}
 const keep=()=>{kept.set('studio-conv',conv);kept.set('studio-history',JSON.stringify(history.slice(-40)))};
+// What goes to the PC: the newest messages that fit in one request, never an empty one, starting with yours.
+const outgoing=()=>{const all=history.slice(0,-1).filter(m=>m.content.trim()).map(m=>({role:m.role,content:m.role==='assistant'?m.content.slice(0,8000):m.content})).slice(-40);
+ const size=v=>new TextEncoder().encode(JSON.stringify(v)).length;while(all.length>1&&(size(all)>60000||all[0].role!=='user'))all.shift();return all};
 const fresh=()=>{history=[];conv=newId();keep()};
 const post=(path,body)=>fetch(path,{method:'POST',headers:{'Content-Type':'application/json','X-Studio':'1'},body:JSON.stringify(body||{}),credentials:'same-origin'});
 function el(tag,cls,text){const e=document.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;return e}
@@ -345,8 +358,8 @@ function chatView(){app.replaceChildren();const h=el('header');const t=el('div')
  q.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey&&!matchMedia('(pointer:coarse)').matches){e.preventDefault();f.requestSubmit()}});
  window.render=()=>{log.replaceChildren();if(!history.length)log.append(el('p','empty',"Ask anything. It's answered by the model on your PC."));for(const m of history)log.append(el('div','m'+(m.role==='user'?' u':''),m.content||'…'));log.scrollTop=log.scrollHeight;s.disabled=busy};render();
  f.onsubmit=async e=>{e.preventDefault();const text=q.value.trim();if(!text||busy)return;q.value='';busy=true;history.push({role:'user',content:text});const reply={role:'assistant',content:''};history.push(reply);render();
-  try{const r=await post('/api/chat',{messages:history.slice(0,-1).slice(-40),conversation:conv});if(r.status===401){busy=false;fresh();pairView('Pair this phone again.');return}
-   if(!r.ok){reply.content=(await r.json()).error;}else{const rd=r.body.getReader();const dec=new TextDecoder();for(;;){const {done,value}=await rd.read();if(done)break;reply.content+=dec.decode(value,{stream:true});render()}}}
+  try{const r=await post('/api/chat',{messages:outgoing(),conversation:conv});if(r.status===401){busy=false;fresh();pairView('Pair this phone again.');return}
+   if(!r.ok){const why=(await r.json()).error;history.splice(-2);busy=false;keep();render();q.value=text;log.append(el('p','err',why));log.scrollTop=log.scrollHeight;return}else{const rd=r.body.getReader();const dec=new TextDecoder();for(;;){const {done,value}=await rd.read();if(done)break;reply.content+=dec.decode(value,{stream:true});render()}}}
   catch{reply.content+='\n[The connection to the PC was lost.]'}busy=false;if(!reply.content)reply.content='[No answer.]';keep();render();q.focus()}}
 post('/api/state').then(r=>r.json()).then(v=>v.paired?chatView():pairView()).catch(()=>pairView('The PC did not answer. Is Offline Studio open?'));
 </script></body></html>"""
