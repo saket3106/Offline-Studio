@@ -642,6 +642,9 @@ _WHEN = re.compile(r"\b(?:years?|seasons?|editions?|dates?|held|releas\w+|opened
 _OTHER_WHEN = re.compile(r"\b(?:born|birth|died|death|age|lifespan|end|ended|left|until|support\w*|discontinued|unsupported|founded|established|first (?:appearance|title|win|award\w*)|last (?:appearance|title|win)|streak|most recent|previous|next|per|latest|"
                          r"election|mandate|duration|time in office|patch)\b", re.I)
 _OPEN = re.compile(r"\W*(?:TBA|TBC|TBD|to be (?:announced|confirmed|decided|determined|played|held)|upcoming|scheduled|future (?:event|season)|not yet \w+|in progress|ongoing|planned)\b.{0,40}", re.I)
+_VACANT = re.compile(r"\W*(?:(?:the\s+)?(?:office|post|seat|position|title)\s+)?(?:vacan(?:t|cy)|president['’]s\s+rule|governor['’]s\s+rule|interregnum)\b", re.I)
+# "Vice-Chancellor of …" is another list than the chancellors, unless the request says so too
+_DEPUTIES = re.compile(r"\b(?:vice|deputy|shadow|lieutenant)\b", re.I)
 _NOW = re.compile(r"\((?:ongoing|in progress|underway|unfinished)\)", re.I)
 _NOT_HELD = re.compile(r"\W*(?:(?:the\s+)?(?:\w+\s+){0,3}(?:was\s+|were\s+)?(?:not\s+(?:held|awarded|played|contested)|cancel+ed|annulled)|no\s+(?:competition|contest|awards?|tournament|race|event|edition|prize|championships?|series|season|games)\b|void\b).*", re.I)
 _UPCOMING_GROUP = re.compile(r"\b(?:upcoming|future|planned|scheduled|cancel+ed|bids?|unreleased|not held|proposed|in development)\b", re.I)
@@ -728,6 +731,8 @@ def table_editions(table, today, kinds=frozenset()):
         if (end > tuple(today) or ends > today[0] or _UPCOMING_GROUP.search(group) or skipped >= max(1, len(values) / 2)
                 or undone and (undone >= len(values) / 2 or start[0] >= today[0] - 1) or start[0] == today[0] and not exact and len(cells) <= .6 * typical):
             continue
+        if _VACANT.match(name or "") or any(_VACANT.match(value) and not re.search(r"deputy|vice|lieutenant|constituency|runner|second", column, re.I) for column, value in cells):
+            continue  # nobody held the office then (live run 2026-12-05: "a vacancy" was counted as a chief minister)
         shown = name or values[0]
         plain = not name or re.fullmatch(r"\W*(?:\d{1,3}(?:st|nd|rd|th)?|[IVXLC]+)\W*", name)
         if plain and not year:  # "23", "LX" or "267": the year or the name in the row says more
@@ -808,9 +813,11 @@ def last_editions(query, pages, today):
     thing, count, years = counted_back(query)
     if not thing:
         return None
-    subject = _subject(thing); own = _asked(query, thing); found = []
+    subject = _subject(thing); own = _asked(query, thing); found = []; said = {word.casefold() for word in _DEPUTIES.findall(query)}
     for key, title, text, tables in pages:
         for index, table in enumerate(_series(tables)):
+            if {word.casefold() for word in _DEPUTIES.findall(f"{title} {table['caption']} {table['heading']}")} - said:
+                continue  # the vice-chancellors were given as the chancellors (live run 2026-12-05)
             fit, covered = _list_fit(query, thing, title, text[:1500], table)
             editions = table_editions(table, today, subject) if fit else []
             if len(editions) < min(count, 3):

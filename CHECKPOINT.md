@@ -1,6 +1,15 @@
-# Offline Studio — checkpoint (2026-12-04, Claude session)
+# Offline Studio — checkpoint (2026-12-05, Claude session)
 
-## Current job (2026-12-04): online research upgrade = DONE and INSTALLED (owner: "Yes, install it")
+## Current job (2026-12-05): "fix everything, closest to online assistants, improve the UI majorly" = FIRST SLICE ONLY (weekly usage limit)
+Owner: "do that much only that completes", then "install this latest changes ... yes from my side" (approval for release InPlace-AnyPC-20261205a only). No push, no publish.
+Done: "last N ..." requests are looked up and counted back in code on the list page (research_evidence.last_editions); page reader no longer hangs on tournament brackets (bug of c8cc2f0, never installed); match boxes, brackets and giant tables read right; empty Source columns go. UI: one round button in the message box, text/box/icons aligned, code block = one surface, two-squares copy icon, sidebar dot.
+Live, read strictly: right = Games, World Cups, Women's World Cup, Python versions, Best Picture, US presidents, Booker, iPhones. STILL WRONG: chess champions (left out Ding Liren, called the running 2026 match won), last four ISRO launches (fourth one), "magnitude 8 or more" earthquakes (gave 7.4-7.8), Copa America opening sentence (titles miscounted).
+Next (exact), research: guard in IntelligenceEngine.complete() that checks every table row or bullet of the N years against packet['counted']; thresholds ("8 or more") as a filter on the list; Wikipedia 429 -> the list page is missing and the model counts alone; second list only when shared columns agree. New unseen questions (HELD5) before any claim of better numbers.
+UI work found by comparing every screen, not done: calmer, denser sidebar groups; model menu without technical names (check mark, "Manage models"); roomier plus and effort menus; answer "..." menu with branch / bookmark / save as document; one search dialog (Ctrl+K) over message text; Projects page with message box, chats, instructions, files; Assistant page alignment and suggestions; plainer Knowledge tabs; temporary-chat notice shown twice; after sending, keep the user's message near the top (see followsEnd, 072896f).
+Features missing: custom instructions (system prompt is built at app.py build_system_prompt), Run for Python blocks (sandbox exists in code_engine), creating .xlsx (check that XlsxWriter is in the frozen app), charts from tables, "Ask about this" on selected text, a visible deep-research switch, study mode/quizzes.
+Speed: EngineManager.shutdown 4-7 s on the UI thread at closing (hide the window first); event-loop freezes of 0.8-1.0 s (app.py loadChat/message_rows); discard_temporary, delete_chat and chats on the UI thread; a stuck reading thread keeps the process alive at exit (py-spy dump finds it).
+
+## Before it (2026-12-04): online research upgrade = DONE and INSTALLED (owner: "Yes, install it")
 Owner brief "Major Online Research and Grounded Answering Upgrade": real app, no push/publish, **no install without the owner's approval**. Decisions: DECISIONS.md "Online research upgrade"; design: docs/engineering/RESEARCH_ARCHITECTURE.md (local).
 Commits 6c39de6 to the manifest commit of InPlace-AnyPC-20261204c (nothing pushed). Suite 3484/0, vitest 301, node 120.
 Unseen questions, each set run once, read strictly, new vs installed: 40 (5bd8533) 24 vs 16 right; 20 (c70618f) 15 vs 10; 15 (4f77a4a) 9 vs 7. All are seen now: a new comparison needs new questions. Reruns after fixes are development results.

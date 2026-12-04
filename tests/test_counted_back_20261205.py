@@ -249,5 +249,16 @@ class LookedUpTests(unittest.TestCase):
         self.assertEqual([edition['when'][0] for edition in counted['editions']], [2020, 2016, 2013])
 
 
+    def test_deputies_and_vacancies_are_not_counted(self):
+        own = [('Ada Norr', '3 May 2001', '9 June 2009'), ('Bo Quist', '9 June 2009', '1 March 2014'), ('Vacant', '1 March 2014', '2 July 2014'), ('Cy Orlo', '2 July 2014', '8 May 2020'), ('Di Penn', '8 May 2020', 'Incumbent')]
+        vice = [('Ed Rusk', '3 May 2003', '9 June 2011'), ('Fay Sorn', '9 June 2011', '2 July 2016'), ('Gil Tove', '2 July 2016', '8 May 2022'), ('Hal Umber', '8 May 2022', 'Incumbent')]
+        head = ['Name', 'Took office', 'Left office']
+        chancellors = page('Chancellor of Ostra', INTRO + '<h2>Chancellors of Ostra</h2>' + table(head, own)); deputies = page('Vice-Chancellor of Ostra', INTRO + '<h2>List of officeholders</h2>' + table(head, vice))
+        counted = found('Who were the last three chancellors of Ostra?', deputies, chancellors)
+        self.assertEqual([edition['when'][0] for edition in counted['editions']], [2020, 2014, 2009])
+        self.assertIsNone(found('Who were the last three chancellors of Ostra?', deputies))
+        self.assertEqual([edition['when'][0] for edition in found('Who were the last three vice chancellors of Ostra?', deputies)['editions']], [2022, 2016, 2011])
+
+
 if __name__ == '__main__':
     unittest.main()

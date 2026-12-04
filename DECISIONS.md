@@ -954,3 +954,9 @@ Owner: "it should run on any pc laptop ... standalone ... configuring itself". P
 - Routing: a table, list or summary is text even when it names a city or a car; `subprocess.run` and "what happens when you open ..." are no launch commands; "who joined last" and "30, 31 or 32" are looked up.
 - The list of installed apps is refreshed on its own thread; the old list is served meanwhile.
 - Benchmark rule: each question set is run once on code finished before it was written. Reruns after a set was read are development results and are reported as such. Answers are judged by reading them; the automatic check passed wrong answers and failed right ones.
+
+## "The last N ..." and tournament pages (2026-12-05)
+- The app counts the N editions back from today on the list page it read and hands the model those rows; the model no longer counts years from memory. Running, future, cancelled and vacant rows are not counted; lists of deputies, women's, junior or under-N events count only when asked.
+- "The last N <something in the world>" is always looked up, also as "make a table of ..."; the user's own rows, files, messages and orders are not.
+- A bracket is read round by round only when its first cell names a round; tall and wide cells end with their table section. Random tables are part of the tests because one bracket made the reader loop forever.
+- The message box shows one round button: voice while empty, send with text, stop while answering.
