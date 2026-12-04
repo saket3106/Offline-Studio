@@ -244,7 +244,7 @@ export function stabilizeStreamingMarkdown(markdown = "") {
   if (fences % 2) return text.replace(/\s*$/, "") + "\n```";
   // Citation IDs become numbered chips only when the answer completes (its source list arrives then); while
   // streaming they showed as raw "[K07625f7f45b…" text (screen recording 2026-11-15), so they are held back.
-  text = text.replace(/\s?\[K[0-9a-f]{4,24}\](?:\s*(?:vs\.?|and|,)\s*\[K[0-9a-f]{4,24}\])*/g, "").replace(/\s?\[K?[0-9a-f]{0,24}$/, "");
+  text = text.replace(/\s?\[K[0-9a-f]{4,24}(?:[,;][K0-9a-f,; ]{0,200})?\](?:\s*(?:vs\.?|and|,)\s*\[K[0-9a-f]{4,24}\])*/g, "").replace(/\s?\[(?:K[0-9a-f]{4,24}[,;][K0-9a-f,; ]{0,200}|K?[0-9a-f]{0,24})$/, "");
   const lines = text.split("\n");
   // A table row is shown once the next line has begun: a row that is still arriving rendered as an empty row
   // holding the cursor, then filled cell by cell, and the columns re-measured on every token.

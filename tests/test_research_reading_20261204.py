@@ -61,6 +61,17 @@ class RequestTests(unittest.TestCase):
         for query in ('Pick 3 or 4 colours for me.', 'Who was first to climb it?', 'Write 2 or 3 lines about rain.', 'I left last.'):
             self.assertFalse(FRESH_KNOWLEDGE.search(query), query)
 
+    def test_several_ids_in_one_bracket(self):
+        from intelligence_engine import finalize_citations
+        ids = ['K%016x' % n for n in (11, 12, 13)]
+        rows = [dict(page(ident, 'The Basalt Tower in Oslo is 214 metres high and opened in 1998.', title='Basalt Tower'), id=ident) for ident in ids]
+        packet = {'sources': rows, 'contextSourceIds': ids}
+        for cited in (f'[{ids[0]}, {ids[1]}]', f'[{ids[0]}; {ids[1]},, {ids[2]}, ]', f'[{ids[0]}, 2]'):
+            text, _ = finalize_citations(f'The Basalt Tower in Oslo is 214 metres high {cited}.', packet)
+            self.assertNotRegex(text, r'K[0-9a-f]{12}|,,'); self.assertIn('[1]', text, text)
+        text, _ = finalize_citations('The interval [0, 1] and the list [3, 4, 5] stay.', packet)
+        self.assertIn('[0, 1]', text); self.assertIn('[3, 4, 5]', text)
+
     def test_documentation_asked_for_by_name(self):
         for query, site in (('According to the Docker documentation, what is the default?', 'docs.docker.com'), ('Check MDN for Array.at', 'developer.mozilla.org'),
                             ('What do the Python docs say about batched?', 'docs.python.org')):

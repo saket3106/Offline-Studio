@@ -1460,6 +1460,11 @@ def _finalize_prose(text,packet):
         near=sorted(((SequenceMatcher(None,cited,ident).ratio(),ident) for ident in sources),reverse=True)[:2]
         if near and near[0][0]>=.8 and (len(near)==1 or near[0][0]-near[1][0]>=.15):return before+mark(near[0][1])
         unknown.append(cited);return ''  # kept in the packet; "[unverified citation]" four times in an answer helped nobody
+    # Several IDs in one bracket ("[K89…, K15…, 2]") were shown raw (2026-12-04): each gets its own.
+    def several(match):
+        ids=re.findall(r'\bK[a-f0-9]{12,18}\b|\b\d{1,2}\b',match.group(1))
+        return ''.join(f'[{one}]' for one in ids) if any(one[0]=='K' for one in ids) and re.search('[,;]',match.group(1)) else match.group(0)
+    text=re.sub(r'\[([K0-9a-f,; ]{14,240})\](?!\()',several,text)
     text=re.sub(r'([ \t]*)\[(K[a-f0-9]{12,18}|K(?=(?:[A-Za-z]*\d){4})[A-Za-z0-9]{9,40})\](?:\([^)]*\))?',any_id,text)
     text=re.sub(r'(?<![\[\w])\[(\d{1,2})\](?![\[(\]])',numbered,text)
     # The evidence label itself ("[Source 3]") was shown raw in a table cell (real app 20261114z EV comparison).
