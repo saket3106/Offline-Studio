@@ -257,8 +257,64 @@ class SafeWebClient:
         if parser and not parser.can_fetch(self.USER_AGENT,url):raise ResearchError('Website robots policy disallows this page.')
 
 
+_SOFT='\x02'  # between two inline elements: a space only where two words would touch
+
+
+def joined(parts):
+    """The pieces of text between the tags as a reader sees them. With a space at every tag, pages read "Montevideo , Uruguay" and
+    "( FIFA ) , the sport", and a sentence quoted from them was not found again (2026-12-05)."""
+    text=re.sub(r'(?<=[\w)%\]”’.!?…])\x02+(?=[\w(\[₹$€£“‘])',' ',''.join(parts))
+    return text.replace(_SOFT,'')
+
+
 def _cell_text(parts):
-    return re.sub(r'\s+',' ',' '.join(parts)).strip()
+    return re.sub(r'\s+',' ',joined(parts)).strip()
+
+
+def _raised(before,content):
+    """How a superscript reads in plain text: "10^6", "m^2", "21st"; a footnote mark keeps its space."""
+    if re.fullmatch(r'[−–-]\d{1,3}|\d{1,3}',content) and (content[0] in '−–-' or re.search(r'(?:\d|[)\]]|\b(?:[a-zA-Z]|mm|cm|dm|km|ft|mi|yd|kg|mol|Pa|rad))$',before)):return '^'+content
+    return content if content.casefold() in {'st','nd','rd','th'} and before[-1:].isdigit() else ' '+content
+
+
+_ACCENTS={'^':'hat','ˆ':'hat','¯':'bar','‾':'bar','―':'overline','→':'vec','˙':'dot','¨':'ddot','~':'tilde','˜':'tilde','⏞':'overbrace','⏟':'underbrace'}
+
+
+def mathml_tex(node):
+    """A formula given as MathML, written as TeX. Read as plain text, r = 2GM/c² came out as "r s = 2 G M c 2" (2026-12-05)."""
+    tag,kids=node
+    if tag in {'annotation','annotation-xml'}:return ''
+    if tag in {'mi','mn','mo','mtext','ms'}:
+        text=' '.join(''.join(kid for kid in kids if isinstance(kid,str)).split())
+        if tag=='mtext' and re.search(r'[A-Za-z]{2}',text):return '\\text{'+text+'}'
+        if tag=='mi' and re.fullmatch(r'(?:sin|cos|tan|log|ln|exp|lim|max|min|det|arg)',text):return '\\'+text
+        return '' if text in {'⁡','⁢','⁣'} else text
+    parts=[mathml_tex(kid) for kid in kids if not isinstance(kid,str)]
+    def at(index):return parts[index].strip() if index<len(parts) else ''
+    def base():return at(0) if len(at(0))<2 or re.fullmatch(r'\\\w+',at(0)) else '{'+at(0)+'}'
+    if tag=='mfrac':return f'\\frac{{{at(0)}}}{{{at(1)}}}'
+    if tag=='msqrt':return '\\sqrt{'+' '.join(parts).strip()+'}'
+    if tag=='mroot':return f'\\sqrt[{at(1)}]{{{at(0)}}}'
+    if tag=='msup':return f'{base()}^{{{at(1)}}}'
+    if tag=='msub':return f'{base()}_{{{at(1)}}}'
+    if tag in {'msubsup','munderover'}:return f'{base()}_{{{at(1)}}}^{{{at(2)}}}'
+    if tag=='mover':return f'\\{_ACCENTS[at(1)]}{{{at(0)}}}' if at(1) in _ACCENTS else f'\\overset{{{at(1)}}}{{{at(0)}}}'
+    if tag=='munder':return f'{base()}_{{{at(1)}}}'
+    if tag=='mtr':return ' & '.join(part.strip() for part in parts)
+    if tag=='mtable':return '\\begin{matrix}'+' \\\\ '.join(parts)+'\\end{matrix}'
+    if tag=='mfenced':return '('+', '.join(part.strip() for part in parts)+')'
+    return ' '.join(part for part in parts if part.strip())
+
+
+def _shown_formula(attrs,tree,tex):
+    """The formula as "$…$" in the page's text: its TeX source where the page gives one, otherwise from its MathML."""
+    if not tex:
+        try:tex=json.loads(attrs.get('data-mw') or '{}').get('body',{}).get('extsrc','')
+        except (ValueError,AttributeError):tex=''
+    tex=tex or attrs.get('alttext','') or mathml_tex(tree)
+    tex=re.sub(r'^\{\\(?:displaystyle|textstyle)\s*(.*)\}$',r'\1',' '.join(tex.split())).strip();end=re.search(r'[\s.,;]*$',tex).group(0)
+    tex=tex[:len(tex)-len(end)] if end else tex
+    return f' ${tex}${end.strip()[:1]} ' if tex else ' '
 
 
 def table_lines(rows,caption='',head=None):
@@ -266,17 +322,22 @@ def table_lines(rows,caption='',head=None):
 
     Measured 2026-11-15: the old reader joined cells with spaces, so a 3-column spec table read
     'Battery 30 kWh 45 kWh' and the second figure lost its variant."""
-    rows=[row for row in rows if any(cell for cell in row)][:200]
+    rows=[row for row in rows if any(cell for cell in row)][:400]
     if not rows:return []
     width=max(2,max(len(row) for row in rows));rows=[row+['']*(width-len(row)) for row in rows]
     lines=['Table: '+caption] if caption else []
+    # One heading over the first columns ("Model" over "Date" and "Announced"): together they name the row.
+    names=next((index for index in range(1,width) if rows[0][index]!=rows[0][0]),width) if head and width>3 else 1
+    if 1<names<=min(3,width-2):
+        rows=[[' – '.join(dict.fromkeys(filter(None,row[:names])))]+row[names:] for row in rows];width-=names-1
+        rows[0][0]=rows[0][0] or ''
     if width<=2:
         return lines+[(f'{row[0]}: {row[1]}' if row[0] and row[1] else row[0] or row[1]) for row in rows]
     # The first row is the column header when it was written with <th> cells, or its first cell is empty.
     header=rows[0] if (head if head is not None else rows[0][0]=='') else None
     for row in rows[1:] if header else rows:
         values=[(header[i] if header and header[i] else '',row[i]) for i in range(1,width) if row[i]]
-        if not values:
+        if not values or width>3 and row[0] and len(set(row))==1:  # a heading inside the table spans every column
             if row[0]:lines.append(row[0])
             continue
         shown='; '.join(f'{name}: {value}' if name else value for name,value in values)
@@ -334,13 +395,47 @@ def jsonld_lines(raw):
     return lines
 
 
+class _Below(str):
+    """The text of a table cell that reaches down into the rows below it (rowspan)."""
+
+
+def merged_head(rows,count):
+    """Rows of a table whose head has two or three lines ("Term of office" over "Took office" and "Left office") with one head line."""
+    count=min(count,3)
+    if count<2 or len(rows)<=count or any(len(set(row))==1 for row in rows[1:count]):return rows
+    width=max(len(row) for row in rows[:count]);head=[]
+    for column in range(width):
+        names=dict.fromkeys(str(row[column]) for row in rows[:count] if column<len(row) and row[column])
+        head.append(' '.join(names))
+    return [head]+rows[count:]
+
+
+_BLOCKS={'p','div','article','section','main','aside','h1','h2','h3','h4','h5','h6','li','ul','ol','tr','br','dl','dt','blockquote','pre','figure','figcaption','hr','details','summary'}
+# What an encyclopedia page (MediaWiki) carries beside its text: footnote marks and lists, edit links, navigation boxes, notices.
+_WIKI_EXTRAS=re.compile(r'(?:^|\s)(?:reference|references|reflist|mw-references-wrap|mw-editsection|navbox\S*|vertical-navbox|sidebar|catlinks|printfooter|mw-jump-link|noprint|ambox|toc|mw-indicators|mw-empty-elt|sortkey)(?:\s|$)')
+_VOID={'area','base','br','col','embed','hr','img','input','link','meta','source','track','wbr'}
+
+
 class PageExtractor(HTMLParser):
     DROP={'script','style','nav','footer','header','form','svg','noscript','template'}
     def __init__(self,url):
         super().__init__(convert_charrefs=True);self.url=url;self.skip=0;self.title=False;self.title_parts=[];self.parts=[];self.images=[];self.published='';self.canonical=url
-        self.tables=[];self.table_count=0;self.ld=None;self.ld_lines=[];self.caption=False
+        self.tables=[];self.table_count=0;self.ld=None;self.ld_lines=[];self.caption=False;self.wiki=False;self.extra=None;self.math=None;self.small=None
     def handle_starttag(self,tag,attrs):
         attrs={key:(value if value is not None else '') for key,value in attrs}  # <meta property> has no value
+        if self.extra:  # inside something that is not the page's text
+            if tag==self.extra[0]:self.extra[1]+=1
+            return
+        if self.math is not None:
+            self.math['take']=tag=='annotation' and 'tex' in attrs.get('encoding','')
+            if len(self.math['open'])<40 and tag not in _VOID|{'mspace','none','mprescripts'}:
+                node=(tag,[]);self.math['open'][-1][1].append(node);self.math['open'].append(node)
+            return
+        if tag=='math' and not self.skip:self.math={'attrs':attrs,'tex':[],'take':False,'open':[('math',[])]};self.math['tree']=self.math['open'][0];return
+        if tag=='meta' and attrs.get('name','').lower()=='generator' and attrs.get('content','').startswith('MediaWiki'):self.wiki=True
+        named=attrs.get('class','')
+        if tag not in _VOID and tag not in {'html','body'} and ('katex-html' in named or self.wiki and (_WIKI_EXTRAS.search(named) or 'display:none' in attrs.get('style','').replace(' ','') and 'mwe-math' not in named)):
+            self.extra=[tag,1];return
         if tag=='script' and str(attrs.get('type','')).lower()=='application/ld+json' and not self.skip:self.ld=[]
         if tag in self.DROP:self.skip+=1
         if tag=='title':self.title=not ''.join(self.title_parts).strip()  # the page's own title only: drawings inside a page carry titles too ("Search", "Close")
@@ -357,50 +452,113 @@ class PageExtractor(HTMLParser):
         if self.skip:return
         if tag=='table':
             if self.tables and self.tables[-1]['cell'] is not None:self.tables[-1]['cell'].append(' ')  # nested: its text joins the outer cell
-            self.tables.append({'rows':[],'row':None,'cell':None,'caption':[],'span':1,'th':True,'head':None});return
+            self.tables.append({'rows':[],'row':None,'cell':None,'caption':[],'span':1,'reach':1,'th':True,'heads':0,'below':{},'above':{},'own':0});return
         if self.tables:
             table=self.tables[-1]
-            if tag=='tr':self._end_row(table);table['row']=[];table['th']=True
+            if tag=='tr':self._end_row(table);self._begin_row(table)
             elif tag in {'td','th'}:
                 self._end_cell(table)
-                if table['row'] is None:table['row']=[];table['th']=True
+                if table['row'] is None:self._begin_row(table)
                 if tag=='td':table['th']=False
-                table['cell']=[];table['span']=max(1,min(8,int(attrs.get('colspan') or 1) if str(attrs.get('colspan') or '1').isdigit() else 1))
+                wide,deep=(int(attrs[name]) if str(attrs.get(name) or '').isdigit() else 1 for name in ('colspan','rowspan'))
+                table['cell']=[];table['span']=max(1,min(12,wide));table['reach']=max(1,min(200,deep or 200))
             elif tag=='caption':self.caption=True
-            elif tag=='br' and table['cell'] is not None:table['cell'].append(' ')
+            elif tag in {'sup','sub'}:self._small(tag)
+            elif (into:=self._into()) is not None:into.append(' ' if tag in _BLOCKS else _SOFT)
             return
-        if tag=='dt':self.parts.append('\n')
         if tag=='dd':  # "Boot space: 350 litres", the colon joined to its term
-            last=next((i for i in range(len(self.parts)-1,-1,-1) if self.parts[i].strip()),None)
-            if last is not None:self.parts[last]=self.parts[last].rstrip()+':'
-        if tag in {'p','div','article','section','h1','h2','h3','h4','li','tr','br','dl'}:self.parts.append('\n')
+            last=next((i for i in range(len(self.parts)-1,-1,-1) if self.parts[i].strip(' \n\t\r\x02')),None)
+            if last is not None:self.parts[last]=self.parts[last].rstrip()+': '
+        if tag in {'sup','sub'}:self._small(tag)
+        elif tag!='wbr':self.parts.append('\n' if tag in _BLOCKS else _SOFT)
+    def _into(self):
+        """Where text goes now: a caption, a table cell, the page, or nowhere (between two cells)."""
+        if not self.tables:return self.parts
+        return self.tables[-1]['caption'] if self.caption else self.tables[-1]['cell']
+    def _small(self,tag):
+        into=self._into();self.small=(tag,into,len(into)) if into is not None else None
+    def _small_done(self,tag):
+        """"H<sub>2</sub>O" and "10<sup>6</sup>" read "H 2 O" and "10 6" before (2026-12-05)."""
+        kind,into,start=self.small;self.small=None
+        if kind!=tag or into is not self._into() or len(into)<start:return
+        content=re.sub(r'\s+',' ',joined(into[start:])).strip();before=joined(into[max(0,start-3):start])
+        if not content:return
+        into[start:]=[content if tag=='sub' and re.fullmatch(r'\S{1,6}',content) and re.search(r'[\w)\]]$',before) else _raised(before,content)]
+    @staticmethod
+    def _begin_row(table):
+        table['row']=[];table['th']=True;table['own']=0;table['above'],table['below']=table['below'],{}
+    @staticmethod
+    def _from_above(table):
+        """Cells of earlier rows that reach into this one. Without them every value after such a cell stood one column too far left:
+        a host country under "Year", a score under "Winner" (2026-12-05)."""
+        row=table['row']
+        while len(row) in table['above']:
+            left,text=table['above'].pop(len(row))
+            if left>1:table['below'][len(row)]=(left-1,text)
+            row.append(_Below(text))
     def _end_cell(self,table):
-        if table['cell'] is not None and table['row'] is not None:table['row'].extend([_cell_text(table['cell'])]*table['span'])
-        table['cell']=None;table['span']=1
+        if table['cell'] is not None and table['row'] is not None:
+            self._from_above(table);text=_cell_text(table['cell']);start=len(table['row']);cells=[text]+self._rest(table,text,start);table['row'].extend(cells);table['own']+=1
+            if table['reach']>1:table['below'].update({start+index:(table['reach']-1,cell[:160]) for index,cell in enumerate(cells)})
+        table['cell']=None;table['span']=1;table['reach']=1
     def _end_row(self,table):
         self._end_cell(table)
-        if table['row']:
-            if not table['rows']:table['head']=table['th']
-            table['rows'].append(table['row'])
+        if table['row'] is not None:
+            self._from_above(table)
+            while table['above']:  # columns further right that are still covered
+                table['row'].extend(['']*(min(table['above'])-len(table['row'])));self._from_above(table)
+            if table['own']:
+                if table['th'] and table['heads']==len(table['rows']):table['heads']+=1
+                table['rows'].append(table['row'])
         table['row']=None
+    @staticmethod
+    def _rest(table,text,start):
+        """The other columns of a cell that spans several: the same value again, but a row's own name only once ("Total" over four columns)."""
+        return ['' if start==0 and not table['th'] else text]*(table['span']-1)
+    @staticmethod
+    def _table_rows(table):
+        """(rows, whether the first one names the columns). Without such a row a cell that spans the first column is the heading of a
+        group ("Network" beside its bands on a phone's page) and stays out of the rows below it."""
+        if table['heads']:return merged_head(table['rows'],table['heads']),True
+        return [row[1:] if isinstance(row[0],_Below) else row for row in table['rows']],False
     def handle_endtag(self,tag):
         if tag=='script' and self.ld is not None:
             self.ld_lines+=jsonld_lines(''.join(self.ld)[:200_000]);self.ld=None
+        if self.extra:
+            if tag==self.extra[0]:
+                self.extra[1]-=1
+                if not self.extra[1]:self.extra=None
+            return
+        if self.math is not None:
+            if tag=='math':math,self.math=self.math,None;self.handle_data(_shown_formula(math['attrs'],math['tree'],''.join(math['tex'])))
+            elif any(node[0]==tag for node in self.math['open'][1:]):
+                while self.math['open'].pop()[0]!=tag:pass
+                self.math['take']=False
+            return
+        if self.small and tag in {'sup','sub'} and not self.skip:self._small_done(tag);return
         if tag in self.DROP:self.skip=max(0,self.skip-1)
         if tag=='title':self.title=False
-        if self.skip or not self.tables:return
+        if self.skip:return
+        if not self.tables:self.parts.append(_SOFT);return
         table=self.tables[-1]
         if tag in {'td','th'}:self._end_cell(table)
         elif tag=='tr':self._end_row(table)
+        elif tag not in {'caption','table','thead','tbody','tfoot'}:
+            if (into:=self._into()) is not None:into.append(' ' if tag in _BLOCKS else _SOFT)
         elif tag=='caption':self.caption=False
         elif tag=='table':
-            self._end_row(table);self.tables.pop()
-            lines=table_lines(table['rows'],_cell_text(table['caption']),table['head'])
-            if self.tables and self.tables[-1]['cell'] is not None:self.tables[-1]['cell'].append(' '.join(lines))
+            self._end_row(table);self.tables.pop();rows,head=self._table_rows(table)
+            lines=table_lines(rows,_cell_text(table['caption']),head)
+            if self.tables and self.tables[-1]['cell'] is not None:self.tables[-1]['cell'].append(' '+' '.join(lines)+' ')
             else:
                 self.table_count+=1;self.parts.append('\n'+'\n'.join(lines)+'\n')
     def handle_data(self,data):
+        if self.extra:return
         if self.ld is not None:self.ld.append(data);return
+        if self.math is not None:
+            if self.math['take']:self.math['tex'].append(data)
+            else:self.math['open'][-1][1].append(data)
+            return
         if self.title:self.title_parts.append(data)
         elif self.skip:return
         elif self.tables:
@@ -464,7 +622,7 @@ def extract_page(result,most=150_000):
     if 'html' in content_type:
         parser.feed(raw);parser.close();method='html'
         # Product facts published as JSON-LD lead the page text (they name the exact model and its offer price).
-        text='\n'.join(parser.ld_lines)+'\n'+' '.join(parser.parts)
+        text='\n'.join(parser.ld_lines)+'\n'+joined(parser.parts)
     elif 'json' in content_type:
         try:text=json.dumps(json.loads(raw),ensure_ascii=False)
         except ValueError:raise ResearchError('The page returned malformed JSON.') from None
@@ -472,8 +630,10 @@ def extract_page(result,most=150_000):
         title,day,text=markdown_text(raw);parser.title_parts=[title];parser.published=parser.published or day;method='markdown'
     else:text=raw
     text=re.sub(r'[^\S\n]+',' ',text);text=re.sub(r'\n\s*\n+','\n',text).strip()[:most]
+    if 'html' in content_type:text=re.sub(r'(?m)^ +| +$','',text)
     if len(text)<80:raise ResearchError('The page has insufficient readable content; it may require browser rendering.')
     title=' '.join(parser.title_parts).strip()[:240] or urlsplit(result['url']).hostname
+    if re.search(r'(?:^|\.)wikipedia\.org$',urlsplit(result['url']).hostname or ''):title=re.sub(r'\s+[-–—]\s+Wikipedia$','',title)
     return {'url':result['url'],'canonicalUrl':parser.canonical,'title':title,'domain':urlsplit(result['url']).hostname,'published':parser.published,'retrievedAt':time.time(),'text':text,'contentFingerprint':hashlib.sha256(text.encode()).hexdigest(),'responseFingerprint':result['sha256'],'fetchStatus':'FETCHED','sourceType':'webpage','images':parser.images,'extraction':{'method':method,'tables':parser.table_count,'structured':len(parser.ld_lines)}}
 
 
@@ -662,7 +822,7 @@ class SearchProviders:
     @staticmethod
     def plain(value,limit=1000):
         parser=PageExtractor('https://en.wikipedia.org/');parser.feed(str(value or '')[:max(1000,limit*3)])
-        return re.sub(r'\s+',' ',''.join(parser.parts)).strip()[:limit]
+        return re.sub(r'\s+',' ',joined(parser.parts)).strip()[:limit]
     @staticmethod
     def checked_url(value):
         url=canonical_url(value)
@@ -989,8 +1149,9 @@ class SearchProviders:
     def fetch_result(self,row):
         """Read an actually discovered result using its documented public API.
 
-        Wikipedia returns article text; Crossref returns metadata/abstract only.
-        All other targets use the ordinary robots-enforcing page reader.
+        Wikipedia articles are read as pages, with their tables and formulas (the text of the programming interface has neither: the
+        last four Summer Olympics were on the list that was found, and not in what was read, 2026-12-05); it remains the second way.
+        Crossref returns metadata/abstract only. All other targets use the ordinary robots-enforcing page reader.
         """
         self.client.check();provider=row.get('provider')
         if provider=='weather':return self._weather_page(row)
@@ -998,6 +1159,10 @@ class SearchProviders:
         if provider=='wikimedia':
             ident=int(row.get('metadataId','0'))
             if ident<=0:raise ResearchError('Invalid discovered Wikipedia page identity.')
+            try:
+                page=extract_page(self.client.fetch(row['url']))
+                if page['extraction']['method']=='html' and urlsplit(page['url']).hostname=='en.wikipedia.org':return dict(page,sourceType='encyclopedia_excerpt',provider='wikimedia')
+            except ResearchError:self.client.check()  # too large, refused or busy: the interface below may still answer
             # Whole article plus the lead section's infobox (2026-11-14: 'exchars':1200 gave the model only the intro,
             # so the iPhone 16 / Pixel 9 articles yielded no battery, weight or price for a comparison).
             params={'action':'query','prop':'extracts|info|revisions|extlinks','pageids':ident,'explaintext':1,'inprop':'url','rvprop':'timestamp|ids|content','rvslots':'main','rvsection':0,'ellimit':30,'format':'json','formatversion':2,'maxlag':5}
