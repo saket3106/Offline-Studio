@@ -32,47 +32,73 @@ def ask_on_top(parent,title,message,always=False):
 # A spoken request that refers to the user's own files or saved knowledge.
 _NAMES_DOCUMENTS=re.compile(r"\b(?:documents?|docs?|files?|pdfs?|notes|knowledge|uploaded|attachments?|sources?)\b",re.I)
 
-def judge_web_need(engines,text,cancel,timeout=3.0):
-    """The resident chat model's yes/no on whether `text` needs the web; None when it cannot judge in time.
+def ask_resident(engines,system,user,schema,parse,cancel,timeout,max_tokens,what):
+    """One short JSON decision by the already loaded bundled chat model; None when it is unavailable or too slow.
 
-    Only an already loaded bundled model is used (no load, no tools, no thinking). The caller holds resource_lock."""
+    No model load, no tools, no thinking. The caller holds resource_lock. what(result) describes the decision for the
+    run diagnostics (never the question or the searches)."""
     import logging,time
-    from intelligence_engine import WEB_JUDGE_SYSTEM,WEB_JUDGE_SCHEMA,parse_web_judgement
     runtime=getattr(engines,'runtime',None)
     if not runtime or not getattr(runtime,'ready',False) or getattr(engines,'cfg',{}).get('chat_backend','bundled')!='bundled':return None
-    started=time.monotonic();stop=threading.Event();owned=False;verdict=None
+    started=time.monotonic();stop=threading.Event();owned=False;result=None
     watch=threading.Thread(target=lambda:(cancel.wait(timeout),stop.set()),daemon=True);watch.start()
     try:
         with engines.lock:
             if engines.runtime is not runtime:return None
             engines._cancel_idle_timer();engines._active_inference_count+=1;owned=True
-        system=WEB_JUDGE_SYSTEM.format(today=time.strftime('%d %B %Y'))
-        answer=runtime.complete([{'role':'system','content':system},{'role':'user','content':str(text)[:400]}],context=runtime.context,max_tokens=16,temperature=0,
-                                cancel_event=stop,on_token=lambda _:None,progress=lambda _:None,allowed_tools=[],reasoning_effort='low',response_schema=WEB_JUDGE_SCHEMA)
-        if not stop.is_set():verdict=parse_web_judgement(answer)
-        return verdict
+        answer=runtime.complete([{'role':'system','content':system},{'role':'user','content':user}],context=runtime.context,max_tokens=max_tokens,temperature=0,
+                                cancel_event=stop,on_token=lambda _:None,progress=lambda _:None,allowed_tools=[],reasoning_effort='low',response_schema=schema)
+        if not stop.is_set():result=parse(answer)
+        return result
     except Exception as exc:
-        logging.getLogger('offline_gpt').info('Web need judgement unavailable: %s',type(exc).__name__);return None
+        logging.getLogger('offline_gpt').info('Web decision by the chat model unavailable: %s',type(exc).__name__);return None
     finally:
         stop.set()
         if owned:
             with engines.lock:
                 engines._active_inference_count=max(0,engines._active_inference_count-1);engines._last_request_time=time.monotonic();engines._schedule_idle_unload()
-        # Run diagnostics: the decision and its time only, never the question.
+        # Run diagnostics: the decision and its time only, never the question or the searches.
         try:
             from thread_diagnostics import DIAG
-            elapsed=round((time.monotonic()-started)*1000)
-            DIAG.breadcrumb('state',f'web search judged by the chat model: search={verdict} in {elapsed} ms')
+            DIAG.breadcrumb('state',f'{what(result)} in {round((time.monotonic()-started)*1000)} ms')
         except Exception:pass
+
+
+def judge_web_need(engines,text,cancel,timeout=3.0):
+    """The resident chat model's yes/no on whether `text` needs the web; None when it cannot judge in time."""
+    import time
+    from intelligence_engine import WEB_JUDGE_SYSTEM,WEB_JUDGE_SCHEMA,parse_web_judgement
+    return ask_resident(engines,WEB_JUDGE_SYSTEM.format(today=time.strftime('%d %B %Y')),str(text)[:400],WEB_JUDGE_SCHEMA,parse_web_judgement,cancel,timeout,16,
+                        lambda verdict:f'web search judged by the chat model: search={verdict}')
+
+
+class SearchPlanner:
+    """The resident chat model writes the searches and names what the pages read do not state yet.
+
+    It sees the request (the text the user allowed to be searched) and, for the second round, notes from the public pages just
+    read; never the chat, memory or local documents. Without a loaded model or an answer in time the search rules plan."""
+    def __init__(self,engines,cancel):self.engines=engines;self.cancel=cancel
+    def plan(self,query,limit):
+        import time
+        from intelligence_engine import SEARCH_PLAN_SYSTEM,SEARCH_PLAN_SCHEMA,parse_search_plan,local_country
+        country=local_country(query);place=f' The user is in {country}: prices, taxes, laws and applications are about that country.' if country else ''
+        system=SEARCH_PLAN_SYSTEM.format(today=time.strftime('%d %B %Y'),year=time.strftime('%Y'),limit=limit,place=place)
+        return ask_resident(self.engines,system,str(query)[:1200],SEARCH_PLAN_SCHEMA,lambda raw:parse_search_plan(raw,limit),self.cancel,8.0,220,
+                            lambda plan:f"searches planned by the chat model: {len(plan['queries']) if plan else 'none'}")
+    def more(self,query,notes,limit,known=()):
+        import time
+        from intelligence_engine import SEARCH_MORE_SYSTEM,SEARCH_MORE_SCHEMA,parse_missing
+        return ask_resident(self.engines,SEARCH_MORE_SYSTEM.format(today=time.strftime('%d %B %Y'),limit=limit),'User message: '+str(query)[:1200]+'\n\nNotes:\n'+str(notes)[:9500],
+                            SEARCH_MORE_SCHEMA,lambda raw:parse_missing(raw,limit,known),self.cancel,10.0,220,lambda found:f'follow-up searches by the chat model: {len(found or [])}') or []
 
 
 class PreparationWorker(QObject):
     done=Signal(object);failed=Signal(str);progress=Signal(str)
-    def __init__(self,workspace,config,text,chat,project,grant,engines=None,research=None,judge=False):
+    def __init__(self,workspace,config,text,chat,project,grant,engines=None,research=None,judge=False,plan=False):
         super().__init__();self.workspace=workspace;self.config=config;self.text=text;self.chat_id=chat;self.project=project;self.grant=grant;self.cancel_event=threading.Event()
         self.engines=engines
         # Automatic mode: the chat model decides the questions the search rules leave open (owner 2026-12-02).
-        self.judge=judge
+        self.judge=judge;self.plan=plan
         # text stays the user's own message; research carries what is searched when it refers to an earlier subject.
         self.research=research or {'query':text,'subject':'','force_web':False}
     def cancel(self):self.cancel_event.set()
@@ -87,7 +113,8 @@ class PreparationWorker(QObject):
                 if judge_web_need(self.engines,self.research['query'],self.cancel_event):
                     self.grant=NetworkGrant.issue(uuid.uuid4().hex,self.research['query']);self.research=dict(self.research,force_web=True)
             packet=IntelligenceEngine(self.workspace,self.config).prepare(self.research['query'],project=self.project,chat=self.chat_id,grant=self.grant,cancel=self.cancel_event,emit=lambda event:self.progress.emit(json.dumps(event)),
-                                                                          request=self.text,subject=self.research.get('subject',''),force_web=bool(self.research.get('force_web')))
+                                                                          request=self.text,subject=self.research.get('subject',''),force_web=bool(self.research.get('force_web')),
+                                                                          planner=SearchPlanner(self.engines,self.cancel_event) if self.plan and self.engines and self.grant else None)
             if acquired:self.engines.resource_lock.release();acquired=False
             self.done.emit(packet)
         except Exception as exc:self.failed.emit(str(exc))
@@ -147,7 +174,7 @@ class IntelligenceHost(QObject):
         engine=self.engine();cfg=engine.config
         if not force and not needs_web(query,cfg['intelligence_mode']):return None
         if cfg['research_permission']!='always':
-            message=('Allow public web research for this request? Only the request shown below is used for search (when your message refers back to an earlier subject, that subject is written in); local documents and the rest of the chat are not sent.\n\n'+str(query)[:1200]+f"\n\nProvider: {cfg['research_provider']} · up to {cfg['research_max_queries']} queries / {cfg['research_max_pages']} pages / {cfg['research_timeout']} seconds.")
+            message=('Allow public web research for this request? Only the request shown below and names from the public pages found for it are used for search (when your message refers back to an earlier subject, that subject is written in); local documents and the rest of the chat are not sent.\n\n'+str(query)[:1200]+f"\n\nProvider: {cfg['research_provider']} · up to {cfg['research_max_queries']} queries / {cfg['research_max_pages']} pages / {cfg['research_timeout']} seconds.")
             answer=ask_on_top(self.bridge.window,'Allow web research',message+'\n\n"Always allow" stops this question for Web and Smart Hybrid; change it in Settings > Internet & privacy.',always=True)
             if answer==QMessageBox.YesToAll:self.save_settings(json.dumps({'research_permission':'always'}))
             elif answer!=QMessageBox.Yes:raise PermissionError('Web search declined. Ask again with “without the web” to answer from what the model knows.')
@@ -229,7 +256,7 @@ class IntelligenceHost(QObject):
         # Evidence is sized for the chat window the answer will have (owner lifted the fixed 4096, 2026-12-02).
         try:cfg['evidence_context']=int(backend.engines.expected_chat_context())
         except Exception:pass
-        worker=PreparationWorker(backend.store.workspace,cfg,text,backend.current,self.project(),grant,backend.engines,research,judge);thread=QThread();worker.moveToThread(thread);thread.started.connect(worker.run);worker.progress.connect(self.progress)
+        worker=PreparationWorker(backend.store.workspace,cfg,text,backend.current,self.project(),grant,backend.engines,research,judge,plan=not getattr(backend,'voice_mode_active',False));thread=QThread();worker.moveToThread(thread);thread.started.connect(worker.run);worker.progress.connect(self.progress)
         backend.set_busy(True,'Preparing research and local knowledge…');backend.register_worker('intelligence',thread,worker,[(worker.done,self.prepared),(worker.failed,self.failed)]);thread.start();return True
     @Slot(str)
     def progress(self,raw):

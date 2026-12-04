@@ -277,7 +277,8 @@ def calculate_dynamic_context_budget(
         target_output = 800
     elif cat == "detailed":
         # A detail request answered from web evidence: longer than a normal answer, with room left for the evidence.
-        target_output = 1000
+        # A large window has that room: a sourced report was cut off at 1000 tokens (live test 2026-12-04).
+        target_output = 2000 if total_context >= 12288 else 1400 if total_context >= 8192 else 1000
     elif cat in {"writing", "creative", "document"}:
         target_output = 1200
     elif cat in {"coding"}:

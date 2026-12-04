@@ -251,7 +251,7 @@ def table_lines(rows,caption='',head=None):
     'Battery 30 kWh 45 kWh' and the second figure lost its variant."""
     rows=[row for row in rows if any(cell for cell in row)][:200]
     if not rows:return []
-    width=max(len(row) for row in rows);rows=[row+['']*(width-len(row)) for row in rows]
+    width=max(2,max(len(row) for row in rows));rows=[row+['']*(width-len(row)) for row in rows]
     lines=['Table: '+caption] if caption else []
     if width<=2:
         return lines+[(f'{row[0]}: {row[1]}' if row[0] and row[1] else row[0] or row[1]) for row in rows]
@@ -872,7 +872,7 @@ class SearchProviders:
         with self._budget_lock:
             if self.query_count>=self.query_budget:raise ResearchError('Configured discovery query budget exhausted.')
             self.client.check();self.query_count+=1
-        params={'q':query,'format':'json','pageno':page,'categories':'general','language':'en-IN'}
+        params={'q':query,'format':'json','pageno':page,'categories':'general','language':'en-IN','timeout_limit':'3'}  # one engine that does not answer held every search for 6 s (2026-12-04)
         try:status,body=_local_get('/search?'+urlencode(params),20)
         except (OSError,http.client.HTTPException) as exc:raise ResearchError('Local search engine did not answer: '+str(exc)[:160])
         self.client.check()
