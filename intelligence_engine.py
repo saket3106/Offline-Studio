@@ -4,7 +4,7 @@ from urllib.parse import urlsplit
 import ctypes,base64,hashlib,json,re,threading,time,uuid
 from research_network import NetworkGrant,SafeWebClient,SearchProviders,ResearchError,canonical_url,extract_page,FRESH,PAGES
 from knowledge_engine import KnowledgeStore,tokens
-from research_evidence import (source_conflicts,asked_conflicts,newest_counts,clean_link,page_key,rank_pages,unique_pages,source_kind,without_instructions,
+from research_evidence import (counted_back,last_editions,list_pages,edition_line,edition_note,edition_rows,source_conflicts,asked_conflicts,newest_counts,clean_link,page_key,rank_pages,unique_pages,source_kind,without_instructions,
     part_covered,unmentioned,place_marks,check_diagram,strip_marks)
 
 MODES={'offline','web','hybrid'}
@@ -153,13 +153,35 @@ LOCAL_TASK=re.compile(r"""
 """,re.I|re.X)
 
 
+# "The last four chancellors of Germany": the newest may be newer than the model (live run 2026-12-05: "the last three iPhones"
+# were answered from memory with 15, 14 and 13). The user's own rows, files and messages are not in the world.
+_WORLD_COUNTED=re.compile(r"\b(?:popes?|presidents?|ministers?|chancellors?|governors?|kings?|queens?|monarchs?|emperors?|champions?|winners?|"
+    r"world\s+cups?|olympics?|olympic\s+games|elections?|laureates?|eclipses?|versions?|releases?|generations?|earthquakes?|missions?|launch(?:es)?)\b",re.I)
+_OWN_COUNTED=re.compile(r"\b(?:my|our|your|this|these|those|above|attached|rows?|columns?|cells?|pages?|slides?|files?|documents?|photos?|pictures?|"
+    r"images?|e-?mails?|messages?|chats?|conversations?|answers?|repl(?:y|ies)|questions?|notes?|tasks?|orders?|expenses?|invoices?|transactions?|"
+    r"entr(?:y|ies)|items?|lines?|sentences?|paragraphs?|words?|characters?|digits?|sections?|steps?|functions?|commits?|quer(?:y|ies)|tests?|errors?|"
+    r"numbers?|letters?|values?|lessons?|elements?|records?|meetings?|reminders?|bookings?|payments?|purchases?|list|array|string)\b",re.I)
+
+
+# "Make a table of the last five …" asks for facts; "write a poem about the last three popes" does not.
+_TABLE_OF=re.compile(r"\W*(?:(?:please|can\s+you|could\s+you)\s+)*(?:make|create|write|build|give|draw|prepare|put\s+together|generate)\b(?:\s+\w+){0,4}?\s+(?:table|list|timeline|overview|comparison)\b",re.I)
+
+
+def counted_in_the_world(text):
+    thing,_,years=counted_back(text)
+    if not thing or _OWN_COUNTED.search(thing):return False
+    if _WORLD_COUNTED.search(thing):return True
+    names=re.findall(r"\b(?:[A-Z][\w'’.-]*[a-z]|[A-Z]{2,}\w*|i[A-Z]\w+)",' '.join(thing.split()[1:]) if years else thing)
+    return any(name.casefold().rstrip('s') not in _NO_SUBJECT for name in names)
+
+
 def fresh_knowledge(text):
     """True when an answer depends on facts that change over time, the questions online assistants look up."""
     value=str(text or '').strip()
     if not value or len(value)>600 or '```' in value:return False  # pasted documents and code are about themselves
-    if LOCAL_TASK.search(value):return False
+    if LOCAL_TASK.search(value):return bool(_TABLE_OF.match(value)) and counted_in_the_world(value)
     if not re.search(r'[a-z]{3}',value,re.I):return False
-    if FRESH_KNOWLEDGE.search(value):return True
+    if FRESH_KNOWLEDGE.search(value) or counted_in_the_world(value):return True
     # A named product or platform with a version number ("Android 17", "iOS 27", "Galaxy S26") in a question.
     return bool(re.search(r'\?\s*$|^\W*(?:who|what|which|when|where|is|are|does|do|did|can|will|how)\b',value,re.I)
                 and re.search(r'\b[A-Z][A-Za-z]+\s+[A-Z]?\d{1,3}(?:\.\d+)?\b',value))
@@ -1483,12 +1505,14 @@ def _finalize_prose(text,packet):
         'unsupported':[row['claimText'][:200] for row in claims if row['action']=='citation removed'],'status':'PARTIAL' if review or unknown or (sources and not used) else 'PASS'},by_number
 
 
-def request_dates(query,today=None):
-    """"This year" in the request as a year: the 2026 prize was called the 2025 one (held-out run 2026-12-04)."""
+def request_dates(query,today=None,counted=False):
+    """"This year" in the request as a year: the 2026 prize was called the 2025 one (held-out run 2026-12-04).
+
+    counted: the editions the request counts stand beside it already."""
     import datetime
     year=(today or datetime.date.today()).year
     said=[(words,value) for words,value in (('this year',year),("this year's",year),('last year',year-1),('next year',year+1)) if re.search(r'\b'+words+r'(?![\w\'])',str(query),re.I)]
-    few=last_few(query);day=today or datetime.date.today()
+    few='' if counted else last_few(query);day=today or datetime.date.today()
     counted=f'\nToday is {day.day} {day.strftime("%B %Y")}: count the most recent {few} back from today. One the pages report as finished in {year} is the first of them; leave none out in between.' if few else ''
     return counted+(('\nIn the request '+' and '.join(f'"{words}" means {value}' for words,value in said[:2])+'. Write that year in the answer, and use only what the pages say about that year.') if said else '')
 
@@ -1531,27 +1555,48 @@ def documentation_note(query,sources):
             +(' It says: '+' / '.join(f'"{clip_at_sentence(line,400)}" (source {number})' for number,line in said) if said else ''))
 
 
-_LAST_FEW=re.compile(r"\b(?:last|latest|(?:most\s+)?recent|past|previous)\s+(?:two|three|four|five|six|seven|eight|nine|ten|[2-9]|1\d|20)\s+(?!(?:years?|months?|weeks?|days?|hours?|minutes?|decades?|lines?|messages?|chapters?|digits?|words?|pages?)\b)(?P<thing>[\w'’&.-]+(?:\s+(?!(?:with|and|including|showing|listing|by|for|as|who|that|which|were|was|are|is|in|to|from)\b)[\w'’&.-]+){0,5})",re.I)
-
-
 def last_few(query):
-    """What "the last five …" counts ("men's football World Cups"), else ''."""
-    found=_LAST_FEW.search(str(query or ''))
-    return found.group('thing').strip(" .'’-") if found else ''
+    """What "the last five …" counts ("men's football World Cups"), else ''; "in the last five years" counts years."""
+    thing,_,years=counted_back(query)
+    return '' if years else thing
+
+
+def listed_thing(query):
+    """What to look up as a list: the thing counted, or who won or held something "in the last five years"."""
+    thing,_,years=counted_back(query)
+    return thing if not years or re.search(r'\b[A-Z]',thing) and re.search(r"\b(?:who|winners?|won|champions?|awarded|recipients?|laureates?|hosts?|hosted|held|elected)\b",str(query),re.I) else ''
 
 
 def searches_for_last_few(query,queries,year):
     """The model wrote the years from its memory ("winners 2002 2006 … 2022") and the 2026 cup was missing (unseen question set
-    2026-12-04): lists of years the user did not write go, and the newest one is searched for first."""
-    thing=last_few(query)
+    2026-12-04): lists of years the user did not write go, the list itself and the newest one are searched for first."""
+    thing=listed_thing(query)
     if not thing:return list(queries)
     said=set(re.findall(r'\b(?:19|20)\d\d\b',query));out=[];seen=set()
-    for row in [(f'{thing} {year} result',None),(f'list of {thing} by year',None),*queries]:
+    for row in [(thing,['wikimedia']),(f'list of {thing}',['wikimedia']),(f'{thing} {year}',None),*queries]:
         text=row[0]
         if len(set(re.findall(r'\b(?:19|20)\d\d\b',text))-said)>=2:text=' '.join(re.sub(r'\b(?:19|20)\d\d\b,?',lambda m:m.group(0) if m.group(0).rstrip(',') in said else ' ',text).split())
         if text.casefold() in seen or not text:continue
         seen.add(text.casefold());out.append((text,*row[1:]))
     return out
+
+
+_SOURCE_HEAD=re.compile(r"\W*(?:sources?|citations?|references?|refs?)\W*",re.I)
+
+
+def drop_empty_sources(text):
+    """A table's "Source" column is empty once its marks stand beside the values they back (live runs 2026-12-05)."""
+    lines=str(text or '').split('\n');start=0
+    while start<len(lines):
+        end=start
+        while end<len(lines) and lines[end].lstrip().startswith('|'):end+=1
+        rows=[re.split(r'(?<!\\)\|',re.sub(r'^\||\|$','',line.strip())) for line in lines[start:end]]
+        if len(rows)>2 and len({len(row) for row in rows})==1 and re.fullmatch(r'[\s:|-]+',lines[start+1]):
+            gone=[n for n,head in enumerate(rows[0]) if _SOURCE_HEAD.fullmatch(head) and not any(row[n].strip(' -–—') for row in rows[2:])]
+            if gone and len(rows[0])-len(gone)>1:
+                for at,row in enumerate(rows):lines[start+at]='| '+' | '.join(cell.strip() for n,cell in enumerate(row) if n not in gone)+' |'
+        start=max(end,start+1)
+    return '\n'.join(lines)
 
 
 _NO_SUBJECT=frozenset(('monday tuesday wednesday thursday friday saturday sunday january february march april august september october november december '
@@ -1681,6 +1726,7 @@ class IntelligenceEngine:
         rounds_allowed=int(cfg.get('research_max_rounds') or 2)  # searching, then searching again for what the pages left open
         scale=evidence_scale(cfg.get('evidence_context'))  # pages may give more text when the chat window is larger
         if mode not in MODES:raise ValueError('Unknown intelligence mode.')
+        counts=bool(counted_back(query)[0]);listed=[];counted=None;today=tuple(time.localtime()[:3])  # "the last five …": the lists read, and the rows counted back on them
         packet={'id':uuid.uuid4().hex,'chatId':chat,'projectId':project,'query':str(query)[:4000],'requestDigest':hashlib.sha256(str(request or query).encode()).hexdigest(),'subject':str(subject or message_subject(query))[:160],'mode':mode,'depth':depth,'created':time.time(),'state':'PREPARING','sources':[],'events':[],'counts':{'queries':0,'discovered':0,'fetched':0,'analyzed':0,'cited':0},'errors':[],'permissions':{'network':bool(grant and grant.allowed and mode!='offline')}}
         def event(stage,detail=''):
             if cancel.is_set():raise InterruptedError('Intelligence request cancelled.')
@@ -1706,7 +1752,7 @@ class IntelligenceEngine:
                 if grant.query_digest!=expected:raise PermissionError('Network approval does not match this exact request.')
                 client=self.client_factory(grant,cancel,deadline=time.monotonic()+cfg['research_timeout'],max_bytes=6_000_000,max_requests=cfg['research_max_pages']*3+cfg['research_max_queries']+4+3*int(cfg.get('research_gap_pages',4))+int(cfg.get('research_gap_searches',3))+12*max(0,rounds_allowed-1))
                 client.retries=int(cfg.get('research_retries',1))
-                urls=requested_urls(query);discovered=[];provider=None;urls_given=bool(urls);wanted_kind={}
+                urls=requested_urls(query);discovered=[];provider=None;urls_given=bool(urls);wanted_kind={};lists=[]
                 current=bool(FRESH.search(query) or fresh_knowledge(query))
                 # A page read a short while ago is not loaded again; current questions and links the user gave accept ten minutes.
                 keep=60*int(cfg.get('research_cache_minutes',60));keep=min(keep,600) if current or urls_given else keep
@@ -1729,8 +1775,8 @@ class IntelligenceEngine:
                     if plan:queries=planned_searches(plan,query);cfg={**cfg,'research_max_queries':max(int(cfg['research_max_queries']),len(queries))}
                     else:queries=fan_out(query,base,cfg)
                     packet['searchPlan']='model' if plan else 'rules'
-                    if last_few(query) and not rule_search(query):
-                        queries=searches_for_last_few(query,queries,time.strftime('%Y'));cfg={**cfg,'research_max_queries':max(int(cfg['research_max_queries']),min(len(queries),5))}
+                    if listed_thing(query) and not rule_search(query):
+                        queries=searches_for_last_few(query,queries,time.strftime('%Y'));lists=[row[0] for row in queries[:2]];cfg={**cfg,'research_max_queries':max(int(cfg['research_max_queries']),min(len(queries),6))}
                     docs=documentation_site(query)
                     if docs:
                         queries=[(f'site:{docs} '+words,['ddg']) for words in documentation_words(queries[0][0])]+list(queries)
@@ -1803,6 +1849,8 @@ class IntelligenceEngine:
                     urls=rank_pages(unique_pages(urls),discovered,query,current,wanted={url:wanted_kind.get(found_by[url].get('searchQuery')) for url in urls if url in found_by})
                     if docs:urls=documentation_first(docs,urls,discovered,query)
                 if plan:urls=spread_sites(urls)  # four of ten pages came from one site (live test 2026-12-04)
+                listing=list_pages(query,[row for row in discovered if row.get('searchQuery') in lists]) if not urls_given and lists else []
+                urls=listing[:3]+[url for url in urls if url not in listing[:3]]
                 # Measured 2026-11-08: news and shop pages often refuse automated reading (robots, 403, JS-only), which
                 # left 1-2 sources. Keep going past failures until the page budget is met, within a candidate cap.
                 # Pages are read in parallel, then kept in search order.
@@ -1841,7 +1889,7 @@ class IntelligenceEngine:
                     if depth=='deep' and not linked:
                         named=own_article(query,page)  # the subject's own article gets more room and ranks facts, not its name
                         excerpt=fact_notes(page['text'],(query+' '+search).strip(),int((2000 if named else 1400)*scale),page.get('title','') if named else '') or excerpt
-                    source={k:v for k,v in page.items() if k!='text'};source.update(id='K'+hashlib.sha256((page['url']+page['contentFingerprint']).encode()).hexdigest()[:16],excerpt=excerpt,license='Not established; source attribution is not a redistribution license.')
+                    source={k:v for k,v in page.items() if k not in {'text','tables'}};source.update(id='K'+hashlib.sha256((page['url']+page['contentFingerprint']).encode()).hexdigest()[:16],excerpt=excerpt,license='Not established; source attribution is not a redistribution license.')
                     if stale_page(page['text']):source['stale']=True
                     if older_model(source):source['excerpt']='(This page is about an older model generation; its figures may not be the current model\'s.) '+source['excerpt']
                     if compared:
@@ -1857,6 +1905,7 @@ class IntelligenceEngine:
                     source['coverage']={'characters':whole,'used':min(shown,whole),'extent':'full' if shown>=.9*whole else 'partial'}
                     if search:source['foundBy']=search
                     if linked:source['linked']=True
+                    if counts and page.get('tables'):listed.append((source['id'],title.strip() or page.get('title',''),page['text'],page['tables']))
                     packet['sources'].append(source);packet['counts']['analyzed']+=1;event('ANALYZED',page['title']);return True
                 compared=product_items(query)
                 read=0
@@ -1884,6 +1933,9 @@ class IntelligenceEngine:
                 if provider and read<min(3,cfg['research_max_pages']):
                     spare=[url for url in urls if url not in tried][:6]
                     if spare:read+=read_more(spare,GAP_READ_SECONDS)
+                if counts:
+                    counted=last_editions(query,listed,today)
+                    if not counted and (more:=[url for url in listing if url not in tried][:3]):read+=read_more(more,GAP_READ_SECONDS);counted=last_editions(query,listed,today)
                 round_done(dict.fromkeys(row[0] for row in planned) if provider else [],begun,'search' if provider else 'links')
                 # Further rounds: the chat model names what the pages do not state yet ("<laureate's name> date of birth"), until
                 # nothing is missing, a round brings no new page, or the rounds or the time are used up.
@@ -1891,6 +1943,7 @@ class IntelligenceEngine:
                 if plan and provider:
                     from intelligence import _question_parts
                     check=plan['follow_up'] or depth=='deep' or read<2 or _question_parts(query)>=2 or bool(unmentioned(query,packet['sources']))
+                    if counted and _question_parts(query)<2 and not (DEEP.search(str(query)) or _detail_asked(query)):check=bool(counted['lacking'] or counted['unsure'])  # the list states what is asked
                     packet['followUp']={'queries':[],'pagesRead':0};number=1
                     record['stopped']='' if check else 'one round was enough for this question'
                     while check:
@@ -1903,6 +1956,8 @@ class IntelligenceEngine:
                         notes='\n\n'.join('['+str(i)+'] '+str(source.get('title',''))+'\n'+clip_at_sentence(source.get('excerpt',''),900) for i,source in enumerate((public if number==1 else public[::-1])[:10],1))
                         absent=unmentioned(query,public)
                         if absent:notes='Checked: no page mentions the '+' or the '.join(absent)+' asked for. It is missing; search for it with the name the notes give.\n\n'+notes
+                        if counted:notes=(f"The last {len(counted['editions'])} for \"{counted['thing']}\" are: "+'; '.join(edition_line(edition,counted['asked'],counted['marks'],90)[:160] for edition in counted['editions'])+'. They are settled.'
+                            +(' Not stated yet for them: '+', '.join(counted['lacking'])+'. Search for it with their names.' if counted['lacking'] else '')+'\n\n')+notes
                         found=planner.more(query,notes,3,searched_for)
                         if cancel.is_set():raise InterruptedError('Research cancelled.')
                         if not found:record['stopped']='the pages were not checked again';break
@@ -1924,6 +1979,7 @@ class IntelligenceEngine:
                         urls+=[url for url in picked if url not in urls];good=0
                         if picked:good=read_more(spread_sites(picked)[:5],FOLLOW_READ_SECONDS,3)
                         packet['followUp']['pagesRead']+=good;packet['counts']['queries']=provider.query_count
+                        if counts and good:counted=last_editions(query,listed,today) or counted
                         round_done(follow,before,'follow-up')
                         if not good:record['stopped']='the last searches brought no new page';break
                     timings['followUp']=round(time.monotonic()-second,1)
@@ -1980,7 +2036,9 @@ class IntelligenceEngine:
                 if provider:packet['searchTrace']=list(getattr(provider,'trace',[]))[:60]
                 packet['networkRequests']=client.requests
                 if not packet['sources']:raise ResearchError('; '.join(packet['errors']) or 'No readable sources were found. Configure a provider or supply public source URLs.')
-            unique={source['id']:source for source in packet['sources']};packet['sources']=balance_by_item(comparison_items(query),subject_first(query,list(unique.values())))[:16 if depth=='deep' else 10]
+            unique={source['id']:source for source in packet['sources']};ordered=balance_by_item(comparison_items(query),subject_first(query,list(unique.values())))
+            lists_used=[counted['key'],*([counted['extra']['key']] if counted['extra'] else [])] if counted else []
+            packet['sources']=sorted(ordered,key=lambda source:lists_used.index(source['id']) if source['id'] in lists_used else len(lists_used))[:16 if depth=='deep' else 10]
             packet['potentialConflicts']=source_conflicts(packet['sources'])
             if packet.get('research') is not None and not comparison_items(query):
                 known={row['unit'] for row in packet['potentialConflicts']}
@@ -1990,7 +2048,16 @@ class IntelligenceEngine:
                 packet['potentialConflicts']+=[row for row in asked_conflicts(packet['sources'],query) if row['unit'] not in known]
             # Deep evidence 7600 chars overflowed the 4k window on 20261114t (system prompt + date/place line), so the
             # runtime cut the middle of the evidence, Wikipedia facts included. 6400 fits without that cut.
-            packet['context'],packet['contextSourceIds']=citation_context(packet['sources'],packet.get('memories',[]),budget=evidence_budget(depth,bool(comparison_items(query)),cfg.get('evidence_context')),query=query,depth=depth,subject=subject,scale=scale)
+            shown=packet['sources'];room=evidence_budget(depth,bool(comparison_items(query)),cfg.get('evidence_context'));counted_note=''
+            if counted:
+                # The rows counted back on stand beside the request, and the rest of those lists stays out: the model took the winner of another year from it.
+                opening={key:clip_at_sentence('\n'.join(line for line in text.split('\n') if len(line)>120 and re.search(r'[.!?]\s*$',line))[:700],500) for key,_,text,_ in listed if key in lists_used}
+                shown=[dict(source,excerpt=opening.get(source['id']) or source['title']) if source['id'] in lists_used else source for source in shown]
+                counted_note=edition_note(counted,{source['id']:index for index,source in enumerate(shown,1)},f'{today[2]} {time.strftime("%B %Y")}',3400 if room>8000 else 1500)
+                packet['counted']={'thing':counted['thing'],'list':counted['title'],'sourceIds':lists_used,'years':[edition['year'] for edition in counted['editions']],'names':[edition['name'] for edition in counted['editions']],'lacking':counted['lacking']}
+            packet['context'],packet['contextSourceIds']=citation_context(shown,packet.get('memories',[]),budget=max(2600,room-len(counted_note)),query=query,depth=depth,subject=subject,scale=scale)
+            for source in packet['sources']:
+                if rows:=edition_rows(counted,source['id']):source['excerpt']='\n'.join([*rows,source['excerpt']])  # the marks are checked against what the model was given
             packet['specFacts']=comparison_specs(product_items(query),[s for s in packet['sources'] if s['id'] in packet['contextSourceIds']])
             table_text=fact_table_context(packet,query) or (product_fact_context(packet,query,product) if product else '')
             if table_text:packet['context']+=table_text
@@ -1998,7 +2065,7 @@ class IntelligenceEngine:
             if festival_date(query):packet['context']+=festival_date_context(query,packet['sources'])
             if packet['potentialConflicts']:packet['context']+=conflict_note(packet)
             if any(source.get('url') for source in packet['sources']):
-                packet['context']+=request_dates(query)+documentation_note(query,packet['sources'])
+                packet['context']+=request_dates(query,counted=bool(counted_note))+documentation_note(query,packet['sources'])+counted_note
                 packet['unknownName']='' if requested_urls(query) else unknown_name(query,packet['sources'])
                 if packet['unknownName'] and only_about(query,packet['unknownName']):packet['context'],packet['contextSourceIds']='Web pages were searched and read for this request.',[]
                 if packet['unknownName']:packet['context']+=(f'\nNo page found mentions "{packet["unknownName"]}". Say that nothing reliable was found about it and that the name may be misspelled. '
@@ -2039,7 +2106,7 @@ class IntelligenceEngine:
         if packet.get('webSearchLimited') and LIMITED_NOTE not in answer:
             answer=answer.rstrip()+'\n\n'+LIMITED_NOTE  # the user should know why figures may be missing (held-out run 20261114z3)
         packet['showCitations']=bool(getattr(self,'config',{}).get('research_citations',True))
-        answer,validation=finalize_citations(answer,packet);packet.update(citationValidation=validation,state='COMPLETED' if validation['status']=='PASS' and not packet.get('errors') else 'PARTIAL');packet['counts']['cited']=len(validation['citedSourceIds']);self.knowledge.save_run(packet);return answer,packet
+        answer,validation=finalize_citations(answer,packet);answer=drop_empty_sources(answer);packet.update(citationValidation=validation,state='COMPLETED' if validation['status']=='PASS' and not packet.get('errors') else 'PARTIAL');packet['counts']['cited']=len(validation['citedSourceIds']);self.knowledge.save_run(packet);return answer,packet
     def reference_candidates(self,run_id):
         row=next((row for row in self.knowledge.research() if row['id']==run_id),None)
         if not row:raise ValueError('Research record unavailable.')

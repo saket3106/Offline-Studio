@@ -264,7 +264,7 @@ def joined(parts):
     """The pieces of text between the tags as a reader sees them. With a space at every tag, pages read "Montevideo , Uruguay" and
     "( FIFA ) , the sport", and a sentence quoted from them was not found again (2026-12-05)."""
     text=re.sub(r'(?<=[\w)%\]”’.!?…])\x02+(?=[\w(\[₹$€£“‘])',' ',''.join(parts))
-    return text.replace(_SOFT,'')
+    return re.sub('[\x02\xad\u200b\u200e\u200f\u2060\ufeff]','',text)  # and what no reader sees: soft hyphens, marks of no width
 
 
 def _cell_text(parts):
@@ -317,32 +317,43 @@ def _shown_formula(attrs,tree,tex):
     return f' ${tex}${end.strip()[:1]} ' if tex else ' '
 
 
-def table_lines(rows,caption='',head=None):
-    """A table as 'row label — column: value' lines, so each value stays with its row and column.
+def row_line(name,cells):
+    """A table row as it stands in the page's text: "2024 — Host city: Paris; Top nation: United States"."""
+    shown='; '.join(f'{column}: {value}' if column else value for column,value in cells)
+    return f'{name} — {shown}' if name and shown else shown or name
+
+
+def table_rows(rows,head=None):
+    """A table's rows below its head as (name, [(column, value)…], line), so each value stays with its row and column.
 
     Measured 2026-11-15: the old reader joined cells with spaces, so a 3-column spec table read
-    'Battery 30 kWh 45 kWh' and the second figure lost its variant."""
+    'Battery 30 kWh 45 kWh' and the second figure lost its variant. A heading that spans the table has no values."""
     rows=[row for row in rows if any(cell for cell in row)][:400]
     if not rows:return []
     width=max(2,max(len(row) for row in rows));rows=[row+['']*(width-len(row)) for row in rows]
-    lines=['Table: '+caption] if caption else []
     # One heading over the first columns ("Model" over "Date" and "Announced"): together they name the row.
     names=next((index for index in range(1,width) if rows[0][index]!=rows[0][0]),width) if head and width>3 else 1
     if 1<names<=min(3,width-2):
         rows=[[' – '.join(dict.fromkeys(filter(None,row[:names])))]+row[names:] for row in rows];width-=names-1
         rows[0][0]=rows[0][0] or ''
     if width<=2:
-        return lines+[(f'{row[0]}: {row[1]}' if row[0] and row[1] else row[0] or row[1]) for row in rows]
+        pairs=[(row[0],[(rows[0][1] if head else '',row[1])] if row[1] else [],f'{row[0]}: {row[1]}' if row[0] and row[1] else row[0] or row[1]) for row in rows]
+        return [('',[],pairs[0][2])]+pairs[1:] if head else pairs
     # The first row is the column header when it was written with <th> cells, or its first cell is empty.
-    header=rows[0] if (head if head is not None else rows[0][0]=='') else None
+    header=rows[0] if (head if head is not None else rows[0][0]=='') else None;out=[]
     for row in rows[1:] if header else rows:
         values=[(header[i] if header and header[i] else '',row[i]) for i in range(1,width) if row[i]]
         if not values or width>3 and row[0] and len(set(row))==1:  # a heading inside the table spans every column
-            if row[0]:lines.append(row[0])
+            if row[0]:out.append((row[0],[],row[0]))
             continue
-        shown='; '.join(f'{name}: {value}' if name else value for name,value in values)
-        lines.append(f'{row[0]} — {shown}' if row[0] else shown)
-    return lines
+        out.append((row[0],values,row_line(row[0],values)))
+    return out
+
+
+def table_lines(rows,caption='',head=None):
+    """The lines a table becomes in the page's text, its caption first."""
+    lines=[line for _,_,line in table_rows(rows,head)]
+    return ['Table: '+caption]+lines if caption and lines else lines
 
 
 _LD_TYPES={'product','car','vehicle','motorcycle','individualproduct','productmodel','softwareapplication','mobileapplication',
@@ -399,6 +410,56 @@ class _Below(str):
     """The text of a table cell that reaches down into the rows below it (rowspan)."""
 
 
+class _Wide(str):
+    """The text of a table cell in the further columns it reaches over (colspan)."""
+
+
+_SCORE=re.compile(r'\d{1,3}\s*[–:-]\s*\d{1,3}(?:\s*\([^()]{1,40}\)){0,2}|v(?:s?\.?|ersus)',re.I)
+_ROUND=re.compile(r"\b(?:(?:quarter|semi|pre|eighth|conference )?-?\s?finals?|championships?|round|play-?offs?|last \d+|third[ -]place)\b",re.I)
+
+
+def match_rows(rows):
+    """The box of one match: "Argentina 1–1 Ecuador", then who scored and the penalties.
+
+    Read as a table with column names it said "Martínez 35' — 1–1: Report; Ecuador: Rodríguez 90'": the home side was nowhere (2026-12-05)."""
+    home,score,away=rows[0][:3];lines=[f'{home} {score} {away}'];penalties=False
+    for row in rows[1:]:
+        left,middle,right=(row+['','',''])[:3]
+        if left and left==middle==right:penalties=bool(re.match(r'penalt',left,re.I));continue
+        who='; '.join(f'{side}: {text}' for side,text in ((home,left),(away,right)) if text)
+        if penalties and _SCORE.fullmatch(middle):lines[0]+=f' ({middle} on penalties)'
+        if who:lines.append(('Penalties: ' if penalties else '')+who)
+    return [('',[],line) for line in lines]
+
+
+def bracket_rows(rows):
+    """The matches of a tournament's bracket, round by round; [] for another table.
+
+    Each side stands beside the next round's, so reading along the rows put sides together that never met (2026-12-05)."""
+    def own(row):return [(column,cell) for column,cell in enumerate(row) if cell and not isinstance(cell,(_Below,_Wide))]
+    first=next((index for index,row in enumerate(rows[:3]) if sum(bool(_ROUND.search(cell)) for _,cell in own(row))>1),None)
+    if first is None or len(rows)<5:return []
+    starts=own(rows[first]);rounds=[[name,[]] for _,name in starts];now=[name for _,name in starts]
+    over=sum(column+1<len(rows[first]) and isinstance(rows[first][column+1],_Wide) for column,_ in starts)  # a round's name stands over its sides and their scores
+    tall=sum(any(isinstance(cell,_Below) and cell for cell in row[1:]) for row in rows[first+1:])>=.4*(len(rows)-first-1)
+    if not _ROUND.search(starts[0][1]) or not tall and (len(starts)<3 or over<len(starts)-1):return []  # "Year; Hosts; Final" is a list of finals
+    for row in rows[first+1:]:
+        entries={}
+        for column,cell in own(row):
+            place=max([index for index,(start,_) in enumerate(starts) if start<=column],default=0);entries.setdefault(place,[]).append(cell)
+        for place,cells in entries.items():
+            matches=rounds[place][1]
+            if len(cells)==1 and _ROUND.search(cells[0]) and len(cells[0])<40:now[place]=cells[0];matches.append([now[place],'',[]]);continue
+            if len(cells)==1 and not re.search(r'\d\W*$',cells[0]) or len(cells)==1 and re.search(r'[–-]\s|\b(?:19|20)\d\d\b|'+_MONTHS,cells[0]):matches.append([now[place],cells[0],[]]);continue
+            if not matches or len(matches[-1][2])>1:matches.append([now[place],'',[]])
+            matches[-1][2].append(' '.join(cells))
+    lines=[name+(f' ({where})' if where else '')+': '+' v '.join(sides) for _,matches in rounds for name,where,sides in matches if sides]
+    return [('',[],line) for line in lines] if len(lines)>2 else []
+
+
+_MONTHS=r'\b(?:jan|feb|mar|apr|may|june?|july?|aug|sep|oct|nov|dec)[a-z]*\b'
+
+
 def merged_head(rows,count):
     """Rows of a table whose head has two or three lines ("Term of office" over "Took office" and "Left office") with one head line."""
     count=min(count,3)
@@ -412,7 +473,7 @@ def merged_head(rows,count):
 
 _BLOCKS={'p','div','article','section','main','aside','h1','h2','h3','h4','h5','h6','li','ul','ol','tr','br','dl','dt','blockquote','pre','figure','figcaption','hr','details','summary'}
 # What an encyclopedia page (MediaWiki) carries beside its text: footnote marks and lists, edit links, navigation boxes, notices.
-_WIKI_EXTRAS=re.compile(r'(?:^|\s)(?:reference|references|reflist|mw-references-wrap|mw-editsection|navbox\S*|vertical-navbox|sidebar|catlinks|printfooter|mw-jump-link|noprint|ambox|toc|mw-indicators|mw-empty-elt|sortkey)(?:\s|$)')
+_WIKI_EXTRAS=re.compile(r'(?:^|\s)(?:reference|references|reflist|mw-references-wrap|mw-editsection|navbox\S*|navbar\S*|vertical-navbox|sidebar|catlinks|printfooter|mw-jump-link|noprint|ambox|toc|mw-indicators|mw-empty-elt|sortkey)(?:\s|$)')
 _VOID={'area','base','br','col','embed','hr','img','input','link','meta','source','track','wbr'}
 
 
@@ -420,7 +481,7 @@ class PageExtractor(HTMLParser):
     DROP={'script','style','nav','footer','header','form','svg','noscript','template'}
     def __init__(self,url):
         super().__init__(convert_charrefs=True);self.url=url;self.skip=0;self.title=False;self.title_parts=[];self.parts=[];self.images=[];self.published='';self.canonical=url
-        self.tables=[];self.table_count=0;self.ld=None;self.ld_lines=[];self.caption=False;self.wiki=False;self.extra=None;self.math=None;self.small=None
+        self.tables=[];self.table_count=0;self.read_tables=[];self.headings={};self.heading=None;self.ld=None;self.ld_lines=[];self.caption=False;self.wiki=False;self.extra=None;self.math=None;self.small=None;self.long_tables=[]
     def handle_starttag(self,tag,attrs):
         attrs={key:(value if value is not None else '') for key,value in attrs}  # <meta property> has no value
         if self.extra:  # inside something that is not the page's text
@@ -450,6 +511,7 @@ class PageExtractor(HTMLParser):
                 if urlsplit(candidate).hostname==urlsplit(self.url).hostname:self.canonical=candidate
             except (ValueError,ResearchError):pass
         if self.skip:return
+        if not self.tables and re.fullmatch(r'h[1-6]',tag):self.heading=(int(tag[1]),len(self.parts))
         if tag=='table':
             if self.tables and self.tables[-1]['cell'] is not None:self.tables[-1]['cell'].append(' ')  # nested: its text joins the outer cell
             self.tables.append({'rows':[],'row':None,'cell':None,'caption':[],'span':1,'reach':1,'th':True,'heads':0,'below':{},'above':{},'own':0});return
@@ -461,7 +523,7 @@ class PageExtractor(HTMLParser):
                 if table['row'] is None:self._begin_row(table)
                 if tag=='td':table['th']=False
                 wide,deep=(int(attrs[name]) if str(attrs.get(name) or '').isdigit() else 1 for name in ('colspan','rowspan'))
-                table['cell']=[];table['span']=max(1,min(12,wide));table['reach']=max(1,min(200,deep or 200))
+                table['cell']=[];table['span']=max(1,min(60,wide));table['reach']=max(1,min(200,deep or 200))
             elif tag=='caption':self.caption=True
             elif tag in {'sup','sub'}:self._small(tag)
             elif (into:=self._into()) is not None:into.append(' ' if tag in _BLOCKS else _SOFT)
@@ -506,7 +568,12 @@ class PageExtractor(HTMLParser):
         if table['row'] is not None:
             self._from_above(table)
             while table['above']:  # columns further right that are still covered
-                table['row'].extend(['']*(min(table['above'])-len(table['row'])));self._from_above(table)
+                column=min(table['above'])
+                if column<len(table['row']):  # a wide cell of this row lies over it (the bracket of a tournament; it looped for ever, 2026-12-05)
+                    left,text=table['above'].pop(column)
+                    if left>1:table['below'].setdefault(column,(left-1,text))
+                    continue
+                table['row'].extend(['']*(column-len(table['row'])));self._from_above(table)
             if table['own']:
                 if table['th'] and table['heads']==len(table['rows']):table['heads']+=1
                 table['rows'].append(table['row'])
@@ -514,13 +581,17 @@ class PageExtractor(HTMLParser):
     @staticmethod
     def _rest(table,text,start):
         """The other columns of a cell that spans several: the same value again, but a row's own name only once ("Total" over four columns)."""
-        return ['' if start==0 and not table['th'] else text]*(table['span']-1)
+        return [_Wide('' if start==0 and not table['th'] else text)]*(table['span']-1)
     @staticmethod
     def _table_rows(table):
         """(rows, whether the first one names the columns). Without such a row a cell that spans the first column is the heading of a
         group ("Network" beside its bands on a phone's page) and stays out of the rows below it."""
-        if table['heads']:return merged_head(table['rows'],table['heads']),True
-        return [row[1:] if isinstance(row[0],_Below) else row for row in table['rows']],False
+        rows=table['rows'];width=max((index+1 for row in rows for index,cell in enumerate(row) if not isinstance(cell,_Wide)),default=0)
+        rows=[row[:width] for row in rows]  # a heading with colspan="100" makes no hundred columns
+        if table['heads']:return merged_head(rows,table['heads']),True
+        if len(rows)>5 and sum(any(isinstance(cell,_Below) and cell for cell in row[1:]) for row in rows)>=.4*len(rows):  # boxes laid out side by side: each is said once
+            return [[cell for cell in row if not isinstance(cell,(_Below,_Wide))] for row in rows],False
+        return [row[1:] if isinstance(row[0],_Below) else row for row in rows],False
     def handle_endtag(self,tag):
         if tag=='script' and self.ld is not None:
             self.ld_lines+=jsonld_lines(''.join(self.ld)[:200_000]);self.ld=None
@@ -539,19 +610,28 @@ class PageExtractor(HTMLParser):
         if tag in self.DROP:self.skip=max(0,self.skip-1)
         if tag=='title':self.title=False
         if self.skip:return
-        if not self.tables:self.parts.append(_SOFT);return
+        if not self.tables:
+            if self.heading and tag=='h'+str(self.heading[0]):
+                level,start=self.heading;self.heading=None
+                self.headings={**{number:text for number,text in self.headings.items() if number<level},level:_cell_text(self.parts[start:])[:160]}
+            self.parts.append(_SOFT);return
         table=self.tables[-1]
         if tag in {'td','th'}:self._end_cell(table)
         elif tag=='tr':self._end_row(table)
-        elif tag not in {'caption','table','thead','tbody','tfoot'}:
+        elif tag in {'thead','tbody','tfoot'}:self._end_row(table);table['below']={}  # no cell reaches out of its part of the table
+        elif tag not in {'caption','table'}:
             if (into:=self._into()) is not None:into.append(' ' if tag in _BLOCKS else _SOFT)
         elif tag=='caption':self.caption=False
         elif tag=='table':
             self._end_row(table);self.tables.pop();rows,head=self._table_rows(table)
-            lines=table_lines(rows,_cell_text(table['caption']),head)
+            match=head and len(rows[0])==3 and _SCORE.fullmatch(rows[0][1]) and rows[0][0] and rows[0][2];drawn=match_rows(rows) if match else bracket_rows(table['rows'])
+            caption=_cell_text(table['caption']);found=drawn or table_rows(rows,head);lines=(['Table: '+caption] if caption and found else [])+[line for _,_,line in found]
             if self.tables and self.tables[-1]['cell'] is not None:self.tables[-1]['cell'].append(' '+' '.join(lines)+' ')
             else:
                 self.table_count+=1;self.parts.append('\n'+'\n'.join(lines)+'\n')
+                if len(self.parts[-1])>12_000:self.long_tables.append(len(self.parts)-1)
+                if len(found)>2 and not drawn and len(self.read_tables)<80:
+                    self.read_tables.append({'caption':caption[:200],'heading':' – '.join(text for level,text in sorted(self.headings.items()) if level>1 and text)[:240],'rows':[(name,cells) for name,cells,_ in found]})
     def handle_data(self,data):
         if self.extra:return
         if self.ld is not None:self.ld.append(data);return
@@ -621,6 +701,13 @@ def extract_page(result,most=150_000):
     raw=result['body'].decode('utf-8','replace');parser=PageExtractor(result['url'])
     if 'html' in content_type:
         parser.feed(raw);parser.close();method='html'
+        over=sum(map(len,parser.parts))+400-most
+        for index in sorted(parser.long_tables,key=lambda index:-len(parser.parts[index])):  # a table of 495 combinations pushed every match of a World Cup off the page (2026-12-05)
+            if over<=0:break
+            rows=parser.parts[index].split('\n');size=max(12_000,len(parser.parts[index])-over);head=tail=0
+            while head<len(rows) and sum(map(len,rows[:head+1]))<.7*size:head+=1
+            while tail<len(rows)-head and sum(map(len,rows[len(rows)-tail-1:]))<.3*size:tail+=1
+            kept='\n'.join([*rows[:head],f'[{len(rows)-head-tail} rows of this table are left out]',*rows[len(rows)-tail:]]);over-=len(parser.parts[index])-len(kept);parser.parts[index]=kept
         # Product facts published as JSON-LD lead the page text (they name the exact model and its offer price).
         text='\n'.join(parser.ld_lines)+'\n'+joined(parser.parts)
     elif 'json' in content_type:
@@ -634,7 +721,7 @@ def extract_page(result,most=150_000):
     if len(text)<80:raise ResearchError('The page has insufficient readable content; it may require browser rendering.')
     title=' '.join(parser.title_parts).strip()[:240] or urlsplit(result['url']).hostname
     if re.search(r'(?:^|\.)wikipedia\.org$',urlsplit(result['url']).hostname or ''):title=re.sub(r'\s+[-–—]\s+Wikipedia$','',title)
-    return {'url':result['url'],'canonicalUrl':parser.canonical,'title':title,'domain':urlsplit(result['url']).hostname,'published':parser.published,'retrievedAt':time.time(),'text':text,'contentFingerprint':hashlib.sha256(text.encode()).hexdigest(),'responseFingerprint':result['sha256'],'fetchStatus':'FETCHED','sourceType':'webpage','images':parser.images,'extraction':{'method':method,'tables':parser.table_count,'structured':len(parser.ld_lines)}}
+    return {'url':result['url'],'canonicalUrl':parser.canonical,'title':title,'domain':urlsplit(result['url']).hostname,'published':parser.published,'retrievedAt':time.time(),'text':text,'contentFingerprint':hashlib.sha256(text.encode()).hexdigest(),'responseFingerprint':result['sha256'],'fetchStatus':'FETCHED','sourceType':'webpage','images':parser.images,'tables':parser.read_tables,'extraction':{'method':method,'tables':parser.table_count,'structured':len(parser.ld_lines)}}
 
 
 class PageCache:

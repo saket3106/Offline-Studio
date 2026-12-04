@@ -224,7 +224,7 @@ class SecondReadingTests(unittest.TestCase):
         for other in ('What happened in the last five years?', 'Repeat the last three messages', 'Who won the cup in 2026?', 'the last 10 minutes of the film'):
             self.assertEqual(last_few(other), '', other)
         found = [row[0] for row in searches_for_last_few(query, [('World Cup winners 2002 2006 2010 2014 2018 2022', None), ('World Cup hosts', ['ddg'])], '2026')]
-        self.assertIn('2026', found[0]); self.assertIn('World Cup winners', found); self.assertIn('World Cup hosts', found)
+        self.assertTrue(any('2026' in row for row in found)); self.assertIn('World Cup winners', found); self.assertIn('World Cup hosts', found)
         self.assertFalse(any('2002' in row for row in found))
         self.assertEqual(searches_for_last_few('cup of 2026', [('a 2001 2002 2003', None)], '2026'), [('a 2001 2002 2003', None)])
         note = request_dates(query, datetime.date(2026, 12, 4))

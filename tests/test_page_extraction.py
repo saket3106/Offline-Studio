@@ -104,7 +104,7 @@ class TableShapeTests(unittest.TestCase):
 
     def test_a_group_name_without_a_head_row_stays_out_of_the_rows(self):
         text = read('<table><tr><th rowspan="3">Network</th><td>Technology</td><td>GSM / LTE</td></tr><tr><td>2G bands</td><td>GSM 850</td></tr><tr><td>Speed</td><td>HSPA</td></tr></table>')
-        self.assertIn('Network — Technology; GSM / LTE\n2G bands: GSM 850\nSpeed: HSPA'.replace('2G bands: ', '2G bands — ').replace('Speed: ', 'Speed — '), text)
+        self.assertIn('Network — Technology; GSM / LTE\n2G bands — GSM 850\nSpeed — HSPA', text)
 
     def test_text_between_tags_reads_as_shown(self):
         text = read('<p>It lies in <a>Alder</a>, <a>Norland</a> (<i>NOR</i>). <span>Weight</span><span>30 kg</span> <span>₹</span><span>899</span></p>'
@@ -128,6 +128,44 @@ class TableShapeTests(unittest.TestCase):
         for gone in ('[12]', 'edit', 'sortvalue', 'Some Book', 'Other towns', 'Contents list'):
             self.assertNotIn(gone, text)
         self.assertIn('Some Book', read(body))  # on other sites such names may hold the text itself
+
+    def test_a_match_box_names_both_sides(self):
+        found = read(
+            "<h2>Final</h2><table><tr><th>Norlund</th><th>2–2 (a.e.t.)</th><th>Esterra</th></tr><tr><td>Vik 12' Dahl 80'</td><td>Report</td><td>Ruiz 45'</td></tr>"
+            "<tr><th colspan='3'>Penalties</th></tr><tr><td>Vik Dahl Moe</td><th>3–1</th><td>Ruiz</td></tr></table><p>" + "Played at Lake Stadium. " * 6 + "</p>")
+        self.assertIn("Norlund 2–2 (a.e.t.) Esterra (3–1 on penalties)\nNorlund: Vik 12' Dahl 80'; Esterra: Ruiz 45'\nPenalties: Norlund: Vik Dahl Moe; Esterra: Ruiz", found)
+
+    def test_a_bracket_is_read_round_by_round(self):
+        # Each side spans two rows, the next round stands beside them, and one cell lies over another: the reader looped for ever (2026-12-05).
+        rows = ["<td colspan='2'>Semi-finals</td><td></td><td colspan='2'>Final</td>", "<td rowspan='2'>Norlund</td><td rowspan='2'>3</td><td rowspan='3'></td><td colspan='2' rowspan='2'></td>", "",
+                "<td rowspan='2'>Esterra</td><td rowspan='2'>1</td><td rowspan='2'>Norlund</td><td rowspan='2'>0</td>", "", "<td rowspan='2'>Galmora</td><td rowspan='2'>0 (4)</td><td></td><td rowspan='2'>Varnia</td><td rowspan='2'>2</td>", "",
+                "<td rowspan='2'>Varnia</td><td rowspan='2'>0 (5)</td><td colspan='3'></td>", ""]
+        found = read("<h2>Bracket</h2><table>" + "".join(f"<tr><td></td>{row}</tr>" for row in rows) + "</table><p>" + "The cup was played in summer. " * 6 + "</p>")
+        self.assertIn("Semi-finals: Norlund 3 v Esterra 1\nSemi-finals: Galmora 0 (4) v Varnia 0 (5)\nFinal: Norlund 0 v Varnia 2", found)
+        draw = read("<table><tr><td colspan='3'>First round</td><td colspan='3'>Second round</td><td colspan='3'>Final</td></tr>" + "".join(
+            f"<tr><td>{a}</td><td>6</td><td>{n}</td>{second}</tr>" for n, (a, second) in enumerate([("Aro", ""), ("Bek", "<td>Aro</td><td>6</td><td>6</td>"), ("Cid", "<td>Cid</td><td>2</td><td>3</td><td>Aro</td><td>7</td><td>6</td>"),
+                                                                                                  ("Dov", ""), ("Eli", ""), ("Fin", "")])) + "</table><p>" + "A draw of eight players. " * 6 + "</p>")
+        self.assertIn("First round: Aro 6 0 v Bek 6 1\nFirst round: Cid 6 2 v Dov 6 3\nFirst round: Eli 6 4 v Fin 6 5\nSecond round: Aro 6 6 v Cid 2 3", draw)
+
+    def test_no_table_can_keep_the_reader_busy(self):
+        import random
+        import time
+        dice = random.Random(5)
+        for _ in range(150):
+            rows = "".join("<tr>" + "".join(f"<td{dice.choice(['', ' rowspan=%d' % dice.randint(0, 9)])}{dice.choice(['', ' colspan=%d' % dice.randint(0, 20)])}>c{dice.randint(0, 9)}</td>" for _ in range(dice.randint(0, 6))) + dice.choice(["</tr>", "", "</tr></tbody><tbody>"])
+                           for _ in range(dice.randint(1, 12)))
+            started = time.perf_counter()
+            self.assertIn("Closing words", read(f"<table>{rows}</table><p>" + "Closing words of the page. " * 5 + "</p>"))
+            self.assertLess(time.perf_counter() - started, 1)
+
+    def test_a_giant_table_does_not_push_the_rest_off_the_page(self):
+        rows = "".join(f"<tr><td>Combination {n}</td><td>Group {n % 12} winner meets the runner-up of group {n % 7}, and so on for this row</td><td>{n}</td></tr>" for n in range(390))
+        found = extract_page(page(f"<title>Cup</title><table><tr><th>Case</th><th>Pairs</th><th>No</th></tr>{rows}</table><p>The final ended 1–0 at Lake Stadium.</p>"), 20_000)["text"]
+        self.assertIn("The final ended 1–0", found)
+        self.assertRegex(found, r"\n\[\d+ rows of this table are left out\]\n")
+        self.assertIn("Combination 0", found)
+        self.assertIn("Combination 389", found)
+        self.assertIn("\nWidth: 4 m\n", read("<table><tr><td colspan='100'>Sizes</td></tr><tr><td>Width</td><td>4 m</td></tr><tr><td>Height</td><td>2 m</td></tr></table><p>" + "About the shed. " * 9 + "</p>"))
 
 
 class PdfExtractionTests(unittest.TestCase):
