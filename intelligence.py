@@ -21,7 +21,7 @@ from logic_engine import solve_structured_planning
 from math_engine import extract_and_evaluate_math
 from memory_manager import is_sensitive
 from rag_engine import format_rag_context, prepare_document_context, search_document_exact
-from router import PROFILE_SETTINGS, classification_target, get_relevant_tools, route_request
+from router import PROFILE_SETTINGS, asks_for_code, classification_target, get_relevant_tools, route_request
 from tool_registry import DateTimeTool, SystemInfoTool, ToolRegistry
 from validators import (
     MultiTaskCompletenessValidator,
@@ -77,7 +77,6 @@ _EXACT_FORMAT = re.compile(
     r"\b(?:reply|respond|answer|say|write|output|return|give(?:\s+me)?)\s+(?:with\s+)?(?:only|just)\b"
     r"|\b(?:only|just)\s+(?:the\s+)?(?:word|number|answer|digits?|letter|name|code|result|yes\s+or\s+no)\b"
     r"|\bnothing\s+else\b|\bin\s+(?:one|a\s+single|exactly\s+\w+)\s+words?\b|\bone[-\s]word\s+(?:answer|reply)\b", re.I)
-_CODE = re.compile(r"\b(?:write|create|implement|build|give me|show me|generate)\b.{0,40}\b(?:function|script|code|class|program|snippet|regex|query|component|method)\b|\b(?:python|javascript|typescript|java|c\+\+|c#|rust|go(?:lang)?|sql|bash|powershell|html|css)\b.{0,40}\b(?:function|script|code|snippet|example)\b", re.I | re.S)
 _EXPLAIN = re.compile(r"\b(?:explain|how (?:does|do|is|are|can|to)|why (?:does|do|is|are)|what (?:is|are) the (?:difference|purpose|role)|walk me through|teach me|describe|overview of|architecture|in depth|in detail)\b", re.I)
 _CREATIVE = re.compile(r"\b(?:poem|story|song|lyrics|haiku|limerick|joke|caption|slogan|tagline|toast|speech)\b", re.I)
 _SUMMARY = re.compile(r"^\W*(?:please\s+)?(?:summari[sz]e|sum\s+up|give\s+(?:me\s+)?(?:a\s+)?(?:short\s+|brief\s+|quick\s+)?summary|tl;?dr)\b", re.I)
@@ -246,7 +245,7 @@ def response_plan(text: str, analysis: dict[str, Any] | None = None, history_tur
                     "Question about one Offline Studio feature: answer in one to three sentences using only that feature's line "
                     "in the feature list and its Where: text. Do not describe buttons, menus or steps the list does not name, "
                     "and never mention the list itself.")
-    if _HELP_WRITE.match(value) and not _CODE.search(value):
+    if _HELP_WRITE.match(value) and not asks_for_code(value):
         return plan("writing", "medium",
                     "Writing help: write the finished text itself, ready to use. Aim for clarity, a tone that fits the reader, "
                     "and a clear structure (short paragraphs; headings or bullets only if the piece needs them). Use "
@@ -259,7 +258,7 @@ def response_plan(text: str, analysis: dict[str, Any] | None = None, history_tur
                     "correct\"), and give the key evidence in a sentence or two; if it was wrong, say so plainly and correct it.")
     if _GREETING.match(value) and words <= 8:
         return plan("casual", "short", "Casual message: reply naturally in one or two sentences, no lists or headings. Do not introduce yourself or describe your features unless asked.")
-    if (_VENT.search(value) and words <= 25 and not _CODE.search(value) and "```" not in value
+    if (_VENT.search(value) and words <= 25 and not asks_for_code(value) and "```" not in value
             and not _EXPLAIN.search(value) and parts <= 1 and category != "math"):
         return plan("casual", "short",
                     "Informal, personal message: respond warmly and briefly like a person would, in two to four sentences; "
@@ -284,7 +283,7 @@ def response_plan(text: str, analysis: dict[str, Any] | None = None, history_tur
         return plan("summary", "short",
                     "Summary request: give only the summary, faithful to the given text and in the length asked. Do not add "
                     "sections, examples, key-detail lists or takeaways unless the user asks for them.")
-    if _SHOPPING.search(value) and _BUDGET_ASK.search(value) and not _CODE.search(value):
+    if _SHOPPING.search(value) and _BUDGET_ASK.search(value) and not asks_for_code(value):
         # "Recommend a good laptop for coding under ₹60,000" got one model named from memory as if it were current
         # (real app 15u). Without a web search the model cannot know today's models or prices.
         return plan("shopping", "medium",
@@ -292,18 +291,18 @@ def response_plan(text: str, analysis: dict[str, Any] | None = None, history_tur
                     "budget, then suggest two or three example models or series as \"- **Name:** why\" bullets. Say plainly that "
                     "models and prices change, so they should check current prices, and offer to search the web for today's "
                     "options. Do not state exact current prices or claim a model is in stock.")
-    if _LIST.search(value) and not _CODE.search(value):
+    if _LIST.search(value) and not asks_for_code(value):
         return plan("list", "medium",
                     "List request: give a bulleted list grouped under a few short headings, with quantities sized to the "
                     "people and days stated. One intro line at most; no long paragraphs.")
-    if _WRITING.search(value) and not _CODE.search(value):
+    if _WRITING.search(value) and not asks_for_code(value):
         return plan("writing", "medium",
                     "Writing request: write the finished text itself, ready to send or post (an email gets a subject line, "
                     "greeting, body and sign-off), in the tone asked for. Use [square-bracket placeholders] only for details "
                     "you do not know. Never invent the user's experience, employers, internships, projects, results or numbers: "
                     "use only what they told you, and where a real example would help put a placeholder such as "
                     "[a project where you used Python and SQL]. Do not add advice, guides or alternative versions unless asked.")
-    if _PLANNING.search(value) and not _CODE.search(value):
+    if _PLANNING.search(value) and not asks_for_code(value):
         return plan("planning", "medium",
                     "Planning request: build a practical plan from the user's own items and times, in time order (a short "
                     "schedule list or table with times), fit the remaining items into sensible free slots, and state any "
@@ -313,7 +312,7 @@ def response_plan(text: str, analysis: dict[str, Any] | None = None, history_tur
         # "Which is heavier, a kilogram of feathers or a kilogram of steel?" got aspect bullets and a recommendation
         # "for your situation" (real app 15q). A one-line question gets a direct answer with its reason.
         return plan("direct", "short", "Direct question: answer it in one to three sentences with the reason. No bullets, headings or recommendation.")
-    if _COMPARE.search(value) and not _CODE.search(value):
+    if _COMPARE.search(value) and not asks_for_code(value):
         # "Briefly compare Python and JavaScript for a beginner" is classified as coding and used to get a stray
         # print("Hello, World!") block (real app 15n); a comparison is a comparison unless code is asked for.
         brief = bool(re.search(r"\b(?:brief\w*|short\w*|quick\w*|in (?:a few|one|two|three) (?:lines|sentences)|tl;?dr)\b", value, re.I))
@@ -321,7 +320,7 @@ def response_plan(text: str, analysis: dict[str, Any] | None = None, history_tur
                     ("Brief comparison: under about 120 words, the key difference in a sentence, then at most four short "
                      "\"- **Aspect:**\" bullets and a one-line recommendation. No headings, no code." if brief else
                      _comparison_guide(value) + " No code unless asked."))
-    if category == "coding" or _CODE.search(value):
+    if category == "coding" or asks_for_code(value):
         return plan("code", "medium",
                     "Coding request: one sentence on the approach, then one complete, runnable code block with a language tag, "
                     "then a short usage example or note. Do not repeat the code or explain every line.")

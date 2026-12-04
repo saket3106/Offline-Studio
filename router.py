@@ -300,6 +300,63 @@ def _extract_quoted_or_listed(
 AGENT_REQUEST = re.compile(r"\b(?:use|using|with|via|through)\s+(?:the\s+|your\s+|any\s+|some\s+|all\s+)?(?:local\s+)?(?:tools?|agent)\b|\b(?:agent|agentic)\s+mode\b|\bas\s+an?\s+agent\b|\bagentic(?:ally)?\b|\bautonomous(?:ly)?\b|\bsolve\s+with\s+tools?\b|\bmulti[- ]step\s+(?:task|job|workflow)\b", re.I)
 
 
+# "Function", "class", "method", "script", "bug" and "code" are everyday words too. "What is the function of the liver?" and
+# "Explain the scientific method" were answered with a Python program (live test 2026-12-04).
+_EVERYDAY_CODE_WORDS = re.compile(r"""
+    \b(?:loss|cost|objective|wave|sigmoid|softmax|activation|exponential|quadratic|linear|cubic|logarithmic|logistic|trigonometric|trig|gamma|beta|zeta|delta|likelihood|probability|
+        density|mass|distribution|step|transfer|partition|utility|production|consumption|demand|supply|periodic|inverse|even|odd|continuous|differentiable|rational|polynomial|convex|concave|
+        composite|bounded|brain|kidney|liver|lung|heart|thyroid|executive|immune|cognitive|bodily|social|state|sexual)\s+functions?\b
+  | \bfunctions?\s+of\s+(?:an?\s+|the\s+)?(?!(?:this|my|that|these|your)\b)(?!\w+\s+(?:function|method|class|script)\b)\w+
+  | \bclass(?:es)?\s+(?:\d+|[ivx]+(?=\s|$|[,.?])|action|timetable|schedule|notes?|party|project|presentation|teacher|teachers|test|struggle|conflict|discussion|monitor|reunion|photo|trip|mates?|room)\b
+  | \b(?:middle|working|upper|lower|social|ruling|business|first|economy|second|third|world|yoga|gym|dance|cooking|dancing|online|maths?|science|english|history|music|art|biology|physics|chemistry|geography|drug|asset|weight)\s+class(?:es)?\b
+  | \bclass(?:es)?\s+of\s+(?!(?:this|my)\b)\w+
+  | \b(?:dress|postal|post|zip|pin|country|area|dialling|bar|qr|morse|tax|building|hsn|sac|ifsc|swift|sort|promo|coupon|discount|voucher|referral|gift|moral|penal|civil|criminal|highway|genetic|access|door|gate|security|
+        verification|otp|honou?r|ethics|labou?r|discipline|cheat|colou?r)\s+codes?\b
+  | \bcodes?\s+of\s+(?:conduct|ethics|honou?r|practice|criminal|civil)\b
+  | \b(?:workout|training|exercise|fitness|tv|television|radio|diet|event|loyalty|school|degree|exchange|space|nuclear|government|welfare|wedding|internship|scholarship|rewards?|award|graduation|master'?s|bachelor'?s|phd|mba)\s+program(?:me)?s?\b
+  | \bquery\s+letters?\b
+  | \b(?:film|movie|video|play|podcast|radio|drama|skit|speech|sales|call|phone|interview|youtube|reel|comedy|short\s+film|wedding|devanagari|roman|arabic|latin|cursive|writing)\s+scripts?\b
+  | \bscripts?\s+(?:for|of|about)\s+(?:an?\s+|the\s+|my\s+|our\s+)?(?:\d+[\s-]\w+\s+|\w+\s+)?(?:film|movie|video|play|podcast|radio|drama|skit|speech|call|interview|youtube|reel|ad|advert\w*|scene|episode|show|presentation|wedding)\b
+  | \b(?:stomach|flu|bed|june|insect|garden|travel|christmas|lady)\s*bugs?\b
+  | \bcompile\s+(?:an?|the|my|some|all)\s+(?:\w+\s+)?(?:list|report|summary|table|collection|playlist|schedule|bibliography)\b
+  | \b(?:with|without|no|an|the\s+only|only)\s+exceptions?\b(?!\s*(?:handling|class|handler|message|in\s+(?:my|the|this)\s+(?:code|app|program)|is\s+(?:thrown|raised)|was\s+(?:thrown|raised)|when\s+i\s+run))
+  | \b(?:ball|burmese|reticulated|rock|pet|monty)\s+pythons?\b | \bpythons?\s+(?:snakes?|bites?|eggs?|species|eats?|venom\w*|live)\b
+  | \b(?:remove|removing|prevent|stop|clean|scrub)\s+(?:the\s+)?rust\b | \brust\s+(?:from|stains?|on|off|remover|spots?|proof)\b | \b(?:iron|metal|steel|car|bike|wheat|leaf)\s+rust\b
+  | \b(?:island\s+of|visit|travel\s+to|trip\s+to)\s+java\b | \bjava\s+(?:island|sea|trench|coffee|and\s+(?:bali|sumatra))\b | \bjava,?\s+indonesia\b
+""", re.I | re.X)
+_CODE_LANGUAGE = r"(?:python|javascript|typescript|java|c\+\+|rust|golang)(?![\w+])"
+_CODE_STRONG = re.compile(r"\b" + _CODE_LANGUAGE + r"|\b(?:codes?|coding|debug\w*|traceback|syntaxerror|runtimeerror|typeerror|valueerror|nullpointerexception)\b|\b(?!(?:node|next|nuxt|vue|react|three|express|d3|chart|electron|angular|ember)\.js)\w+\.(?:py|js|jsx|ts|tsx|java|cpp|cs|rs|go|php|rb|kt|swift|sh|ps1|sql|ipynb)\b|\bin go\b(?=\s*(?:$|[?.,:]|that|to|which))", re.I)
+_CODE_WEAK = re.compile(r"\b(?:functions?|class(?:es)?|methods?|scripts?|exceptions?|bugs?|compil(?:e|es|ed|er|ing|ation))\b", re.I)
+_CODE_SIGN = re.compile(r"""
+    ` | \b\w{2,}\(\s*\) | \b[a-z]+_[a-z_]+\b
+  | \b(?:parameters?|arguments?|variables?|arrays?|strings?|integers?|tuples?|dictionar(?:y|ies)|json|apis?|recurs\w+|loops?|constructors?|inherit\w*|polymorphism|encapsulation|abstract|static|interface|instances?|
+        object[\s-]oriented|oop|programming|programmers?|software|algorithms?|unit\s+tests?|endpoints?|databases?|regex|linked\s+list|palindromes?|primes?|fibonacci|factorial|returns?|returning|prints?|parses?|csv|
+        callbacks?|async|lambda|arrow|anonymous|higher-order|generators?|hash|virtual|overload\w*|overrid\w*|decorators?|null|none|undefined|boolean|stdin|stdout|command\s+line|dataframe|pandas|numpy|react|node|django|flask)\b
+  | \b(?:a\s+|the\s+)?list\s+of\s+(?:numbers|integers|strings|words|dicts?|lists|tuples|items)\b
+  | \b(?:this|my|the\s+following|the\s+above|your)\s+(?:function|script|program)\b
+  | \b(?:throw|throws|thrown|raise|raises|raised|catch|catches|handle|handling)\s+(?:an?\s+|the\s+|all\s+)?exceptions?\b | \bexception\s+(?:handling|handler|class)\b
+  | \bclass(?:es)?\s+(?:and|vs\.?|versus|or|from)\s+(?:an?\s+)?(?:objects?|structs?|methods?)\b | \b(?:objects?|structs?)\s+(?:and|vs\.?|versus|or|from)\s+(?:an?\s+)?class(?:es)?\b | \bclass\s+methods?\b
+  | \b(?:fix|fixing|squash|reproduce|introduced?)\s+(?:an?\s+|the\s+|this\s+|my\s+)?(?:\w+\s+)?bugs?\b | \bbugs?\s+(?:in|on)\s+(?:my|the|this|our|your)\s+(?:code|app|application|program|website|site|game|software|script|function|page)\b
+  | \b(?:file|line|module|repo(?:sitory)?|project|commit)\b[^.?!\n]{0,30}\bbugs?\b | \bfunctions?\s+(?:is|are|was|gets?)\s+called\b | \bcall(?:s|ed|ing)?\s+(?:an?\s+|the\s+)?(?:functions?|methods?)\b
+  | \bcompil\w+\s+(?:errors?|(?:the|my|this)\s+(?:code|program|project|kernel)|from\s+source)\b | \b(?:gcc|clang|cmake|msvc)\b
+""", re.I | re.X)
+_CODE_ASK = re.compile(r"\b(?:write|create|implement|build|give\s+me|show\s+me|generate|define|develop|refactor|optimi[sz]e|need|want|make)\b(?:(?!\b(?:for|to|about|on|with|in|from|explaining|that|which|my|our)\b)[^.?!\n]){0,40}?"
+                       r"\b(?:functions?|scripts?|codes?|class(?:es)?|programs?|snippets?|regex|query|queries|components?)\b"
+                       r"|\b(?:python|javascript|typescript|java|c\+\+|c\#|rust|go(?:lang)?|sql|bash|powershell|html|css)(?![\w+]).{0,40}\b(?:functions?|scripts?|code|snippets?|examples?)\b", re.I | re.S)
+
+
+def asks_for_code(text: str) -> bool:
+    """True when the message wants code written: "write a function that ...", "a Python example"; not "write a speech for my class"."""
+    return bool(_CODE_ASK.search(_EVERYDAY_CODE_WORDS.sub(" ", str(text or ""))))
+
+
+def about_code(text: str) -> bool:
+    """True when the message is about programming. A language name or "code" is enough; "function", "class", "method", "script",
+    "bug" and "exception" need a second sign of programming, because biology, maths and school use them as well."""
+    plain = _EVERYDAY_CODE_WORDS.sub(" ", re.sub(r"https?://\S+", " ", str(text or "")))  # not "blog.python.org"
+    return bool(_CODE_STRONG.search(plain) or _CODE_WEAK.search(plain) and (_CODE_SIGN.search(plain) or _CODE_ASK.search(plain)))
+
+
 def route_request(text: str, has_document: bool = False, rag_context: str = "") -> dict[str, Any]:
     """Classify the user request, select generation profile, detect tools and constraints."""
     original = str(text or "")
@@ -323,11 +380,15 @@ def route_request(text: str, has_document: bool = False, rag_context: str = "") 
     # A1: only an explicit request to use tools or the agent; "what tools does a carpenter use", "what is an AI agent"
     # and "explain step by step" are questions for direct chat.
     wants_agent = not classification_only and bool(re.search(AGENT_REQUEST, low))
-    wants_code = bool(re.search(r"\b(?:python|javascript|typescript|c\+\+|java|rust|golang|code|function|class|method|script|debug|traceback|exception|bug|syntaxerror|runtimeerror|compile)\b|\bin go\b", low))
+    wants_code = about_code(original)
     # Measured 2026-11-14: "plan my day: ... study Python for an hour" was answered with a Python script.
     # A language named as a subject to study, with no code request, is not a coding task.
     if wants_code and re.search(r"\b(?:study|studying|learn|learning|practi[cs]e|revise|revising)\s+(?:some\s+|more\s+)?(?:python|javascript|typescript|c\+\+|java|rust|golang)\b", low) \
             and not re.search(r"\b(?:code|function|class|method|script|debug|traceback|exception|bug|syntaxerror|runtimeerror|compile|program|snippet)\b", low):
+        wants_code = False
+    # "What is the latest stable version of Python?" asks for a fact; the answer came with an unasked script (live test 2026-12-04).
+    if wants_code and re.search(r"\b(?:(?:latest|newest|current|stable|recent)\b[^.?!\n]{0,40}\b(?:version|release)|version\s+of|release\s+date|when\s+(?:was|is|did|will)\b[^.?!\n]{0,60}\breleased?|who\s+(?:created|invented|made|designed))\b", low) \
+            and not re.search(r"```|\b(?:write|code|function|script|program|fix|debug|error|implement|install|check|print|component|class|method)\b", low):
         wants_code = False
     wants_python_execution = bool(
         re.search(r"\b(?:run|execute|test|evaluate)\s+(?:(?:this|the|a|an|the\s+following|following)\s+)*python(?:\s+(?:code|script|program))?\b|\bpython\s+(?:execution|run|eval)\b", low)
@@ -416,7 +477,7 @@ def route_request(text: str, has_document: bool = False, rag_context: str = "") 
             task_low = task_text.casefold()
             task_datetime = bool(re.search(r"\b(?:what time is it|what is the time|current time|today's date|what date is it|what day is it)\b", task_low))
             task_system_info = bool(re.search(r"\b(?:system info|specs?|ram status|how much (?:free\s+)?(?:ram|vram|memory)|v?ram (?:is )?(?:free|left|available|usage)|vram|gpu (?:memory|usage|status|load)|hardware specs?|pc specs?)\b", task_low))
-            task_code = bool(re.search(r"\b(?:python|javascript|typescript|c\+\+|java|rust|go|code|function|class|method|script|debug|traceback|exception|bug|syntaxerror|runtimeerror|compile)\b", task_low))
+            task_code = about_code(task_text)
             # An attachment is available to all tasks, but only tasks that
             # actually refer to it should be sent through document retrieval.
             task_document = not task_classification_only and (
