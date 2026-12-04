@@ -1,10 +1,11 @@
 # Offline Studio — checkpoint (2026-12-04, Claude session)
 
-## Current job (2026-12-04): online research upgrade = code committed, held-out run and build pending, NOT installed
-Owner brief "Major Online Research and Grounded Answering Upgrade": real app, no push/publish, **no install without the owner's approval** (report build, tests, backup, install and rollback commands, then stop). Decisions: DECISIONS.md "Online research upgrade"; design: docs/engineering/RESEARCH_ARCHITECTURE.md (local).
-Commits 6c39de6, d5f80c7, 87faefc, 734de17, 64c9738 (nothing pushed). Suite before them 3442 run, 1 failed (old copy assertion in tests/test_intelligence.py, updated; that module 113/0).
-Benchmark: tools/conversation_eval/web_bench.py (web_heldout.py = 40 held-out questions, run ONCE on the new code as label held-new; installed version = held-204b, complete). Read both by hand only after the run. Ignore label dev7 (two runners at once).
-Next (exact): held-new run -> report + read answers -> one run without the local search engine -> vite build -> release_inplace prepare/build (prior InPlace-AnyPC-20261204b) -> commit manifest -> STOP, ask for the install.
+## Current job (2026-12-04): online research upgrade = code DONE, build prepared, NOT installed (needs the owner's approval)
+Owner brief "Major Online Research and Grounded Answering Upgrade": real app, no push/publish, **no install without the owner's approval**. Decisions: DECISIONS.md "Online research upgrade"; design: docs/engineering/RESEARCH_ARCHITECTURE.md (local).
+Commits 6c39de6 to the manifest commit of InPlace-AnyPC-20261204c (nothing pushed). Suite 3484/0, vitest 301, node 120.
+Unseen questions, each set run once, read strictly, new vs installed: 40 (5bd8533) 24 vs 16 right; 20 (c70618f) 15 vs 10; 15 (4f77a4a) 9 vs 7. All are seen now: a new comparison needs new questions. Reruns after fixes are development results.
+Open: "last N ..." tables without the local search engine while DuckDuckGo asks for a human check: winners guessed and marked as supported (a name beside the year is enough for place_marks; a nearness rule blanked right cells and kept the wrong ones; a stricter instruction broke tables: both tried and removed). Also: TLS message order, n-smr, some official sites refuse reading.
+Next (exact): owner approves -> `release_inplace.py install --name InPlace-AnyPC-20261204c` -> check in the real app; rollback = same tool, `rollback`.
 
 ## Before it (2026-12-04): master engineering mandate + answer checks = DONE and installed
 Owner: "Yes, start" (answer checks, hard test set first) and the pasted MASTER ENGINEERING MANDATE. Report with all numbers: docs/engineering/FINAL_REPORT.md (local only), with MASTER_AUDIT, ARCHITECTURE, FEATURE_STATUS, RISK_REGISTER, IMPROVEMENT_PLAN.
