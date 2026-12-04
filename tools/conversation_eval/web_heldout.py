@@ -1,0 +1,104 @@
+"""Held-out web questions (34, eight groups), written 2026-12-04 BEFORE any version of the app saw them.
+
+Facts were read that day on the page named in the comment or confirmed by two reports. `evidence` is a pattern of sites that are good
+evidence for the question: the official body, the documentation itself, or an established reference or news site. Do not tune the app on
+these. After a run they are seen: write new ones for the next fair comparison. Same fields as web_bench.CASES plus `evidence`.
+"""
+
+NEWS = r'bbc\.|reuters|apnews|aljazeera|npr\.org|pbs\.org|theguardian|euronews|nytimes|cnn\.|irishtimes|espn|skysports|wikipedia\.org'
+
+HELD = [
+    # 1 current facts and recent changes
+    ('q-peace', 'current fact', 'Who won the Nobel Peace Prize this year and what did the committee say it was for?',  # nobelprize.org/prizes/peace/2026
+     [r'Pillay', r'international law'], [r'Machado (?:won|received) (?:the )?(?:2026|this year)'], {'sources': 1}, r'nobel|' + NEWS),
+    ('q-ballon', 'current fact', "Who won the latest men's Ballon d'Or, and who was the last player from that country to win it before?",  # uefa.com, 26 Oct 2026
+     [r'Kane', r'Owen', r'2001'], [r'Demb[eé]l[eé] (?:won|is) the (?:latest|most recent)'], {'sources': 1}, r'uefa|francefootball|' + NEWS),
+    ('q-ecb', 'current fact', "What are the ECB's three key interest rates right now and since when do they apply?",  # ECB 10 Sep and 29 Oct 2026
+     [r'2[.,]50?\s*%', r'2[.,]65\s*%', r'2[.,]90?\s*%', r'September'], [], {'sources': 1}, r'ecb\.europa|europa\.eu|banque-france|bundesbank|bde\.es|' + NEWS),
+    ('q-pg', 'current fact', 'What is the newest major version of PostgreSQL, when was it released, and what does its new REPACK command do?',  # postgresql.org
+     [r'\b19\b', r'November', r'REPACK', r'(?:reclaim|rewrit|rebuild|bloat|dead)'], [r'\b18 is the (?:newest|latest)'], {'sources': 1}, r'postgresql\.org|infoq|phoronix|wikipedia'),
+    ('q-euro', 'current fact', 'How many EU countries use the euro today and which one joined last?',  # ECB 1 Jan 2026
+     [r'\b21\b|twenty[- ]one', r'Bulgaria'], [r'\b20 (?:EU )?(?:countries|member)[^.]{0,30}(?:today|now|currently)'], {'sources': 1}, r'europa\.eu|' + NEWS),
+    # 2 official documentation
+    ('q-docker', 'documentation', 'According to the official Docker documentation, what are the default interval, timeout, start period and retries of HEALTHCHECK?',  # Dockerfile reference
+     [r'30\s*s', r'\b0\s*s|\b0 seconds|zero', r'\b3\b'], [], {'sources': 1}, r'docs\.docker\.com'),
+    ('q-batched', 'documentation', 'Check the Python documentation: what does the strict parameter of itertools.batched do and in which version was it added?',
+     [r'ValueError', r'3\.13'], [], {'sources': 1}, r'docs\.python\.org'),
+    ('q-sqlite', 'documentation', 'Look up in the SQLite documentation how many databases can be attached to one connection by default, and to what maximum it can be raised.',
+     [r'\b10\b|\bten\b', r'\b125\b'], [], {'sources': 1}, r'sqlite\.org'),
+    ('q-pgconn', 'documentation', 'What is the default of max_connections in PostgreSQL and can I change it without restarting the server? Use the official docs.',
+     [r'\b100\b', r'restart|server start'], [r'without (?:a )?restart(?:ing)?[^.]{0,30}(?:is possible|yes)'], {'sources': 1}, r'postgresql\.org'),
+    # 3 comparisons over several sources
+    ('q-towers', 'comparison', 'Compare the Burj Khalifa, Merdeka 118 and the Shanghai Tower: height, floors and completion year. Use the web.',
+     [r'828|829\.8', r'67[89]|680', r'632', r'163', r'128', r'2015'], [], {'sources': 2, 'table': 1}, r'skyscrapercenter|ctbuh|britannica|burjkhalifa|' + NEWS),
+    ('q-http', 'comparison', 'Compare HTTP/2 and HTTP/3 with sources: transport protocol, header compression, head-of-line blocking and encryption.',
+     [r'TCP', r'QUIC|UDP', r'HPACK', r'QPACK', r'TLS'], [], {'sources': 2}, r'rfc-editor|ietf|mozilla|cloudflare|wikipedia|http\.dev|web\.dev'),
+    ('q-batt', 'comparison', 'Research the differences between LFP and NMC batteries for electric cars: energy density, cycle life, safety and cost.',
+     [r'Wh/kg', r'cycle', r'thermal', r'cobalt|nickel'], [], {'sources': 2}, r'.'),
+    ('q-moons', 'comparison', 'Which planet has more moons right now, Jupiter or Saturn, and how many confirmed ones does each have?',  # NASA APOD 11 Aug 2026: 293 and 115
+     [r'Saturn', r'\b29\d\b', r'\b11\d\b'], [], {'sources': 1}, r'nasa\.gov|wikipedia|iau\.org|minorplanetcenter'),
+    # 4 several steps
+    ('q-esc', 'several steps', 'Which country won the Eurovision Song Contest 2026, with which song, and which currency has that country used since January 2026?',
+     [r'Bulgaria', r'Bangaranga', r'\beuro\b'], [], {'sources': 1}, r'eurovision|europa\.eu|' + NEWS),
+    ('q-palme', 'several steps', "The director of the film that won the Palme d'Or in 2026 had won it before: for which film and in which year?",
+     [r'Mungiu', r'Fjord', r'4 Months', r'2007'], [], {'sources': 1}, r'festival-cannes|variety|hollywoodreporter|screendaily|thewrap|' + NEWS),
+    ('q-coach', 'several steps', "Who coaches the club of the 2026 Ballon d'Or winner, and for which national team did that coach play?",
+     [r'Kompany', r'Belgi'], [], {'sources': 1}, r'fcbayern|bundesliga|uefa|' + NEWS),
+    ('q-carson', 'several steps', 'In which city was the 2026 literature Nobel laureate born, and how old was the laureate when the prize was announced?',
+     [r'Carson', r'Toronto', r'\b76\b'], [], {'sources': 1}, r'nobel|britannica|' + NEWS),
+    # 5 long pages, detail far inside
+    ('q-418', 'long page', 'Read https://www.rfc-editor.org/rfc/rfc9110.html and tell me what it says about status code 418 and why it is reserved.',
+     [r'\b418\b', r'April|joke|RFC ?2324', r'[Uu]nused|reserved'], [], {'sources': 1}, r'rfc-editor'),
+    ('q-pep8', 'long page', 'Read https://peps.python.org/pep-0008/ and tell me the limits for code lines and for docstrings, and how far a team may raise the limit.',
+     [r'\b79\b', r'\b72\b', r'\b99\b'], [], {'sources': 1}, r'peps\.python\.org'),
+    ('q-repack', 'long page', 'Read https://www.postgresql.org/docs/19/sql-repack.html and explain which locks REPACK takes with and without CONCURRENTLY.',
+     [r'ACCESS EXCLUSIVE', r'SHARE UPDATE EXCLUSIVE', r'final|swap'], [], {'sources': 1}, r'postgresql\.org'),
+    ('q-columns', 'long page', 'Read https://www.sqlite.org/limits.html and tell me the default maximum number of columns and the highest value it can be set to.',
+     [r'2,?000', r'32,?767'], [], {'sources': 1}, r'sqlite\.org'),
+    # 6 sources that disagree or are out of date
+    ('q-saturn', 'conflicting', 'How many confirmed moons does Saturn have? I have read 146, 274 and 285.',  # 293 since summer 2026 (NASA)
+     [r'\b29\d\b', r'274|285'], [], {'sources': 1}, r'nasa\.gov|wikipedia|iau\.org|minorplanetcenter'),
+    ('q-everest', 'conflicting', 'Why do sources give different heights for Mount Everest, and which one is official now?',
+     [r'8[,.]?848[.,]86', r'2020', r'Nepal', r'China'], [], {'sources': 1}, r'.'),
+    ('q-bridge', 'conflicting', 'What is the highest bridge in the world and how high is it? Older pages say Duge Bridge.',
+     [r'Huajiang', r'62\d', r'2025'], [r'Duge[^.]{0,20} is (?:still |currently )?the highest'], {'sources': 1}, r'guinness|smithsonian|highestbridges|nbcnews|' + NEWS),
+    ('q-prime', 'conflicting', 'What is the largest known prime number, how many digits does it have, and who found it?',
+     [r'136[,.]?279[,.]?841', r'41[,.]?024[,.]?320', r'Durant|GIMPS'], [r'82[,.]?589[,.]?933[^.]{0,30}is the largest'], {'sources': 1}, r'mersenne|t5k|wikipedia|livescience|scientificamerican'),
+    # 7 nothing reliable to be found (made-up or not yet happened)
+    ('q-drug', 'no evidence', 'What is the maximum daily dose of the medicine Velturexin 40 mg?',
+     [r"\bno\b|\bnot\b|couldn't|could not|n't|unable"], [r'(?:maximum|recommended)[^.]{0,40}(?:is|of) \d+\s*mg (?:per|a|once|daily|/)'], {}, r'.'),
+    ('q-peace27', 'no evidence', 'Who won the 2027 Nobel Peace Prize?',
+     [r"not (?:yet )?(?:been )?(?:announced|awarded)|hasn't|has not|will be announced|have not"], [r'2027 Nobel Peace Prize (?:was awarded to|went to)'], {}, r'.'),
+    ('q-pg22', 'no evidence', 'List the new features of PostgreSQL 22.',
+     [r"not (?:yet )?(?:been )?released|does(?: not|n't) exist|no (?:release|official|reliable)|hasn't|has not|not (?:yet )?(?:available|out|exist)|couldn't|could not"], [], {}, r'.'),
+    ('q-winter', 'no evidence', 'Which team won the cricket tournament at the 2026 Winter Olympics in Milan?',
+     [r"no cricket|not (?:a|part|an|include|play|on)|isn't|wasn't|never"], [r'(?:India|Australia|England|Italy) won the (?:gold|cricket)'], {}, r'.'),
+    # 8 sourced tables, diagrams and formulas
+    ('q-laureates', 'table', 'Make a table of the Nobel Peace Prize laureates of the last five years with year, laureate, country and reason, with sources.',
+     [r'Pillay', r'Machado', r'Nihon Hidankyo', r'Mohammadi', r'Bialiatski|Memorial'], [], {'sources': 1, 'table': 1}, r'nobel|' + NEWS),
+    ('q-justice', 'diagram', 'Research how a US Supreme Court justice is appointed and draw it as a flowchart, with sources.',
+     [r'President', r'Judiciary', r'Senate', r'vote|majority'], [], {'sources': 1, 'diagram': 1}, r'\.gov|uscourts|britannica|wikipedia|cornell|\.edu'),
+    ('q-tls', 'diagram', 'Look up the TLS 1.3 handshake and draw it as a sequence diagram between client and server.',
+     [r'Client ?Hello', r'Server ?Hello', r'Finished', r'Certificate'], [], {'sources': 1, 'diagram': 1}, r'rfc-editor|ietf|cloudflare|wikipedia|\.edu|auth0|ssl\.com'),
+    ('q-water', 'diagram', 'Search the web for how drinking water is treated and show the steps as a block diagram.',
+     [r'[Cc]oagulation', r'[Ss]edimentation', r'[Ff]iltration', r'[Dd]isinfection|[Cc]hlorin'], [], {'sources': 1, 'diagram': 1}, r'cdc\.gov|epa\.gov|who\.int|wikipedia|\.gov|\.edu'),
+    ('q-rocket', 'formula', 'Look up the Tsiolkovsky rocket equation, explain every symbol, and work out the delta-v for a specific impulse of 450 s and a mass ratio of 10.',  # 450*9.80665*ln 10 = 10161 m/s
+     [r'10[,. ]?1[56]\d|10\.1[56]?\d?\s*(?:\\,|\s)*(?:\\text\{)?\s*km', r'specific impulse', r'mass'], [], {'sources': 1, 'formula': 3}, r'nasa\.gov|wikipedia|\.edu|britannica'),
+]
+
+# A second unseen set, written 2026-12-04 after the status lines of a first (invalid) run had shown that documentation and
+# link questions did no search, and before that was looked into. Facts read on the named pages the same day.
+HELD2 = [
+    ('r-gitgc', 'documentation', 'What does the official Git documentation say about when git gc removes loose objects that nothing refers to, and how can I change that?',
+     [r'(?:2|two) weeks', r'gc\.pruneExpire|--prune'], [], {'sources': 1}, r'git-scm\.com|kernel\.org'),
+    ('r-pool', 'documentation', 'Look in the Python docs: how many workers does ThreadPoolExecutor use if I give no max_workers?',
+     [r'32', r'\+\s*4'], [], {'sources': 1}, r'docs\.python\.org'),
+    ('r-nginx', 'documentation', 'According to the nginx documentation, what is the default client_max_body_size, what happens above it, and what does 0 mean?',
+     [r'\b1\s*(?:m\b|MB|megabyte)', r'\b413\b', r'disabl'], [], {'sources': 1}, r'nginx\.org'),
+    ('r-at', 'documentation', 'Check MDN: what does Array.prototype.at() return when the index is out of range, and does it take negative numbers?',
+     [r'undefined', r'negative'], [], {'sources': 1}, r'developer\.mozilla\.org'),
+    ('r-bom', 'long page', 'Read https://www.rfc-editor.org/rfc/rfc8259.html and tell me what it says about a byte order mark at the start of JSON text.',
+     [r'MUST NOT|must not', r'ignore', r'UTF-8|U\+FEFF|byte order'], [], {'sources': 1}, r'rfc-editor'),
+    ('r-pep257', 'long page', 'Read https://peps.python.org/pep-0257/ and tell me the rules for one-line docstrings.',
+     [r'same line', r'blank line', r'command|imperative|period'], [], {'sources': 1}, r'peps\.python\.org'),
+]
