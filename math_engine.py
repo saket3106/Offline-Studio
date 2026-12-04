@@ -378,6 +378,7 @@ def _format_seq_result(nums: list[float], next_val: float, rule: str) -> dict[st
 
 def extract_and_evaluate_math(text: str) -> dict[str, Any] | None:
     """Extract arithmetic, capacity, or probability calculations from text and safely compute results."""
+    text = re.sub(r"https?://\S+", " ", str(text or ""))  # "blog.python.org/2026/10/" is no division (false "details not met" note, 2026-12-04)
     # 1. Diagnostic test / probability calculations
     prob = calculate_diagnostic_probability(text)
     if prob:

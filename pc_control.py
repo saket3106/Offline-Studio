@@ -1426,6 +1426,18 @@ def screen_question(text: str) -> bool:
     return bool(_SCREEN_ASK.search(t) or _SCREEN_HINGLISH.search(t) or re.fullmatch(r"what\s+do\s+you\s+see\??", t, re.I))
 
 
+_FILE_SIGN = re.compile(r"\b(?:files?|folders?|documents?|docs?|pdfs?|resume|cv|invoices?|receipts?|bills?|photos?|pictures?|screenshots?|videos?|recordings?|spreadsheets?|"
+                        r"presentations?|certificates?|marksheets?|statements?|assignments?|contracts?|downloads?|my)\b|\S\.[a-z][a-z0-9]{1,4}$", re.I)
+_NO_FILE = re.compile(r"\b(?:online|web|internet|google|website|explain|recipes?|synonyms?|near\s+me|under\s+\d+|best|cheapest|mistakes?|errors?|bugs?|phone|location|ip|car|keys?|order|parcel)\b"
+                      r"|\b(?:and|then)\s+(?:tell|show|give|explain|summari[sz]e|draw|make|compare|calculate|list|write)\b", re.I)
+
+
+def _names_a_file(text: str) -> bool:
+    """"find my resume" and "where is report.pdf" look for a file; "where is Paris", "find the derivative of x^2" and "find the
+    loss function of DPO online" are questions (they were answered "No files matching ..."; live test 2026-12-04)."""
+    return len(text.split()) <= 9 and bool(_FILE_SIGN.search(text)) and not _NO_FILE.search(text)
+
+
 def quick_command(text: str) -> list[dict] | None:
     """Instant, model-free parsing of common single commands. Returns a list of steps or None."""
     raw = (text or "").strip()
@@ -1659,9 +1671,10 @@ def quick_command(text: str) -> list[dict] | None:
                 and not re.search(r"\b(?:on|in)\s+(?:spotify|apple\s+music|vlc|groove)\b", q, re.I):
             return [{"tool": "play_music", "args": {"query": q, "source": "youtube"}}]
 
-    # 15c. Web search in the browser.
-    m = re.fullmatch(r"(?:search\s+(?:on\s+)?google\s+(?:for\s+)?|google\s+(?:search\s+)?(?:for\s+)?|search\s+the\s+web\s+for\s+|look\s+up\s+online\s+)(.+)", cleaned, re.I)
-    if m:
+    # 15c. Web search in the browser, only when the message names Google or the browser and wants nothing else. "Search the web
+    # for X" is answered in the app from the pages it reads (live test 2026-12-04: it opened a Google tab and gave no answer).
+    m = re.fullmatch(r"(?:search\s+(?:on\s+)?google\s+(?:for\s+)?|google\s+(?:search\s+)?(?:for\s+)?|search\s+(?:in|on|with)\s+(?:my\s+|the\s+)?(?:web\s+)?browser\s+(?:for\s+)?)(.+)", cleaned, re.I)
+    if m and not re.search(r"(?:,|\b(?:and|then))\s*(?:then\s+)?(?:tell|show|give|explain|summari[sz]e|draw|make|create|compare|work\s+out|calculate|list|write|answer)\b", m.group(1), re.I):
         from urllib.parse import quote_plus
         return [{"tool": "open_website", "args": {"url": "https://www.google.com/search?q=" + quote_plus(m.group(1).strip())}}]
 
@@ -1714,7 +1727,7 @@ def quick_command(text: str) -> list[dict] | None:
 
     # 18. Find Files (preserves case from `cleaned`)
     m = re.fullmatch(r"(?:find|search for|look for|where is|dhoondho)\s+(?:my\s+|the\s+)?(?:file\s+(?:called\s+|named\s+)?)?(.+?)(?:\s+file)?", cleaned, re.I)
-    if m and len(m.group(1)) >= 2 and not re.search(r"\b(?:conversations?|chats?|messages?|discuss\w*|talked|we|our|said|told)\b", m.group(1), re.I):
+    if m and len(m.group(1)) >= 2 and _names_a_file(cleaned) and not re.search(r"\b(?:conversations?|chats?|messages?|discuss\w*|talked|we|our|said|told)\b", m.group(1), re.I):
         return [{"tool": "find_files", "args": {"query": m.group(1).strip()}}]
 
     return None

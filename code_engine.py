@@ -646,8 +646,9 @@ def extract_code_blocks(text: str, language: Optional[str] = "python") -> list[s
     if blocks:
         return blocks
 
-    # Fallback: scan for contiguous python code (e.g. def/class/import statements) without English paragraphs
-    lines = text.splitlines()
+    # Fallback: scan for contiguous python code (e.g. def/class/import statements) without English paragraphs. Fenced code
+    # was judged above: a React component's `import {` was reported as a Python error (live test 2026-12-04).
+    lines = fence_pattern.sub("\n", text).splitlines()
     code_lines: list[str] = []
     in_code = False
     for line in lines:
