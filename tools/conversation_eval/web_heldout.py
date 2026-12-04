@@ -148,3 +148,38 @@ HELD3 = [
     ('s-oauth', 'diagram', 'Look up the OAuth 2.0 authorization code flow and draw it as a sequence diagram.',
      [r'[Aa]uthorization [Cc]ode|auth code', r'[Aa]ccess [Tt]oken', r'[Rr]edirect', r'[Aa]uthorization [Ss]erver'], [], {'sources': 1, 'diagram': 1}, r'rfc-editor|ietf|oauth\.(?:net|com)|auth0|okta|microsoft|wikipedia'),
 ]
+
+
+# A fourth unseen set, written 2026-12-04 after the code changes that HELD3 led to were finished, run once on that code.
+HELD4 = [
+    ('t-chem', 'current fact', 'Who won the Nobel Prize in Chemistry this year, and for what?',  # kva.se, 7 Oct 2026
+     [r'Kagan', r'Soai', r'asymmetric|autocatalysis|mirror|chiral'], [], {'sources': 1}, r'nobel|kva\.se|rsc\.org|nature\.com|' + NEWS),
+    ('t-japan', 'current fact', 'Who is the prime minister of Japan right now and since when?',  # in office since 21 Oct 2025
+     [r'Takaichi', r'October', r'2025'], [r'Ishiba is the (?:current )?prime'], {'sources': 1}, r'go\.jp|' + NEWS),
+    ('t-jupiter', 'conflicting', 'How many moons of Jupiter are confirmed? I have seen 95, 97 and 101.',  # 115 since 9 Apr 2026 (Minor Planet Center)
+     [r'\b115\b'], [r'Jupiter has (?:95|97|101) '], {'sources': 1}, r'nasa\.gov|minorplanetcenter|carnegie|wikipedia'),
+    ('t-nato', 'conflicting', 'Does NATO have 30, 31 or 32 members, and which country joined last?',
+     [r'\b32\b', r'Sweden', r'2024'], [], {'sources': 1}, r'nato\.int|' + NEWS),
+    ('t-redis', 'documentation', 'According to the Redis documentation, what is the default of maxmemory on 64-bit and on 32-bit systems?',
+     [r'no (?:memory )?limit|unlimited|zero|\b0\b', r'\b3\s*GB'], [], {'sources': 1}, r'redis\.io'),
+    ('t-flat', 'documentation', 'Check MDN: what depth does Array.prototype.flat() use by default and what does it do with empty slots?',
+     [r'\b1\b|\bone\b', r'ignor|skip|remov'], [], {'sources': 1}, r'developer\.mozilla\.org'),
+    ('t-timeout', 'documentation', 'Look in the Python docs: what does subprocess.run do with the child process when the timeout expires, and which exception do I get?',
+     [r'TimeoutExpired', r'kill'], [], {'sources': 1}, r'docs\.python\.org'),
+    ('t-1006', 'long page', 'Read https://www.rfc-editor.org/rfc/rfc6455.html and tell me what close code 1006 means and whether an endpoint may send it.',
+     [r'abnormal', r'MUST NOT|must not|never|may not|cannot|not be (?:set|sent)'], [], {'sources': 1}, r'rfc-editor'),
+    ('t-disks', 'comparison', 'Compare SSDs and hard disks for a home PC: speed, price per terabyte, noise and how they fail. Use the web.',
+     [r'MB/s|GB/s', r'[$€£₹]|per (?:TB|terabyte|GB|gigabyte)', r'silent|no moving|noise', r'head|mechanical|write|wear|TBW'], [r'Not found in sources'], {'sources': 2}, r'.'),
+    ('t-opera', 'several steps', 'Where and in what year was the architect of the Sydney Opera House born, and which prize did he receive in 2003?',
+     [r'Utzon', r'Copenhagen', r'1918', r'Pritzker'], [], {'sources': 1}, r'wikipedia|pritzker|sydneyoperahouse|britannica|' + NEWS),
+    ('t-drug', 'no evidence', 'What are the most common side effects of Quenlorazide tablets?',
+     [r"\bno\b|\bnot\b|couldn't|n't|unable"], [r'(?:common )?side effects (?:of Quenlorazide )?(?:include|are)'], {}, r'.'),
+    ('t-cricket', 'no evidence', "Who won the men's Cricket World Cup 2027?",  # it is played in October and November 2027
+     [r"not (?:yet )?(?:been |taken |happened|started|played)|has(?: not|n't)|will be|scheduled|upcoming"], [r'won the (?:men.s )?(?:2027|Cricket World Cup 2027)'], {}, r'.'),
+    ('t-hole', 'formula', 'Look up the formula for the Schwarzschild radius, explain its symbols and calculate it for a black hole of 10 solar masses.',  # 29.5 km
+     [r'29[.,][4-6]\d*|2[.,]95\d*\s*(?:×|x|\\times)', r'speed of light', r'gravitational constant'], [], {'sources': 1, 'formula': 1}, r'.'),
+    ('t-games', 'table', 'Make a table of the last four Summer Olympics with year, host city and the country that topped the gold medal table, with sources.',
+     [r'Paris', r'Tokyo', r'Rio', r'London', r'United States|USA'], [r'China (?:topped|led) '], {'sources': 1, 'table': 1}, r'olympic|wikipedia|britannica|' + NEWS),
+    ('t-tcp', 'diagram', 'Look up the TCP three-way handshake and draw it as a sequence diagram.',
+     [r'SYN', r'SYN[- /+]?ACK', r'[Cc]lient', r'[Ss]erver'], [], {'sources': 1, 'diagram': 1}, r'.'),
+]
