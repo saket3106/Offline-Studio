@@ -97,14 +97,23 @@ class SearchPlanner:
 
 class PreparationWorker(QObject):
     done=Signal(object);failed=Signal(str);progress=Signal(str)
-    def __init__(self,workspace,config,text,chat,project,grant,engines=None,research=None,judge=False,plan=False):
+    def __init__(self,workspace,config,text,chat,project,grant,engines=None,research=None,judge=False,plan=False,model=''):
         super().__init__();self.workspace=workspace;self.config=config;self.text=text;self.chat_id=chat;self.project=project;self.grant=grant;self.cancel_event=threading.Event()
         self.engines=engines
         # Automatic mode: the chat model decides the questions the search rules leave open (owner 2026-12-02).
-        self.judge=judge;self.plan=plan
+        self.judge=judge;self.plan=plan;self.model=model
         # text stays the user's own message; research carries what is searched when it refers to an earlier subject.
         self.research=research or {'query':text,'subject':'','force_web':False}
     def cancel(self):self.cancel_event.set()
+    def load_model(self):
+        """The model that will write the answer, loaded before the searches: it plans them. The first web question after a start
+        was planned by the rules and got no follow-up round (2026-12-04). The answer needs the same load, so no time is lost."""
+        runtime=getattr(self.engines,'runtime',None)
+        if getattr(runtime,'ready',False) or getattr(self.engines,'cfg',{}).get('chat_backend','bundled')!='bundled':return
+        try:self.engines.ensure_chat(model=self.model or None,cancel_event=self.cancel_event)
+        except Exception as exc:
+            import logging
+            logging.getLogger('offline_gpt').info('Chat model not loaded before the searches: %s',type(exc).__name__)  # the answer reports it
     def run(self):
         acquired=False
         try:
@@ -115,6 +124,7 @@ class PreparationWorker(QObject):
             if self.judge and self.grant is None and not self.cancel_event.is_set():
                 if judge_web_need(self.engines,self.research['query'],self.cancel_event):
                     self.grant=NetworkGrant.issue(uuid.uuid4().hex,self.research['query']);self.research=dict(self.research,force_web=True)
+            if self.plan and self.engines and self.grant and not self.cancel_event.is_set():self.load_model()
             packet=IntelligenceEngine(self.workspace,self.config).prepare(self.research['query'],project=self.project,chat=self.chat_id,grant=self.grant,cancel=self.cancel_event,emit=lambda event:self.progress.emit(json.dumps(event)),
                                                                           request=self.text,subject=self.research.get('subject',''),force_web=bool(self.research.get('force_web')),
                                                                           planner=SearchPlanner(self.engines,self.cancel_event) if self.plan and self.engines and self.grant else None)
@@ -281,7 +291,7 @@ class IntelligenceHost(QObject):
         # Evidence is sized for the chat window the answer will have (owner lifted the fixed 4096, 2026-12-02).
         try:cfg['evidence_context']=int(backend.engines.expected_chat_context())
         except Exception:pass
-        worker=PreparationWorker(backend.store.workspace,cfg,text,backend.current,self.project(),grant,backend.engines,research,judge,plan=not getattr(backend,'voice_mode_active',False));thread=QThread();worker.moveToThread(thread);thread.started.connect(worker.run);worker.progress.connect(self.progress)
+        worker=PreparationWorker(backend.store.workspace,cfg,text,backend.current,self.project(),grant,backend.engines,research,judge,plan=not getattr(backend,'voice_mode_active',False),model=backend.store.get_chat_model(backend.current) or backend.model);thread=QThread();worker.moveToThread(thread);thread.started.connect(worker.run);worker.progress.connect(self.progress)
         backend.set_busy(True,'Preparing research and local knowledge…');backend.register_worker('intelligence',thread,worker,[(worker.done,self.prepared),(worker.failed,self.failed)]);thread.start();return True
     @Slot(str)
     def progress(self,raw):

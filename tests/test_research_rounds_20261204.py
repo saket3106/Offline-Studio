@@ -264,7 +264,8 @@ class LoopTests(unittest.TestCase):
         Provider.reset(); planner = Planner(['Basalt Prize winner'], [['airship permit price']])
         planner.more = lambda *a, **k: {'missing': ['zeppelin licence fee'], 'queries': ['airship permit price']}
         packet = self.prepare(planner, research_max_rounds=2)
-        self.assertEqual(packet['research']['unanswered'], ['zeppelin licence fee'])
+        # No page of the fixture gives an age or a birthday either, and the request asks how old the winner is.
+        self.assertEqual(packet['research']['unanswered'], ['zeppelin licence fee', 'date or place of birth'])
         self.assertIn('Not found in any page read', packet['context'])
 
     def test_the_time_limit_ends_the_loop(self):

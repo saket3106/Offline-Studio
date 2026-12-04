@@ -3281,7 +3281,7 @@ class ChatWorker(CancelableWorker):
                                         # Not an answer ("inf", an empty list, three codes for one lock): one more program, with more freedom.
                                         doubted_result[0]=True;execution['status']='failed';retry_temperature[0]=0.7
                                         result=str(result)+'\n'+doubt
-                                if name=='calculator' and self.analysis.get('compute_question') and str(result).startswith('Error') and workflow.rounds<3:
+                                if name=='calculator' and (self.analysis.get('compute_question') or self.analysis.get('researched_calculation')) and str(result).startswith('Error') and workflow.rounds<3:
                                     # tool_choice=required does not stop the local model from writing prose first: it then worked the sum out by hand, wrongly.
                                     result=str(result)+'\nThe program did not finish, so there is no result yet. Correct that line and call the calculator again now with the whole corrected program. Do not work it out by hand.'
                                 tool_messages.append({'role': 'tool', 'tool_call_id': call_id, 'name': name, 'content': str(result)[:12000]})

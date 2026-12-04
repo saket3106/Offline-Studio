@@ -205,6 +205,25 @@ def part_covered(part, sources):
     return any(len(own & _stems(str(source.get("title", "")) + " " + str(source.get("excerpt", "")))) >= need for source in sources)
 
 
+# What a request asks about a person, place or thing, with the words a page would use for it.
+_ASKED_FACTS = tuple((re.compile(asked, re.I), re.compile(said, re.I), label) for asked, said, label in (
+    (r"\b(?:was|were|is|year|where|when)\b[^?.!]*\bborn\b|\bbirth(?:place|day|\s+(?:year|date|place))\b|\bdate\s+of\s+birth\b|\bhow\s+old\s+(?:is|was)\b(?=[^?.!]*\b(?:who|president|minister|winner|author|architect|founder|director|captain|he|she|they)\b)", r"\bborn\s+(?:[A-Z][\w.'’-]+\s+){0,4}(?:in|on|at|to|\d|[A-Z][a-z]+\s+\d)|\(\s*(?:b\.|born)\s|\bbirth(?:place|day|\s+(?:year|date|place))\b|\bdate\s+of\s+birth\b|\bplace\s+of\s+birth\b|\baged?\s+\d\d\b|\b\d\d[ -]years?[ -]old\b", "date or place of birth"),
+    (r"\b(?:when|where|how)\b[^?.!]*\b(?:die|died)\b|\bcause\s+of\s+death\b|\byear\s+of\s+death\b", r"\bdie[ds]?\b|\bdeath\b|\bkilled\b", "death"),
+    (r"\b(?:married\s+to|wife|husband|spouse)\b", r"\bmarried\b|\bwife\b|\bhusband\b|\bspouse\b", "marriage"),
+    (r"\b(?:stud(?:y|ied)|graduated?|university|alma\s+mater)\b(?=[^?.!]*\b(?:who|he|she|they|president|minister|winner|author|architect|founder|director)\b)|\bwhere\s+did\b[^?.!]*\bstudy\b", r"\bstud(?:y|ied)\b|\bgraduat|\buniversity\b|\bcollege\b|\beducat", "education"),
+    (r"\bpopulation\b", r"\bpopulation\b|\binhabitants\b|\bpeople\b|\bresidents\b", "population"),
+    (r"\bnationality\b", r"\bnationality\b|\bcitizen|\bborn\s+in\b", "nationality")))
+
+
+def unmentioned(query, sources):
+    """What the request asks and no page read even mentions ("born" for "where was the architect of … born"): certainly missing.
+
+    Four pages about skyscrapers passed the check of the chat model, and the answer gave an invented year and place of birth
+    (unseen question set 2026-12-04)."""
+    text = " ".join(str(source.get("title", "")) + " " + str(source.get("excerpt", "")) for source in sources)
+    return [label for asked, said, label in _ASKED_FACTS if asked.search(str(query)) and not said.search(text)]
+
+
 _NUMBER_OF = re.compile(r"(?<![\w.,-])(\d[\d,]*(?:\.\d+)?)\s*(million|billion|crore|lakh|thousand)?\s+([a-z-]{3,}(?:[ 	]+[a-z-]{3,}){0,2})", re.I)
 _NOT_COUNTED = set("year years month months day days week weeks hour hours minute minutes second seconds january february march april may june july august september october november december am pm "
                    "time times percent other more less people pages page points point million billion version".split())

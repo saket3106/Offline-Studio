@@ -1450,6 +1450,8 @@ def _compute_environment(out, helpers):
     if helpers:
         program.__dict__.update(_calc_helpers(), cheapest=cheapest, hint_holds=hint_holds)
         program.__dict__.update(_calc_constants())
+        # "g0 * Isp * math.log(ratio)" without "import math" failed, and the model then worked the sum out by hand, wrongly (2026-12-04).
+        program.__dict__.update({name: modules[name] for name in ('math', 'statistics', 'itertools', 'random', 'cmath') if name in modules})
         for name in ('set', 'dict', 'reversed', 'format', 'chr', 'ord', 'hex', 'bin', 'divmod'):
             program.__dict__.pop(name, None)  # the real builtins
     program.__dict__['__builtins__'] = allowed
