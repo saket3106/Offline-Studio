@@ -210,21 +210,95 @@ _NOT_COUNTED = set("year years month months day days week weeks hour hours minut
                    "time times percent other more less people pages page points point million billion version".split())
 
 
+_MONTH_NAMES = "january february march april may june july august september october november december".split()
+_AS_OF = re.compile(r"\b(?:as\s+(?:of|at)|updated(?:\s+on)?|since|in)\s*:?\s*(?:(\d{1,2})(?:st|nd|rd|th)?\s+)?(" + "|".join(_MONTH_NAMES) + r")\s+(?:(\d{1,2})(?:st|nd|rd|th)?,?\s+)?(20\d\d)\b", re.I)
+
+
+def _said_day(sentence):
+    """(ISO day, words) of "as of August 2026" in a sentence, else ('', '')."""
+    found = _AS_OF.search(sentence)
+    if not found:
+        return "", ""
+    month = _MONTH_NAMES.index(found.group(2).lower()) + 1
+    return f"{found.group(4)}-{month:02d}-{int(found.group(1) or found.group(3) or 0):02d}", "as of " + (f"{found.group(1) or found.group(3)} " if found.group(1) or found.group(3) else "") + f"{found.group(2).capitalize()} {found.group(4)}"
+
+
+def _counted(query):
+    """The things a request wants counted ("how many confirmed moons", "which has more moons"), as stems; else empty.
+
+    Only these are compared between pages: "head: 2 / 3" and "default: 100 / 3.40" were no disagreements (held-out run 2026-12-04)."""
+    if not re.search(r"\bhow\s+many\b|\bnumber\s+of\b|\bcount\b|\btotal\b|\b(?:more|most|fewer|fewest)\s+[a-z-]+s\b", str(query), re.I):
+        return set()
+    plural = {word for word in re.findall(r"[A-Za-z-]{4,}", str(query)) if word.endswith("s") and not word.endswith(("ss", "us", "is"))}
+    plural |= {word for word in ("people", "species", "children") if word in str(query)}
+    return _stems(" ".join(plural)) - _ASKING - _NOT_COUNTED
+
+
+def newest_counts(sources, query, limit=2):
+    """Counts of one thing that changed over time, newest first: "Saturn … moons: 293 (as of August 2026); older 285, 274".
+
+    A count belongs to the asked name that stands nearest before it in its sentence, so "Saturn has 293 moons, Jupiter 115" are
+    two counts. Its day is the one the sentence gives, else the page's publication day; a count without a day is not compared.
+    Held-out run 2026-12-04: NASA's page gave 293 as of August 2026 and the answer was the 274 of another NASA page."""
+    nouns = _counted(query)
+    names = [name for name in dict.fromkeys(re.findall(r"\b[A-Z][a-z]{3,}\b", re.sub(r"^\W*\w+", "", str(query)))) if name.casefold() not in _ASKING | _NOT_COUNTED]
+    found = {}
+    for source in sources:
+        for sentence in re.split(r"(?<=[.!?])\s+|\n|[;·]", str(source.get("excerpt", ""))):
+            day, words_ = _said_day(sentence)
+            if not day:
+                day = str(source.get("published") or "")[:10]
+                day = day if re.fullmatch(r"20\d\d-\d\d-\d\d", day) else ""
+                words_ = "page of " + day
+            if not day:
+                continue
+            for match in re.finditer(r"(?<![\w.,/-])(\d{1,3}(?:,\d{3})+|\d{2,6})(?![\w/%-]|[.,]\d)", sentence):
+                number = match.group(1).replace(",", "")
+                if re.fullmatch(r"(?:19|20)\d\d", number) and "," not in match.group(1):
+                    continue
+                after = re.findall(r"[A-Za-z-]+", sentence[match.end():match.end() + 60])[:3]
+                noun = next((stem for word in after for stem in _stems(word) if stem in nouns and word.casefold() not in {n.casefold() for n in names}), "")
+                before = sentence[:match.start()]
+                # "11 new moons", "an additional 128 moons", "more than 60": a part or a bound, not the count.
+                if not noun or re.search(r"\b(?:additional|another|extra|further|added|adding|new|over|than|least|about|around|nearly|almost|only|of\s+(?:those|these|them|which))\s*$", before, re.I) or (after and after[0].casefold() in {"new", "additional", "more", "newly", "other", "unnamed", "named", "irregular"}):
+                    continue
+                placed = [(before.rfind(name), name) for name in names if name in before]
+                name = max(placed)[1] if placed else names[0] if len(names) == 1 and names[0] in str(source.get("title", "")) + sentence else ""
+                if names and not name:
+                    continue
+                found.setdefault((name, noun), []).append((day, number, words_, source["id"]))
+    out = []
+    for (name, noun), rows in found.items():
+        latest = max(rows)
+        values = {}
+        for day, number, words_, ident in sorted(rows, reverse=True):
+            value = values.setdefault(number, {"value": number, "asOf": words_, "day": day, "sourceIds": []})
+            if ident not in value["sourceIds"]:
+                value["sourceIds"].append(ident)
+        older = [value for number, value in values.items() if number != latest[1] and value["day"] < latest[0]]
+        # A count that is far off is of something else (64 named moons, 456 in the whole solar system).
+        near = [value for value in older if .4 <= int(value["value"]) / max(1, int(latest[1])) <= 2.5]
+        if near:
+            out.append({"unit": (name + " " + noun).strip(), "newest": values[latest[1]], "older": near, "values": [values[latest[1]], *near],
+                        "status": "NEWER_FIGURE_FOUND"})
+    return out[:limit]
+
+
 def asked_conflicts(sources, query, limit=3):
     """Different numbers that different pages give for a thing the request asks about: "274 moons" and "293 moons".
 
     Only things named in the request are compared, and only between sites; each value keeps its sources and their dates, so
     the newest can be preferred openly. It is a hint to check, not a verdict: the numbers may be about different years."""
-    asked = _stems(query) - _ASKING - _NOT_COUNTED
+    asked = _counted(query)
     found = {}
     for source in sources:
         site = re.sub(r"^www\.", "", urlsplit(str(source.get("url", ""))).hostname or "") or source["id"]
         for number, scale, after in _NUMBER_OF.findall(str(source.get("excerpt", ""))):
             # "274 confirmed moons": the thing counted is one of the next three words.
             stem = next((s for word in after.split() for s in _stems(word) if s in asked), "")
-            if not stem or re.fullmatch(r"(?:19|20)\d\d", number):
+            if not stem or re.fullmatch(r"(?:19|20)\d\d,?", number):
                 continue
-            value = (number + " " + scale).strip().casefold()
+            value = (number.rstrip(",") + " " + scale).strip().casefold()
             found.setdefault(stem, {}).setdefault(value, {}).setdefault(site, source)
     out = []
     for noun, values in found.items():

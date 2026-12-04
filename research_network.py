@@ -435,6 +435,17 @@ def pdf_text(body,max_pages=40):
     return '\n'.join(lines),title,tables
 
 
+def markdown_text(raw):
+    """(title, day, text) of a page a site sent as Markdown: the file's head is left out, links keep their words, pictures go."""
+    raw=raw.replace('\r\n','\n').lstrip('\ufeff');head=re.match(r'---\n(.*?)\n---\n',raw,re.S);fields={}
+    if head:
+        raw=raw[head.end():];fields={key.casefold():value.strip().strip('"\'') for key,value in re.findall(r'^(\w+):[ \t]*(.+)$',head.group(1),re.M)}
+    heading=re.search(r'^#[ \t]+(.+)$',raw,re.M)
+    day=re.match(r'(?:19|20)\d\d-\d\d-\d\d',fields.get('date') or fields.get('updated') or fields.get('lastmod') or '')
+    text=re.sub(r'!\[[^\]\n]*\]\([^)\n]*\)','',raw);text=re.sub(r'(?<!!)\[([^\]\n]+)\]\((?:[^()\n]|\([^()\n]*\))*\)',r'\1',text)
+    return fields.get('title') or (heading.group(1).strip() if heading else ''),day.group(0) if day else '',text
+
+
 def extract_page(result,most=150_000):
     """The readable text of a fetched page, at most `most` characters (a link the user gave may be a long standard or manual)."""
     content_type=result['headers'].get('content-type','').lower()
@@ -447,7 +458,8 @@ def extract_page(result,most=150_000):
         return {'url':result['url'],'canonicalUrl':result['url'],'title':(pdf_title or urlsplit(result['url']).path.rsplit('/',1)[-1] or urlsplit(result['url']).hostname)[:240],
                 'domain':urlsplit(result['url']).hostname,'published':'','retrievedAt':time.time(),'text':text,'contentFingerprint':hashlib.sha256(text.encode()).hexdigest(),
                 'responseFingerprint':result['sha256'],'fetchStatus':'FETCHED','sourceType':'pdf','images':[],'extraction':{'method':'pdf','tables':tables,'structured':0}}
-    if not any(kind in content_type for kind in ['html','text/plain','application/json']):raise ResearchError('This source is not a supported text page.')
+    # Documentation sites send Markdown to readers that take plain text (docs.docker.com was refused whole, 2026-12-04).
+    if not any(kind in content_type for kind in ['html','text/plain','text/markdown','text/x-markdown','application/json']):raise ResearchError('This source is not a supported text page.')
     raw=result['body'].decode('utf-8','replace');parser=PageExtractor(result['url'])
     if 'html' in content_type:
         parser.feed(raw);parser.close();method='html'
@@ -456,6 +468,8 @@ def extract_page(result,most=150_000):
     elif 'json' in content_type:
         try:text=json.dumps(json.loads(raw),ensure_ascii=False)
         except ValueError:raise ResearchError('The page returned malformed JSON.') from None
+    elif 'markdown' in content_type:
+        title,day,text=markdown_text(raw);parser.title_parts=[title];parser.published=parser.published or day;method='markdown'
     else:text=raw
     text=re.sub(r'[^\S\n]+',' ',text);text=re.sub(r'\n\s*\n+','\n',text).strip()[:most]
     if len(text)<80:raise ResearchError('The page has insufficient readable content; it may require browser rendering.')

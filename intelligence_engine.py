@@ -4,7 +4,7 @@ from urllib.parse import urlsplit
 import ctypes,base64,hashlib,json,re,threading,time,uuid
 from research_network import NetworkGrant,SafeWebClient,SearchProviders,ResearchError,canonical_url,extract_page,FRESH,PAGES
 from knowledge_engine import KnowledgeStore,tokens
-from research_evidence import (source_conflicts,asked_conflicts,clean_link,page_key,rank_pages,unique_pages,source_kind,without_instructions,
+from research_evidence import (source_conflicts,asked_conflicts,newest_counts,clean_link,page_key,rank_pages,unique_pages,source_kind,without_instructions,
     part_covered,place_marks,check_diagram,strip_marks)
 
 MODES={'offline','web','hybrid'}
@@ -61,7 +61,28 @@ NAMED_DOCS=re.compile(r"""
         (?!(?:the|my|our|your|this|that|these|those|attached|uploaded|project|company|school|internal|design|google|above|following)\b)
         (?:(?!(?:the|my|our|your|this|attached|uploaded|project|google|good|better|and|or|to|for|a|an|about)\b)[\w.+\#/-]+\s+){1,4}?
         (?:docs|documentation|reference\s+manual|man\s+pages?|language\s+reference|api\s+reference)\b
+  | \b(?:according\s+to|what\s+do(?:es)?|check|consult|use|using|read|see|quote|look(?:\s+it)?(?:\s+up)?\s+(?:in|at|on)|(?:from|in|on|per))\s+(?:the\s+)?
+        (?:mdn|cppreference|devdocs|microsoft\s+learn|arch\s*wiki|rfc\s?\d{3,5}|pep\s?\d{1,4})\b
 """,re.I|re.X)
+
+# Where a project keeps its documentation. Searches for "Docker HEALTHCHECK default" returned nine blogs and never the reference
+# (held-out run 2026-12-04: a 10-second timeout from an example, the default is 30). Asked for by name, the page itself is searched for.
+DOC_SITES={'docker':'docs.docker.com','python':'docs.python.org','mdn':'developer.mozilla.org','postgresql':'postgresql.org','postgres':'postgresql.org','sqlite':'sqlite.org',
+    'mysql':'dev.mysql.com','redis':'redis.io','nginx':'nginx.org','git':'git-scm.com','kubernetes':'kubernetes.io','node.js':'nodejs.org','nodejs':'nodejs.org','react':'react.dev',
+    'django':'docs.djangoproject.com','fastapi':'fastapi.tiangolo.com','flask':'flask.palletsprojects.com','numpy':'numpy.org','pandas':'pandas.pydata.org','pytorch':'docs.pytorch.org',
+    'tensorflow':'tensorflow.org','rust':'doc.rust-lang.org','go':'go.dev','java':'docs.oracle.com','typescript':'typescriptlang.org','php':'php.net','ruby':'docs.ruby-lang.org',
+    'kotlin':'kotlinlang.org','swift':'docs.swift.org','android':'developer.android.com','aws':'docs.aws.amazon.com','azure':'learn.microsoft.com','powershell':'learn.microsoft.com',
+    'windows':'learn.microsoft.com','.net':'learn.microsoft.com','github':'docs.github.com','gitlab':'docs.gitlab.com','terraform':'developer.hashicorp.com','ansible':'docs.ansible.com',
+    'mongodb':'mongodb.com','elasticsearch':'elastic.co','kafka':'kafka.apache.org','apache':'httpd.apache.org','vite':'vite.dev','vue':'vuejs.org','angular':'angular.dev',
+    'svelte':'svelte.dev','tailwind':'tailwindcss.com','cppreference':'en.cppreference.com','qt':'doc.qt.io','blender':'docs.blender.org','unity':'docs.unity3d.com','stripe':'docs.stripe.com'}
+
+
+def documentation_site(query):
+    """The site that holds the documentation a request names ("the Docker docs", "check MDN"), else ''."""
+    found=NAMED_DOCS.search(str(query or ''))
+    if not found:return ''
+    named=re.findall(r'[\w.+#]*\w',found.group(0).casefold())
+    return next((DOC_SITES[word] for word in named if word in DOC_SITES),'')
 
 
 # Values that change daily: a local model can only guess them (battery 2026-11-14: "convert 250 US dollars at
@@ -98,6 +119,11 @@ FRESH_KNOWLEDGE=re.compile(r"""
   | \b(?:best|top(?:\s+\d+)?|most\s+popular|cheapest|fastest)\b[^?.!\n]{0,50}\b(?:to\s+buy|right\s+now|in\s+20\d\d|under\s+[₹$£€]?\s?\d[\d,]*k?|for\s+(?:the\s+)?money)\b
   | \b(?:version|update|patch|driver|drivers|firmware|release)\s+(?:of|for)\b|\blatest\s+version\b
   | \b(?:standings|points\s+table|leaderboard|live\s+score|scorecard|fixtures|transfer\s+news)\b
+  | \b(?:tallest|highest|longest|largest|biggest|fastest|richest|oldest|youngest|most\s+(?:powerful|expensive|valuable|visited|populous|populated|followed|downloaded|subscribed|watched|streamed))
+        \s+(?!(?:mountain|peak|river|ocean|sea|lake|desert|island|continent|volcano|waterfall|planet|bone|organ|muscle|animal|mammal|bird|fish|land|prime\s+factor)s?\b)
+        (?:[\w'-]+\s+){1,4}?(?:in\s+the\s+world|on\s+earth|in\s+the\s+(?:us|usa|uk|united\s+states)|in\s+(?:india|europe|asia|africa|china|america)|of\s+all\s+time|ever|known)\b
+  | \b(?:older|old|some|other|many|most)\s+(?:web\s*)?(?:pages?|articles?|sites?|sources?|websites?|lists?)\s+(?:still\s+)?(?:say|says|claim|give|list|mention|name|state)\b
+  | \bi(?:'ve|\s+have)?\s+(?:read|seen|found)\s+(?:both\s+)?\d
   | \b(?:this|next|last|coming)\s+(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b|\b(?:releasing|launching|coming\s+out|airing|streaming\s+now)\b
   | \b(?:price|prices|rate|rates|share\s+price|stock\s+price|market\s+cap)\s*[?.!]*\s*$|\b(?:bitcoin|btc|ethereum|eth|crypto(?:currency)?|sensex|nifty|nasdaq|dow\s+jones|s&p\s*500)\b
   | \bwho\s+(?:is|'s|are)\b[^?.!\n]{0,40}\b(?:ceo|captain|coach|president|prime\s+minister|chief\s+minister|governor|chairman|owner|leader|head\s+coach|minister|mayor)\b
@@ -769,6 +795,7 @@ def compact_query(text):
     # Only the current explicit request, never chat history or local passages.
     value=re.sub(r'https?://\S+','',str(text));value=re.sub(r'\s+',' ',value).strip()
     value=re.sub(r'^(?:please\s+)?(?:research|search(?: for)?|find|explain|summari[sz]e)\s+','',value,flags=re.I)
+    value=re.sub(r'^according\s+to\s+(?:the\s+)?([^,.?!]{2,60}),\s*(.*?)[?.!\s]*$',r'\2 \1',value,flags=re.I)  # searched as it stood, it read two dictionaries (2026-12-04)
     pair=currency_pair(value)
     if pair:return pair[0]+' to '+pair[1]+' exchange rate'  # "Convert 250" read file converters (battery 2026-11-14)
     # A named product is searched by its name and what is asked about it, whatever the wording or letter case
@@ -990,7 +1017,7 @@ def page_blocks(text):
 
     Measured 2026-11-14: spec sheets are short table rows ("Battery  Li-Ion 3561 mAh"); dropping lines under
     40 characters dropped every battery figure from a phone comparison."""
-    blocks,run,joinable=[],[],False
+    blocks,run,joinable,listing=[],[],False,False
     def flush():
         if run:
             joined=' · '.join(run)
@@ -1002,12 +1029,20 @@ def page_blocks(text):
         if joinable and line and len(blocks[-1])<900 and (re.match(r'[a-z(),]|["“][a-z ]',line) or _OPEN_END.search(blocks[-1])):
             blocks[-1]+=' '+line;joinable=40<len(line)<=90 and not re.search(r'[.!?:;]$',line);continue
         joinable=40<len(line)<=90 and not re.search(r'[.!?:;]$',line)
-        if len(line)>40:flush();blocks.append(line)
+        # The short points of one list are one passage: the defaults of five options stood in three (Docker reference, 2026-12-04).
+        point=line[:2] in ('- ','* ') and len(line)<=160
+        if point and listing and len(blocks[-1])+len(line)<600:blocks[-1]+=' · '+line;joinable=40<len(line)<=90 and not re.search(r'[.!?:;)]$',line);continue
+        listing=point
+        if point or len(line)>40:flush();blocks.append(line)
         elif len(line)>=2:
             run.append(line)
             if sum(len(part)+3 for part in run)>=320:flush()
     flush()
     return blocks
+
+
+_LEANS_BACK=re.compile(r"(?:therefore|thus|hence|consequently|as a result|for this reason|because of this|this (?:is|was|means|indicates|behaviou?r|limit|value)|these (?:are|were))\b",re.I)
+_VERSION_NOTE=re.compile(r"(?:changed|new|added|deprecated|removed)\s+(?:in|since)\s+(?:version\s+)?v?\d",re.I)
 
 
 def fitting_passages(blocks,words,limit,most=0,fill=False):
@@ -1017,7 +1052,7 @@ def fitting_passages(blocks,words,limit,most=0,fill=False):
     passage after a chosen short one (a heading, "428 Precondition Required") comes with it, because the explanation follows.
     `fill`: room left over goes to the page from its beginning (a summary of a link, a question in other words)."""
     import math
-    words={word_stem(word) for word in words};sets=[{word_stem(word) for word in tokens(block)} for block in blocks];count={}
+    words={word_stem(word) for word in words};sets=[{word_stem(word) for word in tokens(re.sub(r'(?<=[a-z])[-_=](?=[A-Za-z])',' ',block)+' '+block)} for block in blocks];count={}
     for found in sets:
         for word in found&words:count[word]=count.get(word,0)+1
     weight={word:math.log(1+len(blocks)/number) for word,number in count.items()}
@@ -1035,6 +1070,15 @@ def fitting_passages(blocks,words,limit,most=0,fill=False):
         following=i+1;room=600
         while i in chosen and following<len(blocks) and room>0 and len(blocks[i])<200 and following<=i+3:
             take(following);room-=len(blocks[following]);following+=1
+        if i not in chosen:continue
+        # "Therefore, the 418 code is reserved", or a passage cut off from its first line: the reason stands before it.
+        before=i-1;steps=0
+        while before>=0 and steps<2 and (_LEANS_BACK.match(blocks[before+1]) or (40<len(blocks[before])<=90 and not re.search(r'[.!?:;\u00b6]\s*$',blocks[before]))):
+            take(before);before-=1;steps+=1
+        # "Changed in version 3.5: … multiplied by 5", and the notes after it that changed the same thing again.
+        if _VERSION_NOTE.match(blocks[i]):
+            for near in range(max(0,i-10),min(len(blocks),i+11)):
+                if len(sets[i]&sets[near]&words)>=2 and _VERSION_NOTE.match(blocks[near]):take(near)
     if fill:
         for i in range(len(blocks)):
             if used>=limit:break
@@ -1355,14 +1399,14 @@ def _finalize_prose(text,packet):
     def any_id(match):
         before,cited=match.groups()
         if cited in sources:return before+mark(cited)
-        hits=[ident for ident in sources if ident.startswith(cited[:12])]
+        hits=[ident for ident in sources if ident.startswith(cited[:12]) or ident[:12] in cited]
         if len(hits)==1:return before+mark(hits[0])
         # A longer slip ("K28c6..." with a digit changed or two swapped): the one source it clearly resembles.
         from difflib import SequenceMatcher
         near=sorted(((SequenceMatcher(None,cited,ident).ratio(),ident) for ident in sources),reverse=True)[:2]
         if near and near[0][0]>=.8 and (len(near)==1 or near[0][0]-near[1][0]>=.15):return before+mark(near[0][1])
         unknown.append(cited);return ''  # kept in the packet; "[unverified citation]" four times in an answer helped nobody
-    text=re.sub(r'([ \t]*)\[(K[a-f0-9]{12,18})\](?:\([^)]*\))?',any_id,text)
+    text=re.sub(r'([ \t]*)\[(K[a-f0-9]{12,18}|K(?=(?:[A-Za-z]*\d){4})[A-Za-z0-9]{9,40})\](?:\([^)]*\))?',any_id,text)
     text=re.sub(r'(?<![\[\w])\[(\d{1,2})\](?![\[(\]])',numbered,text)
     # The evidence label itself ("[Source 3]") was shown raw in a table cell (real app 20261114z EV comparison).
     text=re.sub(r'[ \t]*\[Sources?\s+(\d{1,2})\]',lambda m:' '+numbered(m) if int(m.group(1)) in by_number else '',text,flags=re.I)
@@ -1380,10 +1424,52 @@ def _finalize_prose(text,packet):
         'unsupported':[row['claimText'][:200] for row in claims if row['action']=='citation removed'],'status':'PARTIAL' if review or unknown or (sources and not used) else 'PASS'},by_number
 
 
+def request_dates(query,today=None):
+    """"This year" in the request as a year: the 2026 prize was called the 2025 one (held-out run 2026-12-04)."""
+    import datetime
+    year=(today or datetime.date.today()).year
+    said=[(words,value) for words,value in (('this year',year),("this year's",year),('last year',year-1),('next year',year+1)) if re.search(r'\b'+words+r'(?![\w\'])',str(query),re.I)]
+    return ('\nIn the request '+' and '.join(f'"{words}" means {value}' for words,value in said[:2])+'. Write that year in the answer, and use only what the pages say about that year.') if said else ''
+
+
+_NO_SUBJECT=frozenset(('monday tuesday wednesday thursday friday saturday sunday january february march april august september october november december '
+    'english spanish french german italian portuguese russian chinese japanese korean arabic turkish telugu kannada marathi bengali gujarati punjabi sanskrit malayalam '
+    'markdown mermaid python javascript typescript powershell excel latex please wikipedia google reddit youtube internet celsius fahrenheit').split())
+
+
+def only_about(query,name):
+    """Whether the unknown name is all the request is about: the pages found are then about something else and are left out.
+
+    Told not to, the model still gave the dose of Valtrex for "Velturexin" (2026-12-04). Pages that name another thing the request
+    names stay ("compare Berlin and Xandorf")."""
+    others=[word for word in re.findall(r"(?<=[\w,:] )([A-Z][a-z]{3,})(?![\w'’])",str(query)) if word!=name and word.casefold() not in _NO_SUBJECT]
+    return not others
+
+
+def unknown_name(query,sources):
+    """A proper name in the request that no page found even mentions (a medicine, a product, a person), else ''.
+
+    Asked for the dose of an invented medicine, the answer gave the dose of one with a similar name (held-out run 2026-12-04)."""
+    import unicodedata
+    plain=lambda text:''.join(c for c in unicodedata.normalize('NFKD',str(text).casefold()) if not unicodedata.combining(c))
+    web=[source for source in sources if source.get('url')]
+    if not web:return ''
+    words=re.findall(r"[A-Za-z][\w'’-]{3,}",str(query))
+    if sum(word[0].isupper() for word in words)*2>len(words)+2:return ''  # a heading in capitals names nothing in particular
+    read=plain(' '.join(str(source.get('title',''))+' '+str(source.get('excerpt',''))+' '+str(source.get('url','')) for source in web))
+    for match in re.finditer(r"(?<=[\w,:] )([A-Z][a-z]{5,})(?![\w'’])",str(query)):
+        name=match.group(1)
+        if name.casefold() not in _NO_SUBJECT and plain(name)[:max(5,len(name)-2)] not in read:return name
+    return ''
+
+
 def conflict_note(packet):
     """The values on which the pages differ, with their sources and dates, for the model."""
     number={row['id']:index for index,row in enumerate(packet['sources'],1)};lines=[]
     for row in packet['potentialConflicts'][:4]:
+        if row.get('newest'):
+            new=row['newest'];lines.append(f"{row['unit']}: the newest figure is {new['value']} ({new['asOf']}, source {', '.join(str(number[i]) for i in new['sourceIds'] if i in number)}); "
+                'older: '+', '.join(f"{old['value']} ({old['asOf']})" for old in row['older'][:4])+'. Give the newest one as the answer');continue
         values=[]
         for value in row['values']:
             if isinstance(value,dict):values.append(f"{value['value']} ("+', '.join('source '+str(number[i]) for i in value['sourceIds'] if i in number)+(f", {value['published']}" if value.get('published') else '')+')')
@@ -1520,6 +1606,10 @@ class IntelligenceEngine:
                     if plan:queries=planned_searches(plan,query);cfg={**cfg,'research_max_queries':max(int(cfg['research_max_queries']),len(queries))}
                     else:queries=fan_out(query,base,cfg)
                     packet['searchPlan']='model' if plan else 'rules'
+                    docs=documentation_site(query)
+                    if docs:
+                        queries=[(f'site:{docs} '+re.sub(r'\b(?:official|documentation|docs)\b\s*','',queries[0][0],flags=re.I).strip(),['ddg'])]+list(queries)
+                        cfg={**cfg,'research_max_queries':max(int(cfg['research_max_queries']),len(queries))}
                     if plan and plan['follow_up'] or depth=='deep':rounds_allowed=record['limits']['rounds']=min(4,rounds_allowed+1) if rounds_allowed>1 else 1  # answers that build on each other need one more
                     wanted_kind={part['search']:SOURCE_WISHES[part['source']] for part in (plan or {}).get('parts') or () if part['source'] in SOURCE_WISHES}
                     if depth=='deep':queries=queries if plan else deep_queries(query,base,queries);event('SEARCHING','Deep research: up to '+str(cfg['research_max_queries'])+' searches and '+str(cfg['research_max_pages'])+' pages')
@@ -1765,6 +1855,9 @@ class IntelligenceEngine:
             packet['potentialConflicts']=source_conflicts(packet['sources'])
             if packet.get('research') is not None and not comparison_items(query):
                 known={row['unit'] for row in packet['potentialConflicts']}
+                newest=newest_counts(packet['sources'],query)
+                packet['potentialConflicts']=newest+packet['potentialConflicts']
+                known|={word for row in newest for word in row['unit'].casefold().split()}
                 packet['potentialConflicts']+=[row for row in asked_conflicts(packet['sources'],query) if row['unit'] not in known]
             # Deep evidence 7600 chars overflowed the 4k window on 20261114t (system prompt + date/place line), so the
             # runtime cut the middle of the evidence, Wikipedia facts included. 6400 fits without that cut.
@@ -1775,6 +1868,12 @@ class IntelligenceEngine:
             elif packet['specFacts']:packet['context']+=spec_facts_text(packet['specFacts'],comparison_items(query))
             if festival_date(query):packet['context']+=festival_date_context(query,packet['sources'])
             if packet['potentialConflicts']:packet['context']+=conflict_note(packet)
+            if any(source.get('url') for source in packet['sources']):
+                packet['context']+=request_dates(query)
+                packet['unknownName']='' if requested_urls(query) else unknown_name(query,packet['sources'])
+                if packet['unknownName'] and only_about(query,packet['unknownName']):packet['context'],packet['contextSourceIds']='Web pages were searched and read for this request.',[]
+                if packet['unknownName']:packet['context']+=(f'\nNo page found mentions "{packet["unknownName"]}". Say that nothing reliable was found about it and that the name may be misspelled. '
+                    'Do not say that it does not exist, and give no facts, figures, doses or prices of another thing with a similar name.')
             missing=(packet.get('research') or {}).get('unanswered')
             if missing:packet['context']+='\nNot found in any page read: '+'; '.join(missing)[:300]+'. If the answer needs it, say in one short sentence that it was not found; never fill it in from memory.'
             packet['state']='READY_FOR_SYNTHESIS';event('READY_FOR_SYNTHESIS','Evidence ready for the existing local model')
@@ -3240,6 +3339,11 @@ def fact_table_context(packet, query):
                            "missing": [{"item": item, "attribute": attribute} for item, attribute in gaps],
                            "filled": len(items) * len(wanted) - len(gaps)}
     if not markdown:
+        return ""
+    if packet["factTable"]["filled"] * 2 < len(items) * len(wanted):
+        # LFP and NMC are battery types, not products: a table of "Price", "Safety rating" and five "Not found in sources" stood
+        # where energy density and cycle life had been asked for (held-out run 2026-12-04). The model compares from the pages.
+        packet["factTable"].update(markdown="", placed=False, dropped=True)
         return ""
     cited = {ident for row in cells.values() for cell in row.values() for value in cell["values"] + cell.get("others", []) for ident in value["sources"]}
     for source in sources:

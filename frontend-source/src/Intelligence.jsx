@@ -77,7 +77,7 @@ export function ResearchPanel({packet,bridge,live=false,onPrefill=null}){
   const failed=(packet.errors||[]).map(failureReason),unsupported=check.unsupported||[],partly=(check.marks||[]).filter(mark=>mark.support==='partly').length;
   const drawn=(check.diagrams||[]).flatMap(diagram=>diagram.unmatched||[]),orders=(packet.removedInstructions||[]).length;
   const open=[...new Set([...(record.parts||[]).filter(part=>part.status==='not found').map(part=>part.question),...(record.unanswered||[])])];
-  const conflicts=(packet.potentialConflicts||[]).map(item=>`${item.unit}: `+(item.values||[]).map(value=>typeof value==='object'?`${value.value} ${(value.sourceIds||[]).map(number).filter(Boolean).map(n=>`[${n}]`).join('')}${value.published?` (${day(value.published)})`:''}`:value).join(' · '));
+  const conflicts=(packet.potentialConflicts||[]).map(item=>`${item.unit}: `+(item.values||[]).map(value=>typeof value==='object'?`${value.value} ${(value.sourceIds||[]).map(number).filter(Boolean).map(n=>`[${n}]`).join('')}${value.asOf?` (${value.asOf})`:value.published?` (${day(value.published)})`:''}`:value).join(' · '));
   const notes=[
     open.length>0&&['Not found in the pages read',open.join('; ')],
     conflicts.length>0&&['Pages that differ',conflicts.join('; ')],

@@ -1416,6 +1416,14 @@ def numeric_word_problem(text: str) -> bool:
 _FOLLOW_UP = re.compile(r"^\s*(?:and|but|so|ok(?:ay)?|now|what\s+if|then|if)\b|\b(?:instead|also|another|more|less|fewer|extra|then)\b", re.I)
 
 
+def researched_calculation(text: str) -> bool:
+    """A web request that also asks for a result to be worked out from a figure it gives ("look up the rocket equation and
+    work out the delta-v for 450 s and a mass ratio of 10")."""
+    t = str(text or "")
+    asked = re.search(r"\b(?:calculate|compute|work\s+(?:it\s+)?out|evaluate|solve|find\s+the\s+value|plug\s+in)\b(.*)", t, re.I | re.S)
+    return bool(asked and len(t) <= 600 and _NUMBER_WORD.search(asked.group(1)) and not re.search(r"```|\b(?:script|function|program|javascript|python)\b", t, re.I))
+
+
 def numeric_follow_up(text: str, earlier_user_texts) -> bool:
     """A follow-up that changes a word problem from a recent turn: "And if I also buy one more pen, how much change then?".
     It has fewer than two digits, so numeric_word_problem misses it, and without the calculator the model did the

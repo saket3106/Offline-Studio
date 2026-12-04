@@ -238,7 +238,7 @@ from image_pipeline import ImageValidationError, validate_image_file, write_norm
 from grounding import FactualGroundingState, localize_unsupported_task_responses, decompose_request_tasks, normalize_task_id
 
 
-from intelligence import (calendar_facts, earlier_turns_digest, percent_facts, finance_facts, statistics_facts, word_problem_steps, numeric_word_problem, numeric_follow_up, compute_question, puzzle_question, compute_note, suspicious_result, program_to_run, program_output_note, testable_code_request, requested_tools, analyze_request, build_correction_messages, build_task_correction_messages, build_system_prompt,
+from intelligence import (calendar_facts, earlier_turns_digest, percent_facts, finance_facts, statistics_facts, word_problem_steps, numeric_word_problem, numeric_follow_up, researched_calculation, compute_question, puzzle_question, compute_note, suspicious_result, program_to_run, program_output_note, testable_code_request, requested_tools, analyze_request, build_correction_messages, build_task_correction_messages, build_system_prompt,
                           load_system_prompt, log_validation_event, validate_response,
                           response_plan, response_guidance_message,
                           resolve_deterministic_task, is_standalone_greeting)
@@ -3119,6 +3119,9 @@ class ChatWorker(CancelableWorker):
                             if self.analysis.get('compute_question'):tool_note+=' '+compute_note(prompt_text,self.analysis.get('puzzle'))
                             if short_program[0]:tool_note+=' Your last program was cut off because it was too long: send a short one, at most 25 lines, with no comments.'
                             if workflow.rounds==0:round_messages=with_tool_note(active_messages,tool_note)
+                            # With ten web pages before it the model wrote the whole answer at once, a guessed result first (2026-12-04).
+                            # The sum needs only the request; the pages and the result are there for the answer.
+                            if workflow.rounds==0 and self.analysis.get('researched_calculation'):round_messages=[{'role':'system','content':'You work out results with the calculator tool. Use the formula the request names, with standard values for its constants, and print the result with its unit.'},{'role':'user','content':prompt_text+'\n\n'+tool_note}]
                         print(f"[INFERENCE] Round {tool_rounds+1} | Messages: {len(active_messages)} | Allowed tools: {allowed}")
                         generated=self.engine.chat_completion(
                             round_messages,progress=stream_progress,on_token=on_tok,
@@ -6240,8 +6243,10 @@ class App(QMainWindow):
         # Only fetched web pages count: saved-knowledge notes come with every message (no sources) and switched
         # thinking off for the train and SIP word problems (wrong answers, measured 2026-11-14).
         research=getattr(self,'_intelligence_packet',None)
-        if profile['mode']=='deep' and configured_effort=='auto' and research and research.get('chatId')==getattr(self,'current','') and research.get('context') and research.get('sources'):
-            profile={'mode':'standard','effort':'medium'}
+        if research and research.get('chatId')==getattr(self,'current','') and research.get('context') and research.get('sources'):
+            if profile['mode']=='deep' and configured_effort=='auto':profile={'mode':'standard','effort':'medium'}
+            # A formula looked up on the web and then worked out: 4,413 x 2.3026 was "3,239" in the model's head (held-out run 2026-12-04).
+            if not analysis.get('multi_task') and not getattr(self,'voice_mode_active',False) and researched_calculation(text):analysis['calculator_first']=analysis['researched_calculation']=True
         # Live Voice: Auto effort answers without hidden thinking (a spoken reply waited 37-39 s on high effort,
         # measured 2026-11-26). An effort the user chose for this chat still applies.
         if getattr(self,'voice_mode_active',False) and effort_level=='auto' and profile.get('mode')!='quick':
