@@ -1,11 +1,13 @@
 # Offline Studio — checkpoint (2026-12-04, Claude session)
 
-## Current job (2026-12-04): online research upgrade = code DONE, build prepared, NOT installed (needs the owner's approval)
+## Current job (2026-12-04): online research upgrade = DONE and INSTALLED (owner: "Yes, install it")
 Owner brief "Major Online Research and Grounded Answering Upgrade": real app, no push/publish, **no install without the owner's approval**. Decisions: DECISIONS.md "Online research upgrade"; design: docs/engineering/RESEARCH_ARCHITECTURE.md (local).
 Commits 6c39de6 to the manifest commit of InPlace-AnyPC-20261204c (nothing pushed). Suite 3484/0, vitest 301, node 120.
 Unseen questions, each set run once, read strictly, new vs installed: 40 (5bd8533) 24 vs 16 right; 20 (c70618f) 15 vs 10; 15 (4f77a4a) 9 vs 7. All are seen now: a new comparison needs new questions. Reruns after fixes are development results.
-Open: "last N ..." tables without the local search engine while DuckDuckGo asks for a human check: winners guessed and marked as supported (a name beside the year is enough for place_marks; a nearness rule blanked right cells and kept the wrong ones; a stricter instruction broke tables: both tried and removed). Also: TLS message order, n-smr, some official sites refuse reading.
-Next (exact): owner approves -> `release_inplace.py install --name InPlace-AnyPC-20261204c` -> check in the real app; rollback = same tool, `rollback`.
+Installed: `InPlace-AnyPC-20261204c`, exe a5a25057...d72d, backup tag pre-InPlace-AnyPC-20261204c (exe, ui, database: 989 chats, ok). Next release prior = InPlace-AnyPC-20261204c. Installed exe checked: 5 of 6 web questions right on a test profile; real data: window 1.4 s, 0 freezes, 0 errors, 989 chats / 3509 messages.
+Open, most serious: "last N ..." tables (t-games) are unreliable, WITH a normal search too: the installed app gave gold medal winners for the 2028 and 2032 Games with source marks, and left out Rio and London. Tried and removed: a nearness rule in place_marks (blanked right cells, kept wrong ones) and a stricter instruction (broke the tables). Idea: work out the N years in code from the list page, drop future and youth editions, search each year, check each row against its own year.
+Also open: TLS message order, n-smr, some official sites refuse reading; 3 freezes of 0.8-1.0 s in the event loop in the test run (259 MB RAM free at its lowest; cause not confirmed).
+Next (exact): the "last N" tables, with new unseen questions written before the first run.
 
 ## Before it (2026-12-04): master engineering mandate + answer checks = DONE and installed
 Owner: "Yes, start" (answer checks, hard test set first) and the pasted MASTER ENGINEERING MANDATE. Report with all numbers: docs/engineering/FINAL_REPORT.md (local only), with MASTER_AUDIT, ARCHITECTURE, FEATURE_STATUS, RISK_REGISTER, IMPROVEMENT_PLAN.
