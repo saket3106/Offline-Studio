@@ -35,6 +35,8 @@ test("math becomes typeset blocks and inline spans; code and prices stay as writ
   // A lone variable ($f$, $b$) is math too (recording 2026-12-02 showed "$f$ the frame rate" left raw).
   assert.equal(markMath("$f$ the frame rate"), "`" + MATH_MARK + "f` the frame rate");
   assert.equal(markMath("from $A to $B"), "from $A to $B");
+  assert.equal(markMath("data up to $k-1$."), "data up to `" + MATH_MARK + "k-1`.");
+  assert.equal(markMath("from $5 - 10$ each"), "from $5 - 10$ each");
   assert.equal(markMath("$US$ dollars"), "$US$ dollars");
 });
 

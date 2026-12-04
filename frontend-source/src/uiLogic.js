@@ -159,13 +159,48 @@ export function resolveTheme(mode, systemLight = false) {
         : "dark";
 }
 
-// Research answers cite internal source IDs (K + 16 hex). The IDs stay in the stored answer (citation checks use
-// them) but are not shown: a numbered chip after every sentence and table cell looked cluttered (owner,
-// 2026-11-15). The Sources panel under the answer lists the pages that were read.
+// A checked research answer carries marks like "828 metres [2]". The app wrote them after comparing each claim with the
+// page (citationValidation.marks), so only then do they become links to the page; "[2]" in any other answer, and in code,
+// stays text. A dashed mark means the page supports the sentence only partly.
+export function linkMarks(text, packet) {
+  const marks = packet?.citationValidation?.marks || [], sources = packet?.sources || [];
+  if (!marks.length || !sources.length) return String(text || "");
+  const waiting = marks.map((mark) => ({ key: (mark.sources || []).join(","), mark }));
+  const clean = (value) => String(value || "").replace(/["|[\]\\<>]/g, " ").replace(/\s+/g, " ").trim();
+  const chip = (n, mark) => {
+    const source = sources[n - 1];
+    if (!source) return "";
+    const note = source.fetchStatus === "SEARCH_RESULT_SNIPPET" ? "Search summary only \u00b7 " : mark?.support === "partly" ? "Partly supported \u00b7 " : "";
+    return source.url ? `[[${n}]](${source.url.replace(/\(/g, "%28").replace(/\)/g, "%29").replace(/\|/g, "%7C").replace(/["\s<>]/g, encodeURIComponent)} "${note}${clean(source.title).slice(0, 120)}")` : `[${n}]`;
+  };
+  return String(text || "").split(/(^[ \t]*```[\s\S]*?(?:^[ \t]*```[ \t]*$|$(?![\s\S]))|`[^`\n]*`)/m).map((part, i) => i % 2 ? part
+    : part.replace(/([ \t])((?:\[\d{1,2}\])+)(?!\()/g, (whole, space, group) => {
+      const numbers = [...group.matchAll(/\d+/g)].map((m) => Number(m[0]));
+      const at = waiting.findIndex((row) => row.key === numbers.join(","));
+      if (at < 0) return whole;
+      const [{ mark }] = waiting.splice(at, 1);
+      return "\u00a0" + numbers.map((n) => chip(n, mark)).join("");
+    })).join("");
+}
+
+// The pages an answer cites, as plain text for a copied answer: "[2] Title - https://\u2026".
+export function citedSourceList(packet) {
+  const used = [...new Set((packet?.citationValidation?.marks || []).flatMap((mark) => mark.sources || []))].sort((a, b) => a - b);
+  return used.map((n) => [n, packet.sources?.[n - 1]]).filter(([, source]) => source).map(([n, source]) => `[${n}] ${source.title}${source.url ? ` - ${source.url}` : ""}`).join("\n");
+}
+
+// A copied or exported answer keeps its "[2]" marks, so the pages they stand for go with it.
+export function answerWithSources(text, message) {
+  const list = citedSourceList(message?.intelligence || message?.metrics?.intelligence);
+  if (!list) return text;
+  return [String(text || "").trimEnd(), "", "Sources:", "", ...list.split("\n").map((line) => `- ${line}`)].join("\n");
+}
+
+// Answers from before 2026-12-04 and a still streaming answer may hold internal source IDs (K + 16 hex): never shown.
 const CITATION_ID = "K[0-9a-f]{16}";
-export function linkCitations(text, sources = [], memorySources = []) {
+export function linkCitations(text, sources = [], memorySources = [], packet = null) {
   const chip = () => "";
-  const source = String(text || "");
+  const source = linkMarks(text, packet);
   // Past-chat evidence IDs (M2060) become the numbers of the readable source list under the answer.
   const memory = new Map(); (memorySources || []).forEach((s, i) => { if (s?.id) memory.set(String(s.id), i + 1); });
   const hasWeb = (sources || []).length > 0;
@@ -322,13 +357,40 @@ export function thoughtSeconds(metrics) {
 // KaTeX (bundled, offline): display math ($$…$$, \[…\]) becomes a ```math block and inline math (\(…\), $…$ that
 // looks like TeX) an inline code span marked with U+2061, so the renderer can typeset both. Code is left alone.
 export const MATH_MARK = "⁡";
+// The column a formula has to start in to stay inside the list item above it, or 0. At the left edge it would end the list,
+// and the indented lines that follow ("    * F: state matrix") would be shown as a code block.
+export function listColumn(text, at, after) {
+  const start = text.lastIndexOf("\n", at - 1) + 1, before = text.slice(start, at);
+  const same = /^([ \t]*)(?:[-*+]|\d{1,3}[.)])([ \t]+)/.exec(before);
+  if (same) return same[0].length;
+  const own = /^[ \t]*/.exec(before)[0].length;
+  const next = /^[ \t]*\n*(?:[ \t]*\n)*([ \t]*)\S/.exec(text.slice(after));
+  const depth = Math.max(own, next && /\n/.test(next[0]) ? next[1].length : 0);
+  if (!depth) return 0;
+  for (const line of text.slice(0, start).split("\n").reverse()) {
+    if (!line.trim()) continue;
+    const item = /^([ \t]*)(?:[-*+]|\d{1,3}[.)])([ \t]+)/.exec(line);
+    if (item && item[0].length <= depth) return item[0].length;
+    if (!item && /^\S/.test(line)) return 0;
+  }
+  return 0;
+}
 export function markMath(markdown = "") {
   const inline = (tex) => /`/.test(tex) ? latexToText(tex) : "`" + MATH_MARK + tex.trim() + "`";
-  return String(markdown).split(/(```[\s\S]*?(?:```|$)|`[^`\n]*`)/).map((part, i) => i % 2 ? part : part
-    .replace(/\$\$([\s\S]+?)\$\$|\\\[([\s\S]+?)\\\]/g, (_, a, b) => "\n\n```math\n" + String(a ?? b).trim() + "\n```\n\n")
-    .replace(/\\\(([\s\S]+?)\\\)/g, (_, a) => inline(a))
-    .replace(/(^|[^\\$\w])\$([^$\n]{1,200}?)\$(?![\w$])/g, (m, pre, a) => (/\\[A-Za-z]|[\^_=]/.test(a) || /^[A-Za-z]'?$/.test(a)) && !/^\d+([.,]\d+)?$/.test(a.trim()) ? pre + inline(a) : m)
-  ).join("");
+  const whole = String(markdown);
+  let offset = 0;
+  return whole.split(/(```[\s\S]*?(?:```|$)|`[^`\n]*`)/).map((part, i) => {
+    const from = offset;
+    offset += part.length;
+    if (i % 2) return part;
+    return part
+      .replace(/\$\$([\s\S]+?)\$\$|\\\[([\s\S]+?)\\\]/g, (m, a, b, at) => {
+        const pad = " ".repeat(listColumn(whole, from + at, from + at + m.length));
+        return "\n\n" + pad + "```math\n" + String(a ?? b).trim().split("\n").map((line) => pad + line.trim()).join("\n") + "\n" + pad + "```\n\n" + pad;
+      })
+      .replace(/\\\(([\s\S]+?)\\\)/g, (_, a) => inline(a))
+      .replace(/(^|[^\\$\w])\$([^$\n]{1,200}?)\$(?![\w$])/g, (m, pre, a) => (/\\[A-Za-z]|[\^_=]/.test(a) || /^[A-Za-z]'?$/.test(a) || /^[A-Za-z]\s*[-+<>]\s*(?:\d{1,3}|[A-Za-z])$/.test(a)) && !/^\d+([.,]\d+)?$/.test(a.trim()) ? pre + inline(a) : m);
+  }).join("");
 }
 
 // A rendered table as Markdown or CSV (rows of cell text; the first row is the header).

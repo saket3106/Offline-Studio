@@ -166,8 +166,8 @@
   .knowledge-workspace { padding: 28px 20px 40px; }
 }
 
-/* Inline web/knowledge citations: numbered chips matching the Sources panel. Dashed = support not verified. */
-a.citation-chip{display:inline-flex;align-items:center;justify-content:center;min-width:18px;height:18px;padding:0 5px;margin:0 2px;border-radius:6px;font-size:11px;font-weight:600;line-height:1;vertical-align:2px;text-decoration:none;color:rgb(var(--foreground));background:rgb(var(--line-strong));border:1px solid transparent;font-variant-numeric:tabular-nums;transition:background .15s,border-color .15s}
+/* Inline web/knowledge citations: small numbers matching the source list. Dashed = partly supported or a search summary. */
+a.citation-chip{display:inline-flex;align-items:center;justify-content:center;min-width:16px;height:16px;padding:0 4px;margin:0 1px;border-radius:6px;font-size:10.5px;font-weight:600;line-height:1;vertical-align:3px;text-decoration:none;color:rgb(var(--foreground));background:rgb(var(--line-strong));border:1px solid transparent;font-variant-numeric:tabular-nums;transition:background .15s,border-color .15s}
 a.citation-chip:hover,a.citation-chip:focus-visible{background:rgb(var(--accent));color:rgb(var(--accent-ink));outline:none}
 a.citation-chip:focus-visible{box-shadow:0 0 0 2px rgb(var(--accent-hover))}
 a.citation-chip.unverified{background:transparent;border:1px dashed rgb(var(--muted))}

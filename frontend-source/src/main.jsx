@@ -1,6 +1,6 @@
 import {createDesktopAdapter,desktopCall,CONTRACT_ERROR_EVENT,actionLabel} from "./dataAccess.js";
 import {installDiagnostics,diagNav} from "./diagnostics.js";
-import {spokenPrefix,attachmentOnlyPrompt,errorRecovery,chatRunReply,collapseDraftChats,formatModelName,linkCitations,shouldShowSources,usedMemorySources,memorySourceLabel,protectDunders,readableMath,stabilizeStreamingMarkdown,thoughtSeconds,researchStep,researchLabel,markMath,MATH_MARK,tableToMarkdown,tableToCsv,codeFileName,isLongPaste,formatFileSize,lastEditableUserIndex,sidePanelItems,supportsThinking,CHAT_RENDER_WINDOW,chatRenderStart,followsEnd,canQueueMessage} from "./uiLogic.js";
+import {spokenPrefix,attachmentOnlyPrompt,errorRecovery,chatRunReply,collapseDraftChats,formatModelName,linkCitations,answerWithSources,shouldShowSources,usedMemorySources,memorySourceLabel,protectDunders,readableMath,stabilizeStreamingMarkdown,thoughtSeconds,researchStep,researchLabel,markMath,MATH_MARK,tableToMarkdown,tableToCsv,codeFileName,isLongPaste,formatFileSize,lastEditableUserIndex,sidePanelItems,supportsThinking,CHAT_RENDER_WINDOW,chatRenderStart,followsEnd,canQueueMessage} from "./uiLogic.js";
 import {useUIState,useVirtualGrid,applyLocalDisplay,readUI,writeUI} from "./uiState.js";
 import {ResponseDrawer,DiagnosticValue,SourceChip,ThemeSegment,PanelResizeHandle,AboutDialog,VirtualChatList} from "./upgrade.jsx";
 import React, { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -3362,7 +3362,7 @@ const AssistantMarkdown = React.memo(function AssistantMarkdown({ content, bridg
 
     pre: (props) => <CodeBlock {...props} bridge={bridge} />,
 
-    a: ({node,href,children,...props}) => href?.startsWith('offlinegpt://chat/') ? <button className="citation-link" onClick={()=>{try{const u=new URL(href);bridge?.navigateMemorySource?.(u.pathname.replace(/^\//,''),Number(u.searchParams.get('message')))}catch{}}}>{children}</button> : /^\[\d{1,2}\]$/.test(String(Array.isArray(children)?children.join(''):children)) ? <a href={href} {...props} className={'citation-chip'+(String(props.title||'').startsWith('Support not verified')?' unverified':'')} aria-label={`Source ${String(Array.isArray(children)?children.join(''):children).replace(/\D/g,'')}${props.title?': '+props.title:''}`}>{String(Array.isArray(children)?children.join(''):children).replace(/[\[\]]/g,'')}</a> : <a href={href} {...props}>{children}</a>,
+    a: ({node,href,children,...props}) => href?.startsWith('offlinegpt://chat/') ? <button className="citation-link" onClick={()=>{try{const u=new URL(href);bridge?.navigateMemorySource?.(u.pathname.replace(/^\//,''),Number(u.searchParams.get('message')))}catch{}}}>{children}</button> : /^\[\d{1,2}\]$/.test(String(Array.isArray(children)?children.join(''):children)) ? <a href={href} {...props} className={'citation-chip'+(String(props.title||'').match(/^(?:Support not verified|Partly supported|Search summary only)/)?' unverified':'')} aria-label={`Source ${String(Array.isArray(children)?children.join(''):children).replace(/\D/g,'')}${props.title?': '+props.title:''}`}>{String(Array.isArray(children)?children.join(''):children).replace(/[\[\]]/g,'')}</a> : <a href={href} {...props}>{children}</a>,
 
     table: ({ node, ...props }) => <TableBlock node={node} bridge={bridge} {...props} />,
 
@@ -3635,7 +3635,7 @@ const Message = React.memo(function Message({ message: sourceMessage, bridge, vo
 
     try {
 
-      if (!await copyLocalText(bridge, responseText)) { showToast("The response could not be copied."); return; }
+      if (!await copyLocalText(bridge, answerWithSources(responseText, message))) { showToast("The response could not be copied."); return; }
 
       setCopied(true);
 
@@ -3675,7 +3675,7 @@ const Message = React.memo(function Message({ message: sourceMessage, bridge, vo
 
     try {
 
-      const raw = await call(bridge, "exportResponsePdf", responseText);
+      const raw = await call(bridge, "exportResponsePdf", answerWithSources(responseText, message));
 
       const res = parse(raw, {});
 
@@ -3753,7 +3753,7 @@ const Message = React.memo(function Message({ message: sourceMessage, bridge, vo
 
         ? <pre className="raw-response-text">{stripUiControlArtifacts(message.raw_content || responseText)}</pre>
 
-        : <div className={`markdown assistant-markdown ${message.streaming ? "streaming-active" : ""}`}><AssistantMarkdown streaming={message.streaming || spokenActive} content={linkCitations(markMath(message.streaming || spokenActive?stabilizeStreamingMarkdown(shownText):shownText),(message.intelligence||message.metrics?.intelligence)?.sources,usedMemorySources(message))} bridge={bridge} /></div>)}
+        : <div className={`markdown assistant-markdown ${message.streaming ? "streaming-active" : ""}`}><AssistantMarkdown streaming={message.streaming || spokenActive} content={linkCitations(markMath(message.streaming || spokenActive?stabilizeStreamingMarkdown(shownText):shownText),(message.intelligence||message.metrics?.intelligence)?.sources,usedMemorySources(message),message.streaming||spokenActive?null:message.intelligence||message.metrics?.intelligence)} bridge={bridge} /></div>)}
 
       {assistant && !message.streaming && !message.status && message.metrics?.response_truncated_by_length && <p className="response-footnote" role="status">Stopped at the length limit. <button type="button" className="text-action" onClick={() => onPrefillPrompt?.("Continue from where you stopped.")}>Continue</button></p>}
       {assistant && !message.streaming && !message.status && message.metrics?.stopped_by_user && <div className="stopped-badge" role="status"><span className="stopped-dot" aria-hidden="true"/>{message.metrics?.recovered_after_exit ? "The app closed before this answer was finished" : "Response stopped"}<button type="button" className="text-action" onClick={() => onPrefillPrompt?.("Continue from where you stopped.")}>Continue generation</button><button type="button" className="text-action" onClick={() => window.dispatchEvent(new CustomEvent("studio:branch-from", { detail: { messageId: message.id } }))}>Branch from here</button></div>}
@@ -7718,7 +7718,7 @@ function App() {
 
 
 
-      else if (key === "c" && event.shiftKey) { const last = [...messages].reverse().find((m) => m.role === "assistant" && !m.streaming && String(m.content || "").trim()); if (last) { event.preventDefault(); copyLocalText(bridge, String(last.content)).then((ok) => showToast(ok ? "Copied the last response." : "Could not copy the last response.")); } }
+      else if (key === "c" && event.shiftKey) { const last = [...messages].reverse().find((m) => m.role === "assistant" && !m.streaming && String(m.content || "").trim()); if (last) { event.preventDefault(); copyLocalText(bridge, answerWithSources(String(last.content), last)).then((ok) => showToast(ok ? "Copied the last response." : "Could not copy the last response.")); } }
 
       else if (key === "b" && event.shiftKey) { event.preventDefault(); toggleSidePanel(); }
       else if (key === "b") { event.preventDefault(); setSidebarOpen((open) => !open); }
