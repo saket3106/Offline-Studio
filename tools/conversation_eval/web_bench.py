@@ -1,6 +1,6 @@
 """Live web benchmark: does the app search, read pages, cite them and build tables, diagrams and formulas from them?
 
-    python tools/conversation_eval/web_bench.py run <label> <profile folder> [case ids..., or first / new / docs / held / held2]
+    python tools/conversation_eval/web_bench.py run <label> <profile folder> [case ids..., or first / new / docs / held / held2 / held3]
     python tools/conversation_eval/web_bench.py report <label> [baseline]
     python tools/conversation_eval/web_bench.py compare <label> <baseline>
 
@@ -22,9 +22,10 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import accuracy as kit  # noqa: E402
-from web_heldout import HELD, HELD2  # noqa: E402
+from web_heldout import HELD, HELD2, HELD3  # noqa: E402
 
-HELD = HELD + HELD2
+SETS = {"held": HELD, "held2": HELD2, "held3": HELD3}
+HELD = HELD + HELD2 + HELD3
 
 FACTS_DATE = '2026-12-04'
 OUT = Path(__file__).resolve().parents[3] / 'Recovery' / 'Engineering' / 'reports' / 'answer-eval'
@@ -155,7 +156,7 @@ def run(label, profile, only=()):
     kit.preflight()
     path = OUT / f'web_{label}.json'
     data = json.loads(path.read_text(encoding='utf-8')) if path.is_file() else {'label': label, 'factsDate': FACTS_DATE, 'results': {}}
-    only = [i for name in only for i in ([c[0] for c in {'first': FIRST, 'new': NEW, 'docs': DOCS, 'held': HELD[:-len(HELD2)], 'held2': HELD2}[name]] if name in ('first', 'new', 'docs', 'held', 'held2') else [name])]
+    only = [i for name in only for i in ([c[0] for c in {'first': FIRST, 'new': NEW, 'docs': DOCS, **SETS}[name]] if name in ('first', 'new', 'docs', *SETS) else [name])]
     for case in CASES + HELD:
         if (only and case[0] not in only) or (not only and case in HELD) or (case[0] in data['results'] and (not only or case in HELD)):
             continue

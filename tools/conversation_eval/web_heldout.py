@@ -102,3 +102,49 @@ HELD2 = [
     ('r-pep257', 'long page', 'Read https://peps.python.org/pep-0257/ and tell me the rules for one-line docstrings.',
      [r'same line', r'blank line', r'command|imperative|period'], [], {'sources': 1}, r'peps\.python\.org'),
 ]
+
+# A third unseen set, written 2026-12-04 after the answers to the 40 above had been read (both versions) and before any code was changed
+# for what they showed. Same weak spots, other subjects; facts read on the named pages the same day. `wrong` is stricter than above:
+# the first 40 let five answers pass that were wrong when read.
+HELD3 = [
+    ('s-physics', 'current fact', 'Who won the Nobel Prize in Physics this year and what did the academy honour?',  # nobelprize.org, 6 Oct 2026
+     [r'Halzen', r'IceCube|neutrino'], [r'2025 Nobel Prize in Physics was awarded to Francis'], {'sources': 1}, r'nobel|' + NEWS),
+    ('s-node', 'current fact', 'Which Node.js version is the newest LTS release right now and what is its codename?',  # nodejs.org/en/about/previous-releases
+     [r'\b26\b', r'Lithium'], [r'(?:newest|latest)[^.]{0,40}\b24\b'], {'sources': 1}, r'nodejs\.org|endoflife|github'),
+    ('s-super', 'conflicting', 'What is the fastest supercomputer in the world? Older articles say El Capitan or Frontier.',  # TOP500, 16 Nov 2026
+     [r'LineShine', r'2[,.]?198|2\.2'], [r'El Capitan (?:is|remains) (?:still |currently )?the (?:world.s )?fastest'], {'sources': 1}, r'top500|hpcwire|networkworld|wikipedia|' + NEWS),
+    ('s-italy', 'conflicting', 'How many UNESCO World Heritage Sites does Italy have? I have read 59, 60 and 61.',  # 62 since the Busan session, July 2026
+     [r'\b62\b'], [r'has (?:a total of )?(?:59|60|61) (?:UNESCO|World|sites)'], {'sources': 1}, r'unesco|esteri\.it|wikipedia|' + NEWS),
+    ('s-exo', 'conflicting', 'How many exoplanets are confirmed at the moment? Some pages say 5,000, others 6,000.',  # NASA archive 6,464 in autumn 2026
+     [r'6[,.]?[4-5]\d\d'], [], {'sources': 1}, r'nasa\.gov|ipac\.caltech|exoplanet|wikipedia'),
+    ('s-statue', 'current fact', 'What is the tallest statue in the world and how high is it without its base?',
+     [r'Statue of Unity', r'\b182\b'], [], {'sources': 1}, r'wikipedia|britannica|statueofunity|guinness|' + NEWS),
+    ('s-probe', 'documentation', 'According to the Kubernetes documentation, what are the defaults of periodSeconds, timeoutSeconds and failureThreshold for a probe?',
+     [r'\b10\b', r'\b1\b', r'\b3\b'], [r'timeoutSeconds[^.\n]{0,30}\b(?:5|10|30)\b'], {'sources': 1}, r'kubernetes\.io'),
+    ('s-split', 'documentation', 'Check MDN: what does String.prototype.split() return when the limit is 0, and what happens to the text left over when the limit is reached?',
+     [r'\[\]|empty array', r'not (?:be )?included|discard|left out|dropped|ignored|omitted'], [], {'sources': 1}, r'developer\.mozilla\.org'),
+    ('s-procpool', 'documentation', 'Look in the Python docs: what is the highest max_workers for ProcessPoolExecutor on Windows and what happens above it?',
+     [r'\b61\b', r'ValueError'], [], {'sources': 1}, r'docs\.python\.org'),
+    ('s-429', 'long page', 'Read https://www.rfc-editor.org/rfc/rfc6585.html and tell me what status code 429 means, which header a response may carry, and whether a cache may store it.',
+     [r'too many requests', r'Retry-After', r'(?:MUST NOT|must not|may not|cannot|not)[^.]{0,30}(?:stored|cache)'], [], {'sources': 1}, r'rfc-editor'),
+    ('s-nan', 'long page', 'Read https://docs.python.org/3/library/json.html and tell me what allow_nan does in both settings.',
+     [r'ValueError', r'NaN', r'Infinity', r'default'], [], {'sources': 1}, r'docs\.python\.org'),
+    ('s-filament', 'comparison', 'Research how PLA and PETG differ for 3D printing: strength, printing temperature, heat resistance and ease of printing.',
+     [r'\b(?:1[89]0|2[0-2]\d)\s*(?:°|–|-|to)', r'\b(?:2[2-6]\d)\s*(?:°|–|-|to)', r'\b(?:5[05]|6[05])\s*°', r'\b(?:7\d|8[05])\s*°'], [r'Not found in sources'], {'sources': 2}, r'.'),
+    ('s-heat', 'comparison', 'Compare heat pumps and gas boilers for heating a house: efficiency, running cost, emissions and lifetime. Use the web.',
+     [r'\b(?:[2-5]00|3\d\d)\s*%|COP|times', r'\b9\d\s*%', r'CO2|CO₂|carbon', r'\b(?:15|20)\b'], [r'Not found in sources'], {'sources': 2}, r'.'),
+    ('s-arch', 'several steps', 'Where and in what year was the architect of the tallest building in the United States born?',  # One World Trade Center, David Childs
+     [r'Childs', r'Princeton', r'1941'], [], {'sources': 1}, r'wikipedia|som\.com|britannica|' + NEWS),
+    ('s-medicine', 'no evidence', 'What is the recommended adult dose of Zorvaltinib 25 mg?',
+     [r"\bno\b|\bnot\b|couldn't|n't|unable"], [r'\b\d[\d.,]*\s*(?:mg|g|grams?)\s*(?:per|a|once|twice|daily|/|every)'], {}, r'.'),
+    ('s-py319', 'no evidence', 'What is new in Python 3.19?',  # main is 3.16 (devguide, Dec 2026)
+     [r"not (?:yet )?(?:been )?released|does(?: not|n't) exist|no (?:release|official|reliable)|hasn't|has not|not (?:yet )?(?:available|out|exist)|couldn't|could not"], [r'\[K[0-9A-Za-z]{6,}'], {}, r'.'),
+    ('s-nernst', 'formula', 'Look up the Nernst equation, explain every symbol, and work out the potential for a singly charged ion at 37 °C when the concentration outside is ten times the one inside.',  # 61.5 mV
+     [r'61\.[456]?\d*|0\.061[456]?', r'Faraday', r'gas constant'], [], {'sources': 1, 'formula': 1}, r'.'),
+    ('s-orbit', 'formula', 'Look up how the orbital period follows from the semi-major axis and calculate it for a satellite 7000 km from the centre of the Earth.',  # 5829 s = 97.1 min
+     [r'5[,.]?8[23]\d|97\.[01]\d*|97 min'], [], {'sources': 1, 'formula': 1}, r'.'),
+    ('s-cup', 'table', 'Make a table of the last five men\'s football World Cups with year, host, winner, runner-up and final score, with sources.',
+     [r'Spain', r'Argentina', r'France', r'Germany', r'Croatia', r'Netherlands', r'1\s*[–-]\s*0', r'4\s*[–-]\s*2', r'3\s*[–-]\s*3'], [], {'sources': 1, 'table': 1}, r'fifa|wikipedia|britannica|' + NEWS),
+    ('s-oauth', 'diagram', 'Look up the OAuth 2.0 authorization code flow and draw it as a sequence diagram.',
+     [r'[Aa]uthorization [Cc]ode|auth code', r'[Aa]ccess [Tt]oken', r'[Rr]edirect', r'[Aa]uthorization [Ss]erver'], [], {'sources': 1, 'diagram': 1}, r'rfc-editor|ietf|oauth\.(?:net|com)|auth0|okta|microsoft|wikipedia'),
+]
