@@ -44,3 +44,26 @@
 .temporary-toggle.is-on, .temporary-toggle[aria-pressed="true"] { background: rgb(var(--bg-active)) !important; color: var(--text-primary) !important; }
 
 @media (prefers-reduced-motion: reduce) { .sidebar .history-search-wrap.is-inline { animation: none; } }
+
+/* One round button in the message box: voice while it is empty, send once there is text, stop while an answer is written. */
+.composer-wrap > .composer-shell .voice-entry:disabled,
+.composer-wrap > .composer-shell .voice-entry:not(:disabled) + .send-button:disabled,
+.composer-wrap > .composer-shell .voice-entry:has(+ .send-button:not(:disabled)) { display: none !important; }
+.composer-wrap > .composer-shell .voice-entry {
+  width: 32px !important; min-width: 32px !important; padding: 0 !important; justify-content: center; border: 0 !important; border-radius: 50% !important;
+  background: var(--send-bg) !important; color: var(--send-fg) !important;
+}
+
+/* The dot of a chat being answered stays a dot: the rules for the title stretched it to a 100 px lens. */
+.history-row .history-item > .history-answering-dot {
+  flex: 0 0 7px !important; width: 7px !important; min-width: 7px !important; max-width: 7px !important; height: 7px !important; padding: 0 !important;
+}
+
+/* A code block is one surface: the frame draws the edge, the code inside has none of its own. */
+.assistant-markdown .code-block pre { border: 0 !important; border-radius: 0 0 12px 12px !important; }
+
+/* The message box and the text share one centre line: the scroll bar is balanced on both sides. */
+.conversation-viewport { scrollbar-gutter: stable both-edges !important; }
+
+/* The first action icon stands under the first letter of the answer. */
+.assistant-message .message-actions { padding-left: 0 !important; margin-left: -8px !important; }

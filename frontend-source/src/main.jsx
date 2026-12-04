@@ -26,7 +26,7 @@ import { cachedTokens, highlightTokens, shikiLanguage } from "./highlight.js";
 import { ArrowLeft,
   Server, BookOpen, Bot,
 
-  Activity, AudioLines, AlertCircle, ArrowDown, ArrowUp, ArrowUpRight, Check, ChevronDown, ChevronRight, Clipboard, Copy, Download,
+  Activity, AudioLines, AlertCircle, ArrowDown, ArrowUp, ArrowUpRight, Check, ChevronDown, ChevronRight, Copy, Download,
 
   ExternalLink, Eye, File, FileImage, FileText, FolderOpen, ImagePlus, Images, Info, Layers, LoaderCircle,
 
@@ -3726,7 +3726,7 @@ const Message = React.memo(function Message({ message: sourceMessage, bridge, vo
 
         <button onClick={handleUserCopy} title={userCopied ? "Copied!" : "Copy message"}>
 
-          {userCopied ? <Check size={14} /> : <Clipboard size={14} />}
+          {userCopied ? <Check size={14} /> : <Copy size={14} />}
 
         </button>
 
@@ -3766,7 +3766,7 @@ const Message = React.memo(function Message({ message: sourceMessage, bridge, vo
 
         <button onClick={handleCopy} title={copied ? "Copied!" : "Copy response"}>
 
-          {copied ? <Check size={14} /> : <Clipboard size={14} />}
+          {copied ? <Check size={14} /> : <Copy size={14} />}
 
         </button>
 
