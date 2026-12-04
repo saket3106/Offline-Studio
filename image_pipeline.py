@@ -202,6 +202,13 @@ def select_image_operation(prompt: str, has_image: bool = False) -> tuple[ImageO
     if re.search(r'\b(?:diagrams?|flow\s?charts?|mind\s?maps?|uml|gantt|org\s?charts?)\b', operative) and not re.search(
             r'\b(?:image|picture|photo|photograph|illustration|artwork|painting|poster|wallpaper|realistic|3d render)\b', operative):
         return None, {}
+    # A table, list or summary is text, whatever it is about: "Make a table of the last four Summer Olympics with year, host city"
+    # became a picture after 43 s because it names a city (unseen question set 2026-12-04).
+    if re.search(r'^\W*(?:(?:please|can you|could you|now|also)\s+)*(?:generate|create|make|draw|produce)\s+(?:me\s+)?(?:(?:an?|the|one)\s+)?(?:[\w-]+\s+){0,2}?'
+                 r'(?:tables?|lists?|summary|summaries|timelines?|comparisons?|overviews?|checklists?|spreadsheets?|reports?|outlines?|quiz(?:zes)?|itinerary|stor(?:y|ies)|poems?|essays?)\s+'
+                 r'(?:of|for|about|on|comparing|showing|listing|that|which|from|between|in|to|with(?!\s+an?\b))\b', operative) and not re.search(
+            r'\b(?:image|picture|photo|photograph|illustration|artwork|painting|poster|wallpaper|realistic|3d|render|wooden|furniture)\b', operative):
+        return None, {}
     image_format = r'\b(image|picture|photo|photograph|wallpaper|artwork|illustration|portrait|rendering|scene|visual|logo|poster|icon|banner|painting|sketch|diagram)\b'
     image_subject = r'\b(car|cars|vehicle|vehicles|automobile|automobiles|lamborghini|lamborgini|ferrari|porsche|bugatti|mustang|motorcycle|person|cat|dog|house|city|landscape|mountain|ocean|galaxy|robot)\b'
     is_t2i = (

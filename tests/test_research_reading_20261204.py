@@ -54,6 +54,13 @@ class RequestTests(unittest.TestCase):
         for query in ('What is the highest mountain in the world?', 'What is the longest river in the world?', 'Write a poem about the sea.'):
             self.assertFalse(FRESH_KNOWLEDGE.search(query), query)
 
+    def test_who_joined_last_and_offered_numbers_are_looked_up(self):
+        for query in ('Does NATO have 30, 31 or 32 members, and which country joined last?', 'Which was the last country to join the euro?', 'Does the EU have 27 or 28 states?',
+                      'the newest member to join the team'):
+            self.assertTrue(FRESH_KNOWLEDGE.search(query), query)
+        for query in ('Pick 3 or 4 colours for me.', 'Who was first to climb it?', 'Write 2 or 3 lines about rain.', 'I left last.'):
+            self.assertFalse(FRESH_KNOWLEDGE.search(query), query)
+
     def test_documentation_asked_for_by_name(self):
         for query, site in (('According to the Docker documentation, what is the default?', 'docs.docker.com'), ('Check MDN for Array.at', 'developer.mozilla.org'),
                             ('What do the Python docs say about batched?', 'docs.python.org')):

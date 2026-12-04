@@ -126,6 +126,8 @@ FRESH_KNOWLEDGE=re.compile(r"""
   | \bi(?:'ve|\s+have)?\s+(?:read|seen|found)\s+(?:both\s+)?\d
   | \b(?:this|next|last|coming)\s+(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b|\b(?:releasing|launching|coming\s+out|airing|streaming\s+now)\b
   | \b(?:price|prices|rate|rates|share\s+price|stock\s+price|market\s+cap)\s*[?.!]*\s*$|\b(?:bitcoin|btc|ethereum|eth|crypto(?:currency)?|sensex|nifty|nasdaq|dow\s+jones|s&p\s*500)\b
+  | \b(?:newest|latest|last|most\s+recent)\s+(?:(?:[\w-]+\s+){0,2}(?:members?|countr(?:y|ies)|states?|nations?)\s+)?to\s+(?:join|leave|enter|sign|ratify|adopt)\b|\b(?:who|which|what)\b[^?.!\n]{0,40}\b(?:joined|left|signed|entered)\s+(?:it\s+)?(?:last|most\s+recently)\b
+  | \b(?:has|have|had|are\s+there|is\s+it|were\s+there)\b[^?.!\n]{0,40}\b\d+(?:,\s*\d+)*,?\s+or\s+\d+\b
   | \bwho\s+(?:is|'s|are)\b[^?.!\n]{0,40}\b(?:ceo|captain|coach|president|prime\s+minister|chief\s+minister|governor|chairman|owner|leader|head\s+coach|minister|mayor)\b
   | \bnext\s+(?:\w+\s+){0,3}(?:games|olympics|world\s+cup|election|elections|launch|release|event|match|season|episode|update|version|model|generation|summit|budget)\b
   | \b(?:won|wins|winners?|champions?|championship|title\s+holders?|runner-?up)\b|\bthe\s+new\s+\w+

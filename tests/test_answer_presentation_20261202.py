@@ -67,6 +67,15 @@ class DiagramRoutingTests(unittest.TestCase):
             self.assertEqual(image_turn_intent(text), 'none', text)
             self.assertIsNone(select_image_operation(text)[0], text)
 
+    def test_tables_and_lists_are_text(self):
+        for text in ('Make a table of the last four Summer Olympics with year, host city and the country that topped the gold medal table, with sources.',
+                     'create a short list of car brands', 'Make a comparison table of dog breeds', 'make me a timeline of robot history', 'create a table with the population of each city',
+                     'Create a summary about the city of Pune', 'write a story about a cat'):
+            self.assertIsNone(select_image_operation(text)[0], text)
+        for text in ('draw a city', 'make a car on a mountain road', 'draw a picture of a gold medal on a table', 'make a wooden table with a cat on it', 'create an image of a list on a wall',
+                     'draw a table with a cat on it'):
+            self.assertEqual(select_image_operation(text)[0], ImageOperation.TEXT_TO_IMAGE, text)
+
     def test_pictures_are_still_pictures(self):
         for text in ('draw a red apple', 'generate an image of a robot', 'draw a picture of a flowchart on a whiteboard'):
             self.assertEqual(image_turn_intent(text), 'generate', text)

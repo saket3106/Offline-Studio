@@ -187,16 +187,21 @@ class AppIndex:
         return apps
 
     def apps(self) -> list[dict]:
-        """Cached list. The slow provider scan (Get-StartApps, disk globs) runs outside `_lock`, so a stale cache is
-        served immediately to other callers (e.g. the GUI thread) while one thread rebuilds."""
+        """Cached list. The slow provider scan (Get-StartApps, disk globs) runs outside `_lock`. A stale list is served at once and
+        rebuilt on its own thread: the caller is often the GUI thread, which stood still for a second (diagnostics 2026-12-04)."""
         with self._lock:
             fresh = bool(self._apps) and time.monotonic() - self._at <= self.ttl
             cached = list(self._apps)
         if fresh:
             return cached
-        if not self._build_lock.acquire(blocking=not cached):
-            return cached  # another thread is rebuilding; serve the stale list instead of blocking
-        try:
+        if cached:
+            if not self._build_lock.locked():
+                threading.Thread(target=self._refresh, name="assistant-app-index", daemon=True).start()
+            return cached
+        return self._refresh()
+
+    def _refresh(self) -> list[dict]:
+        with self._build_lock:
             with self._lock:  # someone may have finished a rebuild while we waited
                 if self._apps and time.monotonic() - self._at <= self.ttl:
                     return list(self._apps)
@@ -204,8 +209,6 @@ class AppIndex:
             with self._lock:
                 self._apps, self._at = apps, time.monotonic()
                 return list(apps)
-        finally:
-            self._build_lock.release()
 
     def resolve(self, query: str, limit: int = 5) -> list[dict]:
         q = _norm(query)
@@ -991,8 +994,12 @@ _TIME_OR_PLACE = re.compile(r"^(?:for|at|until|till|when|while|during|in|on|by|a
 def _asks_to_open(before: str, play) -> bool:
     """False when the verb describes something: "a refrigerator is left with its door open for an hour" opened a launch card for the app
     that looked most like "for an hour", and the question got no answer (2026-12-04)."""
+    if re.search(r"[\w)][._-]$", before):
+        return False  # "subprocess.run", "npm-start": part of a name. It opened a launch card for the app "do" (2026-12-04).
     if not before.strip() or re.match(r"(?:i(?:'m| am)?\s|feel|want|wanna|let)", play.group(0), re.I):
         return True
+    if re.match(r"(?:how|what|why|when|where|who|which)\b", re.split(r"[:;.!?]\s+", before)[-1].strip(), re.I) and not _CLAUSE_START.search(before):
+        return False  # "Look in the docs: what happens when you open a file twice?"
     if _TIME_OR_PLACE.match(play.group("name")):
         return False
     return bool(_ASKING.search(before)) or len(before.split()) <= 3 and not _DESCRIBED.search(before)

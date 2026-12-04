@@ -947,3 +947,10 @@ Owner: "it should run on any pc laptop ... standalone ... configuring itself". P
 - Dates of events are compared with today before the model reads them ("[over]", "[going on now]", "[still to come]"; removed from the answer): the November climate conference was given in December as the next one, from pages written before it.
 - Comparison pages: the columns of an "A vs B" page without a header row follow its title; a "best phones" or price-list page is no product's own page; a figure several pages agree on outweighs a single different one.
 - Formulas stay inside their list item. A context manager the model writes without `yield` gets it back before the code check; nothing else in the answer is touched.
+- "The last five ..." is counted back from today and never from years the model remembers. The first searches name no person from memory; a follow-up search looks for the person the pages name.
+- The documentation a request names is searched, opened first, gets more room and its fitting sentences are quoted beside the request. Where an issue or a blog differs, the documentation counts.
+- A page that is longer than its room is cut by fit, not from the front.
+- The bundled chat model is loaded before the searches (the answer needs it anyway), so the first question after a start is also planned by the model.
+- Routing: a table, list or summary is text even when it names a city or a car; `subprocess.run` and "what happens when you open ..." are no launch commands; "who joined last" and "30, 31 or 32" are looked up.
+- The list of installed apps is refreshed on its own thread; the old list is served meanwhile.
+- Benchmark rule: each question set is run once on code finished before it was written. Reruns after a set was read are development results and are reported as such. Answers are judged by reading them; the automatic check passed wrong answers and failed right ones.

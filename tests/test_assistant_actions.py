@@ -291,6 +291,27 @@ class DescribedOpenTests(unittest.TestCase):
                      'My car will not start in winter. Any idea?', 'The kids always play football, then they eat.'):
             self.assertIsNone(aa.detect(text), text)
 
+    def test_names_and_questions_about_running_are_conversation(self):
+        for text in ('Look in the Python docs: what does subprocess.run do with the child process when the timeout expires, and which exception do I get?',
+                     'Compare subprocess.run and subprocess.Popen', 'In the docs: what happens when you open a file twice?',
+                     'Why is asyncio.run better than loop.run_until_complete?', 'Use app.run and tell me which port it takes.'):
+            self.assertIsNone(aa.detect(text), text)
+
+    def test_a_stale_app_list_never_holds_up_the_caller(self):
+        import threading, time
+        gate = threading.Event(); builds = []
+        def provider():
+            builds.append(1)
+            if len(builds) > 1: gate.wait(5)
+            return [{'name': f'App {len(builds)}', 'source': 'x', 'target': 't'}]
+        index = aa.AppIndex(providers=[provider], ttl=300)
+        self.assertEqual(index.apps()[0]['name'], 'App 1')
+        index._at -= 1000; started = time.monotonic()
+        self.assertEqual(index.apps()[0]['name'], 'App 1'); self.assertLess(time.monotonic() - started, 1)
+        gate.set(); end = time.monotonic() + 5
+        while index.apps()[0]['name'] == 'App 1' and time.monotonic() < end: time.sleep(0.01)
+        self.assertEqual((index.apps()[0]['name'], len(builds)), ('App 2', 2))
+
     def test_requests_still_open_apps(self):
         for text, name in (('open Spotify', 'Spotify'), ('can you open Notepad please', 'Notepad'), ("I'm bored, launch Steam", 'Steam'), ('hey studio open Chrome', 'Chrome'),
                            ('I want to play GTA 5', 'GTA 5'), ('open For Honor', 'For Honor'), ('close this and open Excel', 'Excel'), ('I feel like playing Valorant', 'Valorant')):
