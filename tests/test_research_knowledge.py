@@ -57,7 +57,7 @@ class Fixture(unittest.TestCase):
         with self.assertRaisesRegex(ResearchError,'No search provider configured'):IntelligenceEngine(self.ws,{'intelligence_mode':'web'},client_factory=FakeClient).prepare('latest Orchid specifications',grant=NetworkGrant.issue('test','latest Orchid specifications'))
         self.assertEqual('FAILED',self.k.research()[0]['state']);self.assertEqual([],FakeClient.calls)
     def test_citation_allowlist_unknown_and_missing(self):
-        engine,p=self.research();ident=p['sources'][0]['id'];answer,p=engine.complete(p,'Seventeen days ['+ident+'].');self.assertEqual('Seventeen days.',answer.strip());self.assertEqual(1,p['counts']['cited']);self.assertEqual('PASS',p['citationValidation']['status'])
+        engine,p=self.research();ident=p['sources'][0]['id'];answer,p=engine.complete(p,'Seventeen days ['+ident+'].');self.assertEqual('Seventeen days [1].',answer.strip());self.assertEqual(1,p['counts']['cited']);self.assertEqual('PASS',p['citationValidation']['status'])
         answer,v=finalize_citations('Wrong [K0000000000000000] [fake](https://evil.example/)',p);self.assertEqual('PARTIAL',v['status']);self.assertNotIn('https://evil',answer)
         self.assertEqual('PARTIAL',finalize_citations('No citations.',p)[1]['status'])
     def test_memory_is_persistent_versioned_and_never_authority(self):
@@ -65,7 +65,7 @@ class Fixture(unittest.TestCase):
     def test_procedure_requires_observed_success(self):
         engine,p=self.research()
         with self.assertRaises(ValueError):execute(self.ws,{}, {'operation':'saveProcedure','runId':p['id']},threading.Event())
-        engine.complete(p,'Observed ['+p['sources'][0]['id']+'].');execute(self.ws,{}, {'operation':'saveProcedure','runId':p['id']},threading.Event());self.assertTrue(json.loads(self.k.memory('list',{})[0]['provenance'])['executionVerified'])
+        engine.complete(p,'Seventeen days ['+p['sources'][0]['id']+'].');execute(self.ws,{}, {'operation':'saveProcedure','runId':p['id']},threading.Event());self.assertTrue(json.loads(self.k.memory('list',{})[0]['provenance'])['executionVerified'])
     def test_index_rejects_raw_untrusted_paths(self):
         p=self.root/'secret.txt';p.write_text('Do not index automatically')
         with self.assertRaises(PermissionError):execute(self.ws,{}, {'operation':'index','paths':[str(p)]},threading.Event())

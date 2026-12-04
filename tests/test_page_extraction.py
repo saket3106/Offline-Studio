@@ -29,6 +29,14 @@ SPEC_PAGE = """<html><head><title>Volta EV specifications</title>
 </body></html>"""
 
 
+class TitleTests(unittest.TestCase):
+    def test_titles_of_drawings_do_not_join_the_page_title(self):
+        result = extract_page(page('<html><head><title>Final result: Spain 1-0</title></head><body><svg><title>Search</title></svg><button><svg><title>Toggle Menu</title></svg></button>'
+                                   '<p>Spain won the final after extra time; the substitute scored the only goal of the match in the second half of it.</p></body></html>'))
+        self.assertEqual(result['title'], 'Final result: Spain 1-0')
+        self.assertNotIn('Toggle Menu', result['text'])
+
+
 class TableExtractionTests(unittest.TestCase):
     def setUp(self):
         self.result = extract_page(page(SPEC_PAGE))

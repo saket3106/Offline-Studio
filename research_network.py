@@ -124,6 +124,7 @@ class SafeWebClient:
     def __init__(self,grant,cancel=None,*,timeout=10,max_bytes=2_000_000,max_requests=18,deadline=None):
         self.grant=grant;self.cancel=cancel or threading.Event();self.timeout=max(.1,min(30,float(timeout)));self.max_bytes=min(8_000_000,max(1024,int(max_bytes)))
         self.max_requests=max_requests;self.requests=0;self.deadline=deadline or time.monotonic()+90;self.robots={}
+        self.retries=1;self.retried=0
         self._count_lock=threading.Lock();self._robots_lock=threading.RLock();self._origin_locks={}
     def check(self):
         self.grant.require()
@@ -189,12 +190,28 @@ class SafeWebClient:
                 try:stream.shutdown(socket.SHUT_RDWR)
                 except OSError:pass
             connection.close();worker.join(.1)
+    def _request_again(self,url,headers,limit,robots):
+        """One request, repeated after a short pause when the site was only busy or dropped the connection (502, 503, 504, reset).
+        "Too many requests" is repeated only for a page whose site names a wait of at most two seconds. Refusals never are."""
+        for attempt in range(max(0,int(self.retries))+1):
+            last=attempt>=self.retries;pause=.6*2**attempt
+            try:result=self._request(url,headers,limit)
+            except (ConnectionResetError,ConnectionAbortedError,http.client.RemoteDisconnected,ssl.SSLEOFError):
+                if last:raise
+            else:
+                wait=str(result['headers'].get('retry-after','')).strip();short=wait.isdigit() and int(wait)<=2
+                busy=result['status'] in {502,503,504} and (short or not wait) or result['status']==429 and robots and short
+                if last or not busy:return result
+                if short:pause=max(pause,int(wait))
+            if time.monotonic()+pause+1>self.deadline:raise ResearchError('Website was busy and the research time is nearly used up.')
+            self.retried+=1
+            if self.cancel.wait(pause):raise InterruptedError('Research cancelled.')
     def fetch(self,url,*,headers=None,limit=None,robots=True):
         self.check();current=canonical_url(url)
         for _ in range(5):
             self.check()
             if robots:self.check_robots(current)
-            result=self._request(current,headers,limit)
+            result=self._request_again(current,headers,limit,robots)
             if result['status'] in {301,302,303,307,308}:
                 location=result['headers'].get('location')
                 if not location:raise ResearchError('Redirect omitted its destination.')
@@ -326,7 +343,7 @@ class PageExtractor(HTMLParser):
         attrs={key:(value if value is not None else '') for key,value in attrs}  # <meta property> has no value
         if tag=='script' and str(attrs.get('type','')).lower()=='application/ld+json' and not self.skip:self.ld=[]
         if tag in self.DROP:self.skip+=1
-        if tag=='title':self.title=True
+        if tag=='title':self.title=not ''.join(self.title_parts).strip()  # the page's own title only: drawings inside a page carry titles too ("Search", "Close")
         if tag=='meta':
             key=attrs.get('property',attrs.get('name','')).lower();content=attrs.get('content','')
             if key in {'article:published_time','date','datepublished'}:self.published=content[:100]
@@ -418,13 +435,14 @@ def pdf_text(body,max_pages=40):
     return '\n'.join(lines),title,tables
 
 
-def extract_page(result):
+def extract_page(result,most=150_000):
+    """The readable text of a fetched page, at most `most` characters (a link the user gave may be a long standard or manual)."""
     content_type=result['headers'].get('content-type','').lower()
     method='text'
     if 'application/pdf' in content_type or result['body'][:5]==b'%PDF-':
         try:text,pdf_title,tables=pdf_text(result['body'])
         except Exception as exc:raise ResearchError('The PDF could not be read: '+str(exc)[:120])
-        text=re.sub(r'[^\S\n]+',' ',text);text=re.sub(r'\n\s*\n+','\n',text).strip()[:150_000]
+        text=re.sub(r'[^\S\n]+',' ',text);text=re.sub(r'\n\s*\n+','\n',text).strip()[:most]
         if len(text)<80:raise ResearchError('The PDF has no readable text (it may be scanned images).')
         return {'url':result['url'],'canonicalUrl':result['url'],'title':(pdf_title or urlsplit(result['url']).path.rsplit('/',1)[-1] or urlsplit(result['url']).hostname)[:240],
                 'domain':urlsplit(result['url']).hostname,'published':'','retrievedAt':time.time(),'text':text,'contentFingerprint':hashlib.sha256(text.encode()).hexdigest(),
@@ -439,10 +457,31 @@ def extract_page(result):
         try:text=json.dumps(json.loads(raw),ensure_ascii=False)
         except ValueError:raise ResearchError('The page returned malformed JSON.') from None
     else:text=raw
-    text=re.sub(r'[^\S\n]+',' ',text);text=re.sub(r'\n\s*\n+','\n',text).strip()[:150_000]
+    text=re.sub(r'[^\S\n]+',' ',text);text=re.sub(r'\n\s*\n+','\n',text).strip()[:most]
     if len(text)<80:raise ResearchError('The page has insufficient readable content; it may require browser rendering.')
     title=' '.join(parser.title_parts).strip()[:240] or urlsplit(result['url']).hostname
     return {'url':result['url'],'canonicalUrl':parser.canonical,'title':title,'domain':urlsplit(result['url']).hostname,'published':parser.published,'retrievedAt':time.time(),'text':text,'contentFingerprint':hashlib.sha256(text.encode()).hexdigest(),'responseFingerprint':result['sha256'],'fetchStatus':'FETCHED','sourceType':'webpage','images':parser.images,'extraction':{'method':method,'tables':parser.table_count,'structured':len(parser.ld_lines)}}
+
+
+class PageCache:
+    """Pages read in this session, in memory only (nothing about the user's searches is written to disk for it).
+
+    A page keeps the time it was really read. The caller gives the age it accepts: short for questions about current things."""
+    def __init__(self,most=40):self.most=most;self._rows={};self._lock=threading.Lock()
+    def get(self,url,seconds):
+        with self._lock:page=self._rows.get(url)
+        if page is None or not 0<=time.time()-page['retrievedAt']<=seconds:return None
+        return dict(page,fromCache=True)
+    def put(self,url,page):
+        if not page.get('retrievedAt'):return
+        with self._lock:
+            self._rows.pop(url,None);self._rows[url]=dict(page)
+            while len(self._rows)>self.most:self._rows.pop(next(iter(self._rows)))
+    def clear(self):
+        with self._lock:self._rows.clear()
+
+
+PAGES=PageCache()
 
 
 _DDG_PAUSED_UNTIL=[0.0]

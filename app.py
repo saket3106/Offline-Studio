@@ -3037,6 +3037,8 @@ class ChatWorker(CancelableWorker):
             forced_tools=requested_tools(prompt_text)|({'calculator'} if self.analysis.get('calculator_first') else set())
             if forced_tools:relevant_tools=list(dict.fromkeys((relevant_tools or [])+sorted(forced_tools)))
             if self.analysis.get('voice_mode') and isinstance(relevant_tools,list):relevant_tools=voice_tool_list(relevant_tools)
+            # Web pages are in this turn's context: the model gets the tools the user's own words call for, never the full catalog.
+            if self.analysis.get('research_evidence') and relevant_tools is None:relevant_tools=['calculator','datetime']
             if isinstance(relevant_tools,list):
                 # Policy-filtered discovery: the model is only offered capabilities that are registered, available now
                 # and allowed in chat; why the others were left out goes to diagnostics.
@@ -3407,6 +3409,10 @@ class ChatWorker(CancelableWorker):
             try:
                 req_t3 = time.perf_counter()
                 visible_total,total_text=request_visible_response(request_messages,temperature,top_p)
+                if '```' in visible_total and 'contextmanager' in visible_total:
+                    from code_engine import complete_context_managers
+                    repaired=complete_context_managers(visible_total)
+                    if repaired!=visible_total:visible_total=total_text=repaired;self.partial.emit(repaired)
                 if self.analysis.get('check_code') and visible_total and not is_multi_task:
                     # The answer is on screen; now its code is run on checks written from the request alone (DECISIONS 2026-12-03).
                     from code_engine import check_written_code
@@ -6357,6 +6363,9 @@ class App(QMainWindow):
                         if metrics_dict(_[0]).get('memory_sources'):continue
                     c=message_visible_text(c,_[0] if _ else None)
                     if not c:continue
+                    if _ and '"marks"' in str(_[0]):  # [1] in an earlier answer means nothing to the model, or a source of this turn
+                        from research_evidence import strip_marks
+                        c=strip_marks(c)
                 turns.append({'role':r,'content':c})
             return turns
         history_msgs=visible_turns(selected_rows)

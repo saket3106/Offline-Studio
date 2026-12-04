@@ -47,6 +47,9 @@ def sanitize_spoken_text(text):
     text = re.sub(r'\[([^]]+)\]\([^)]*\)', r'\1', text)
     # Strip markdown table lines
     text = re.sub(r'(?m)(?:^[ \t]*\|[^\n]*(?:\n|$))+', '\nThe table is available in the chat.\n', text)
+    # Citation marks ("828 metres [1][2].") are for the eye; the line under a drawing too.
+    text = re.sub(r'(?m)^\*Diagram based on (?:\[\d{1,2}\])+\*$', '', text)
+    text = re.sub(r'[ \t]+(?:\[\d{1,2}\])+(?=[.,;:!?)।*_]*(?:\s|$))', '', text)
     # Strip URLs
     text = re.sub(r'https?://\S+', '', text)
     # Strip absolute Windows/POSIX file paths

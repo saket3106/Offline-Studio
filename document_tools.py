@@ -2340,10 +2340,13 @@ def export_conversations(records: list[dict], destination: str | Path, include_a
     target=Path(destination)
     extension=target.suffix.lower()
     if extension not in {'.md','.txt','.json','.pdf','.zip'}:raise ValueError('Choose Markdown, TXT, JSON, PDF or ZIP.')
+    from research_evidence import cited_source_list
     def markdown(chat):
         rows=[f"# {chat['title']}", 'Exported locally from Offline Studio.']
         for message in chat['messages']:
             rows += ['\n## '+('User' if message['role']=='user' else 'Offline Studio'),message['content']]
+            cited=cited_source_list(message.get('metrics'))
+            if cited:rows.append('Sources:\n\n'+cited)
             if message.get('attachments'):
                 rows.append('Attachments: '+', '.join(Path(p).name for p in message['attachments']))
         return '\n\n'.join(rows)

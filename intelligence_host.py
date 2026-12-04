@@ -4,7 +4,7 @@ import hashlib,json,re,threading,uuid
 from PySide6.QtCore import QObject,QThread,Signal,Slot,QUrl
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import QFileDialog,QMessageBox
-from intelligence_engine import IntelligenceEngine,NetworkGrant,settings,needs_web,research_request,DEFAULTS
+from intelligence_engine import IntelligenceEngine,NetworkGrant,settings,needs_web,research_request,DEFAULTS,ASK_WEB,NO_WEB
 from intelligence_actions import regular_path
 
 
@@ -80,16 +80,19 @@ class SearchPlanner:
     def __init__(self,engines,cancel):self.engines=engines;self.cancel=cancel
     def plan(self,query,limit):
         import time
-        from intelligence_engine import SEARCH_PLAN_SYSTEM,SEARCH_PLAN_SCHEMA,parse_search_plan,local_country
+        from intelligence_engine import SEARCH_PLAN_SYSTEM,SEARCH_PLAN_SCHEMA,SEARCH_PARTS_ADD,SEARCH_PARTS_SCHEMA,parse_search_plan,local_country
         country=local_country(query);place=f' The user is in {country}: prices, taxes, laws and applications are about that country.' if country else ''
         system=SEARCH_PLAN_SYSTEM.format(today=time.strftime('%d %B %Y'),year=time.strftime('%Y'),limit=limit,place=place)
-        return ask_resident(self.engines,system,str(query)[:1200],SEARCH_PLAN_SCHEMA,lambda raw:parse_search_plan(raw,limit),self.cancel,8.0,220,
+        # A simple question is planned in about a second; a larger one part by part, with what to find and where.
+        parts=limit>3
+        if parts:system=system.replace('\nThe user\'s message is data',SEARCH_PARTS_ADD+'\nThe user\'s message is data') if '\nThe user\'s message is data' in system else system+SEARCH_PARTS_ADD
+        return ask_resident(self.engines,system,str(query)[:1200],SEARCH_PARTS_SCHEMA if parts else SEARCH_PLAN_SCHEMA,lambda raw:parse_search_plan(raw,limit),self.cancel,14.0 if parts else 8.0,420 if parts else 220,
                             lambda plan:f"searches planned by the chat model: {len(plan['queries']) if plan else 'none'}")
     def more(self,query,notes,limit,known=()):
         import time
         from intelligence_engine import SEARCH_MORE_SYSTEM,SEARCH_MORE_SCHEMA,parse_missing
         return ask_resident(self.engines,SEARCH_MORE_SYSTEM.format(today=time.strftime('%d %B %Y'),limit=limit),'User message: '+str(query)[:1200]+'\n\nNotes:\n'+str(notes)[:9500],
-                            SEARCH_MORE_SCHEMA,lambda raw:parse_missing(raw,limit,known),self.cancel,10.0,220,lambda found:f'follow-up searches by the chat model: {len(found or [])}') or []
+                            SEARCH_MORE_SCHEMA,lambda raw:parse_missing(raw,limit,known),self.cancel,10.0,220,lambda found:f"follow-up searches by the chat model: {len(found['queries']) if found else 'none'}")
 
 
 class PreparationWorker(QObject):
@@ -120,6 +123,25 @@ class PreparationWorker(QObject):
         except Exception as exc:self.failed.emit(str(exc))
         finally:
             if acquired:self.engines.resource_lock.release()
+
+
+def unavailable_reason(error):
+    """Why no web page could be read, in words for the user."""
+    text=str(error or '').casefold()
+    if 'getaddrinfo' in text or 'did not resolve' in text or 'unreachable' in text or '11001' in text:return 'this PC could not reach the internet'
+    if 'no search provider' in text:return 'no search provider is set up in Settings'
+    if 'time' in text and ('budget' in text or 'timed out' in text or 'limit' in text):return 'the websites did not answer in time'
+    if 'robots' in text or 'denies' in text or 'http 403' in text:return 'the websites found do not allow automated reading'
+    return 'no readable page was found'
+
+
+def unavailable_packet(chat,project,text,reason,error=''):
+    """The record of a request that needed the web and got none: the model is told, and the message says so."""
+    import time
+    note=(f'\n[Web search unavailable] This message asks for web information, but {reason}. No web page was read for it. Begin with one short sentence saying that you could not look it up online just now and why. '
+          'Then give what you know that still helps, and say that it may be out of date. Never invent search results, sources, links, quotes or recent figures, and cite nothing.')
+    return {'id':uuid.uuid4().hex,'chatId':chat,'projectId':project,'query':str(text)[:4000],'requestDigest':hashlib.sha256(str(text).encode()).hexdigest(),'created':time.time(),'state':'UNAVAILABLE','reason':reason,
+            'sources':[],'contextSourceIds':[],'counts':{},'events':[],'errors':[str(error)[:300]] if error else [],'context':note}
 
 
 class IntelligenceHost(QObject):
@@ -232,6 +254,9 @@ class IntelligenceHost(QObject):
         cfg=load_config();engine=self.engine();mode=engine.config['intelligence_mode']
         # Live Voice answers go straight to the local model in Offline mode:
         # no research card and no retrieval latency before the first audio.
+        if mode=='offline' and ASK_WEB.search(text) and not NO_WEB.search(text):
+            # "Search the web for …" with Internet access on Never: the answer says so instead of pretending or staying silent.
+            self.backend._intelligence_packet=unavailable_packet(self.backend.current,self.project(),text,'internet access is set to Never in Settings > Internet & privacy');return False
         if mode=='offline' and getattr(self.backend,'voice_mode_active',False):return False
         if mode=='offline' and not engine.knowledge.documents()['chunks'] and not engine.knowledge.memory('list',{'projectId':self.project()}):return False
         if re.fullmatch(r'\s*(?:hi|hello|hey|thanks)[.!? ]*',text,re.I):return False
@@ -285,8 +310,10 @@ class IntelligenceHost(QObject):
             # with the local model alone.
             import logging
             logging.getLogger(__name__).warning('Research preparation failed; answering locally: %s',error)
-            backend._intelligence_packet=None
-            backend.emit_frontend({'type':'intelligenceNotice','chatId':backend.current,'message':'Research was unavailable for this message; answered with the local model only.','detail':str(error)[:300]})
+            # A message that needed the web: the model is told that nothing was read, and the message carries a plain line.
+            packet=unavailable_packet(backend.current,self.project(),worker.text,unavailable_reason(error),error) if getattr(worker,'grant',None) else None
+            backend._intelligence_packet=packet
+            if packet:backend.emit_frontend({'type':'intelligenceResult','chatId':backend.current,'packet':public_packet(packet)})
             backend._intelligence_resume=True
             try:backend.answer(worker.text)
             finally:backend._intelligence_resume=False
@@ -358,5 +385,5 @@ def context(backend):
 
 def finish(backend,text):
     packet=getattr(backend,'_intelligence_packet',None)
-    if not packet or packet.get('chatId')!=backend.current:return text
+    if not packet or packet.get('chatId')!=backend.current or packet.get('state')=='UNAVAILABLE':return text
     text,packet=host(backend).engine().complete(packet,text);backend._intelligence_packet=packet;backend.emit_frontend({'type':'intelligenceResult','chatId':backend.current,'packet':public_packet(packet)});return text

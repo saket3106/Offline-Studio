@@ -33,12 +33,12 @@ class ParseTests(unittest.TestCase):
     def test_unusable_replies_fall_back(self):
         for raw in ('', 'no json', '[]', '{"queries": []}', '{"queries": "a b"}', None):
             self.assertIsNone(parse_search_plan(raw), raw)
-            self.assertEqual(parse_missing(raw), [])
+            self.assertEqual(parse_missing(raw), {'missing': [], 'queries': []})
 
     def test_follow_up_never_repeats_a_search(self):
         raw = json.dumps({'missing': ['birth date'], 'queries': ['Maria Example date of birth', 'tide height']})
-        self.assertEqual(parse_missing(raw, 3, ['Tide height']), ['Maria Example date of birth'])
-        self.assertEqual(parse_missing(json.dumps({'missing': [], 'queries': ['more']})), [])
+        self.assertEqual(parse_missing(raw, 3, ['Tide height']), {'missing': ['birth date'], 'queries': ['Maria Example date of birth']})
+        self.assertEqual(parse_missing(json.dumps({'missing': [], 'queries': ['more']}))['queries'], [])
 
     def test_measured_rule_plans_stay(self):
         for text in ('weather in Pune tomorrow', 'convert 250 US dollars to Indian rupees', 'compare the iPhone 16 and the Google Pixel 9', 'petrol price in Nagpur today'):
@@ -75,7 +75,7 @@ class ResultTests(unittest.TestCase):
 
 
 class Planner:
-    def __init__(self, plan, more=()): self.reply = plan; self.next = list(more); self.notes = None; self.planned = 0
+    def __init__(self, plan, more=()): self.reply = plan; self.next = {'missing': ['something'] if more else [], 'queries': list(more)}; self.notes = None; self.planned = 0
     def plan(self, query, limit): self.planned += 1; return self.reply
     def more(self, query, notes, limit, known=()): self.notes = notes; return self.next
 
@@ -151,16 +151,17 @@ class AnswerTests(unittest.TestCase):
     def test_unknown_citations_are_not_shown(self):
         packet = {'sources': self.SOURCES, 'contextSourceIds': [s['id'] for s in self.SOURCES]}
         text, check = finalize_citations('The tide turns twice a day [Kaaaaaaaaaaaaaaaa]. The moon pulls the sea [Kf1d4e03f7e682391].', packet)
-        self.assertNotIn('[', text)
+        self.assertEqual(text, 'The tide turns twice a day. The moon pulls the sea [2].')
         self.assertEqual(check['unverifiedCitationIds'], ['Kaaaaaaaaaaaaaaaa'])
         self.assertEqual(check['citedSourceIds'], ['Kf1d4e03f7e682931'])  # two digits swapped: clearly this source
 
     def test_code_keeps_its_brackets(self):
         packet = {'sources': self.SOURCES, 'contextSourceIds': [s['id'] for s in self.SOURCES]}
         code = "```python\n@app.get('/')\ndef root():\n    rows = [1]\n    return open_db()  # see {}\n```"
-        text, check = finalize_citations('Call `close()` once ([K28c63470625cddcb]). It ends [1] .\n' + code.format('[K28c63470625cddcb]') + '\nThen main() runs [2].', packet)
-        self.assertEqual(text, 'Call `close()` once. It ends.\n' + code.format('').replace('see ', 'see') + '\nThen main() runs.')
-        self.assertEqual(len(check['citedSourceIds']), 2)
+        text, check = finalize_citations('Call `close()` once ([K28c63470625cddcb]). It ends [1] .\n' + code.format('[K28c63470625cddcb]') + '\nThen the moon pulls the sea [2].', packet)
+        self.assertEqual(text, 'Call `close()` once. It ends.\n' + code.format('').replace('see ', 'see') + '\nThen the moon pulls the sea [2].')
+        self.assertEqual(check['citedSourceIds'], ['Kf1d4e03f7e682931'])  # "Call close() once" is in neither page
+        self.assertEqual(len(check['unsupported']), 2)
 
     def test_an_open_fence_is_code_too(self):
         packet = {'sources': self.SOURCES, 'contextSourceIds': [s['id'] for s in self.SOURCES]}

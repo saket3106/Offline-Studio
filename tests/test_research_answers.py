@@ -63,7 +63,7 @@ class CitationTests(unittest.TestCase):
         ident, packet = self.packet()
         text, check = finalize_citations("The mission won an award [K446ddf7a92f2464]. Also [K999999999999].", packet)
         self.assertEqual(check["citedSourceIds"], [ident])
-        self.assertEqual(text, "The mission won an award. Also.")
+        self.assertEqual(text, "The mission won an award [1]. Also.")
         self.assertNotIn("K446ddf7a92f2464]", text)
         self.assertNotIn("K999999999999", text)
         self.assertNotIn("|", text)
