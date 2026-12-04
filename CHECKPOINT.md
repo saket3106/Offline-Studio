@@ -1,6 +1,12 @@
 # Offline Studio — checkpoint (2026-12-04, Claude session)
 
-## Current job (2026-12-04): master engineering mandate + answer checks = DONE and installed
+## Current job (2026-12-04): online research upgrade = code committed, held-out run and build pending, NOT installed
+Owner brief "Major Online Research and Grounded Answering Upgrade": real app, no push/publish, **no install without the owner's approval** (report build, tests, backup, install and rollback commands, then stop). Decisions: DECISIONS.md "Online research upgrade"; design: docs/engineering/RESEARCH_ARCHITECTURE.md (local).
+Commits 6c39de6, d5f80c7, 87faefc, 734de17, 64c9738 (nothing pushed). Suite before them 3442 run, 1 failed (old copy assertion in tests/test_intelligence.py, updated; that module 113/0).
+Benchmark: tools/conversation_eval/web_bench.py (web_heldout.py = 40 held-out questions, run ONCE on the new code as label held-new; installed version = held-204b, complete). Read both by hand only after the run. Ignore label dev7 (two runners at once).
+Next (exact): held-new run -> report + read answers -> one run without the local search engine -> vite build -> release_inplace prepare/build (prior InPlace-AnyPC-20261204b) -> commit manifest -> STOP, ask for the install.
+
+## Before it (2026-12-04): master engineering mandate + answer checks = DONE and installed
 Owner: "Yes, start" (answer checks, hard test set first) and the pasted MASTER ENGINEERING MANDATE. Report with all numbers: docs/engineering/FINAL_REPORT.md (local only), with MASTER_AUDIT, ARCHITECTURE, FEATURE_STATUS, RISK_REGISTER, IMPROVEMENT_PLAN.
 Installed: `InPlace-AnyPC-20261204b` (code b6c24fb, manifest 6bb9896), exe ac16bcac…98ca, backup tag pre-InPlace-AnyPC-20261204b, rollback drilled (identical file by file). Next release prior = InPlace-AnyPC-20261204b. 20261204a failed its build check (win32security is not in the installed app), never installed, folder stays.
 Results: held-out 36 -> 51 of 63 (ONE run, now seen: the next comparison needs new questions), practice 44 -> 56 of 63. Code answers 6.6 -> 18.6 s (tested), simple answers unchanged. Suite 3346/0, vitest 291, npm test 0 failed. Real app after install: window 1.4 s, 0 freezes, 0 errors.

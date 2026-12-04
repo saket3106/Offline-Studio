@@ -944,3 +944,6 @@ Owner: "it should run on any pc laptop ... standalone ... configuring itself". P
 - Named documentation ("what do the Node.js docs say") is opened instead of remembered; a link the user gives gets most of the evidence room.
 - A request for the web that could not be served says so in the answer and above it. The old silent fallback notice is gone.
 - No new dependency. Network behaviour that is new: one retry, more pages per request within the same permission; Internet access stays the user's setting.
+- Dates of events are compared with today before the model reads them ("[over]", "[going on now]", "[still to come]"; removed from the answer): the November climate conference was given in December as the next one, from pages written before it.
+- Comparison pages: the columns of an "A vs B" page without a header row follow its title; a "best phones" or price-list page is no product's own page; a figure several pages agree on outweighs a single different one.
+- Formulas stay inside their list item. A context manager the model writes without `yield` gets it back before the code check; nothing else in the answer is touched.
