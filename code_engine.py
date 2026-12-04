@@ -1734,6 +1734,37 @@ SECOND_SOLUTION_NOTE = (
 _PYTHON_BLOCK = re.compile(r"```[ \t]*(?:python3?|py)?[ \t]*\n(.*?)(?:```|\Z)", re.S | re.I)
 
 
+_CLOSING = re.compile(r"#.*\b(?:after\s+['\"`]?yield|shut\s?down|clean(?:ing)?\s?up|tear\s?down|clos(?:e|es|ing)|releas(?:e|es|ing)|disconnect)", re.I)
+
+
+def complete_context_managers(answer: str) -> str:
+    """A context manager written without its `yield` cannot run; the line goes before the comment that starts the closing part.
+
+    The local model left it out in 1 of 4 answers about opening and closing a resource in a web app (2026-12-04), with the comment
+    "Code after 'yield' runs at shutdown" in place. Without such a comment nothing is changed."""
+    def repaired(match):
+        block = match.group(1)
+        if 'contextmanager' not in block:
+            return match.group(0)
+        try:
+            tree = ast.parse(block)
+        except (SyntaxError, ValueError, RecursionError, MemoryError):
+            return match.group(0)
+        lines, places = block.split('\n'), []
+        for node in ast.walk(tree):
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and any(ast.unparse(item).split('.')[-1] in ('contextmanager', 'asynccontextmanager') for item in node.decorator_list) \
+                    and not any(isinstance(part, (ast.Yield, ast.YieldFrom)) for part in ast.walk(node)):
+                indent = ' ' * node.body[0].col_offset
+                place = next((at for at in range(node.body[0].end_lineno, node.end_lineno) if lines[at].startswith(indent + '#') and _CLOSING.search(lines[at])), None)
+                if place is not None:
+                    places.append((place, indent))
+        for place, indent in sorted(places, reverse=True):
+            lines.insert(place, indent + 'yield')
+        start, end = match.start(1) - match.start(0), match.end(1) - match.start(0)
+        return match.group(0)[:start] + '\n'.join(lines) + match.group(0)[end:]
+    return _PYTHON_BLOCK.sub(repaired, answer or '')
+
+
 def written_code(answer: str) -> tuple[str, str]:
     """The definitions in an answer's Python blocks and their signatures ('' when there are none that parse)."""
     blocks = []
