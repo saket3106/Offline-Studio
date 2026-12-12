@@ -50,7 +50,10 @@ class SourceContractTests(unittest.TestCase):
     def test_idle_never_is_kept_and_honoured(self):
         self.assertIn("merged['model_keepalive_seconds']=0 if keep<=0 else max(5,keep)", self.app)
         self.assertEqual(self.runtime.count('return  # Unload after idle: Never'), 2)
-        self.assertIn('[[0, "Never"], [90, "90 seconds"], [600, "10 minutes"], [1800, "30 minutes"], [3600, "1 hour"]]', self.main)
+        # The idle choices moved to settingsLogic.js (Settings clean-up 2026-12-13) so tests can import them.
+        logic = (ROOT / 'frontend-source' / 'src' / 'settingsLogic.js').read_text(encoding='utf-8')
+        self.assertIn('[[0, "Never"], [90, "90 seconds"], [600, "10 minutes"], [1800, "30 minutes"], [3600, "1 hour"]]', logic)
+        self.assertIn('import { keepLoadedOptions, keepLoadedValue } from "./settingsLogic.js";', self.main)
 
     def test_header_chip_never_repeats_the_step(self):
         self.assertIn('const label = note || (busy ? "Working" : attention || "Ready");', self.shell)
