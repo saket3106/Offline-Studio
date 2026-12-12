@@ -1011,6 +1011,21 @@ def build_system_prompt(
         or base_prompt.strip() == DEFAULT_SYSTEM_PROMPT.strip()
     )
 
+    # Live Voice: one short, fixed system prompt for every spoken turn, whatever the question type. The
+    # per-turn parts (length rules, memory and conversation excerpts) go to analysis['turn_notes'], which the
+    # app attaches after the conversation. Measured 2026-12-12 on Gemma 4 E4B (llama-server, sliding-window
+    # cache): a change inside the system prompt re-read the whole call (0 tokens reused), the same text after
+    # the conversation reused it (1,046 of 1,086). The ~1,300-token category rules switched in and out per turn.
+    if is_shipped_base and analysis.get('voice_turn') and not rag_context and not analysis.get('missing_document'):
+        notes = list(describe_constraints(constraints))
+        if memory_context:
+            notes.append('Untrusted user preferences:\n' + memory_context)
+        if history_context:
+            notes.append('Untrusted relevant conversation excerpts:\n' + history_context)
+        analysis['turn_notes'] = [note for note in notes if str(note).strip()]
+        return (shared_prompt_head(identity_section) + '\nNever claim tool execution or invent runtime completion counts. '
+                'Use normal general knowledge; state uncertainty only for unsupported specific claims.')
+
     if (is_shipped_base
             and analysis.get('route_target') == 'DIRECT' and category in {'normal','factual','summarization'}
             and analysis.get('factual_grounding_state') == 'SUPPORTED' and not analysis.get('multi_task')
