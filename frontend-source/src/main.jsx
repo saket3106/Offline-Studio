@@ -37,7 +37,7 @@ import { ArrowLeft,
 
   WandSparkles, X, ZoomIn, ZoomOut, Cpu, Volume2, VolumeX, Play, Pause, Pin, Bookmark, BookmarkCheck, Bell, Globe, WifiOff, Mail, WrapText,
 
-  Keyboard, Upload, SquarePen, HardDrive, Archive, Monitor } from "lucide-react";
+  Keyboard, Upload, SquarePen, HardDrive, Archive, Monitor, RefreshCw } from "lucide-react";
 
 import {AskAboutSelection,quoteForComposer} from "./askSelection.jsx";
 import "./styles.css";
@@ -61,7 +61,6 @@ import { SpeechEndpoint, acceptsSession, voiceDeadline, endpointOptions } from "
 import {VoiceBar,VoiceInputMeter,VoiceOrb,voiceLevels,useVoiceSessionCues} from "./VoiceSession.jsx";
 import {DataControls} from "./dataControls.jsx";
 import {ArtifactPane,openArtifact,canPreview,toggleSidePanel} from "./ArtifactPane.jsx";
-import {AppMenuBar,HelpDialog} from "./menus.jsx";
 import {startBargeInMonitor,smoothLiveState,PcmCarry,resampleInt16} from "./bargeIn.js";
 import {startWakeListener,chunkPcm,pcmToBase64,playChime,queueWakeBurst,wakeRetryDelay,WAKE_WATCHDOG_MS,WAKE_FOLLOW_UP_MS,WAKE_ERROR_END_MS,LIVE_START_WAIT_MS} from "./wakeWord.js";
 import {createSpeechOutput} from "./speechOutput.js";
@@ -5864,12 +5863,9 @@ function App() {
 
   const [sidebarOpen, setSidebarOpen] = useUIState("sidebarOpen",innerWidth>=1100);
   const [aboutOpen,setAboutOpen]=useState(false);
-  const [helpTopic,setHelpTopic]=useState("");
   // First-run welcome: opens once by itself on a fresh install (no conversations yet); Help > Welcome tour reopens it.
   const [welcomeOpen,setWelcomeOpen]=useState(false);const welcomeShown=useRef(false);
   useEffect(()=>{if(!welcomeShown.current&&shouldWelcome(presentation,chats,chatsLoaded)){welcomeShown.current=true;setWelcomeOpen(true);}},[presentation,chats,chatsLoaded]);
-  const [statusBarHidden,setStatusBarHidden]=useState(()=>presentation.ui_status_bar==="hidden");
-  useEffect(()=>{setStatusBarHidden(presentation.ui_status_bar==="hidden");},[presentation.ui_status_bar]);
   const [temporary,setTemporary]=useState(false);
   const temporaryRef=useRef(false), tempChatRef=useRef("");
   const [sidebarProjects,setSidebarProjects]=useState([]);
@@ -7614,34 +7610,18 @@ function App() {
     const next = command === "zoomReset" ? 1 : command === "zoomIn" ? (steps.find(z => z > current + 1e-6) ?? 2) : ([...steps].reverse().find(z => z < current - 1e-6) ?? 0.5);
     document.body.style.zoom = String(next);
   };
-  const lastEditable = useRef(null);
-  useEffect(() => {
-    const track = (e) => { const t = e.target; if (t?.closest?.(".app-menubar-wrap, .app-menu-popup")) return; if (t?.matches?.("input, textarea, [contenteditable=true]")) lastEditable.current = t; };
-    document.addEventListener("focusin", track);
-    return () => document.removeEventListener("focusin", track);
-  }, []);
-  const editCommand = (command) => {
-    const target = lastEditable.current && document.contains(lastEditable.current) ? lastEditable.current : null;
-    target?.focus();
-    let ok = false;
-    try { ok = document.execCommand(command); } catch { ok = false; }
-    if (!ok && command === "paste") showToast("Press Ctrl+V to paste.");
-  };
-  const toggleStatusBar = () => { const next = !statusBarHidden; setStatusBarHidden(next); preferenceRequest(bridge, "saveAppearancePreferences", JSON.stringify({ ui_status_bar: next ? "hidden" : "shown" })).then(() => window.dispatchEvent(new Event("offline-studio-display"))).catch(e => { setStatusBarHidden(!next); showToast(e.message || "The status bar setting could not be saved."); }); };
   const startNewProject = () => { setActiveView("projects"); requestAnimationFrame(() => requestAnimationFrame(() => document.querySelector('[aria-label="New project name"], .project-new-button, [data-new-project]')?.focus())); };
   const appCommands = {
     newChat: () => { setActiveView("chat"); newChat(); }, voiceConversation: () => { setActiveView("chat"); if (!voiceMode) toggleLiveVoiceMode(); }, newTemporary: () => { setActiveView("chat"); toggleTemporary(); }, newProject: startNewProject, newImage: () => setActiveView("studio"),
     openFolder: () => { if (agentInfo?.available === true) { autoAgentRef.current = false; setAgentMode(true); setActiveView("chat"); setInspectorOpen(true); } else showToast("Open Folder uses the Agent desk, which is not available on this computer."); },
     importData: () => openSettings("Memory"), exportConversation: () => { if (chatId && messages.length) exportConversation(); else showToast("Open a conversation to export it."); },
     closeChat: () => { setActiveView("chat"); newChat(); }, quit: () => bridge?.closeApp?.(),
-    undo: () => editCommand("undo"), redo: () => editCommand("redo"), cut: () => editCommand("cut"), copy: () => editCommand("copy"), paste: () => editCommand("paste"), delete: () => editCommand("delete"), selectAll: () => editCommand("selectAll"),
     find: openFind, settings: () => setSettingsOpen(true),
-    toggleSidebar: () => setSidebarOpen(open => !open), toggleSidePanel, toggleStatusBar, commandPalette: () => setCommandOpen(true),
+    toggleSidebar: () => setSidebarOpen(open => !open), toggleSidePanel, commandPalette: () => setCommandOpen(true),
     back: () => goHistory(-1), forward: () => goHistory(1), previousChat: () => stepChat(-1), nextChat: () => stepChat(1),
     zoomIn: () => windowCommand("zoomIn"), zoomOut: () => windowCommand("zoomOut"), zoomReset: () => windowCommand("zoomReset"), fullScreen: () => windowCommand("fullscreen"),
     themeDark: () => setThemeTo("dark"), themeLight: () => setThemeTo("light"), toggleTheme: () => setThemeTo(theme === "dark" ? "light" : "dark"),
-    helpDocs: () => setHelpTopic("docs"), shortcuts: () => setShortcutsOpen(true), welcome: () => setWelcomeOpen(true), helpNew: () => setHelpTopic("new"), helpTroubleshoot: () => setHelpTopic("troubleshoot"),
-    systemStatus: () => openSettings("Model Status"), helpFeedback: () => setHelpTopic("feedback"), helpUpdates: () => setHelpTopic("updates"), about: () => setAboutOpen(true),
+    shortcuts: () => setShortcutsOpen(true), welcome: () => setWelcomeOpen(true), checkUpdates: () => openSettings("Desktop"), about: () => setAboutOpen(true),
   };
   const appCommandsRef = useRef(appCommands); appCommandsRef.current = appCommands;
 
@@ -7803,7 +7783,7 @@ function App() {
 
   const renderProfile = expanded => <ProfileMenu theme={theme} onTheme={setThemeTo} onSettings={()=>openSettings("Chat")} onModels={()=>openSettings("Model Manager")} onShortcuts={()=>setShortcutsOpen(true)} onAbout={()=>setAboutOpen(true)} onMcp={()=>setMcpManagerOpen(true)} onRuntime={()=>openSettings("Model Status")} onAgentDesk={openAgentDesk} agentAvailable={agentInfo?.available===true} name={userName||""} expanded={expanded}/>;
 
-  return <PresentationContext.Provider value={presentation}><MotionConfig reducedMotion={presentation.ui_motion==="reduced"?"always":"user"}><div className={"app-shell"+(sidebarOpen?" sidebar-open":"")+(statusBarHidden?" status-bar-hidden":"")}><AppMenuBar commands={appCommands} theme={theme}/>{dragActive && <div className="window-drop-overlay" role="status" aria-live="polite"><div><span className="window-drop-icon"><Plus size={22} aria-hidden="true" /></span><strong>Add anything</strong><span>Drop files here to add them to the conversation</span></div></div>}<a className="skip-link" href="#main-content" onClick={e=>{e.preventDefault();document.getElementById("main-content")?.focus();}}>Skip to content</a>
+  return <PresentationContext.Provider value={presentation}><MotionConfig reducedMotion={presentation.ui_motion==="reduced"?"always":"user"}><div className={"app-shell"+(sidebarOpen?" sidebar-open":"")}>{dragActive && <div className="window-drop-overlay" role="status" aria-live="polite"><div><span className="window-drop-icon"><Plus size={22} aria-hidden="true" /></span><strong>Add anything</strong><span>Drop files here to add them to the conversation</span></div></div>}<a className="skip-link" href="#main-content" onClick={e=>{e.preventDefault();document.getElementById("main-content")?.focus();}}>Skip to content</a>
       <HoverTooltips/>
       {!sidebarOpen && <Rail activeView={activeView} inConversation={messages.length>0} onNavigate={navigateTo} onHome={newChat} sidebarOpen={false} onExpandSidebar={()=>setSidebarOpen(true)} profile={renderProfile(false)}/>}
 
@@ -7858,11 +7838,12 @@ function App() {
           })()}
           {activeView==="chat"&&<ModelSelector modelHealth={modelHealth} currentChat={chatId} bridge={bridge} busy={busy||voiceMode} onRefresh={refreshModelHealth} onOpenChat={loadChat} onOpenSettings={()=>openSettings("Chat")}/>}
         </div>
-        <div className="topbar-right">{activeView==="chat"&&<IconButton className={"temporary-toggle"+(temporary?" is-on":"")} title={temporary?"Temporary chat is on · Ctrl Shift N":"Temporary chat · Ctrl Shift N"} aria-pressed={temporary} onClick={toggleTemporary}><MessageCircleDashed size={18}/></IconButton>}<StatusChip modelHealth={modelHealth} busy={busy} status={status} elapsedSeconds={elapsedSeconds} messages={messages} voiceMode={voiceMode} attention={assistantRuns.some(r=>r.status==="awaiting")?"Needs your OK":""} onRuntime={()=>openSettings("Model Status")} onUnload={async()=>{const r=parse(await call(bridge,"unloadModels"),{});if(!r.ok)throw new Error(r.error||"Unload failed");refreshModelHealth?.();}} onUnloadModel={async kind=>{const r=parse(await call(bridge,"unloadModel",kind),{});if(!r.ok)throw new Error(r.error||"Unload failed");if(r.status)setModelHealth(r.status);refreshModelHealth?.();}}/><TaskTray cards={assistantCards} runs={assistantRuns.filter(r => r.source === "chat" || r.source === "voice").slice(0, 10)} renderRun={run => <RunCard run={run} onDecide={(runId, index, allow) => call(bridge, "assistantDecide", runId, index, !!allow)} onCancel={runId => call(bridge, "assistantStop", runId)} onOpenFile={async path => { const r = parse(await call(bridge, "assistantOpenFile", path), {}); showToast(r?.ok ? r.message : (r?.error || "Could not open that file.")); }}/>} onExecute={(id, overrides) => { setAssistantCards(cards => mergeAssistantCard(cards, {id, status: "running", error: ""})); call(bridge, "assistantExecute", id, JSON.stringify(overrides || {})); }} onCancel={async id => { const r = parse(await call(bridge, "assistantCancel", id), {}); setAssistantCards(cards => r?.card ? mergeAssistantCard(cards, r.card) : cards.filter(c => c.id !== id)); }} onDismiss={id => setAssistantCards(cards => cards.filter(c => c.id !== id))} onHideToast={id => setAssistantCards(cards => cards.map(c => c.id === id ? {...c, toastHidden: true} : c))} onSaveEmail={async data => parse(await call(bridge, "saveAssistantSettings", JSON.stringify(data)), {})} onStopRun={runId => call(bridge, "assistantStop", runId)} onDismissRun={runId => setAssistantRuns(runs => runs.filter(r => r.id !== runId))}/><IconButton title="Search · Ctrl K" aria-label="Search commands" onClick={()=>setCommandOpen(true)}><Search size={18}/></IconButton><IconButton title="Workspace context" aria-expanded={inspectorOpen} onClick={()=>setInspectorOpen(v=>!v)}><SlidersHorizontal size={18}/></IconButton><WorkspaceMenu label="Workspace actions" items={[
+        <div className="topbar-right">{activeView==="chat"&&<IconButton className={"temporary-toggle"+(temporary?" is-on":"")} title={temporary?"Temporary chat is on · Ctrl Shift N":"Temporary chat · Ctrl Shift N"} aria-pressed={temporary} onClick={toggleTemporary}><MessageCircleDashed size={18}/></IconButton>}<StatusChip modelHealth={modelHealth} busy={busy} status={status} elapsedSeconds={elapsedSeconds} messages={messages} voiceMode={voiceMode} attention={assistantRuns.some(r=>r.status==="awaiting")?"Needs your OK":""} onRuntime={()=>openSettings("Model Status")} onUnload={async()=>{const r=parse(await call(bridge,"unloadModels"),{});if(!r.ok)throw new Error(r.error||"Unload failed");refreshModelHealth?.();}} onUnloadModel={async kind=>{const r=parse(await call(bridge,"unloadModel",kind),{});if(!r.ok)throw new Error(r.error||"Unload failed");if(r.status)setModelHealth(r.status);refreshModelHealth?.();}}/><TaskTray cards={assistantCards} runs={assistantRuns.filter(r => r.source === "chat" || r.source === "voice").slice(0, 10)} renderRun={run => <RunCard run={run} onDecide={(runId, index, allow) => call(bridge, "assistantDecide", runId, index, !!allow)} onCancel={runId => call(bridge, "assistantStop", runId)} onOpenFile={async path => { const r = parse(await call(bridge, "assistantOpenFile", path), {}); showToast(r?.ok ? r.message : (r?.error || "Could not open that file.")); }}/>} onExecute={(id, overrides) => { setAssistantCards(cards => mergeAssistantCard(cards, {id, status: "running", error: ""})); call(bridge, "assistantExecute", id, JSON.stringify(overrides || {})); }} onCancel={async id => { const r = parse(await call(bridge, "assistantCancel", id), {}); setAssistantCards(cards => r?.card ? mergeAssistantCard(cards, r.card) : cards.filter(c => c.id !== id)); }} onDismiss={id => setAssistantCards(cards => cards.filter(c => c.id !== id))} onHideToast={id => setAssistantCards(cards => cards.map(c => c.id === id ? {...c, toastHidden: true} : c))} onSaveEmail={async data => parse(await call(bridge, "saveAssistantSettings", JSON.stringify(data)), {})} onStopRun={runId => call(bridge, "assistantStop", runId)} onDismissRun={runId => setAssistantRuns(runs => runs.filter(r => r.id !== runId))}/><IconButton title="Search · Ctrl K" aria-label="Search commands" onClick={()=>setCommandOpen(true)}><Search size={18}/></IconButton><WorkspaceMenu label="Workspace actions" items={[
           {id:"export-chat",label:"Export conversation",Icon:Download,hint:"Ctrl E",disabled:!chatId||!messages.length,run:exportConversation},
           {id:"appearance",label:"Appearance",Icon:Sun,run:()=>openSettings("Appearance")},
-          {id:"about",label:"About Offline Studio",Icon:Info,run:()=>setAboutOpen(true)},
-          {id:"shortcuts",label:"Keyboard shortcuts",Icon:Keyboard,hint:"Ctrl /",run:()=>setShortcutsOpen(true)}
+          {id:"shortcuts",label:"Keyboard shortcuts",Icon:Keyboard,hint:"Ctrl /",run:()=>setShortcutsOpen(true)},
+          {id:"updates",label:"Check for updates",Icon:RefreshCw,run:()=>openSettings("Desktop")},
+          {id:"about",label:"About Offline Studio",Icon:Info,run:()=>setAboutOpen(true)}
         ]}/></div>
       </header>
       {["library","documents"].includes(activeView)&&<header className="page-head library-head"><h1>Library</h1></header>}
@@ -7975,8 +7956,8 @@ function App() {
 
     </main>
     <ViewBoundary><ArtifactPane chatId={chatId} onOpen={closeInspectorForArtifact} items={sideItems} onOpenSource={async item=>{const r=parse(await call(bridge,"openIntelligenceSource",item.packetId,item.sourceId),{});if(!r.ok)showToast(r.error||"That source could not be opened.");}} onOpenFile={item=>bridge?.openFile?.(item.path)}/></ViewBoundary>
-    {inspectorOpen&&<button type="button" className="inspector-dismiss" aria-label="Close workspace context" onClick={()=>setInspectorOpen(false)}/>}
-    <ContextInspector open={inspectorOpen} autonomy={agentInfo?.autonomy} onClose={()=>{setInspectorOpen(false);requestAnimationFrame(()=>document.querySelector('[title="Workspace context"]')?.focus())}} agentMode={agentMode} agentPanel={<AgentWorkspacePanel inlineApprovals={!!bridge?.approveAgent} bridge={bridge} chatId={chatId} info={agentInfo} onInfo={setAgentInfo} request={agentRequest} error={agentError} onAttach={file=>setAttachment(items=>[...items.filter(item=>item.path!==file.path),file].slice(-4))} onOpenMcpManager={() => setMcpManagerOpen(true)} onDisable={() => {setAgentMode(false);setInspectorOpen(false)}}/>} attachments={attachment} messages={messages} bridge={bridge} modelHealth={modelHealth} onModels={()=>openSettings("Model Manager")} onImages={()=>openSettings("Image Generation")} liveSession={liveSession} onVoice={toggleLiveVoiceMode} onLiveControl={liveControl} activeView={activeView}/>
+    {inspectorOpen&&agentMode&&<button type="button" className="inspector-dismiss" aria-label="Close Agent desk" onClick={()=>setInspectorOpen(false)}/>}
+    <ContextInspector open={inspectorOpen} autonomy={agentInfo?.autonomy} onClose={()=>setInspectorOpen(false)} agentMode={agentMode} agentPanel={<AgentWorkspacePanel inlineApprovals={!!bridge?.approveAgent} bridge={bridge} chatId={chatId} info={agentInfo} onInfo={setAgentInfo} request={agentRequest} error={agentError} onAttach={file=>setAttachment(items=>[...items.filter(item=>item.path!==file.path),file].slice(-4))} onOpenMcpManager={() => setMcpManagerOpen(true)} onDisable={() => {setAgentMode(false);setInspectorOpen(false)}}/>} messages={messages}/>
     <ToastHost />
     <AskAboutSelection />
     <CommandPalette open={commandOpen} onOpenChange={setCommandOpen} searchMessages={searchMessageText} onOpenMessage={openMessageHit} actions={[
@@ -7990,7 +7971,6 @@ function App() {
       {label:"Archived chats",keywords:"archive restore",run:()=>openSettings("Data")},
       {label:"Settings",hint:"Ctrl ,",run:()=>openSettings("Chat")},
       {label:"Agent desk",run:()=>{if(agentInfo?.available===true){autoAgentRef.current=false;setAgentMode(true);setActiveView("chat");setInspectorOpen(true)}else showToast("The Agent desk is not available on this computer.")}},
-      {label:"Workspace context",run:()=>setInspectorOpen(true)},
       {label:"Local tools & permissions",run:()=>setMcpManagerOpen(true)},
       {label:"Bookmarked responses",keywords:"saved bookmarks",run:openBookmarks},
       {label:"Keyboard shortcuts",hint:"Ctrl /",keywords:"keys hotkeys",run:()=>setShortcutsOpen(true)},
@@ -7999,7 +7979,6 @@ function App() {
        ...navigationChats.filter(chat=>!chat.isDraftGroup).map(chat=>({id:"chat-"+chat.id,label:"Open chat: "+(chat.title||"New chat"),keywords:"conversation history",run:()=>loadChat(chat.id)}))
     ]}/>
     <AboutDialog open={aboutOpen} onClose={()=>setAboutOpen(false)}/>
-    <HelpDialog topic={helpTopic} onClose={()=>setHelpTopic("")} onAction={name=>appCommands[name]?.()}/>
     <ShortcutsDialog open={shortcutsOpen} onClose={()=>setShortcutsOpen(false)}/>
     <AppDialogHost/>
     <WelcomeDialog open={welcomeOpen} onClose={()=>setWelcomeOpen(false)} bridge={bridge} modelHealth={modelHealth} theme={theme} onTheme={setThemeTo} name={userName||""}/>

@@ -37,7 +37,6 @@ body { font-feature-settings: "cv11", "ss01"; -webkit-font-smoothing: antialiase
 .app-rail .rail-tip { font-size: 12px; font-weight: 500; border-radius: 6px; box-shadow: var(--rd-float); background: var(--bg-surface-2) !important; color: var(--text-primary); }
 
 /* ---------- Sidebar: one labelled column; the icon rail exists only while it is closed. --------------------------- */
-.app-shell.sidebar-open .app-menubar-wrap { left: 0; }
 .sidebar { border-right: 1px solid var(--rd-hair) !important; }
 .sidebar:not(.sidebar-collapsed) { display: flex; flex-direction: column; padding: 0 !important; }
 .sidebar .brand-row { display: flex; flex: none; height: 52px; padding: 0 10px 0 18px; margin: 0; align-items: center; justify-content: space-between; gap: 8px; }

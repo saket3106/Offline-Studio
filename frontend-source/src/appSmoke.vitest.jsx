@@ -27,13 +27,14 @@ beforeAll(async()=>{
 afterAll(()=>vi.restoreAllMocks());
 
 describe('app shell controls (main.jsx on the mock adapter)',()=>{
- it('sidebar and header: Skip to content, Collapse sidebar, Filter chats, Workspace context',async()=>{
+ it('sidebar and header: Skip to content, Collapse sidebar, Filter chats, no Workspace context',async()=>{
   await click('Skip to content');
   expect(find('Filter chats'),'no permanent filter field').toBeFalsy();
   await click('Search chats');
   const filter=find('Filter chats');expect(filter).toBeTruthy();await act(async()=>{fireEvent.change(filter,{target:{value:'research'}})});await flush();
   await act(async()=>{fireEvent.change(filter,{target:{value:''}})});
-  const ctx=find('Workspace context');expect(ctx,'Workspace context').toBeTruthy();{await act(async()=>{fireEvent.click(ctx)});await flush();const close=find('Close workspace context');if(close)await act(async()=>{fireEvent.click(close)});}
+  // 2026-12-13 clean-up: no Workspace context button and no menu bar; the "..." menu keeps shortcuts, updates and About.
+  expect(find('Workspace context'),'Workspace context removed').toBeFalsy();expect(document.querySelector('.app-menubar-wrap')).toBeNull();
   await click('Collapse sidebar');const expand=find('Expand sidebar')||find('Open sidebar');if(expand)await act(async()=>{fireEvent.click(expand)});await flush();
   expect(clean()).toEqual([]);
  });

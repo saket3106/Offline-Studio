@@ -66,7 +66,6 @@
 
 /* Declutter pass (user recording 2026-11-07 14:52): one place per function. */
 /* Top bar: search, theme and the actions menu stay; the developer context inspector is hidden. */
-.topbar .icon-button[aria-label="Workspace context"] { display: none; }
 /* Composer: "Offline / Web" already chooses where answers come from; knowledge settings live on the Knowledge page. */
 .composer-chip[title="Knowledge and research settings"] { display: none; }
 .composer-mode-control { border: 0; padding: 0; background: transparent; }

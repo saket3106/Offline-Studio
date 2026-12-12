@@ -1,4 +1,4 @@
-import {commandMatches,commandActionKey,usedMemorySources,formatModelName} from "./uiLogic.js";
+import {commandMatches,commandActionKey} from "./uiLogic.js";
 import { onDismiss } from "./dialogDismiss.js";
 import {applyLocalDisplay,readUI,useUIState,writeUI} from "./uiState.js";
 import {PanelResizeHandle} from "./upgrade.jsx";
@@ -17,13 +17,10 @@ import {
   Dices,
   Search,
   X,
-  ChevronRight,
   FileText,
   Cpu,
-  Mic,
   ShieldCheck,
   PanelRightClose,
-  ArrowUpRight,
   SlidersHorizontal,
   MoreHorizontal,
   Sparkles,
@@ -78,7 +75,6 @@ export const PresentationContext = React.createContext({
 
 export const PRESENTATION_DEFAULTS = {
   theme: 'dark',
-  ui_status_bar: 'shown',
   ui_accent: 'neutral',
   ui_density: 'comfortable',
   ui_chat_font_size: 15,
@@ -620,35 +616,15 @@ export function CommandPalette({ open, onOpenChange, actions, searchMessages = n
   );
 }
 
-export function ContextInspector({ open, onClose, agentMode, agentPanel, autonomy, attachments, messages, bridge, modelHealth, onModels, onImages, onVoice, onLiveControl, liveSession, activeView }) {
-  const [tab, setTab] = useState(agentMode ? 'agent' : 'sources');
-  useEffect(() => { if (agentMode) setTab('agent'); else if (tab === 'agent') setTab('sources'); }, [agentMode]);
-  const sources = useMemo(() => {
-    const seen = new Set(), found = [];
-    for (let i = messages.length - 1; i >= 0 && found.length < 30; i--) {
-      for (const source of usedMemorySources(messages[i])) {
-        const key = source.chatId + ':' + source.messageId;
-        if (!seen.has(key)) { seen.add(key); found.push(source); if (found.length === 30) break; }
-      }
-    }
-    return found.reverse();
-  }, [messages]);
-  const currentFiles = useMemo(()=>{
-    if (attachments.length) return attachments;
-    const turn=[...messages].reverse().find(m=>m.role==='user'&&(m.attachments?.length||m.attachment));
-    return (turn?.attachments||(turn?.attachment?[turn.attachment]:[])).map(f=>typeof f==='string'?{path:f,name:f.split(/[\\/]/).pop()}:f);
-  },[attachments,messages]);
+// The Agent desk (2026-12-13 clean-up): the side panel opens only in agent mode, with the agent's workspace, approvals
+// and its run trace. The old Sources / Model / Voice tabs repeated the composer, the model menu and Live Voice.
+export function ContextInspector({ open, onClose, agentMode, agentPanel, autonomy, messages = [] }) {
   const traceMessage=[...messages].reverse().find(m=>m.metrics?.agent_traces?.length);
+  if (!agentMode) return null;
   return (
-    <aside hidden={!open} className="context-inspector" aria-label="Workspace context"><PanelResizeHandle/>
-      <div className="inspector-heading"><div><h2>{agentMode ? 'Agent desk' : 'Context'}</h2></div><button className="icon-button" aria-label="Close context" onClick={onClose}><PanelRightClose size={18}/></button></div>
-      <div className="inspector-tabs" role="group" aria-label="Context views">{[...(agentMode ? [['agent', ShieldCheck, 'Agent']] : []), ['sources', FileText, 'Sources'], ['model', Cpu, 'Model'], ['voice', Mic, 'Voice']].map(([id, Icon, label]) => (<button key={id} aria-pressed={tab === id} onClick={() => setTab(id)}><Icon size={14}/>{label}</button>))}</div>
-      <div className="inspector-body">
-        <div hidden={tab !== 'agent'}>{agentMode && agentPanel}{agentMode&&traceMessage&&<AgentExecutionTraceView traces={traceMessage.metrics.agent_traces}/>}</div>
-        {tab === 'sources' && <><div className="context-section-title"><FileText size={16}/><h3>{attachments.length?'Draft attachments':'Conversation attachments'}</h3><span>{currentFiles.length}</span></div>{!currentFiles.length && <div className="context-empty"><FileText size={28}/><p>Evidence starts here.</p><small>Add a file in the composer.</small></div>}{currentFiles.map((f, i) => (<article className="context-file" key={f.id || f.path || i}><FileText size={18}/><div><strong>{f.name || 'Attachment'}</strong><small>{f.kind || 'Local file'}</small></div></article>))}<h3>Conversation evidence</h3>{sources.length ? sources.map((s, i) => (<button className="context-source" key={i} onClick={() => bridge?.navigateMemorySource?.(s.chatId, s.messageId)}><strong>{s.title}</strong><small>{s.date} · {s.evidenceKind}</small></button>)) : <p className="workspace-note">No conversation evidence attached.</p>}</>}
-        {tab === 'model' && <><div className="context-section-title"><Cpu size={16}/><h3>Local inference</h3></div><article className="context-model"><Cpu size={24}/><strong>{modelHealth.modelName || 'See model selector'}</strong><span className="status-pill">{(modelHealth.runtimeLoaded ?? modelHealth.loaded) ? 'Loaded' : 'Not loaded'}</span></article><dl className="context-properties"><dt>Selection</dt><dd>{modelHealth.modelSelectionState || 'See Model Manager'}</dd><dt>Backend</dt><dd>{modelHealth.backend || 'Configured local runtime'}</dd></dl><button className="primary-button" onClick={onModels}>Manage models <ChevronRight size={14}/></button>{activeView === 'studio' && <button className="secondary-button" onClick={onImages}><SlidersHorizontal size={14}/> Image configuration</button>}</>}
-        {tab === 'voice' && <div className="context-voice"><div className={'context-orb ' + (liveSession.active ? 'active' : '')}><Mic size={26}/></div><h3>Live voice</h3><p role="status">{liveSession.active ? liveSession.state : 'Ready when you are.'}</p>{liveSession.active ? <><button className="primary-button" onClick={() => onLiveControl(liveSession.muted ? 'unmute' : 'mute')}>{liveSession.muted ? 'Resume listening' : 'Mute microphone'}</button><button className="secondary-button" onClick={() => onLiveControl('interrupt')}>Interrupt response</button><button className="secondary-button" onClick={() => onLiveControl('exit')}>End voice session</button></> : <button className="primary-button" onClick={onVoice}>Start live voice</button>}</div>}
-      </div>
+    <aside hidden={!open} className="context-inspector" aria-label="Agent desk"><PanelResizeHandle/>
+      <div className="inspector-heading"><div><h2>Agent desk</h2></div><button className="icon-button" aria-label="Close Agent desk" onClick={onClose}><PanelRightClose size={18}/></button></div>
+      <div className="inspector-body">{agentPanel}{traceMessage&&<AgentExecutionTraceView traces={traceMessage.metrics.agent_traces}/>}</div>
       <footer className="inspector-footer"><ShieldCheck size={13}/><span>{permissionFooter(autonomy)}</span></footer>
     </aside>
   );
@@ -678,15 +654,6 @@ export function HeaderTelemetry({modelHealth={},busy,status,elapsedSeconds,messa
     {!compact&&(ram||gpu)&&<button type="button" className="telemetry-pill telemetry-optional" onClick={onResources} title={'Free memory (latest reading)'+(ram?` · system RAM ${ram}`:'')+(gpu?` · GPU ${gpu}`:'')+' · open Runtime status'} aria-label={'Free memory'+(ram?`: RAM ${ram}`:'')+(gpu?`, VRAM ${gpu}`:'')}>{ram&&<span>RAM {ram.replace(' GiB','G')}</span>}{ram&&gpu&&<span className="telemetry-sep" aria-hidden="true"/>}{gpu&&<span>VRAM {gpu.replace(' GiB','G')}</span>}</button>}
     {loaded&&<button type="button" className="telemetry-eject" onClick={eject} disabled={ejecting||busy||voiceMode} title={busy?'Stop the answer before unloading':voiceMode?'End Live Voice before unloading':'Unload models and free memory'} aria-label="Unload models"><PowerOff size={15}/></button>}
   </div>;
-}
-
-export function RuntimeStatusBar({modelHealth={},busy,status,elapsedSeconds,messages=[],onModels,onResources}) {
-  const ram=measuredGiB(modelHealth.freeRamBytes),gpu=measuredGiB(modelHealth.freeGpuBytes);
-  const loaded=modelHealth.runtimeLoaded ?? modelHealth.loaded;
-  // Show speed only if the backend supplied it, never generate a display estimate.
-  const latest=[...messages].reverse().find(m=>m.role==='assistant');
-  const speed=latest?.metrics?.tokens_per_second;
-  return <footer className="runtime-statusbar" aria-label="Local runtime status"><button onClick={onModels} title="Open models"><span className="status-dot"/>{formatModelName(modelHealth.runtimeModelName||modelHealth.modelName).name}{loaded?' · loaded':''}</button><span className="status-summary" title={busy?status:'Ready'}>{busy?status:'Ready'}{busy&&Number.isFinite(elapsedSeconds)?` · ${elapsedSeconds}s`:''}</span>{Number.isFinite(speed)&&speed>0&&<span>{speed.toFixed(1)} tok/s</span>}{ram&&<button onClick={onResources} title="Available system RAM; latest backend reading">RAM {ram} free</button>}{gpu&&<button className="gpu-status" onClick={onResources} title="Available GPU memory; latest backend reading">VRAM {gpu} free</button>}<span className="status-private"><ShieldCheck size={12}/>On this computer</span></footer>;
 }
 
 const ASPECT_PRESETS = [

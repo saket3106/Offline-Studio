@@ -111,9 +111,8 @@ try:
         viewports.append({'requestedWindow':[width,height],'actualWindow':[window.width(),window.height()],'webViewport':js('return [innerWidth,innerHeight]')})
         click('[title="Collapse sidebar"]');QTest.qWait(100)
         check('main_fits_'+str(width),js('const e=document.querySelector(".main-panel"),r=e.getBoundingClientRect();return r.left>=0&&r.right<=innerWidth+1&&e.scrollWidth<=e.clientWidth+1'))
-        click('[title="Workspace context"]');check('inspector_visible_'+str(width),wait('!!document.querySelector(".context-inspector:not([hidden])")'))
-        check('inspector_fits_'+str(width),js('const r=document.querySelector(".context-inspector").getBoundingClientRect();return r.left>=0&&r.right<=innerWidth+1'))
-        shot('responsive-'+str(width));click('[aria-label="Close context"]')
+        # The context side panel is the Agent desk now (agent mode only), so it is not opened here.
+        shot('responsive-'+str(width))
     check('zero_model_calls',app.EngineManager.ensure_chat.call_count==0)
     check('sqlite_integrity',backend.store.con.execute('PRAGMA quick_check').fetchall()==[('ok',)])
 except Exception:

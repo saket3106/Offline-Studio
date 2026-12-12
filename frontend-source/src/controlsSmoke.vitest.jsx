@@ -4,7 +4,7 @@
 import React from 'react';
 import {describe,it,expect,vi,beforeEach,afterEach} from 'vitest';
 import {render,fireEvent,act,cleanup} from '@testing-library/react';
-import {AppearancePreferences,CommandPalette,RuntimeStatusBar} from './product.jsx';
+import {AppearancePreferences,CommandPalette} from './product.jsx';
 import {DocumentWorkspace,CodeWorkspace,RecoverySettings,LocalImageTools,MemoryControls,ProjectWorkspace} from './workspace.jsx';
 import UIKit from './UIKit.jsx';
 
@@ -60,11 +60,6 @@ describe('control smoke: product.jsx',()=>{
   const input=document.querySelector('input');fireEvent.change(input,{target:{value:'i'}});
   fireEvent.keyDown(input,{key:'ArrowDown'});fireEvent.keyDown(input,{key:'ArrowUp'});fireEvent.keyDown(input,{key:'Enter'});
   expect(document.body.textContent).toContain('↑ ↓ Navigate · Enter Open');expectClean();
- });
- it('RuntimeStatusBar: RAM and GPU readings open Resources',async()=>{
-  const onResources=vi.fn();const {container}=render(<RuntimeStatusBar modelHealth={{freeRamBytes:6*1024**3,freeGpuBytes:4*1024**3}} onResources={onResources} onModels={()=>{}}/>);
-  for(const name of ['Available system RAM; latest backend reading','Available GPU memory; latest backend reading']){const el=[...container.querySelectorAll('button')].find(b=>label(b).includes(name.split(';')[0]));expect(el,name).toBeTruthy();fireEvent.click(el);}
-  expect(onResources).toHaveBeenCalledTimes(2);expectClean();
  });
  it('UIKit: About & licences and Example select respond',async()=>{const {container}=render(<UIKit/>);const used=await exercise(container);expect(used).toContain('Example select');expectClean();});
 });
