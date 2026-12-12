@@ -161,3 +161,11 @@ test('a recording attached without words asks for a summary with timestamps', as
   assert.match(attachmentOnlyPrompt([{path:'C:/x/team call.m4a'}]), /^Summarize this recording/);
   assert.equal(attachmentOnlyPrompt([{path:'C:/x/report.pdf'}]), 'Summarize this file.');
 });
+
+import { markdownToPlainText } from "./uiLogic.js";
+test("markdownToPlainText drops Markdown marks but keeps the words", () => {
+  const md = "## Plan\n\n**Bold** and *italic* with `code` and [a link](https://x.test).\n\n- one\n- two\n\n| A | B |\n|---|---|\n| 1 | 2 |\n\n```python\nprint(1)\n```\n\n> quoted";
+  assert.equal(markdownToPlainText(md), "Plan\n\nBold and italic with code and a link.\n\n• one\n• two\n\nA\tB\n1\t2\n\nprint(1)\n\nquoted");
+  assert.equal(markdownToPlainText("snake_case_name stays and 2*3*4 too"), "snake_case_name stays and 2*3*4 too");
+  assert.equal(markdownToPlainText(""), "");
+});

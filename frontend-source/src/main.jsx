@@ -1,7 +1,7 @@
 import {createDesktopAdapter,desktopCall,CONTRACT_ERROR_EVENT,actionLabel} from "./dataAccess.js";
 import { onDismiss, switchedAway } from "./dialogDismiss.js";
 import {installDiagnostics,diagNav} from "./diagnostics.js";
-import {spokenPrefix,attachmentOnlyPrompt,errorRecovery,chatRunReply,collapseDraftChats,formatModelName,linkCitations,answerWithSources,shouldShowSources,usedMemorySources,memorySourceLabel,protectDunders,readableMath,stabilizeStreamingMarkdown,thoughtSeconds,researchStep,researchLabel,markMath,MATH_MARK,tableToMarkdown,tableToCsv,codeFileName,isLongPaste,formatFileSize,lastEditableUserIndex,sidePanelItems,supportsThinking,CHAT_RENDER_WINDOW,chatRenderStart,followsEnd,canQueueMessage} from "./uiLogic.js";
+import {markdownToPlainText,spokenPrefix,attachmentOnlyPrompt,errorRecovery,chatRunReply,collapseDraftChats,formatModelName,linkCitations,answerWithSources,shouldShowSources,usedMemorySources,memorySourceLabel,protectDunders,readableMath,stabilizeStreamingMarkdown,thoughtSeconds,researchStep,researchLabel,markMath,MATH_MARK,tableToMarkdown,tableToCsv,codeFileName,isLongPaste,formatFileSize,lastEditableUserIndex,sidePanelItems,supportsThinking,CHAT_RENDER_WINDOW,chatRenderStart,followsEnd,canQueueMessage} from "./uiLogic.js";
 import {useUIState,useVirtualGrid,applyLocalDisplay,readUI,writeUI} from "./uiState.js";
 import {ResponseDrawer,DiagnosticValue,SourceChip,ThemeSegment,PanelResizeHandle,AboutDialog,VirtualChatList} from "./upgrade.jsx";
 import React, { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -3652,6 +3652,11 @@ const Message = React.memo(function Message({ message: sourceMessage, bridge, vo
 
 
 
+  const handlePlainCopy = async () => {
+    if (!await copyLocalText(bridge, markdownToPlainText(responseText))) showToast("The response could not be copied.");
+    else showToast("Copied as plain text.");
+  };
+
   const handleUserCopy = async () => {
 
     if (!message.content) return;
@@ -3687,6 +3692,7 @@ const Message = React.memo(function Message({ message: sourceMessage, bridge, vo
       if (res?.ok && res.path) {
 
         setLocalAttachment(res.path);
+        showToast("Saved as PDF. The file is attached below the answer.");
 
       } else showToast(res?.error || "The PDF could not be created.");
 
@@ -3761,7 +3767,7 @@ const Message = React.memo(function Message({ message: sourceMessage, bridge, vo
         : <div className={`markdown assistant-markdown ${message.streaming ? "streaming-active" : ""}`}><AssistantMarkdown streaming={message.streaming || spokenActive} content={linkCitations(markMath(message.streaming || spokenActive?stabilizeStreamingMarkdown(shownText):shownText),(message.intelligence||message.metrics?.intelligence)?.sources,usedMemorySources(message),message.streaming||spokenActive?null:message.intelligence||message.metrics?.intelligence)} bridge={bridge} /></div>)}
 
       {assistant && !message.streaming && !message.status && message.metrics?.response_truncated_by_length && <p className="response-footnote" role="status">Stopped at the length limit. <button type="button" className="text-action" onClick={() => onPrefillPrompt?.("Continue from where you stopped.")}>Continue</button></p>}
-      {assistant && !message.streaming && !message.status && message.metrics?.stopped_by_user && <div className="stopped-badge" role="status"><span className="stopped-dot" aria-hidden="true"/>{message.metrics?.recovered_after_exit ? "The app closed before this answer was finished" : "Response stopped"}<button type="button" className="text-action" onClick={() => onPrefillPrompt?.("Continue from where you stopped.")}>Continue generation</button><button type="button" className="text-action" onClick={() => window.dispatchEvent(new CustomEvent("studio:branch-from", { detail: { messageId: message.id } }))}>Branch from here</button></div>}
+      {assistant && !message.streaming && !message.status && message.metrics?.stopped_by_user && <div className="stopped-badge" role="status"><span className="stopped-dot" aria-hidden="true"/>{message.metrics?.recovered_after_exit ? "The app closed before this answer was finished" : "Response stopped"}<button type="button" className="text-action" onClick={() => onPrefillPrompt?.("Continue from where you stopped.")}>Continue generation</button><button type="button" className="text-action" onClick={() => window.dispatchEvent(new CustomEvent("studio:branch-from", { detail: { messageId: sourceMessage.sourceMessageId } }))}>Branch from here</button></div>}
       {assistant && !message.streaming && !message.status && message.metrics?.validation_status==="partial" && !message.metrics?.response_truncated_by_length && !message.metrics?.memory_plain_answer && <p className="response-footnote" role="status" title="Open the ⋯ menu for response details">Some requested details may not be fully met.</p>}
       {assistant && isImage && <ImageResultCard message={message} bridge={bridge} onOpenLightbox={onOpenLightbox} canRegenerate={canRegenerate} onPrefillPrompt={onPrefillPrompt} />}
 
@@ -3791,6 +3797,9 @@ const Message = React.memo(function Message({ message: sourceMessage, bridge, vo
           <ActionMenu.Trigger className="message-more-trigger" title="More" aria-label="More actions"><MoreHorizontal size={15}/></ActionMenu.Trigger>
           <ActionMenu.Portal><ActionMenu.Positioner side="bottom" align="start" sideOffset={6} collisionPadding={8} className="action-menu-positioner"><ActionMenu.Popup className="action-menu-popup" aria-label="More actions">
             {sourceMessage.sourceMessageId!=null&&<ActionMenu.Item onClick={async()=>{const result=parse(await call(bridge,'bookmarkMessage',String(sourceMessage.sourceMessageId),!bookmarked),{});if(result.ok){setBookmarked(result.bookmarked);setBookmarkError('');}else setBookmarkError(result.error||'Bookmark could not be saved.');}}>{bookmarked?<BookmarkCheck size={15}/>:<Bookmark size={15}/>}{bookmarked?"Remove bookmark":"Bookmark"}</ActionMenu.Item>}
+            {sourceMessage.sourceMessageId!=null&&<ActionMenu.Item onClick={()=>window.dispatchEvent(new CustomEvent("studio:branch-from",{detail:{messageId:sourceMessage.sourceMessageId}}))}><Layers size={15}/>Branch from here</ActionMenu.Item>}
+            <ActionMenu.Item onClick={handlePlainCopy}><WrapText size={15}/>Copy as plain text</ActionMenu.Item>
+            <ActionMenu.Item disabled={exportingPdf} onClick={handleExportPdf}><Download size={15}/>{exportingPdf?"Saving PDF…":"Save as PDF"}</ActionMenu.Item>
             <ActionMenu.Item onClick={() => setShowDetails(true)}><Info size={15}/>Response details</ActionMenu.Item>
           </ActionMenu.Popup></ActionMenu.Positioner></ActionMenu.Portal>
         </ActionMenu.Root>

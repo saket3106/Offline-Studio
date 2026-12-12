@@ -542,3 +542,21 @@ export function chatRenderStart(messages, count = CHAT_RENDER_WINDOW) {
 export function canQueueMessage({ busy, busyElsewhere, value, attachments = 0, uploads = 0, tool = null, queued = null }) {
   return !!(busy && !busyElsewhere && String(value || "").trim() && !attachments && !uploads && !tool && !queued);
 }
+
+// "Copy as plain text" in the answer menu: the answer without Markdown marks, for pasting into email or a form.
+export function markdownToPlainText(markdown = "") {
+  let text = String(markdown || "").replace(/\r\n?/g, "\n");
+  text = text.replace(/```[^\n]*\n([\s\S]*?)```/g, (_m, code) => code.replace(/\n$/, ""));
+  text = text.replace(/<!--[\s\S]*?-->/g, "");
+  text = text.replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1");
+  text = text.replace(/\[([^\]]+)\]\([^)]*\)/g, "$1");
+  text = text.replace(/^[ \t]{0,3}#{1,6}[ \t]+/gm, "");
+  text = text.replace(/^[ \t]{0,3}>[ \t]?/gm, "");
+  text = text.replace(/^[ \t]*[-*+][ \t]+\[[ xX]\][ \t]+/gm, "• ").replace(/^([ \t]*)[-*+][ \t]+/gm, "$1• ");
+  text = text.replace(/^[ \t]*\|?[ \t]*:?-{3,}:?[ \t]*(\|[ \t]*:?-{3,}:?[ \t]*)*\|?[ \t]*(\n|$)/gm, "");
+  text = text.replace(/^[ \t]*\|(.*)\|[ \t]*$/gm, (_m, row) => row.split("|").map((cell) => cell.trim()).join("\t"));
+  text = text.replace(/^[ \t]*(-{3,}|\*{3,}|_{3,})[ \t]*$/gm, "");
+  text = text.replace(/(\*\*|__)(.+?)\1/g, "$2").replace(/(^|[^\w*])\*(?!\s)([^*\n]+?)\*(?!\w)/g, "$1$2").replace(/(^|[^\w_])_(?!\s)([^_\n]+?)_(?!\w)/g, "$1$2");
+  text = text.replace(/~~(.+?)~~/g, "$1").replace(/`([^`\n]+)`/g, "$1");
+  return text.replace(/\n{3,}/g, "\n\n").trim();
+}
