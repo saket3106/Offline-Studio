@@ -1,15 +1,13 @@
-"""Runtime audit 2026-12-03: phone answers, rejected tool calls, the capped-thinking answer, private text in the log."""
+"""Runtime audit 2026-12-03 (phone access removed 2026-12-13): rejected tool calls, the capped-thinking answer, private text in the log."""
 import json
 import tempfile
 import threading
 import unittest
 from pathlib import Path
-from types import SimpleNamespace
 from unittest.mock import patch
 
 import integrated_runtime
 from integrated_runtime import EmptyVisibleResponseError, ToolCallCompletion, _LocalLlamaServer
-from companion.server import CODE_TRIES, PAGE, PhoneAccess
 from tests.test_tool_workflow import ScriptedEngine, ToolWorkflowTests
 
 
@@ -76,42 +74,6 @@ class GenerationLogTests(unittest.TestCase):
         rows = [json.loads(line) for line in self.path.read_text(encoding='utf-8').splitlines()]
         self.assertEqual(rows[-1], {'n': 999})
         self.assertLess(self.path.stat().st_size, 1001)
-
-
-class PhoneTests(unittest.TestCase):
-    def test_phone_answers_offer_no_tools(self):
-        import app
-        seen = {}
-        app.phone_answer(SimpleNamespace(chat_completion=lambda messages, **kw: seen.update(kw)))([{'role': 'user', 'content': 'hi'}], print, None)
-        self.assertEqual(seen['allowed_tools'], [])
-
-    def test_many_wrong_codes_from_changing_addresses_retire_the_code(self):
-        access = PhoneAccess(lambda *_: None, host='127.0.0.1')
-        first = access.new_code()
-        wrong = '000000' if first != '000000' else '111111'
-        with patch('companion.server.secrets.randbelow', return_value=int(first) ^ 1):
-            for n in range(CODE_TRIES):
-                self.assertIsNone(access.pair(f'192.168.1.{n}', wrong))
-        self.assertNotEqual(access.code, first)
-
-    def test_text_that_is_not_ascii_is_a_wrong_code_not_a_crash(self):
-        access = PhoneAccess(lambda *_: None, host='127.0.0.1')
-        access.new_code()
-        self.assertIsNone(access.pair('192.168.1.5', '１２３४५६'))
-        access.tokens.add('abc')
-        self.assertFalse(access.authorized('é'))
-
-    def test_the_address_is_looked_up_again_at_every_start(self):
-        access = PhoneAccess(lambda *_: None, port=47815)
-        for address in ('127.0.0.1', '127.0.0.2'):
-            with patch('companion.server.private_ipv4_addresses', return_value=[address]):
-                self.assertTrue(access.start(), access.error)
-                self.assertIn(address, access.url)
-                access.stop()
-
-    def test_a_refused_message_does_not_stay_in_the_phone_conversation(self):
-        self.assertIn('history.splice(-2)', PAGE)
-        self.assertIn('messages:outgoing()', PAGE)
 
 
 class DownloadToolTests(unittest.TestCase):

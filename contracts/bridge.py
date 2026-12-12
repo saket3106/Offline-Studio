@@ -165,7 +165,7 @@ METHODS = (
     M('getNetworkActivity', (), returns='json', doc='The local ledger of trips off this PC in the last 7 days: host, purpose, process, count, times (never URLs or content).'),
     M('clearNetworkActivity', (), returns='json', doc='Empty the network activity ledger.'),
     M('getDesktopPreferences', (), returns='json', doc='Summon shortcut, start at sign-in (read from the Run key of this user).'),
-    M('saveDesktopPreferences', (P('raw', 'str', json=True),), returns='json', doc='Turn the summon shortcut, start at sign-in, the automatic update check or phone access on or off; phone_new_code issues a new pairing code; phone_save_chats keeps phone chats in the PC history.'),
+    M('saveDesktopPreferences', (P('raw', 'str', json=True),), returns='json', doc='Turn the summon shortcut, start at sign-in, the automatic update check or the tray icon on or off.'),
     M('checkForUpdates', (), returns='json', doc='Ask GitHub for the latest release now; the answer arrives as an updateCheck event.'),
     M('reportDiagnostics', (P('raw', 'str', json=True),), returns='json', doc='Run diagnostics from the page: screens, button names, long tasks, page errors, bridge timings (never message text).'),
     M('getDiagnostics', (), returns='json', doc="Settings > Diagnostics: on/off, this run's error/slowdown counts and where the reports are."),

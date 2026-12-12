@@ -47,8 +47,6 @@ NEW_FILES = [
     'ui/assets/imageThumbs.js',
     # A5: one residency policy for chat, vision and image models (reviewed runtime package module).
     'imaging/residency.py',
-    # Phone access on the home network (opt-in; reviewed runtime package).
-    'companion/__init__.py', 'companion/server.py',
     'recordings/__init__.py', 'recordings/transcript.py', 'recordings/decode.py',
     'netwatch/__init__.py', 'netwatch/ledger.py',
 ]

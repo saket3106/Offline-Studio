@@ -5419,7 +5419,6 @@ class App(QMainWindow):
     # One source of truth for chat-model state: every unload (keepalive, memory
     # guard, voice or FLUX reservation) is pushed to the status bar and Models page.
     modelStateChanged=Signal(str)
-    phoneChatSaved=Signal(str)  # companion thread -> UI thread: a phone exchange was saved into this chat
 
     @Slot(str)
     def _push_model_health(self,reason=''):
@@ -5491,7 +5490,7 @@ class App(QMainWindow):
     workerThreadFinished = Signal(object)
     voicePartialReady = Signal(object)  # partial transcript thread -> main thread
     def __init__(self):
-        super().__init__();self.workerThreadFinished.connect(self._worker_thread_finished);self.voicePartialReady.connect(self._voice_partial_ready,Qt.QueuedConnection);self.phoneChatSaved.connect(self._phone_chat_saved,Qt.QueuedConnection);self.voice_partials=None;self._partial_session='';self._partial_live=False;self._partial_language='';self.setWindowTitle('Offline Studio');self.resize(1320,860);self.engines=startup_step('engines',EngineManager);self.engines.state_listeners=[lambda reason='':self.modelStateChanged.emit(str(reason or ''))];self.modelStateChanged.connect(self._push_model_health,Qt.QueuedConnection);self.store=startup_step('store',lambda:Store(background_discovery=True));self.memory=startup_step('memory',lambda:Memory(self.store));self.current='';self.busy=False;self.stopping=False;self.active_worker=None;self.active_thread=None;self.active_kind='';self.operation_bubble=None;self.operation_event_id='';self.response_started=False;self.progress_text='';self.close_after_stop=False;self.attachment='';self.follow_output=True;self.frontend_bridge=None;self.model_ids=models();self.model=pick_model(self.model_ids,ROUTER_MODEL) or ROUTER_MODEL;self.voice_worker=None;self.voice_audio=bytearray();self.voice_sample_rate=16000;self.voice_lock=threading.Lock();self.voice_recording=False;self.voice_mode_active=False
+        super().__init__();self.workerThreadFinished.connect(self._worker_thread_finished);self.voicePartialReady.connect(self._voice_partial_ready,Qt.QueuedConnection);self.voice_partials=None;self._partial_session='';self._partial_live=False;self._partial_language='';self.setWindowTitle('Offline Studio');self.resize(1320,860);self.engines=startup_step('engines',EngineManager);self.engines.state_listeners=[lambda reason='':self.modelStateChanged.emit(str(reason or ''))];self.modelStateChanged.connect(self._push_model_health,Qt.QueuedConnection);self.store=startup_step('store',lambda:Store(background_discovery=True));self.memory=startup_step('memory',lambda:Memory(self.store));self.current='';self.busy=False;self.stopping=False;self.active_worker=None;self.active_thread=None;self.active_kind='';self.operation_bubble=None;self.operation_event_id='';self.response_started=False;self.progress_text='';self.close_after_stop=False;self.attachment='';self.follow_output=True;self.frontend_bridge=None;self.model_ids=models();self.model=pick_model(self.model_ids,ROUTER_MODEL) or ROUTER_MODEL;self.voice_worker=None;self.voice_audio=bytearray();self.voice_sample_rate=16000;self.voice_lock=threading.Lock();self.voice_recording=False;self.voice_mode_active=False
         self.engines.secondary_release=self._release_whisper_for_model;self.voice_profiles={};self._whisper_rewarm=False
         self.engines.speech_resident=warm_whisper_status
         self.whisper_rewarm_timer=QTimer(self);self.whisper_rewarm_timer.timeout.connect(self._maybe_rewarm_whisper);self.whisper_rewarm_timer.start(500)
@@ -5799,12 +5798,6 @@ class App(QMainWindow):
                 self.frontend_bridge.event.emit(json.dumps(event,ensure_ascii=False))
                 App._note_live_reply(self,event)
             except Exception:swallowed()
-    def _phone_chat_saved(self,cid):
-        """A phone exchange was saved (companion thread): show it in the sidebar, and live if that chat is open."""
-        try:
-            self.refresh_history()
-            if cid and cid==self.current:self.push_messages()
-        except Exception:swallowed()
     def push_messages(self):
         if self.frontend_bridge:self.emit_frontend({'type':'messages','messages':self.frontend_bridge.messages_for(self.current)})
     def store_notice(self,message,metrics=None):
@@ -8029,7 +8022,6 @@ class DesktopBridge(QObject):
         QTimer.singleShot(4000,lambda:self._assistant_host())  # warm the installed-app index before the first request
         QTimer.singleShot(2500,self._warm_chat_model)  # PARITY A1: the first answer should not wait for the model load
         QTimer.singleShot(60000,self._automatic_update_check)  # opt-in, at most once a day; after start-up has settled
-        QTimer.singleShot(3000,self._phone_access_at_start)  # opt-in (Settings > Desktop & startup > Phone)
         import voice_runtime as _voice_runtime
         _voice_runtime.WEB_AUDIO_SINK=(lambda payload:self.event.emit(json.dumps(payload))) if str(load_config().get('speech_output','web')).lower()!='qt' else None
         self.speech_pending=None;self.speech_prepare_thread=None
@@ -9755,10 +9747,6 @@ class DesktopBridge(QObject):
             try:self.event.emit(json.dumps({'type':'updateCheck','manual':manual,'result':result}))
             except Exception:swallowed()
         threading.Thread(target=run,name='update-check',daemon=True).start()
-    def _phone_access_at_start(self):
-        try:
-            if load_config().get('phone_access') is True:start_phone_access(self.backend.engines,self.backend)
-        except Exception:swallowed()
     def _automatic_update_check(self):
         try:
             if update_check_due(load_config()):DesktopBridge._start_update_check(self,manual=False)
@@ -10821,71 +10809,15 @@ def desktop_preferences():
             'start_at_login':start_at_login_enabled(),'start_at_login_available':bool(login_launch_command()),
             'update_check':config.get('update_check') is True,'app_version':APP_VERSION,
             'update_last':last if isinstance(last,dict) else None,'internet_never':internet_blocked(config),
-            'phone_access':bool(_phone_access and _phone_access.running),'phone_url':_phone_access.url if _phone_access else '',
-            'phone_code':_phone_access.code if _phone_access and _phone_access.running else '',
-            'phone_error':_phone_access.error if _phone_access else '',
-            'phone_save_chats':config.get('phone_save_chats',True) is not False,
             'tray_icon':config.get('tray_icon',True) is not False}
 
 
-# Settings > Desktop & startup > Phone: chat from a phone on the same home Wi-Fi (companion.server). Off by default.
-_phone_access=None
-PHONE_SYSTEM=('You are Offline Studio, a helpful assistant running entirely on the owner\'s PC. The owner is writing from '
-              'their phone over the home network. Answer clearly and concisely, in Markdown-free plain text suited to a '
-              'small screen. You cannot see the PC screen, files or earlier PC chats from here.')
-
-
-def phone_answer(engines):
-    """One phone reply on the model loaded on this PC (the engine's lease queues it behind a PC answer)."""
-    def answer(messages,on_token,cancel_event):
-        engines.chat_completion([{'role':'system','content':PHONE_SYSTEM}]+list(messages),on_token=on_token,
-                                cancel_event=cancel_event,max_tokens=1500,temperature=0.6,
-                                allowed_tools=[])  # no tools on the phone: a tool call there would leave the reply empty
-    return answer
-
-
-PHONE_TITLE_CHARS=48
-
-
-def phone_chat_title(text):
-    words=' '.join(str(text or '').split())
-    if len(words)>PHONE_TITLE_CHARS:words=words[:PHONE_TITLE_CHARS-1].rstrip()+'…'
-    return 'Phone: '+(words or 'chat')
-
-
-def phone_chat_saver(store,notify):
-    """Phone chats are kept on the PC (2026-12-02): one PC chat per phone conversation, titled from its first
-    question; each finished exchange is added to it and notify(chat_id) refreshes the sidebar. Off when the owner
-    turns off Settings > Desktop & startup > Phone > Keep phone chats on this PC."""
-    chats={};lock=threading.Lock()
-    def save(conversation,messages,reply):
-        reply=str(reply or '').strip()
-        if not conversation or not reply or not messages:return
-        if load_config().get('phone_save_chats',True) is False:return
-        with lock:
-            cid=chats.get(conversation)
-            if not cid or not store.chat_exists(cid):
-                cid=store.new_chat(title=phone_chat_title(messages[0].get('content','')))
-                chats[conversation]=cid
-                while len(chats)>200:chats.pop(next(iter(chats)))
-            store.add(cid,'user',messages[-1].get('content',''))
-            store.add(cid,'assistant',reply,separate=True)
-        notify(cid)
-    return save
-
-
-def start_phone_access(engines,backend=None):
-    global _phone_access
-    if _phone_access is None:
-        from companion.server import PhoneAccess
-        saver=phone_chat_saver(backend.store,backend.phoneChatSaved.emit) if backend is not None else None
-        _phone_access=PhoneAccess(phone_answer(engines),port=int(load_config().get('phone_port',47615) or 47615),on_exchange=saver)
-    _phone_access.start()
-    return _phone_access
+# Phone access (companion server on the home Wi-Fi) was removed 2026-12-13 (owner pick); a phone_access or
+# phone_save_chats key left in settings.json is ignored and nothing listens on the network.
 
 
 def save_desktop_preferences(values,engines=None,backend=None):
-    if not isinstance(values,dict) or set(values)-{'summon_shortcut','start_at_login','update_check','phone_access','phone_new_code','tray_icon','phone_save_chats'}:raise ValueError('Unknown desktop preference.')
+    if not isinstance(values,dict) or set(values)-{'summon_shortcut','start_at_login','update_check','tray_icon'}:raise ValueError('Unknown desktop preference.')
     for name,value in values.items():
         if type(value) is not bool:raise ValueError(f'{name} must be on or off.')
     if 'summon_shortcut' in values:
@@ -10895,18 +10827,9 @@ def save_desktop_preferences(values,engines=None,backend=None):
     if 'start_at_login' in values:set_start_at_login(values['start_at_login'])
     if 'update_check' in values:
         update_config(update_check=values['update_check'])
-    if 'phone_access' in values:
-        update_config(phone_access=values['phone_access'])
-        if values['phone_access']:
-            if engines is None:raise ValueError('Phone access needs the running app.')
-            start_phone_access(engines,backend)
-        elif _phone_access is not None:_phone_access.stop()
-    if 'phone_save_chats' in values:
-        update_config(phone_save_chats=values['phone_save_chats'])
     if 'tray_icon' in values:
         update_config(tray_icon=values['tray_icon'])
         if _tray_window is not None:set_main_tray(_tray_window,values['tray_icon'])
-    if values.get('phone_new_code') and _phone_access is not None and _phone_access.running:_phone_access.new_code()
     return desktop_preferences()
 
 
