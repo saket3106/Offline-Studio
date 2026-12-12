@@ -101,16 +101,17 @@ const fontFamily = name => `"${String(name).replace(/["\\;{}]/g, '')}"`;
 export function applyPresentationToDOM(preferences = PRESENTATION_DEFAULTS) {
   if (typeof document === 'undefined') return;
   const r = document.documentElement;
-  const width = boundedNumber(preferences.ui_content_width, 860, 640, 1120);
+  // 2026-12-13 clean-up: message width, interface font, code size and density are no longer choices. Values saved
+  // before stay in settings.json but are not applied, so nobody is stuck on a setting they can no longer see.
+  const width = 860;
   const fontSize = boundedNumber(preferences.ui_chat_font_size, 15, 13, 20);
   r.style.setProperty('--content-width', `${width}px`);
   r.style.setProperty('--composer-width', `${width}px`);
   r.style.setProperty('--reading-size', `${fontSize}px`);
-  r.style.setProperty('--code-size', `${boundedNumber(preferences.ui_code_font_size, 13, 11, 18)}px`);
-  // Fonts: empty means the bundled Inter. Names are validated by the backend; quotes are stripped again here.
+  r.style.setProperty('--code-size', `${Math.max(11, Math.min(18, fontSize - 2))}px`);
+  // Chat font: empty means the bundled Inter. Names are validated by the backend; quotes are stripped again here.
   const fallback = '"Inter Variable", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif';
-  if (preferences.ui_font) r.style.setProperty('--font-sans', `${fontFamily(preferences.ui_font)}, ${fallback}`, 'important');
-  else r.style.removeProperty('--font-sans');
+  r.style.removeProperty('--font-sans');
   if (preferences.ui_chat_font) r.style.setProperty('--font-chat', `${fontFamily(preferences.ui_chat_font)}, ${fallback}`);
   else r.style.removeProperty('--font-chat');
   if (preferences.theme === 'light' || preferences.theme === 'dark') {
@@ -118,10 +119,11 @@ export function applyPresentationToDOM(preferences = PRESENTATION_DEFAULTS) {
     try { localStorage.setItem('offline-gpt-theme', preferences.theme); } catch {}
   }
   applyLocalDisplay();
-  for (const key of ['accent', 'density', 'motion', 'message_details', 'code_wrap']) {
+  for (const key of ['accent', 'motion', 'message_details', 'code_wrap']) {
     const camelKey = key.replace(/_([a-z])/g, (_, v) => v.toUpperCase());
     r.dataset[camelKey] = String(preferences['ui_' + key] ?? PRESENTATION_DEFAULTS['ui_' + key]);
   }
+  r.dataset.density = 'comfortable';
 }
 
 export function preferenceRequest(bridge, method, ...args) {
@@ -179,55 +181,45 @@ function PrefInput({ label, value, placeholder, maxLength = 40, onChange }) {
 function PrefSwitch({ label, checked, onChange }) {
   return <button type="button" role="switch" aria-label={label} aria-checked={!!checked} className={`pref-switch${checked ? ' is-on' : ''}`} onClick={() => onChange(!checked)}><span /></button>;
 }
-function PrefSlider({ label, value, min, max, step, unit, onChange }) {
-  const fill = `${Math.round(((value - min) / Math.max(1, max - min)) * 100)}%`;
-  return <span className="pref-slider"><input aria-label={label} type="range" min={min} max={max} step={step} value={value} style={{ '--fill': fill }} onChange={e => onChange(Number(e.target.value))} /><output>{value}{unit}</output></span>;
-}
 
 // Accent colour: a small swatch row. "neutral" keeps the monochrome look; "sage" (saved before 2026-11-28) shows as green.
 export const ACCENTS = [['neutral', 'Default'], ['blue', 'Blue'], ['green', 'Green'], ['yellow', 'Yellow'], ['orange', 'Orange'], ['pink', 'Pink'], ['purple', 'Purple'], ['red', 'Red']];
+// On a pure-black theme the accent only tints switches and the send button: three choices are enough (2026-12-13).
+// A colour saved before stays listed until another one is picked.
+const SHOWN_ACCENTS = ['neutral', 'blue', 'green'];
 export function AccentSwatches({ value, onChange }) {
   const current = value === 'sage' ? 'green' : (value || 'neutral');
+  const ACCENTS_SHOWN = ACCENTS.filter(([v]) => SHOWN_ACCENTS.includes(v) || v === current);
   return <div className="accent-swatches" role="radiogroup" aria-label="Accent colour"
     onKeyDown={e => {
       const step = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : 0;
       if (!step) return;
       e.preventDefault();
-      const at = Math.max(0, ACCENTS.findIndex(([v]) => v === current)), next = ACCENTS[(at + step + ACCENTS.length) % ACCENTS.length][0];
+      const at = Math.max(0, ACCENTS_SHOWN.findIndex(([v]) => v === current)), next = ACCENTS_SHOWN[(at + step + ACCENTS_SHOWN.length) % ACCENTS_SHOWN.length][0];
       onChange(next); e.currentTarget.querySelector(`[data-value="${next}"]`)?.focus();
     }}>
-    {ACCENTS.map(([v, name]) => <button key={v} type="button" role="radio" aria-checked={current === v} aria-label={name} title={name} data-value={v} tabIndex={current === v ? 0 : -1}
+    {ACCENTS_SHOWN.map(([v, name]) => <button key={v} type="button" role="radio" aria-checked={current === v} aria-label={name} title={name} data-value={v} tabIndex={current === v ? 0 : -1}
       className={current === v ? 'accent-swatch is-active' : 'accent-swatch'} onClick={() => onChange(v)}><span data-accent-swatch={v} /></button>)}
   </div>;
 }
 
-// Installed fonts for the font menus; the bundled Inter is always the first choice.
-export function useSystemFonts(bridge) {
-  const [fonts, setFonts] = useState([]);
-  useEffect(() => {
-    let alive = true;
-    if (!bridge?.listSystemFonts) return undefined;
-    try {
-      bridge.listSystemFonts(raw => { try { const r = JSON.parse(raw); if (alive && Array.isArray(r.fonts)) setFonts(r.fonts.filter(f => typeof f === 'string' && f)); } catch {} });
-    } catch {}
-    return () => { alive = false; };
-  }, [bridge]);
-  return fonts;
-}
-export function fontOptions(fonts, current, firstLabel) {
-  const names = [...new Set([...fonts, ...(current ? [current] : [])])].filter(f => f !== 'Inter' && f !== 'Inter Variable');
-  return [['', firstLabel], ...names.map(f => [f, f])];
-}
 const fontPreview = key => (key ? { fontFamily: `${fontFamily(key)}, system-ui` } : undefined);
+// One font choice for the conversation (2026-12-13), like the desktop chat apps: Inter, the Windows font, or Verdana,
+// which was drawn for reading on screens. A font chosen before from the full list stays listed.
+export function chatFontOptions(current) {
+  const base = [['', 'Default'], ['Segoe UI', 'System'], ['Verdana', 'Easy to read']];
+  return current && !base.some(([v]) => v === current) ? [...base, [current, current]] : base;
+}
+// Text size as three steps; a size saved from the old slider shows as the nearest step.
+export const TEXT_SIZES = [[14, 'Small'], [15, 'Default'], [17, 'Large']];
+export const textSizeStep = size => { const n = Number(size) || 15; return n <= 14 ? 14 : n >= 17 ? 17 : 15; };
 
 export function AppearancePreferences({ bridge, onSaved, themeControl = null }) {
-  const fonts = useSystemFonts(bridge);
   const [draft, setDraft] = useState(PRESENTATION_DEFAULTS);
   const [saved, setSaved] = useState(null);
   const [status, setStatus] = useState('');
   const [error, setError] = useState('');
   const [pending, setPending] = useState(true);
-  const [zoom, setZoom] = useState(() => readUI('zoom', 1));
   const [developer, setDeveloper] = useState(() => readUI('developer', false));
   const alive = useRef(true);
   const savedRef = useRef(null);
@@ -256,7 +248,7 @@ export function AppearancePreferences({ bridge, onSaved, themeControl = null }) 
         const merged = { ...PRESENTATION_DEFAULTS, ...p };
         setDraft(merged); setSaved(merged); savedRef.current = merged; applyPresentationToDOM(merged); onSaved?.(merged);
         if (reset) {
-          writeUI('zoom', 1); writeUI('developer', false); setZoom(1); setDeveloper(false); applyLocalDisplay();
+          writeUI('zoom', 1); writeUI('developer', false); setDeveloper(false); applyLocalDisplay();
           setStatus('Appearance reset.');
         } else setStatus('Saved.');
       }
@@ -271,7 +263,7 @@ export function AppearancePreferences({ bridge, onSaved, themeControl = null }) 
       return next;
     });
   };
-  // Zoom and developer details are saved on this computer only.
+  // Developer details are saved on this computer only (zoom too: Ctrl + / Ctrl - / Ctrl 0).
   const local = (k, v, set) => { writeUI(k, v); set(v); applyLocalDisplay(); };
 
   const dirty = saved ? JSON.stringify(saved) !== JSON.stringify(draft) : false;
@@ -294,48 +286,29 @@ export function AppearancePreferences({ bridge, onSaved, themeControl = null }) 
         <PrefRow label="Accent colour" hint="Switches, sliders, links and the send button.">
           <AccentSwatches value={draft.ui_accent} onChange={v => update('ui_accent', v)} />
         </PrefRow>
-        <PrefRow label="Zoom" hint="Size of the whole interface.">
-          <PrefSlider label="Zoom" value={Math.round(zoom * 100)} min={80} max={150} step={5} unit="%" onChange={v => local('zoom', v / 100, setZoom)} />
-        </PrefRow>
-        <PrefRow label="Density" hint="Spacing between controls and rows.">
-          <PrefSegment label="Density" value={draft.ui_density} options={[['comfortable', 'Comfortable'], ['compact', 'Compact']]} onChange={v => update('ui_density', v)} />
-        </PrefRow>
         <PrefRow label="Reduce motion" hint="Turn off nonessential animation.">
           <PrefSwitch label="Reduce motion" checked={draft.ui_motion === 'reduced'} onChange={on => update('ui_motion', on ? 'reduced' : 'system')} />
-        </PrefRow>
-
-        <h3 className="pref-group">Fonts</h3>
-        <PrefRow label="Interface font" hint="Menus, buttons and the sidebar.">
-          <ThemedSelect className="pref-select" label="Interface font" value={draft.ui_font || ''} options={fontOptions(fonts, draft.ui_font, 'Inter (default)')} itemStyle={fontPreview} onChange={v => update('ui_font', v)} />
-        </PrefRow>
-        <PrefRow label="Chat font" hint="Your messages and the answers.">
-          <ThemedSelect className="pref-select" label="Chat font" value={draft.ui_chat_font || ''} options={fontOptions(fonts, draft.ui_chat_font, 'Same as interface')} itemStyle={fontPreview} onChange={v => update('ui_chat_font', v)} />
-        </PrefRow>
-        <PrefRow label="Code text size" hint="Code blocks in answers.">
-          <PrefSlider label="Code text size" value={draft.ui_code_font_size || 13} min={11} max={18} step={1} unit=" px" onChange={v => update('ui_code_font_size', v)} />
         </PrefRow>
 
         <h3 className="pref-group">Chat</h3>
         <PrefRow label="Your name" hint="Used in the greeting on a new chat.">
           <PrefInput label="Your name" value={draft.ui_user_name} placeholder="Optional" onChange={v => update('ui_user_name', v)} />
         </PrefRow>
-        <PrefRow label="Text size" hint="Messages and answers.">
-          <PrefSlider label="Text size" value={draft.ui_chat_font_size} min={13} max={20} step={1} unit=" px" onChange={v => update('ui_chat_font_size', v)} />
+        <PrefRow label="Chat font" hint="Your messages and the answers.">
+          <ThemedSelect className="pref-select" label="Chat font" value={draft.ui_chat_font || ''} options={chatFontOptions(draft.ui_chat_font)} itemStyle={fontPreview} onChange={v => update('ui_chat_font', v)} />
         </PrefRow>
-        <PrefRow label="Message width" hint="How wide the conversation can grow.">
-          <PrefSlider label="Message width" value={draft.ui_content_width} min={640} max={1120} step={20} unit=" px" onChange={v => update('ui_content_width', v)} />
+        <PrefRow label="Text size" hint="Messages, answers and code.">
+          <PrefSegment label="Text size" value={textSizeStep(draft.ui_chat_font_size)} options={TEXT_SIZES} onChange={v => update('ui_chat_font_size', v)} />
         </PrefRow>
         <PrefRow label="Wrap long code lines">
           <PrefSwitch label="Wrap long code lines" checked={!!draft.ui_code_wrap} onChange={on => update('ui_code_wrap', on)} />
         </PrefRow>
-        <PrefRow label="Response statistics" hint="Tokens and speed under each answer.">
-          <PrefSwitch label="Response statistics" checked={draft.ui_message_details === 'detailed'} onChange={on => update('ui_message_details', on ? 'detailed' : 'minimal')} />
-        </PrefRow>
         <PrefRow label="Reasoning summary" hint="“Thought for N s” above answers from a reasoning model.">
           <PrefSegment label="Reasoning summary" value={draft.ui_reasoning_summary || 'collapsed'} options={[['collapsed', 'Collapsed'], ['expanded', 'Expanded'], ['hidden', 'Hidden']]} onChange={v => update('ui_reasoning_summary', v)} />
         </PrefRow>
-        <PrefRow label="Developer details" hint="Technical measurements in Details.">
-          <PrefSwitch label="Developer details" checked={!!developer} onChange={on => local('developer', on, setDeveloper)} />
+        {/* Response statistics and Developer details were two switches for the same audience (2026-12-13). */}
+        <PrefRow label="Show technical details" hint="Tokens and speed under each answer, and measurements in Details.">
+          <PrefSwitch label="Show technical details" checked={!!developer || draft.ui_message_details === 'detailed'} onChange={on => { update('ui_message_details', on ? 'detailed' : 'minimal'); local('developer', on, setDeveloper); }} />
         </PrefRow>
       </fieldset>
       <div className="pref-footer">
