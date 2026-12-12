@@ -1,5 +1,10 @@
 # Offline Studio — checkpoint (2026-12-12, Claude session)
 
+## Side session 2026-12-12 night: features + visible UI (owner: "test all features ... improve visible front end UI") = DONE, NOT PUSHED, NOT INSTALLED
+Committed: 2e0775c answer "..." menu (Branch from here, Copy as plain text, Save as PDF; badge Branch sent the composite id); cb7339b Save as PDF on short answers (min_chars=1); 22d75cb Ctrl+K "In your messages" (slot searchMessages); 430963e "Ask about this" on selected answer text (askSelection.jsx); fece878 temporary-chat notice once. Done from the 12-05 UI list: answer menu, Ctrl+K message search, temporary notice, Ask about this.
+Checked from source on the test profile (scratch featcheck, UI via OFFLINE_STUDIO_DEV_UI_DIR, virtual mic): Live Voice, wake word, agent file read, MCP list, and the 4 UI upgrades all PASS. Suite 3550/0, vitest 314, node 121, lint, contracts current.
+Left (home stays minimal: owner rule 2026-11-26, homeScreen.vitest): model menu in plain words (Q4_K_M, "Follow Settings"); Assistant page; Settings did not open by Ctrl+comma in the ?mock demo (not checked in the app).
+
 ## Side session 2026-12-12 late: feature check + speed (owner: "make it fastest ... overall app") = DONE, NOT PUSHED, NOT INSTALLED
 Committed: ffaa077 Edit whole image edits again (forced edit reaches analyze + VisionWorker.action; verified end to end); bea58da close hides the window before EngineManager.shutdown (~4 s). Suite 3549/0.
 Speed measured (test profile from source + owner's diagnostics): startup ~1.4 s, typed first word 0.23-0.40 s (1.5 s on category switch: typed system prompt changes), voice 0.2-0.5 s, list/library <40 ms. Tonight's lag = my test copy competing for the 8 GB GPU (free RAM 66 MB): never run test copies while the owner's app is open.
