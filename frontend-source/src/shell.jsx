@@ -20,7 +20,7 @@ export const RAIL_DESTINATIONS = [
   { view: "images", label: "Images", hint: "Styles, templates and your images", Icon: Images },
   { view: "library", label: "Library", hint: "Your images and documents", Icon: Library },
   { view: "projects", label: "Projects", hint: "Chats grouped by project", Icon: FolderOpen },
-  { view: "knowledge", label: "Knowledge", hint: "Files, research and memory", Icon: BookOpen },
+  { view: "knowledge", label: "Knowledge", hint: "Your files and research", Icon: BookOpen },
   { view: "assistant", label: "Assistant", hint: "Control this PC", Icon: Bot },
 ];
 

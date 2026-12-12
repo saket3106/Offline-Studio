@@ -305,3 +305,8 @@ html[data-accent]:not([data-accent="neutral"]) .composer-wrap > .composer-shell 
 .ask-selection svg { color: var(--text-secondary); }
 @keyframes ask-selection-in { from { opacity: 0; transform: translate(-50%, calc(-100% + 4px)); } }
 @media (prefers-reduced-motion: reduce) { .ask-selection { animation: none; } }
+
+/* 2026-12-13: Knowledge's Memory and search setup now sit inside Settings; they follow the settings column, not a page. */
+.settings-dialog .knowledge-workspace.knowledge-embedded { width: auto; max-width: none; margin: 0; padding: 0; overflow: visible; }
+.settings-dialog .knowledge-embedded .knowledge-form { max-width: none; }
+.settings-dialog .memory-section > .section-kicker { margin-top: 28px; }
