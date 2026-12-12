@@ -10475,6 +10475,9 @@ class DesktopWindow(QMainWindow):
                     if getattr(self,'_draft_close_waiting',False):self.bridge.draftFlushFinished(False)
                 QTimer.singleShot(3000,timed_out)
             return
+        # Stopping the model servers takes ~4 s (Run diagnostics: EngineManager.shutdown 4.1-4.3 s on every exit);
+        # the window goes away first so closing feels instant. The data lock stays held until the process exits.
+        self.hide()
         if self.bridge.speech is not None:self.bridge.speech.shutdown()
         try:self.backend.engines.shutdown()
         except Exception:swallowed()
