@@ -10124,6 +10124,34 @@ class DesktopBridge(QObject):
         with self.backend.store.lock:
             rows=self.backend.store.con.execute("SELECT DISTINCT c.id FROM chats c LEFT JOIN messages m ON m.chat_id=c.id WHERE instr(lower(c.title),lower(?))>0 OR instr(lower(m.content),lower(?))>0 LIMIT 1000",(query,query)).fetchall()
         return json.dumps([row[0] for row in rows])
+    @Slot(str,result=str)
+    @checked
+    def searchMessages(self,query):
+        """Ctrl+K "In your messages": the newest messages containing the words, each with a short snippet around the match."""
+        query=' '.join(str(query or '').split())[:200]
+        if len(query)<2:return json.dumps([])
+        with self.backend.store.lock:
+            rows=self.backend.store.con.execute(
+                "SELECT m.id,m.chat_id,m.role,m.content,m.created,c.title FROM messages m JOIN chats c ON c.id=m.chat_id "
+                "WHERE instr(lower(m.content),lower(?))>0 AND m.role IN ('user','assistant') "
+                "AND m.chat_id NOT IN (SELECT chat_id FROM chat_trash) ORDER BY m.id DESC LIMIT 80",(query,)).fetchall()
+        hits=[];needle=query.casefold()
+        for mid,cid,role,content,created,title in rows:
+            text=re.sub(r'<!--.*?-->','',str(content or ''),flags=re.S)
+            # Shown as plain words: Markdown marks, table bars and link targets are not what the person remembers.
+            text=re.sub(r'!?\[([^\]]*)\]\([^)]*\)',r'\1',text)
+            text=re.sub(r'(?m)^[ \t]*\|?[ \t]*:?-{3,}:?[ \t]*(\|[ \t]*:?-{3,}:?[ \t]*)*\|?[ \t]*$','',text)
+            text=re.sub(r'(?m)^[ \t]{0,3}(#{1,6}|>)[ \t]?','',text)
+            text=re.sub(r'```[^\n]*|\*\*|__|`|~~','',text).replace('|',' ')
+            text=' '.join(text.split())
+            at=text.casefold().find(needle)
+            if at<0:continue  # the words were only inside hidden markup
+            start=max(0,at-60);end=min(len(text),at+len(query)+100)
+            if start:start=text.find(' ',start,at)+1 or start
+            snippet=('…' if start else '')+text[start:end].strip()+('…' if end<len(text) else '')
+            hits.append({'chatId':cid,'title':title or 'New chat','messageId':mid,'role':role,'snippet':snippet,'created':created})
+            if len(hits)>=12:break
+        return json.dumps(hits,ensure_ascii=False)
     @Slot(result=str)
     @checked
     def getLibraryImages(self):

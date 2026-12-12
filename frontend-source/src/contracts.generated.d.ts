@@ -154,6 +154,7 @@ export interface BridgeMethods {
   /** Save a code block or table from an answer: the user picks where (Downloads by default). */
   saveTextFile(name: string, text: string, done?: (result: string) => void): void;
   searchConversations(query: string, done?: (result: string) => void): void;
+  searchMessages(query: string, done?: (result: string) => void): void;
   sendMessage(text: string, paths_json: string, client_t0?: number, done?: () => void): void;
   /** Image Studio Generate: the prompt goes through chat with an optional seed, negative prompt and brief; options.attachments (one photo) restyles that photo with the brief template. */
   sendStudioPrompt(text: string, options_json: string, done?: (result: string) => void): void;

@@ -202,6 +202,7 @@ METHODS = (
     M('bookmarkMessage', (P('message_id', 'str'), P('enabled', 'bool')), returns='json'),
     M('getBookmarks', (), returns='json'),
     M('searchConversations', (P('query', 'str'),), returns='json'),
+    M('searchMessages', (P('query', 'str'),), returns='json'),
     M('getLibraryImages', (), returns='json'),
     M('getLibraryView', (P('visibility', 'str'),), returns='json'),
     M('openRecycleBin', (), returns='json'),

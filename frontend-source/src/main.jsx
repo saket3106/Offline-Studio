@@ -7329,6 +7329,8 @@ function App() {
   const cancelSelection = () => {setSelectingChats(false);setSelectedChatIds([]);setTrashMode(false);};
 
   const openBookmarks = async () => setSavedResponses(parse(await call(bridge, "getBookmarks"), []));
+  const searchMessageText = useCallback(async (words) => parse(await call(bridge, "searchMessages", words), []), [bridge]);
+  const openMessageHit = async (hit) => { setActiveView("chat"); await loadChat(hit.chatId); setTimeout(() => scrollToSourceMessage(hit.messageId), 150); };
 
   const openTrash = async () => {
 
@@ -8018,7 +8020,7 @@ function App() {
     {inspectorOpen&&<button type="button" className="inspector-dismiss" aria-label="Close workspace context" onClick={()=>setInspectorOpen(false)}/>}
     <ContextInspector open={inspectorOpen} autonomy={agentInfo?.autonomy} onClose={()=>{setInspectorOpen(false);requestAnimationFrame(()=>document.querySelector('[title="Workspace context"]')?.focus())}} agentMode={agentMode} agentPanel={<AgentWorkspacePanel inlineApprovals={!!bridge?.approveAgent} bridge={bridge} chatId={chatId} info={agentInfo} onInfo={setAgentInfo} request={agentRequest} error={agentError} onAttach={file=>setAttachment(items=>[...items.filter(item=>item.path!==file.path),file].slice(-4))} onOpenMcpManager={() => setMcpManagerOpen(true)} onDisable={() => {setAgentMode(false);setInspectorOpen(false)}}/>} attachments={attachment} messages={messages} bridge={bridge} modelHealth={modelHealth} onModels={()=>openSettings("Model Manager")} onImages={()=>openSettings("Image Generation")} liveSession={liveSession} onVoice={toggleLiveVoiceMode} onLiveControl={liveControl} activeView={activeView}/>
     <ToastHost />
-    <CommandPalette open={commandOpen} onOpenChange={setCommandOpen} actions={[
+    <CommandPalette open={commandOpen} onOpenChange={setCommandOpen} searchMessages={searchMessageText} onOpenMessage={openMessageHit} actions={[
       {label:"New conversation",hint:"Ctrl N",run:newChat},
       {label:"Search conversations",run:()=>{setSidebarOpen(true);requestAnimationFrame(()=>document.querySelector(".history-search")?.focus())}},
       {label:"Projects",run:()=>setActiveView("projects")}, {label:"Knowledge & research",run:()=>setActiveView("knowledge")}, {label:"Documents",run:()=>setActiveView("documents")},

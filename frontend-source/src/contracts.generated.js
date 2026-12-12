@@ -1305,6 +1305,17 @@ export const METHODS = {
   "required": 1,
   "returns": "json"
  },
+ "searchMessages": {
+  "params": [
+   [
+    "query",
+    "str",
+    false
+   ]
+  ],
+  "required": 1,
+  "returns": "json"
+ },
  "sendMessage": {
   "params": [
    [

@@ -1,5 +1,6 @@
 // Imported only by Vite DEV with ?mock. Never contacts native tools or the network.
 import { RICH_ANSWER, DIAGRAM_GALLERY, BLOCKS_GALLERY } from "./fixtures/richAnswer.js";
+import { markdownToPlainText } from "./uiLogic.js";
 const signal = () => {
   const listeners = new Set();
   return {
@@ -296,6 +297,18 @@ export function createMockAdapter({
     savePromptDraft: (id, raw, cb) => {
       drafts.set(id, JSON.parse(raw));
       reply(cb, { ok: true });
+    },
+    // Ctrl+K "In your messages": same shape as the desktop searchMessages slot.
+    searchMessages: (query, cb) => {
+      const needle = String(query || "").trim().toLowerCase(), hits = [];
+      if (needle.length >= 2) for (const [chatId, list] of messages) for (const m of list) {
+        const text = markdownToPlainText(m.content).replace(/\s+/g, " "), at = text.toLowerCase().indexOf(needle);
+        if (at < 0 || hits.length >= 12) continue;
+        const start = Math.max(0, at - 60), end = Math.min(text.length, at + needle.length + 100);
+        hits.push({ chatId, title: chats.find((c) => c.id === chatId)?.title || "New chat", messageId: m.sourceMessageId ?? m.id, role: m.role,
+          snippet: (start ? "…" : "") + text.slice(start, end) + (end < text.length ? "…" : ""), created: Date.now() / 1000 });
+      }
+      reply(cb, hits);
     },
     loadChat: (id, cb) => {
       if (live) {

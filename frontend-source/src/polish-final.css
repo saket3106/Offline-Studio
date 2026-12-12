@@ -286,3 +286,15 @@ html[data-accent]:not([data-accent="neutral"]) .composer-wrap > .composer-shell 
 
 /* Live Voice partial transcript: shown while the person speaks, replaced by the final words. */
 .voice-bar-transcript.is-partial{opacity:.62;font-style:italic}
+
+/* Ctrl+K "In your messages" (2026-12-12): chat title, who said it, and two lines around the match. The row height
+   overrides redesign.css's fixed 32px palette rows. */
+.command-dialog .command-results button.command-message-hit { height: auto !important; min-height: 54px !important; padding: 8px 12px !important; align-items: flex-start; }
+.command-results .command-message-hit .command-label { align-items: flex-start; width: 100%; }
+.command-results .command-message-hit .command-label svg { margin-top: 2px; }
+.command-hit-text { display: flex; flex-direction: column; gap: 3px; min-width: 0; flex: 1; }
+.command-hit-title { display: flex; align-items: baseline; gap: 8px; font-weight: 500; color: var(--text-primary); }
+.command-hit-title small { flex: none; font-size: 11.5px; font-weight: 400; color: var(--text-muted); }
+.command-hit-snippet { font-size: 12.5px; line-height: 1.45; color: var(--text-secondary); white-space: normal; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.command-hit-snippet mark { background: rgba(255, 255, 255, 0.14); color: var(--text-primary); border-radius: 3px; padding: 0 2px; }
+:root[data-theme="light"] .command-hit-snippet mark { background: rgba(0, 0, 0, 0.1); }

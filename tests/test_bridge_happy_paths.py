@@ -122,6 +122,24 @@ class ChatMethods(StoreBacked):
         self.assertEqual(self.call('searchConversations', 'alpha'), [a])
         self.assertEqual(self.call('searchConversations', 'NEEDLE'), [b])
 
+    def test_searchMessages_returns_snippets_newest_first_and_skips_hidden_markup(self):
+        long_text = 'word ' * 40 + 'QA Needle phrase here ' + 'tail ' * 40
+        a = self.chat('QA one', (('user', long_text),))
+        b = self.chat('QA two', (('assistant', 'Short needle answer <!--offline meta-->'), ('assistant', 'only <!-- needle --> in markup')))
+        hits = self.call('searchMessages', 'needle')
+        self.assertEqual([h['chatId'] for h in hits], [b, a])
+        self.assertEqual(hits[0]['snippet'], 'Short needle answer')
+        self.assertTrue(hits[1]['snippet'].startswith('…') and hits[1]['snippet'].endswith('…'))
+        self.assertIn('QA Needle phrase', hits[1]['snippet'])
+        self.assertLess(len(hits[1]['snippet']), 200)
+        self.assertEqual((hits[1]['role'], hits[1]['title']), ('user', 'QA one'))
+        self.assertIsInstance(hits[1]['messageId'], int)
+        c = self.chat('QA md', (('assistant', '## Heading\n\nThis is **bold needle** in a [link](https://x.test).\n\n| A | B |\n|---|---|\n| 1 | 2 |'),))
+        self.assertEqual(self.call('searchMessages', 'bold needle')[0]['snippet'], 'Heading This is bold needle in a link. A B 1 2')
+        self.assertEqual(self.call('searchMessages', 'n'), [])
+        self.store.con.execute('INSERT INTO chat_trash(chat_id,deleted) VALUES(?,0)', (b,))
+        self.assertEqual([h['chatId'] for h in self.call('searchMessages', 'needle')], [c, a])
+
     def test_navigateMemorySource_points_the_page_at_a_live_message(self):
         cid = self.chat()
         mid = self.store.con.execute('SELECT id FROM messages WHERE chat_id=? ORDER BY id LIMIT 1', (cid,)).fetchone()[0]

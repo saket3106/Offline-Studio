@@ -592,13 +592,35 @@ const COMMAND_ICONS = {
 const isChatCommand = a => String(a.id || '').startsWith('chat-');
 export function commandIcon(a) { return isChatCommand(a) ? MessageSquare : (COMMAND_ICONS[a.label] || CornerDownLeft); }
 
-export function CommandPalette({ open, onOpenChange, actions }) {
+// Ctrl+K "In your messages": shows the words where they were said, so a chat can be found by what was in it.
+export function highlightMatch(text, query) {
+  const value = String(text || ''), needle = String(query || '').trim();
+  const at = needle ? value.toLowerCase().indexOf(needle.toLowerCase()) : -1;
+  if (at < 0) return value;
+  return <>{value.slice(0, at)}<mark>{value.slice(at, at + needle.length)}</mark>{value.slice(at + needle.length)}</>;
+}
+
+export function CommandPalette({ open, onOpenChange, actions, searchMessages = null, onOpenMessage = null }) {
   const [query, setQuery] = useState('');
+  const [messageHits, setMessageHits] = useState([]);
+  useEffect(() => {
+    const words = query.trim();
+    if (!open || !searchMessages || words.length < 2) { setMessageHits([]); return undefined; }
+    let alive = true;
+    const timer = setTimeout(async () => {
+      try { const hits = await searchMessages(words); if (alive) setMessageHits(Array.isArray(hits) ? hits.slice(0, 12) : []); }
+      catch { if (alive) setMessageHits([]); }
+    }, 180);
+    return () => { alive = false; clearTimeout(timer); };
+  }, [open, query, searchMessages]);
   const [index, setIndex] = useState(0);
   const input = useRef(null);
   const list = useRef(null);
   useEffect(()=>{list.current?.querySelector('[data-highlighted="true"]')?.scrollIntoView({block:'nearest'});},[index,query]);
-  const results = actions.filter(a => commandMatches(a,query));
+  const results = [...actions.filter(a => commandMatches(a,query)),
+    ...messageHits.map(hit => ({ id: `msg-${hit.chatId}-${hit.messageId}`, label: hit.title || 'New chat', snippet: hit.snippet, role: hit.role, messageHit: true,
+      run: () => onOpenMessage?.(hit) }))];
+  const sectionOf = a => a.messageHit ? 'In your messages' : (isChatCommand(a) ? 'Chats' : 'Go to');
   useEffect(()=>setIndex(i=>Math.max(0,Math.min(i,results.length-1))),[results.length]);
   // Reset before paint/focus so the first real keystroke cannot be erased.
   useLayoutEffect(() => { if (open) { setQuery(''); setIndex(0); } }, [open]);
@@ -614,8 +636,10 @@ export function CommandPalette({ open, onOpenChange, actions }) {
           else if (e.key === 'Enter' && e.target === input.current && !e.nativeEvent.isComposing) { e.preventDefault(); choose(results[index]); }
         }}>
           <Dialog.Title className="sr-only">Go to a workspace</Dialog.Title>
-          <div className="command-search"><Search size={18}/><input ref={input} aria-label="Search commands" placeholder="Where would you like to go?" value={query} onChange={e => setQuery(e.target.value)} /><Dialog.Close aria-label="Close commands" className="icon-button"><X size={16}/></Dialog.Close></div>
-          <div className="command-results" ref={list}>{results.map((a, i) => { const Icon = commandIcon(a); const chat = isChatCommand(a); const heading = i === 0 ? (chat ? 'Chats' : 'Go to') : (chat && !isChatCommand(results[i - 1]) ? 'Chats' : ''); return <React.Fragment key={commandActionKey(a)}>{heading && <div className="command-section" aria-hidden="true">{heading}</div>}<button data-highlighted={i === index} className={i === index ? 'command-selected' : ''} onFocus={() => setIndex(i)} onClick={() => choose(a)}><span className="command-label"><Icon size={15} aria-hidden="true" /><span className="truncate">{chat ? a.label.replace(/^Open chat: /, '') : a.label}</span></span>{a.hint ? <small>{a.hint}</small> : null}</button></React.Fragment>; })}{!results.length && <p className="command-empty">Nothing matches “{query}”.</p>}</div>
+          <div className="command-search"><Search size={18}/><input ref={input} aria-label="Search commands" placeholder={searchMessages ? "Search chats, messages and places" : "Where would you like to go?"} value={query} onChange={e => setQuery(e.target.value)} /><Dialog.Close aria-label="Close commands" className="icon-button"><X size={16}/></Dialog.Close></div>
+          <div className="command-results" ref={list}>{results.map((a, i) => { const Icon = a.messageHit ? Search : commandIcon(a); const chat = isChatCommand(a); const heading = i === 0 || sectionOf(results[i - 1]) !== sectionOf(a) ? sectionOf(a) : ''; return <React.Fragment key={commandActionKey(a)}>{heading && <div className="command-section" aria-hidden="true">{heading}</div>}<button data-highlighted={i === index} className={(i === index ? 'command-selected' : '') + (a.messageHit ? ' command-message-hit' : '')} onFocus={() => setIndex(i)} onClick={() => choose(a)}>{a.messageHit
+            ? <span className="command-label"><Icon size={15} aria-hidden="true" /><span className="command-hit-text"><span className="command-hit-title truncate">{a.label}<small>{a.role === 'user' ? 'You' : 'Answer'}</small></span><span className="command-hit-snippet">{highlightMatch(a.snippet, query)}</span></span></span>
+            : <span className="command-label"><Icon size={15} aria-hidden="true" /><span className="truncate">{chat ? a.label.replace(/^Open chat: /, '') : a.label}</span></span>}{a.hint ? <small>{a.hint}</small> : null}</button></React.Fragment>; })}{!results.length && <p className="command-empty">Nothing matches “{query}”.</p>}</div>
           <footer><span>↑ ↓ Navigate · Enter Open</span><kbd>Esc</kbd></footer>
         </Dialog.Popup>
       </Dialog.Portal>

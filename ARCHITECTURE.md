@@ -33,7 +33,7 @@ Detailed notes per area live in `docs/` (MAIN_APPLICATION.md, MODEL_RUNTIME.md, 
   disagree, or when a method or event is missing here.
 
 <!-- BEGIN GENERATED BRIDGE CONTRACT -->
-### Methods (159)
+### Methods (160)
 
 | Method | Arguments | Returns | Notes |
 |---|---|---|---|
@@ -162,6 +162,7 @@ Detailed notes per area live in `docs/` (MAIN_APPLICATION.md, MODEL_RUNTIME.md, 
 | `saveSettings` | raw: str (JSON) | none |  |
 | `saveTextFile` | name: str, text: str | json | Save a code block or table from an answer: the user picks where (Downloads by default). |
 | `searchConversations` | query: str | json |  |
+| `searchMessages` | query: str | json |  |
 | `sendMessage` | text: str, paths_json: str (JSON), client_t0: float? | none |  |
 | `sendStudioPrompt` | text: str, options_json: str (JSON) | json | Image Studio Generate: the prompt goes through chat with an optional seed, negative prompt and brief; options.attachments (one photo) restyles that photo with the brief template. |
 | `setAgentAutonomy` | mode: str | json | Agent permission level, saved at once: 'risky_only' (default) or 'full_access'. |
