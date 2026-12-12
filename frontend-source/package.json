@@ -12,6 +12,8 @@
     "test:qt": "echo Run tests/qt_ui_upgrade.py with the retained SDK Python and an isolated output path",
     "test:unit": "vitest run --config vitest.config.js",
     "test:browser": "playwright test",
+    "test:visual": "playwright test --config playwright.visual.config.js",
+    "test:visual:update": "playwright test --config playwright.visual.config.js --update-snapshots",
     "test:a11y": "playwright test --grep accessibility",
     "format:check": "prettier --check src/uiLogic.js src/dataAccess.js src/uiState.js src/upgrade.jsx src/controls.jsx src/UIKit.jsx src/mockAdapter.js src/tokens.css src/upgrade.css scripts/*.mjs *.config.js"
   },
