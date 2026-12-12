@@ -14,7 +14,7 @@
   unicode-range: U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF;
 }
 :root, :root[data-theme], :root[data-theme="dark"], :root[data-theme="light"] {
-  --font-sans: "Inter Variable", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif !important;
+  --font-sans: "Inter Variable", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
   --font-editorial: var(--font-sans);
   --ease-out: cubic-bezier(.22, .8, .24, 1);
 }
@@ -27,15 +27,15 @@ h1, h2, h3, .chat-greeting { letter-spacing: -0.02em; }
    surfaces step up from it so panels, cards and the composer still read as layers: sidebar #0A0A0A, cards #111111,
    raised #171717, borders #1E1E1E, text #FAFAFA, muted #8E8E93. Never graphite. */
 :root:not([data-theme="light"]):not([data-theme="high-contrast"]):not([data-contrast="true"]) {
-  --bg-canvas: #000000 !important; --bg-sidebar: #0A0A0A !important;
-  --bg-surface-1: #111111 !important; --bg-surface-2: #171717 !important; --bg-surface-3: #1E1E1E !important;
-  --canvas: 0 0 0 !important; --bg-app: 0 0 0 !important; --sidebar: 10 10 10 !important;
-  --panel: 10 10 10 !important; --panel-raised: 17 17 17 !important; --composer: 17 17 17 !important;
-  --text-primary: #FAFAFA !important; --foreground: 250 250 250 !important;
-  --text-muted: #8E8E93 !important; --muted: 142 142 147 !important;
-  --border-hairline: #1E1E1E !important; --line: 30 30 30 !important;
+  --bg-canvas: #000000; --bg-sidebar: #0A0A0A;
+  --bg-surface-1: #111111; --bg-surface-2: #171717; --bg-surface-3: #1E1E1E;
+  --canvas: 0 0 0; --bg-app: 0 0 0; --sidebar: 10 10 10;
+  --panel: 10 10 10; --panel-raised: 17 17 17; --composer: 17 17 17;
+  --text-primary: #FAFAFA; --foreground: 250 250 250;
+  --text-muted: #8E8E93; --muted: 142 142 147;
+  --border-hairline: #1E1E1E; --line: 30 30 30;
 }
-.main-panel { background: var(--bg-canvas) !important; }
+.main-panel { background: var(--bg-canvas); }
 .topbar { background: var(--bg-canvas); border-bottom-color: var(--border-hairline); }
 ::selection { background: var(--accent-soft); }
 * { scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--text-muted) 45%, transparent) transparent; }
@@ -100,12 +100,12 @@ h1, h2, h3, .chat-greeting { letter-spacing: -0.02em; }
 :root[data-reduce-motion="true"] *, :root[data-motion="reduced"] *, :root.reduce-motion * { animation: none !important; transition: none !important; }
 
 /* Composer groups keep their size; only the text field flexes. */
-.composer-wrap > .composer-shell .composer-tools, .composer-wrap > .composer-shell .composer-actions { flex: none !important; flex-wrap: nowrap !important; width: auto !important; }
-.composer-wrap > .composer-shell > textarea { flex: 1 1 0 !important; width: auto !important; }
+.composer-wrap > .composer-shell .composer-tools, .composer-wrap > .composer-shell .composer-actions { flex: none; flex-wrap: nowrap; width: auto; }
+.composer-wrap > .composer-shell > textarea { flex: 1 1 0; width: auto; }
 
 /* Hover actions float in the gap between messages instead of reserving 43 px under every one. */
-.conversation-inner > .message-row { margin: 0 0 40px !important; }
-.conversation-inner > .message-row:last-child { margin-bottom: 12px !important; }
+.conversation-inner > .message-row { margin: 0 0 40px; }
+.conversation-inner > .message-row:last-child { margin-bottom: 12px; }
 .conversation-inner .message-row .message-content { position: relative; }
 .conversation-inner .message-row:not(:last-child) .message-actions { position: absolute; top: 100%; margin-top: 3px; height: 32px; z-index: 2; }
 .conversation-inner .user-message:not(:last-child) .user-message-actions { right: 0; }
@@ -156,7 +156,7 @@ h1, h2, h3, .chat-greeting { letter-spacing: -0.02em; }
 .settings-dialog .settings-nav-group button, .settings-dialog .settings-nav-group button * { letter-spacing: 0; text-transform: none; font-size: 13px; font-weight: 500; color: var(--text-primary); }
 .settings-dialog .settings-nav-group button[aria-current="page"], .settings-dialog .settings-nav-group button.selected, .settings-dialog .settings-nav-group button.active { font-weight: 600; }
 /* Library: one-line prompt wins over the older two-line clamp. */
-.library-card .library-card-prompt { -webkit-line-clamp: 1 !important; line-clamp: 1; max-height: 1.4em; }
+.library-card .library-card-prompt { -webkit-line-clamp: 1; line-clamp: 1; max-height: 1.4em; }
 /* Image Studio: the longest size label (3840x2160) fits its chip. */
 .studio-aspect-chips .studio-chip :where(small, span:last-child) { font-size: 10px; letter-spacing: -0.02em; }
 .studio-aspect-chips { display: flex !important; flex-wrap: nowrap; gap: 5px; }
@@ -273,7 +273,7 @@ button.auto-read-toggle:focus-visible { outline: 2px solid var(--border-focus); 
 
 /* ======================= Makeover 2026-11-15: sidebar ======================= */
 /* "Recents" in quiet sentence case, like the section labels of leading chat apps. */
-.history-head { text-transform: none !important; letter-spacing: 0 !important; font-size: 12px !important; font-weight: 500; color: var(--text-muted); }
+.history-head { text-transform: none; letter-spacing: 0; font-size: 12px; font-weight: 500; color: var(--text-muted); }
 /* A disabled row menu (while an answer runs) used to sit on top of every title; titles now always fade out
    before the button instead of running underneath it. */
 .history-row > .history-menu-trigger:disabled { opacity: 0 !important; pointer-events: none; }

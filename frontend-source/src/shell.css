@@ -1,7 +1,7 @@
 /* E4 (marathon 2026-11-18): shell polish from Polish 2.1. Loaded after images-page.css. */
 
 /* Sidebar top row: no second "Offline Studio" heading (the title bar has it); search and collapse instead. */
-.sidebar .brand-row { display: flex; align-items: center; justify-content: flex-end; gap: 4px; height: 52px !important; min-height: 52px !important; }
+.sidebar .brand-row { display: flex; align-items: center; justify-content: flex-end; gap: 4px; height: 52px !important; min-height: 52px; }
 .sidebar .brand-spacer { flex: 1; }
 .sidebar .brand-row .icon-button { width: 32px; height: 32px; min-width: 32px; border-radius: 8px; }
 
@@ -10,23 +10,23 @@
 .sidebar .history-search-wrap.is-inline { height: 32px; overflow: hidden; animation: history-filter-in 160ms cubic-bezier(.2, .8, .2, 1) both; }
 
 /* Rows: flat, 34 / radius 8, active fill without a border in both themes, titles fade instead of "…". */
-.sidebar .history-row > .history-item, .sidebar .history-row.active > .history-item { border: 0 !important; box-shadow: none !important; }
+.sidebar .history-row > .history-item, .sidebar .history-row.active > .history-item { border: 0; box-shadow: none; }
 .sidebar .history-row:hover > .history-item { background: rgb(var(--bg-hover)); }
 .sidebar .history-row.active > .history-item { background: rgb(var(--bg-active)) !important; color: var(--text-primary); }
 .sidebar .history-row > .history-item > span {
-  text-overflow: clip !important;
+  text-overflow: clip;
   -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent);
   mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent);
 }
 
 /* Paper: flat like Black; sidebar and rail share one surface; a single hairline against the canvas. */
 :root[data-theme="light"] .sidebar, :root[data-theme="light"] .app-rail { background: var(--bg-surface-1) !important; }
-:root[data-theme="light"] .app-rail { border-right: 0 !important; box-shadow: none !important; }
-:root[data-theme="light"] .sidebar { border-right: 1px solid var(--border-hairline) !important; box-shadow: none !important; }
+:root[data-theme="light"] .app-rail { border-right: 0 !important; box-shadow: none; }
+:root[data-theme="light"] .sidebar { border-right: 1px solid var(--border-hairline) !important; box-shadow: none; }
 
 /* Keep the primary sidebar action discoverable in both themes. */
 .sidebar .new-chat-button {
-  background: var(--bg-surface-1) !important; border: 1px solid var(--border-subtle) !important;
+  background: var(--bg-surface-1); border: 1px solid var(--border-subtle);
   box-shadow: 0 1px 2px rgb(0 0 0 / .06);
 }
 .sidebar .new-chat-button:hover {
@@ -34,9 +34,9 @@
 }
 
 /* Header: [Temporary] [status] [Search] [⋯], 18 px icons at stroke 1.75 in 32 × 32 hit areas, 4 px apart. */
-.topbar-right { display: flex; align-items: center; gap: 4px !important; }
+.topbar-right { display: flex; align-items: center; gap: 4px; }
 .topbar-right > .icon-button, .topbar-right > .workspace-menu-trigger, .topbar-right > button.icon-button {
-  width: 32px !important; height: 32px !important; min-width: 32px !important; padding: 0 !important; margin: 0 !important; border-radius: 8px !important;
+  width: 32px; height: 32px; min-width: 32px; padding: 0; margin: 0; border-radius: 8px;
   display: inline-grid; place-items: center;
 }
 .topbar-right svg, .sidebar .brand-row svg { stroke-width: 1.75; }
@@ -48,10 +48,10 @@
 /* One round button in the message box: voice while it is empty, send once there is text, stop while an answer is written. */
 .composer-wrap > .composer-shell .voice-entry:disabled,
 .composer-wrap > .composer-shell .voice-entry:not(:disabled) + .send-button:disabled,
-.composer-wrap > .composer-shell .voice-entry:has(+ .send-button:not(:disabled)) { display: none !important; }
+.composer-wrap > .composer-shell .voice-entry:has(+ .send-button:not(:disabled)) { display: none; }
 .composer-wrap > .composer-shell .voice-entry {
-  width: 32px !important; min-width: 32px !important; padding: 0 !important; justify-content: center; border: 0 !important; border-radius: 50% !important;
-  background: var(--send-bg) !important; color: var(--send-fg) !important;
+  width: 32px; min-width: 32px; padding: 0; justify-content: center; border: 0; border-radius: 50% !important;
+  background: var(--send-bg) !important; color: var(--send-fg);
 }
 
 /* The dot of a chat being answered stays a dot: the rules for the title stretched it to a 100 px lens. */
@@ -60,10 +60,10 @@
 }
 
 /* A code block is one surface: the frame draws the edge, the code inside has none of its own. */
-.assistant-markdown .code-block pre { border: 0 !important; border-radius: 0 0 12px 12px !important; }
+.assistant-markdown .code-block pre { border: 0; border-radius: 0 0 12px 12px; }
 
 /* The message box and the text share one centre line: the scroll bar is balanced on both sides. */
-.conversation-viewport { scrollbar-gutter: stable both-edges !important; }
+.conversation-viewport { scrollbar-gutter: stable both-edges; }
 
 /* The first action icon stands under the first letter of the answer. */
-.assistant-message .message-actions { padding-left: 0 !important; margin-left: -8px !important; }
+.assistant-message .message-actions { padding-left: 0; margin-left: -8px; }

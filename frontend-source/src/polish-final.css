@@ -78,9 +78,9 @@
 
 /* ---------- Knowledge: empty sources state offers the same Add files / Add folder actions */
 .knowledge-empty-actions { display: flex; justify-content: center; gap: 8px; margin-top: 12px; }
-.knowledge-empty-actions button { display: inline-flex; align-items: center; gap: 6px; height: 36px; padding: 0 16px; border-radius: 999px !important; border: 1px solid var(--border-subtle) !important; background: transparent !important; color: var(--text-primary) !important; font: 500 14px/1 var(--font-sans); cursor: pointer; }
+.knowledge-empty-actions button { display: inline-flex; align-items: center; gap: 6px; height: 36px; padding: 0 16px; border-radius: 999px; border: 1px solid var(--border-subtle) !important; background: transparent !important; color: var(--text-primary); font: 500 14px/1 var(--font-sans); cursor: pointer; }
 .knowledge-empty-actions button:hover { background: var(--accent-soft) !important; }
-.knowledge-empty-actions .knowledge-empty-primary { border-color: transparent !important; background: var(--btn-primary-bg) !important; color: var(--btn-primary-fg) !important; }
+.knowledge-empty-actions .knowledge-empty-primary { border-color: transparent !important; background: var(--btn-primary-bg) !important; color: var(--btn-primary-fg); }
 .knowledge-empty-actions .knowledge-empty-primary:hover { background: var(--accent-primary-hover) !important; }
 
 /* ---------- Web search setup: short lead, details on demand, compact number fields */
@@ -187,8 +187,8 @@ html[data-accent]:not([data-accent="neutral"]) .composer-wrap > .composer-shell 
 [data-accent-swatch="red"] { background: #E5484D; }
 
 /* Chat font and code size */
-.conversation-inner .assistant-markdown, .conversation-inner .user-message .user-bubble { font-family: var(--font-chat, var(--font-sans)) !important; }
-.assistant-markdown .code-block pre, .code-block.code-numbered pre, .code-block.code-numbered pre code, .code-block .code-gutter { font-size: var(--code-size, 13px) !important; }
+.conversation-inner .assistant-markdown, .conversation-inner .user-message .user-bubble { font-family: var(--font-chat, var(--font-sans)); }
+.assistant-markdown .code-block pre, .code-block.code-numbered pre, .code-block.code-numbered pre code, .code-block .code-gutter { font-size: var(--code-size, 13px); }
 @media (max-width: 640px) { .theme-tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; } .pref-select.themed-select-trigger { width: 160px !important; } }
 
 /* Settings pages share the Appearance look: flat hairline rows on the black canvas, quiet 32 px menus and fields. */

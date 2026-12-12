@@ -9,54 +9,54 @@
 .app-shell > .main-panel, .app-shell > .settings-dialog { --bg-panel-local: var(--bg-panel); }
 .app-shell > .main-panel {
   --bg-canvas: var(--bg-panel); --canvas: 0 0 0; --bg-app: 0 0 0;
-  margin: 8px 8px 8px 0; height: calc(100% - 16px) !important; min-height: 0;
+  margin: 8px 8px 8px 0; height: calc(100% - 16px); min-height: 0;
   border: 1px solid var(--border-hairline); border-radius: 14px; overflow: hidden;
 }
 :root[data-theme="light"] .app-shell > .main-panel { --canvas: 250 249 246; --bg-app: 250 249 246; }
 .app-shell:not(.sidebar-open) > .main-panel { margin-left: 8px; }
-.app-shell > .main-panel .topbar { background: transparent !important; }
-@media (max-width: 820px) { .app-shell > .main-panel, .app-shell:not(.sidebar-open) > .main-panel { margin: 0; height: 100% !important; border: 0; border-radius: 0; } }
+.app-shell > .main-panel .topbar { background: transparent; }
+@media (max-width: 820px) { .app-shell > .main-panel, .app-shell:not(.sidebar-open) > .main-panel { margin: 0; height: 100%; border: 0; border-radius: 0; } }
 
 /* ---------- Sidebar ---------------------------------------------------------------------------------------------- */
-.app-shell > .sidebar { border-right: 0 !important; background: var(--bg-sidebar) !important; }
-.app-shell > .sidebar:not(.sidebar-collapsed) .brand-row { height: 60px; padding: 4px 12px 0 20px !important; }
+.app-shell > .sidebar { border-right: 0 !important; background: var(--bg-sidebar); }
+.app-shell > .sidebar:not(.sidebar-collapsed) .brand-row { height: 60px; padding: 4px 12px 0 20px; }
 .sidebar .brand-name { font-size: 16px; }
 .sidebar :is(.new-chat-button, .side-nav .nav-item, > .sidebar-search-toggle) { margin-inline: 10px !important; width: calc(100% - 20px) !important; }
-.sidebar .new-chat-button { height: 44px !important; min-height: 44px !important; margin-bottom: 8px !important; background: var(--bg-surface-1) !important; border: 1px solid var(--border-subtle) !important; border-radius: 12px !important; font-weight: 500 !important; }
+.sidebar .new-chat-button { height: 44px; min-height: 44px; margin-bottom: 8px; background: var(--bg-surface-1); border: 1px solid var(--border-subtle); border-radius: 12px; font-weight: 500; }
 .sidebar .new-chat-button:hover { background: var(--bg-surface-2) !important; border-color: var(--border-control) !important; }
-.sidebar .new-chat-button .shortcut { opacity: 1 !important; }
-.sidebar :is(.history-row, .sidebar-project-row) { margin-inline: 10px !important; }
+.sidebar .new-chat-button .shortcut { opacity: 1; }
+.sidebar :is(.history-row, .sidebar-project-row) { margin-inline: 10px; }
 .sidebar .sidebar-footer { padding: 8px 10px 10px; }
-.sidebar .rail-profile.is-expanded { height: 44px !important; }
+.sidebar .rail-profile.is-expanded { height: 44px; }
 .profile-avatar { width: 32px; height: 32px; font-size: 13px; font-weight: 600; background: var(--text-primary); color: var(--bg-sidebar); }
-@media (max-height: 640px) { .sidebar .new-chat-button { height: 32px !important; min-height: 32px !important; margin-bottom: 4px !important; } .app-shell > .sidebar:not(.sidebar-collapsed) .brand-row { height: 44px; } }
+@media (max-height: 640px) { .sidebar .new-chat-button { height: 32px; min-height: 32px; margin-bottom: 4px; } .app-shell > .sidebar:not(.sidebar-collapsed) .brand-row { height: 44px; } }
 
 /* ---------- One page template ----------------------------------------------------------------------------------- */
-.main-panel .page-head { flex: none; box-sizing: border-box; width: min(var(--page-width), calc(100% - 64px)); margin: 0 auto !important; padding: 12px 0 20px; text-align: left; }
-.main-panel .page-head h1 { margin: 0 0 6px !important; font-size: 30px !important; font-weight: 600 !important; line-height: 38px !important; letter-spacing: -.025em !important; color: var(--text-primary); }
+.main-panel .page-head { flex: none; box-sizing: border-box; width: min(var(--page-width), calc(100% - 64px)); margin: 0 auto; padding: 12px 0 20px; text-align: left; }
+.main-panel .page-head h1 { margin: 0 0 6px; font-size: 30px; font-weight: 600; line-height: 38px; letter-spacing: -.025em; color: var(--text-primary); }
 .main-panel .page-head p { margin: 0; font-size: 14.5px; line-height: 1.55; color: var(--text-muted); }
 .main-panel > .topbar .workspace-title { visibility: hidden; }
-.main-panel .library-view-tabs { align-self: center; box-sizing: border-box; width: min(var(--page-width), calc(100% - 64px)) !important; margin: 0 auto 8px !important; justify-content: flex-start !important; background: none !important; border: 0 !important; border-bottom: 1px solid var(--border-hairline) !important; border-radius: 0 !important; padding: 0 !important; gap: 24px !important; }
-.main-panel .library-view-tabs button { height: 36px !important; padding: 0 2px !important; border: 0 !important; border-bottom: 2px solid transparent !important; border-radius: 0 !important; background: none !important; box-shadow: none !important; color: var(--text-muted) !important; font-size: 14px !important; font-weight: 500 !important; }
+.main-panel .library-view-tabs { align-self: center; box-sizing: border-box; width: min(var(--page-width), calc(100% - 64px)); margin: 0 auto 8px !important; justify-content: flex-start; background: none; border: 0; border-bottom: 1px solid var(--border-hairline); border-radius: 0; padding: 0; gap: 24px; }
+.main-panel .library-view-tabs button { height: 36px; padding: 0 2px; border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: none; box-shadow: none; color: var(--text-muted); font-size: 14px; font-weight: 500; }
 .main-panel .library-view-tabs button:hover { color: var(--text-primary) !important; }
-.main-panel .library-view-tabs button[aria-pressed="true"] { color: var(--text-primary) !important; border-bottom-color: var(--text-primary) !important; }
+.main-panel .library-view-tabs button[aria-pressed="true"] { color: var(--text-primary); border-bottom-color: var(--text-primary); }
 
 /* Library grid */
 .main-panel .library-workbench { box-sizing: border-box; width: min(calc(var(--page-width) + 64px), 100%); margin-inline: auto; padding-inline: 32px; }
-.main-panel .library-workbench .library-header { padding-inline: 0 !important; border-bottom: 0 !important; }
+.main-panel .library-workbench .library-header { padding-inline: 0 !important; border-bottom: 0; }
 
 /* Images */
 .main-panel .images-page .images-header, .main-panel .images-page > header { box-sizing: border-box; }
-.main-panel .images-page h1 { font-size: 30px !important; letter-spacing: -.025em !important; }
+.main-panel .images-page h1 { font-size: 30px; letter-spacing: -.025em; }
 
 /* Knowledge and documents */
-.main-panel .knowledge-workspace { width: min(calc(var(--page-width) + 64px), 100%) !important; max-width: calc(var(--page-width) + 64px) !important; padding: 12px 32px 32px !important; }
-.main-panel .knowledge-workspace h1 { font-size: 30px !important; letter-spacing: -.025em !important; }
+.main-panel .knowledge-workspace { width: min(calc(var(--page-width) + 64px), 100%); max-width: calc(var(--page-width) + 64px); padding: 12px 32px 32px; }
+.main-panel .knowledge-workspace h1 { font-size: 30px; letter-spacing: -.025em; }
 .main-panel .documents-workspace :is(.knowledge-workbench, .code-workspace) { width: min(var(--page-width), calc(100% - 64px)) !important; max-width: var(--page-width) !important; }
 
 /* Projects: with nothing yet, one centred invitation instead of an empty column. */
-.main-panel .project-workspace { display: flex !important; flex-direction: column; }
-.main-panel .project-workbench { box-sizing: border-box; width: min(calc(var(--page-width) + 64px), 100%) !important; max-width: calc(var(--page-width) + 64px) !important; margin-inline: auto !important; padding-inline: 32px !important; flex: 1; min-height: 0; }
+.main-panel .project-workspace { display: flex; flex-direction: column; }
+.main-panel .project-workbench { box-sizing: border-box; width: min(calc(var(--page-width) + 64px), 100%); max-width: calc(var(--page-width) + 64px); margin-inline: auto; padding-inline: 32px; flex: 1; min-height: 0; }
 .main-panel .project-workbench.is-blank { display: block !important; overflow: auto; }
 .main-panel .project-workbench.is-blank > .project-setup { display: none !important; }
 .main-panel .project-workbench.is-blank .project-overview-empty { box-sizing: border-box; max-width: none !important; width: 100%; margin: 0 !important; padding: 64px 24px !important; border: 0; background: transparent; }
@@ -68,11 +68,11 @@
 .main-panel .project-starter-templates .template-card span { display: block; white-space: normal !important; -webkit-line-clamp: unset !important; }
 
 /* Assistant */
-.assistant-workspace .assistant-hero { width: min(var(--reading-width), calc(100% - 32px)) !important; }
-.assistant-workspace .assistant-hero h1 { font-size: 22px !important; }
+.assistant-workspace .assistant-hero { width: min(var(--reading-width), calc(100% - 32px)); }
+.assistant-workspace .assistant-hero h1 { font-size: 22px; }
 
 /* ---------- Conversation ---------------------------------------------------------------------------------------- */
-.conversation-inner { max-width: var(--reading-width) !important; }
+.conversation-inner { max-width: var(--reading-width); }
 .chat-workspace:not(.is-empty) .chat-composer-slot { width: min(var(--reading-width), 100%); margin-inline: auto; }
 
 /* ---------- Settings: a full page with its own sidebar. ---------------------------------------------------------- */
@@ -124,26 +124,26 @@
 }
 
 /* Shared left edge. */
-.main-panel .project-workspace { padding: 0 !important; max-width: none !important; width: 100% !important; margin: 0 !important; }
-.main-panel .project-workbench > .project-setup { padding-left: 0 !important; }
-.main-panel .library-workbench :is(.library-grid, .library-scroll, .library-content) { padding-inline: 0 !important; }
+.main-panel .project-workspace { padding: 0; max-width: none; width: 100%; margin: 0; }
+.main-panel .project-workbench > .project-setup { padding-left: 0; }
+.main-panel .library-workbench :is(.library-grid, .library-scroll, .library-content) { padding-inline: 0; }
 
 /* Images: the same title position and column as every other page. */
-.main-panel .images-page .images-head, .main-panel .images-page .images-body { box-sizing: border-box; width: min(calc(var(--page-width) + 64px), 100%) !important; margin-inline: auto !important; padding-inline: 32px !important; }
-.main-panel .images-page .images-head { padding-top: 12px !important; padding-bottom: 16px !important; gap: 20px; }
+.main-panel .images-page .images-head, .main-panel .images-page .images-body { box-sizing: border-box; width: min(calc(var(--page-width) + 64px), 100%); margin-inline: auto; padding-inline: 32px; }
+.main-panel .images-page .images-head { padding-top: 12px; padding-bottom: 16px; gap: 20px; }
 .main-panel .library-results { padding-inline: 0 !important; }
 .main-panel .documents-workspace :is(.knowledge-workbench, .code-workspace) { padding-inline: 0 !important; width: min(var(--page-width), calc(100% - 64px)) !important; margin-inline: auto !important; }
 .main-panel .documents-workspace { padding-inline: 0 !important; max-width: none !important; width: 100% !important; }
 .main-panel .project-rail-title { display: none; }
 .main-panel .project-rail-header { justify-content: stretch; }
 .main-panel .project-rail-header .project-new-btn { width: 100%; justify-content: center; height: 36px; }
-.assistant-workspace .assistant-composer-container .assistant-command { border-radius: 28px !important; min-height: 64px; }
+.assistant-workspace .assistant-composer-container .assistant-command { border-radius: 28px; min-height: 64px; }
 @media (max-width: 720px) {
-  .main-panel .page-head, .main-panel .library-view-tabs { width: calc(100% - 32px) !important; }
-  .main-panel .page-head h1, .main-panel .knowledge-workspace h1, .main-panel .images-page h1 { font-size: 24px !important; line-height: 30px !important; }
+  .main-panel .page-head, .main-panel .library-view-tabs { width: calc(100% - 32px); }
+  .main-panel .page-head h1, .main-panel .knowledge-workspace h1, .main-panel .images-page h1 { font-size: 24px; line-height: 30px; }
   .main-panel .page-head { padding-bottom: 12px; }
-  .main-panel :is(.knowledge-workspace, .library-workbench, .project-workbench) { padding-inline: 16px !important; }
-  .main-panel .images-page .images-head, .main-panel .images-page .images-body { padding-inline: 12px !important; }
+  .main-panel :is(.knowledge-workspace, .library-workbench, .project-workbench) { padding-inline: 16px; }
+  .main-panel .images-page .images-head, .main-panel .images-page .images-body { padding-inline: 12px; }
 }
 .settings-dialog .settings-content input:is([type="text"], :not([type])):not([aria-hidden="true"], .themed-select-trigger input) { box-sizing: border-box; min-height: 36px; padding: 0 10px; border: 1px solid var(--border-subtle) !important; border-radius: 8px !important; background: var(--bg-surface-2) !important; color: var(--text-primary); }
 @media (min-width: 1800px) and (min-height: 1000px) {
@@ -157,18 +157,18 @@
 
 /* ---------- Quieter chrome (owner request 2026-11-26: clean, minimal, uncluttered). ------------------------------ */
 /* One page title size everywhere; titles speak for themselves. */
-.app-shell .main-panel :is(.page-head h1, .knowledge-workspace .workspace-heading h1, .images-page .images-head h1) { font-size: 22px !important; font-weight: 600 !important; line-height: 30px !important; letter-spacing: -.015em !important; }
+.app-shell .main-panel :is(.page-head h1, .knowledge-workspace .workspace-heading h1, .images-page .images-head h1) { font-size: 22px; font-weight: 600; line-height: 30px !important; letter-spacing: -.015em; }
 .app-shell .main-panel .page-head { padding-bottom: 12px; }
 /* The sidebar already has search; the top bar keeps it only when the sidebar is closed. */
-@media (min-width: 821px) { .app-shell.sidebar-open .topbar-right > button[aria-label="Search commands"] { display: none !important; } }
-.app-shell .topbar .status-chip { border-color: transparent !important; background: transparent !important; }
+@media (min-width: 821px) { .app-shell.sidebar-open .topbar-right > button[aria-label="Search commands"] { display: none; } }
+.app-shell .topbar .status-chip { border-color: transparent !important; background: transparent; }
 .app-shell .topbar .status-chip:hover { background: var(--bg-surface-2) !important; }
 /* Assistant: a greeting with the input directly under it until the conversation starts. */
-.assistant-workspace:not(.has-conversation) > .assistant-scroll-region { flex: 0 1 auto !important; margin-top: auto !important; min-height: 0; }
-.assistant-workspace:not(.has-conversation) > .assistant-composer-container { margin-bottom: auto !important; }
-.assistant-workspace:not(.has-conversation) .assistant-welcome { min-height: 0 !important; height: auto !important; margin: 0 auto !important; padding: 0 16px 8px !important; }
-.assistant-workspace .assistant-welcome h2 { margin: 0 0 12px !important; font-size: 28px !important; font-weight: 600 !important; letter-spacing: -.02em !important; }
-.app-shell .assistant-workspace .assistant-command .assistant-send { flex: none; width: 36px !important; min-width: 36px !important; height: 36px !important; min-height: 36px !important; padding: 0 !important; border-radius: 999px !important; }
+.assistant-workspace:not(.has-conversation) > .assistant-scroll-region { flex: 0 1 auto; margin-top: auto; min-height: 0; }
+.assistant-workspace:not(.has-conversation) > .assistant-composer-container { margin-bottom: auto; }
+.assistant-workspace:not(.has-conversation) .assistant-welcome { min-height: 0; height: auto; margin: 0 auto; padding: 0 16px 8px; }
+.assistant-workspace .assistant-welcome h2 { margin: 0 0 12px; font-size: 28px; font-weight: 600; letter-spacing: -.02em; }
+.app-shell .assistant-workspace .assistant-command .assistant-send { flex: none; width: 36px; min-width: 36px; height: 36px; min-height: 36px; padding: 0; border-radius: 999px; }
 .assistant-workspace .assistant-hero-left { align-items: center; }
 
 /* Settings: the page title already names the section; no repeated kicker, no ring on the dialog itself. */
@@ -187,11 +187,11 @@
 .project-content > .project-tabs { flex-shrink: 0; overflow-y: hidden; }
 /* Library in a narrow window: search on its own row, filters in one row, New at the end. */
 @media (max-width: 900px) {
-  .library-view .library-header .library-controls { display: flex !important; flex-wrap: wrap !important; align-items: center; }
-  .library-view .library-controls .library-search-wrap { order: -1; flex: 1 0 100% !important; max-width: none !important; width: auto !important; }
-  .library-view .library-controls .themed-select-trigger, .library-view .library-controls .library-sort-select { width: auto !important; min-width: 128px; flex: 0 1 auto !important; }
+  .library-view .library-header .library-controls { display: flex !important; flex-wrap: wrap; align-items: center; }
+  .library-view .library-controls .library-search-wrap { order: -1; flex: 1 0 100%; max-width: none; width: auto !important; }
+  .library-view .library-controls .themed-select-trigger, .library-view .library-controls .library-sort-select { width: auto; min-width: 128px; flex: 0 1 auto; }
   .library-view .library-controls .library-new { margin-left: auto; }
-  .library-view .library-controls .library-search-wrap input { width: 100% !important; max-width: none !important; flex: 1 1 auto; }
+  .library-view .library-controls .library-search-wrap input { width: 100% !important; max-width: none; flex: 1 1 auto; }
 }
 /* Assistant: the Controls panel (in the header) opens above the message box, not under it. */
 .assistant-workspace .assistant-hero { position: relative; z-index: 20; }
@@ -225,7 +225,7 @@
 /* ---------- Short and narrow viewports (review BUG-031): scroll instead of clip, wrap instead of overflow. */
 .command-dialog { max-height: calc(100dvh - 18dvh - 16px); overflow-y: auto !important; overscroll-behavior: contain; }
 .image-editor { overflow-y: auto; overscroll-behavior: contain; }
-.main-panel .knowledge-workspace .knowledge-tabs { max-width: 100% !important; flex-wrap: wrap; }
+.main-panel .knowledge-workspace .knowledge-tabs { max-width: 100%; flex-wrap: wrap; }
 @media (max-width: 720px) {
   .main-panel .documents-workspace :is(.knowledge-workbench, .code-workspace) { width: calc(100% - 32px) !important; }
 }

@@ -3,21 +3,21 @@
    ========================================================================== */
 :root,
 :root[data-theme="dark"] {
-  --canvas: 0 0 0 !important;
-  --bg-canvas: #000000 !important;
+  --canvas: 0 0 0;
+  --bg-canvas: #000000;
 }
 
 :root[data-theme="light"] {
-  --canvas: 255 255 255 !important;
-  --bg-canvas: #ffffff !important;
+  --canvas: 255 255 255;
+  --bg-canvas: #ffffff;
 }
 
 .main-panel {
-  background-color: rgb(0, 0, 0) !important;
+  background-color: rgb(0, 0, 0);
 }
 
 :root[data-theme="light"] .main-panel {
-  background-color: rgb(255, 255, 255) !important;
+  background-color: rgb(255, 255, 255);
 }
 
 :root[data-density="compact"] .nav-item { height: 30px; min-height: 30px; font-size: 13px; }
@@ -41,7 +41,7 @@
   animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important;
 }
 
-[hidden] { display: none !important; }
+[hidden] { display: none; }
 .app-shell { isolation: isolate; background: var(--bg-canvas); }
 
 /* Sidebar */
@@ -102,7 +102,7 @@
   box-shadow: var(--shadow-composer); display: flex; flex-direction: column; gap: 8px; min-height: 98px; box-sizing: border-box; text-align: left;
 }
 .composer-shell:focus-within { border-color: var(--border-focus); }
-.composer-shell textarea { width: 100% !important; min-height: 40px; max-height: 28vh; background: transparent; border: none; outline: none; color: var(--text-primary); font-size: 14.5px; line-height: 1.5; resize: none; padding: 0; text-align: left; }
+.composer-shell textarea { width: 100%; min-height: 40px; max-height: 28vh; background: transparent; border: none; outline: none; color: var(--text-primary); font-size: 14.5px; line-height: 1.5; resize: none; padding: 0; text-align: left; }
 .composer-toolbar { display: flex; align-items: center; justify-content: space-between; width: 100%; margin-top: 2px; }
 .composer-tools, .composer-actions { display: flex; align-items: center; gap: 8px; }
 
@@ -155,7 +155,7 @@
 .library-view { flex: 1; display: flex; flex-direction: column; height: 100%; min-height: 0; overflow: hidden; background: var(--bg-canvas); }
 .library-workbench { display: flex; flex-direction: column; flex: 1; min-height: 0; overflow: hidden; }
 .library-results { display: flex; flex-direction: column; flex: 1; min-height: 0; overflow: hidden; padding: 0 24px; }
-.library-grid-scroll { flex: 1; min-height: 0; overflow-y: auto !important; overscroll-behavior: contain; padding: 20px 0 36px; }
+.library-grid-scroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 20px 0 36px; }
 
 /* Context Inspector & Command Palette */
 .context-inspector { width: var(--inspector-width, 330px); min-width: var(--inspector-width, 330px); height: 100%; border-left: 1px solid var(--border-hairline); background: var(--bg-sidebar); display: flex; flex-direction: column; overflow: hidden; z-index: 5; }
