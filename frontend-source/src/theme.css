@@ -16,7 +16,7 @@
 /* Muted text was raised to 4.5:1 on every surface (2026-11-26 redesign audit; scripts/contrast.mjs checks this file). */
 /* ---------- Dark: pure black canvas, dark warm-neutral surfaces (owner brief 2026-11-14) */
 :root:not([data-theme="light"]):not([data-theme="high-contrast"]) {
-  --bg-canvas: #000000; --bg-sidebar: #000000;
+  --bg-canvas: #000000 !important; --bg-sidebar: #000000 !important;
   --bg-surface-1: #191919; --bg-surface-2: #222222; --bg-surface-3: #2C2C2C;
   --canvas: 0 0 0; --bg-app: 0 0 0; --sidebar: 0 0 0;
   --panel: 25 25 25; --panel-raised: 34 34 34; --composer: 30 30 30;
