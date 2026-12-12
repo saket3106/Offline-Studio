@@ -123,7 +123,12 @@ def native_pin_inputs(approved,installation,compiled):
             raise ValueError('Native repeat-pin lineage baseline differs')
         authorities=historical.get('authorityReceipts')
         if not isinstance(authorities,list) or not 1<=len(authorities)<=64:raise ValueError('Native repeat-pin lineage authorities missing')
+        # Owner decision 2026-12-13: a historical receipt deleted from disk counts only when the fresh proof
+        # retires it by path and sha256 (tools/release_inplace.py retire_missing_authorities); one that is
+        # still on disk is always re-read, and an altered one still fails.
+        retired={(str(a.get('path')),a.get('sha256')) for a in proof.get('retiredAuthorities',[])}
         for authority in authorities:
+            if (str(authority['path']),authority['sha256']) in retired and not Path(authority['path']).exists():continue
             if digest(unredirected(authority['path']))!=authority['sha256']:raise ValueError('Native repeat-pin lineage authority changed')
         historical_pairs=historical.get('pairs');entries=lineage.get('entries')
         if not isinstance(historical_pairs,list) or not isinstance(entries,list) or not 1<=len(entries)<=64 or len(historical_pairs)!=len(entries):

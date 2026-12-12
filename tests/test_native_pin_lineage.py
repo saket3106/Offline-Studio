@@ -112,3 +112,24 @@ class RepeatPinLineage(unittest.TestCase):
     with self.assertRaisesRegex(ValueError,'lineage'):p.native_pin_inputs(approved,a,c)
 
 if __name__=='__main__':unittest.main()
+
+class RetiredLineageAuthorities(unittest.TestCase):
+ """Owner decision 2026-12-13: historical receipts deleted from disk count only when the fresh proof retires them."""
+ def setup(self,root,case):
+  a,_,_,historical,_,fresh,path,c,approved=RepeatPinLineage('test_repeat_pin_accepts_only_the_previously_reviewed_sdk_origin').fixture(root)
+  gone=historical['authorityReceipts'][0];target=Path(gone['path'])
+  if case=='altered':target.write_text('altered')
+  else:target.unlink()
+  fresh['authorityReceipts']=[x for x in fresh['authorityReceipts'] if x!=gone]
+  if case in ('retired','altered'):fresh['retiredAuthorities']=[dict(gone,retiredAt='test')]
+  if case=='wrong-hash':fresh['retiredAuthorities']=[dict(gone,sha256='0'*64)]
+  path.write_text(json.dumps(fresh));c['nativeInputPinSha256']=p.digest(path)
+  return a,c,approved
+ def test_retired_missing_receipt_is_accepted(self):
+  with tempfile.TemporaryDirectory() as d:
+   a,c,approved=self.setup(Path(d),'retired');self.assertEqual(len(p.native_pin_inputs(approved,a,c)),1)
+ def test_missing_receipt_not_retired_or_retired_wrongly_or_altered_is_refused(self):
+  for case in ('unretired','wrong-hash','altered'):
+   with self.subTest(case=case),tempfile.TemporaryDirectory() as d:
+    a,c,approved=self.setup(Path(d),case)
+    with self.assertRaises((ValueError,FileNotFoundError)):p.native_pin_inputs(approved,a,c)
