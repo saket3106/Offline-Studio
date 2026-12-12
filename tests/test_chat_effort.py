@@ -1,4 +1,4 @@
-"""Thinking effort chip: Off / Low / Medium / High per chat, Settings default (may be Auto), legacy names kept."""
+"""Thinking effort chip: Off / Low / Medium / High per chat, otherwise Auto (no Settings default since 2026-12-13), legacy names kept."""
 import json
 import sqlite3
 import threading
@@ -59,6 +59,13 @@ class BridgeEffortTests(unittest.TestCase):
         with patch.object(app, "load_config", return_value={"reasoning_mode": "auto"}):
             shown = json.loads(app.DesktopBridge.getChatEffort(bridge, ""))
         self.assertEqual((shown["level"], shown["own"], shown["default"]), ("off", "off", "auto"))
+
+    def test_old_settings_default_is_ignored(self):
+        # Settings > Default thinking effort was removed; a value left in settings.json must not steer new chats.
+        bridge = self._bridge()
+        with patch.object(app, "load_config", return_value={"reasoning_mode": "high"}):
+            shown = json.loads(app.DesktopBridge.getChatEffort(bridge, "c1"))
+        self.assertEqual((shown["level"], shown["own"], shown["default"]), ("auto", "", "auto"))
 
     def test_existing_chat_and_unknown_values(self):
         bridge = self._bridge()

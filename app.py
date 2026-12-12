@@ -709,6 +709,9 @@ EFFORT_LEVELS=('auto','off','low','medium','high')
 _LEGACY_EFFORT={'quick':'low','standard':'medium','deep':'high'}
 
 
+# Settings no longer has a default effort (2026-12-13 clean-up): a chat without its own level starts on Auto,
+# and the composer chip (Ctrl+Shift+M) is the one control. A reasoning_mode left in settings.json is ignored.
+DEFAULT_CHAT_EFFORT='auto'
 def normalize_effort(value,default='auto'):
     value=_LEGACY_EFFORT.get(str(value or '').strip().lower(),str(value or '').strip().lower())
     return value if value in EFFORT_LEVELS else default
@@ -6227,7 +6230,7 @@ class App(QMainWindow):
         pending_effort=normalize_effort(getattr(self,'pending_chat_effort',''),'')
         if pending_effort and not chat_effort and getattr(self,'current',''):chat_effort=self.store.set_chat_effort(self.current,pending_effort)
         self.pending_chat_effort=''
-        effort_level=normalize_effort(chat_effort or cfg.get('reasoning_mode','auto'))
+        effort_level=normalize_effort(chat_effort or DEFAULT_CHAT_EFFORT)
         configured_effort=effort_profile_mode(effort_level);analysis['effort_level']=effort_level;analysis['thinking_off']=effort_level=='off'
         profile=reasoning_profile(text,analysis,configured_effort)
         # A percentage the app has already computed needs no deep reasoning (17 s -> one short answer, measured 2026-11-14).
@@ -9011,10 +9014,10 @@ class DesktopBridge(QObject):
     @Slot(str,result=str)
     @checked
     def getChatEffort(self,cid):
-        """The chip's level for this chat: its own choice, else the Settings default."""
+        """The chip's level for this chat: its own choice, else Auto."""
         try:
             own=self.backend.store.get_chat_effort(cid) if cid else normalize_effort(getattr(self.backend,'pending_chat_effort',''),'')
-            default=normalize_effort(load_config().get('reasoning_mode','auto'))
+            default=DEFAULT_CHAT_EFFORT
             return json.dumps({'ok':True,'level':own or default,'own':own,'default':default})
         except Exception as exc:return json.dumps({'ok':False,'error':str(exc)})
 
@@ -9029,7 +9032,7 @@ class DesktopBridge(QObject):
                 self.backend.pending_chat_effort='' if value=='auto' else value
                 return json.dumps({'ok':True,'level':value,'pending':True})
             if not any(row[0]==cid for row in self.backend.store.chats()):raise ValueError('Conversation no longer exists.')
-            return json.dumps({'ok':True,'level':self.backend.store.set_chat_effort(cid,value) or normalize_effort(load_config().get('reasoning_mode','auto'))})
+            return json.dumps({'ok':True,'level':self.backend.store.set_chat_effort(cid,value) or DEFAULT_CHAT_EFFORT})
         except Exception as exc:return json.dumps({'ok':False,'error':str(exc)})
 
     @Slot(str,result=str)
