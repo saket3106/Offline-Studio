@@ -1,4 +1,5 @@
 import {createDesktopAdapter,desktopCall,CONTRACT_ERROR_EVENT,actionLabel} from "./dataAccess.js";
+import { onDismiss, switchedAway } from "./dialogDismiss.js";
 import {installDiagnostics,diagNav} from "./diagnostics.js";
 import {spokenPrefix,attachmentOnlyPrompt,errorRecovery,chatRunReply,collapseDraftChats,formatModelName,linkCitations,answerWithSources,shouldShowSources,usedMemorySources,memorySourceLabel,protectDunders,readableMath,stabilizeStreamingMarkdown,thoughtSeconds,researchStep,researchLabel,markMath,MATH_MARK,tableToMarkdown,tableToCsv,codeFileName,isLongPaste,formatFileSize,lastEditableUserIndex,sidePanelItems,supportsThinking,CHAT_RENDER_WINDOW,chatRenderStart,followsEnd,canQueueMessage} from "./uiLogic.js";
 import {useUIState,useVirtualGrid,applyLocalDisplay,readUI,writeUI} from "./uiState.js";
@@ -1349,7 +1350,7 @@ function ImageLightbox({ imagePath, dimensions, title = "", prompt = "", onClose
 
   return (
 
-    <Dialog.Root open onOpenChange={next => { if (!next) onClose(); }}><Dialog.Portal>
+    <Dialog.Root open onOpenChange={onDismiss(() => onClose())}><Dialog.Portal>
 
       <Dialog.Backdrop className="lightbox-backdrop" />
 
@@ -2751,7 +2752,7 @@ function ImageLibrary({ images = [], loading = false, onRefresh, bridge, onSelec
       </section></div>
       {menu&&<LibraryImageMenu menu={menu} onClose={()=>setMenu(null)} onAction={imageAction}/>}
 
-      {comparison&&<Dialog.Root open onOpenChange={open=>{if(!open)setComparison(null)}}><Dialog.Portal><Dialog.Backdrop className="library-compare-backdrop"/><Dialog.Popup className="library-compare-dialog"><Dialog.Title>Compare image versions</Dialog.Title><Dialog.Description>Original and edited files are shown independently. Missing files remain identified.</Dialog.Description><div className="image-compare">{['before','after'].map(side=>{const image=comparison.images.find(i=>i.id===comparison[side]);return <figure key={side}><label>{side==='before'?'Before':'After'}<SelectField aria-label={`${side} version`} value={comparison[side]} onChange={e=>setComparison(old=>({...old,[side]:e.target.value}))}>{comparison.images.map(i=><option key={i.id} value={i.id}>{i.displayName||i.path.split(/[\\/]/).pop()} {i.hidden?'(Trash)':''}</option>)}</SelectField></label>{image?.fileExists===false?<p>Original file missing</p>:<img src={fileUrl(image?.path)} alt={`${side} version`}/>}<figcaption>{image?.operation||'Original'} · {image?.finalDimensions}</figcaption></figure>;})}</div><Dialog.Close className="details-btn">Close comparison</Dialog.Close></Dialog.Popup></Dialog.Portal></Dialog.Root>}
+      {comparison&&<Dialog.Root open onOpenChange={onDismiss(()=>setComparison(null))}><Dialog.Portal><Dialog.Backdrop className="library-compare-backdrop"/><Dialog.Popup className="library-compare-dialog"><Dialog.Title>Compare image versions</Dialog.Title><Dialog.Description>Original and edited files are shown independently. Missing files remain identified.</Dialog.Description><div className="image-compare">{['before','after'].map(side=>{const image=comparison.images.find(i=>i.id===comparison[side]);return <figure key={side}><label>{side==='before'?'Before':'After'}<SelectField aria-label={`${side} version`} value={comparison[side]} onChange={e=>setComparison(old=>({...old,[side]:e.target.value}))}>{comparison.images.map(i=><option key={i.id} value={i.id}>{i.displayName||i.path.split(/[\\/]/).pop()} {i.hidden?'(Trash)':''}</option>)}</SelectField></label>{image?.fileExists===false?<p>Original file missing</p>:<img src={fileUrl(image?.path)} alt={`${side} version`}/>}<figcaption>{image?.operation||'Original'} · {image?.finalDimensions}</figcaption></figure>;})}</div><Dialog.Close className="details-btn">Close comparison</Dialog.Close></Dialog.Popup></Dialog.Portal></Dialog.Root>}
 
       {selectedImage && (
 
@@ -5513,7 +5514,7 @@ const SettingsDialog = memo(function SettingsDialog({ bridge, open, setOpen, the
     setOpen(next);
   };
 
-  return <Dialog.Root open={open} onOpenChange={requestSettingsClose}>
+  return <Dialog.Root open={open} onOpenChange={(next, details) => { if (!next && switchedAway(details)) { details.cancel?.(); return; } requestSettingsClose(next); }}>
 
     <Dialog.Portal><Dialog.Backdrop className="dialog-overlay" />
 
@@ -7897,7 +7898,7 @@ function App() {
       
 
       {mcpManagerOpen && (
-        <Dialog.Root open onOpenChange={open => { if (!open) setMcpManagerOpen(false); }}>
+        <Dialog.Root open onOpenChange={onDismiss(() => setMcpManagerOpen(false))}>
           <Dialog.Portal>
             <Dialog.Backdrop className="library-compare-backdrop" />
             <Dialog.Popup className="library-compare-dialog" style={{ maxWidth: "780px", width: "95vw" }}>
@@ -7907,7 +7908,7 @@ function App() {
         </Dialog.Root>
       )}
 
-       {savedResponses&&<Dialog.Root open onOpenChange={open=>{if(!open)setSavedResponses(null)}}><Dialog.Portal><Dialog.Backdrop className="library-compare-backdrop"/><Dialog.Popup className="library-compare-dialog"><Dialog.Title>Bookmarked responses</Dialog.Title><Dialog.Description>Saved responses remain attached to their original conversations.</Dialog.Description>{!savedResponses.length&&<p>No bookmarked responses.</p>}{savedResponses.map(item=><button key={item.messageId} className="bookmark-result" onClick={async()=>{setSavedResponses(null);await loadChat(item.chatId);setTimeout(()=>scrollToSourceMessage(item.messageId),150);}}><strong>{item.title}</strong><span>{item.content}</span></button>)}<Dialog.Close className="details-btn">Close bookmarks</Dialog.Close></Dialog.Popup></Dialog.Portal></Dialog.Root>}
+       {savedResponses&&<Dialog.Root open onOpenChange={onDismiss(()=>setSavedResponses(null))}><Dialog.Portal><Dialog.Backdrop className="library-compare-backdrop"/><Dialog.Popup className="library-compare-dialog"><Dialog.Title>Bookmarked responses</Dialog.Title><Dialog.Description>Saved responses remain attached to their original conversations.</Dialog.Description>{!savedResponses.length&&<p>No bookmarked responses.</p>}{savedResponses.map(item=><button key={item.messageId} className="bookmark-result" onClick={async()=>{setSavedResponses(null);await loadChat(item.chatId);setTimeout(()=>scrollToSourceMessage(item.messageId),150);}}><strong>{item.title}</strong><span>{item.content}</span></button>)}<Dialog.Close className="details-btn">Close bookmarks</Dialog.Close></Dialog.Popup></Dialog.Portal></Dialog.Root>}
 
       {!ramReminderDismissed && lowRam && lowRamLasting && <aside className="local-reminder" role="status"><span>Low available RAM ({(modelHealth.freeRamBytes/(1024**3)).toFixed(1)} GB). Close unused apps before loading a larger model. <button type="button" onClick={()=>setRamReminderDismissed(true)}>Dismiss</button></span></aside>}
 

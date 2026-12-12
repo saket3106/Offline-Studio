@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
+import { onDismiss } from "./dialogDismiss.js";
 import { Menubar } from "@base-ui/react/menubar";
 import { Menu } from "@base-ui/react/menu";
 import { Dialog } from "@base-ui/react/dialog";
@@ -168,7 +169,7 @@ export const HELP_TOPICS = {
 
 export function HelpDialog({ topic, onClose, onAction }) {
   const entry = topic ? HELP_TOPICS[topic] : null;
-  return <Dialog.Root open={!!entry} onOpenChange={(v) => !v && onClose()}>
+  return <Dialog.Root open={!!entry} onOpenChange={onDismiss(() => onClose())}>
     <Dialog.Portal>
       <Dialog.Backdrop className="dialog-overlay" />
       <Dialog.Popup className="command-dialog help-dialog">

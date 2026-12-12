@@ -1,4 +1,5 @@
 import {commandMatches,commandActionKey,usedMemorySources,formatModelName} from "./uiLogic.js";
+import { onDismiss } from "./dialogDismiss.js";
 import {applyLocalDisplay,readUI,useUIState,writeUI} from "./uiState.js";
 import {PanelResizeHandle} from "./upgrade.jsx";
 import {DETAIL_LEVELS} from "./Intelligence.jsx";
@@ -568,7 +569,7 @@ export const SHORTCUT_GROUPS = [
 export function ShortcutsDialog({ open, onClose }) {
   const sheet = useRef(null);
   const keysFor = new Map(KEYBOARD_SHORTCUTS);
-  return <Dialog.Root open={open} onOpenChange={(v) => !v && onClose()}>
+  return <Dialog.Root open={open} onOpenChange={onDismiss(() => onClose())}>
     <Dialog.Portal>
       <Dialog.Backdrop className="dialog-overlay" />
       <Dialog.Popup className="command-dialog shortcuts-dialog" initialFocus={sheet}>

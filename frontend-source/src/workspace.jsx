@@ -1,4 +1,5 @@
 import { Dialog } from "@base-ui/react/dialog";
+import { onDismiss } from "./dialogDismiss.js";
 import {SelectField} from "./controls.jsx";
 import {trackJobs} from './jobs.js';
 import React,{useState,useEffect,useRef,useMemo} from 'react';
@@ -245,7 +246,7 @@ function EpisodeEditor({episode,run,onHidden}){const [text,setText]=useState(epi
 function NewProjectDialog({ busy, onCancel, onCreate }) {
   const [draft, setDraft] = useState({ name: '', instructions: '' });
   const nameRef = useRef(null);
-  return <Dialog.Root open onOpenChange={open => { if (!open) onCancel(); }}>
+  return <Dialog.Root open onOpenChange={onDismiss(() => onCancel(), { outside: false })}>
     <Dialog.Portal>
       <Dialog.Backdrop className="new-project-backdrop" />
       <div className="new-project-positioner">

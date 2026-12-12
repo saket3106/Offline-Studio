@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from "react";
+import { onDismiss } from "./dialogDismiss.js";
 import { Dialog } from "@base-ui/react/dialog";
 import { X, Copy, Check, ChevronDown, ShieldCheck } from "lucide-react";
 import { SelectField } from "./controls.jsx";
@@ -142,7 +143,7 @@ export function DiagnosticValue({ value }) {
 }
 export function ResponseDrawer({ open, onClose, children }) {
   return (
-    <Dialog.Root open={open} onOpenChange={(v) => !v && onClose()}>
+    <Dialog.Root open={open} onOpenChange={onDismiss(() => onClose())}>
       <Dialog.Portal>
         <Dialog.Backdrop className="dialog-overlay" />
         <Dialog.Popup className="response-drawer">
@@ -332,7 +333,7 @@ export function VirtualChatList({ groups, chats, filter, renderRow, empty }) {
 export function AboutDialog({ open, onClose }) {
   const intro = useRef(null);
   return (
-    <Dialog.Root open={open} onOpenChange={(v) => !v && onClose()}>
+    <Dialog.Root open={open} onOpenChange={onDismiss(() => onClose())}>
       <Dialog.Portal>
         <Dialog.Backdrop className="dialog-overlay" />
         <Dialog.Popup className="command-dialog about-dialog" initialFocus={intro}>

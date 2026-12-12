@@ -2,6 +2,7 @@
    confirmDialog(...) and promptDialog(...) return promises; <AppDialogHost/> (mounted once by the app) shows them.
    Without a mounted host (isolated component tests) they fall back to the browser dialogs. */
 import React, { useEffect, useRef, useState } from "react";
+import { onDismiss } from "./dialogDismiss.js";
 import { Dialog } from "@base-ui/react/dialog";
 
 let host = null;
@@ -53,7 +54,7 @@ export function AppDialogHost() {
   const accept = () => settle(current?.kind === "prompt" ? (text.trim() ? text.trim() : null) : true);
   const cancel = () => settle(current?.kind === "prompt" ? null : false);
 
-  return <Dialog.Root open={!!current} onOpenChange={open => { if (!open) cancel(); }}>
+  return <Dialog.Root open={!!current} onOpenChange={onDismiss(() => cancel(), { outside: false })}>
     <Dialog.Portal>
       <Dialog.Backdrop className="dialog-overlay" />
       <Dialog.Popup className="app-confirm-dialog" role={current?.kind === "confirm" ? "alertdialog" : "dialog"}>

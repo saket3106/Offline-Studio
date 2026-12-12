@@ -2,6 +2,7 @@
    models that suit it (2026-12-01), what this computer is ready to do. Shown once (ui_welcome "pending" -> "done", saved with the appearance preferences) and only
    while there are no conversations yet; Help > Welcome tour opens it again any time. */
 import React, { useEffect, useRef, useState } from "react";
+import { onDismiss } from "./dialogDismiss.js";
 import { Dialog } from "@base-ui/react/dialog";
 import { ArrowLeft, ArrowRight, AudioLines, Bot, Check, Cpu, Image as ImageIcon, MessageSquare, ShieldCheck } from "lucide-react";
 import { workspaceCall } from "./workspace.jsx";
@@ -15,8 +16,6 @@ export function shouldWelcome(preferences, chats, chatsLoaded) {
   if (!chatsLoaded || preferences?.ui_welcome !== "pending") return false;
   return (chats || []).every(chat => chat?.empty);
 }
-
-const KEEP_OPEN = new Set(["focus-out", "outside-press"]);
 
 // "This PC" needs the workspace bridge (hardware read and downloads); without it the welcome keeps three steps.
 const STEPS = ["Welcome", "Look", "This PC", "Ready"];
@@ -154,9 +153,8 @@ export function WelcomeDialog({ open, onClose, bridge, modelHealth = {}, theme =
   const model = modelHealth.modelSelectionState === "missing-model" ? "" : formatModelName(String(modelHealth.runtimeModelName || modelHealth.modelName || "")).name;
   const ram = measuredGiB(modelHealth.freeRamBytes), gpu = measuredGiB(modelHealth.freeGpuBytes);
 
-  // Shown once, so only Skip, Start or Escape end it: the dialog also closes when focus leaves the window or on a stray
-  // click outside, and on a fresh install that saved "done" before anyone saw it (1.3.0 download test, 2026-12-12).
-  return <Dialog.Root open={open} onOpenChange={(next, details) => { if (next) return; if (KEEP_OPEN.has(details?.reason)) { details.cancel?.(); return; } finish(); }}>
+  // Shown once, so only Skip, Start or Escape end it (see dialogDismiss.js).
+  return <Dialog.Root open={open} onOpenChange={onDismiss(() => finish(), { outside: false })}>
     <Dialog.Portal>
       <Dialog.Backdrop className="dialog-overlay welcome-overlay" />
       <Dialog.Popup className="welcome-dialog" aria-describedby="welcome-step-text">

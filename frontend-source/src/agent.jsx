@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
+import { onDismiss } from "./dialogDismiss.js";
 import { Dialog } from "@base-ui/react/dialog";
 import { FolderOpen, ShieldCheck, Square, ChevronDown, ChevronRight, Server, FileText, Database, HardDrive, Terminal, X, FolderSearch, Search, Pencil, FilePlus, ArrowRight, Trash2, Image as ImageIcon, Globe, Calculator, Wrench } from "lucide-react";
 
@@ -368,7 +369,7 @@ export function AgentWorkspacePanel({ bridge, chatId, info, onInfo, request, err
         </li>)}</ul>
         {inspection && <div role="status"><strong>{inspection.target}: {inspection.inspectionStatus}</strong><p>{inspection.guidance}</p>{inspection.error && <p>{inspection.error}</p>}</div>}
       </details>}
-      <Dialog.Root open={!!selectedWorkspace} onOpenChange={open => {if(!open && !authorizing)setSelectedWorkspace("");}}>
+      <Dialog.Root open={!!selectedWorkspace} onOpenChange={onDismiss(() => { if (!authorizing) setSelectedWorkspace(""); }, { outside: false })}>
         <Dialog.Portal><Dialog.Backdrop className="dialog-overlay"/><Dialog.Popup className="agent-approval-dialog agent-folder-approval">
           <Dialog.Title>Allow access to this folder?</Dialog.Title>
           <Dialog.Description>The Agent may read, edit and run tests and builds inside this folder for this application session; every edit stays recoverable. Deleting, renaming, installing, network commands and anything outside this folder still ask you first. Other folders remain private.</Dialog.Description>
@@ -380,7 +381,7 @@ export function AgentWorkspacePanel({ bridge, chatId, info, onInfo, request, err
           }}>Allow folder access</button></div>
         </Dialog.Popup></Dialog.Portal>
       </Dialog.Root>
-      <Dialog.Root open={!!approval && !inlineApprovals} onOpenChange={open => { if (!open) decide(false); }}>
+      <Dialog.Root open={!!approval && !inlineApprovals} onOpenChange={onDismiss(() => decide(false), { outside: false })}>
         <Dialog.Portal><Dialog.Backdrop className="dialog-overlay"/><Dialog.Popup className="agent-approval-dialog">
           <Dialog.Title>{isCommand ? "Run this command?" : isExecution ? "Run these reviewed Python tests?" : "Approve this file operation?"}</Dialog.Title>
           <Dialog.Description>{isCommand ? "The Agent wants to run this in your authorized folder with your Windows account permissions. It asked because the command is not just reading, testing or building." : isExecution ? "Review the exact code identities and execution limits. This runs with your Windows account permissions, not in a security sandbox." : "Review the exact destination and proposed content. Approval applies once to this operation only."}</Dialog.Description>
