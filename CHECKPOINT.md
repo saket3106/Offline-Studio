@@ -1,5 +1,10 @@
 # Offline Studio — checkpoint (2026-12-12, Claude session)
 
+## Side session 2026-12-12 late: feature check + speed (owner: "make it fastest ... overall app") = DONE, NOT PUSHED, NOT INSTALLED
+Committed: ffaa077 Edit whole image edits again (forced edit reaches analyze + VisionWorker.action; verified end to end); bea58da close hides the window before EngineManager.shutdown (~4 s). Suite 3549/0.
+Speed measured (test profile from source + owner's diagnostics): startup ~1.4 s, typed first word 0.23-0.40 s (1.5 s on category switch: typed system prompt changes), voice 0.2-0.5 s, list/library <40 ms. Tonight's lag = my test copy competing for the 8 GB GPU (free RAM 66 MB): never run test copies while the owner's app is open.
+Next: stable typed system prompt (per-chat anchored context, DECISIONS 2026-11-11) for category switches; build only with owner approval.
+
 ## Side session 2026-12-12 (owner: "start with universal fixes along with major frontend improvement") = IN PROGRESS, NOT PUSHED, NOT INSTALLED
 Committed: 7d09da0 dialogs ignore focus-out (approvals/confirms/prompts/forms also stray clicks; dialogDismiss.js); d6a579c voice stage latencies in Run Diagnostics (voice.* spans) + docs/LIVE_VOICE_UPGRADE_PLAN_20261212.md; 8de1c45 visual baseline (npm run test:visual, snapshots in docs/ui-visual-baseline, 20/20 stable); 98d6ebf voice prompt cache.
 Finding (measured, own llama-server on port 1856x): Gemma 4 E4B and Qwen3.5 use a sliding-window/recurrent cache, so a change INSIDE the system prompt re-reads the whole call (63/159 recorded voice turns reused 0 tokens). Category rules (~1,300 tokens for math/creative/logic/coding) switched in and out. Fix 98d6ebf: voice turns use one fixed system prompt, per-turn notes (constraints, memory, excerpts, web evidence) after the conversation. 6 follow-up turns: Gemma 3,278 -> 529 tokens re-read; Qwen3 4B 3,463 -> 498.
