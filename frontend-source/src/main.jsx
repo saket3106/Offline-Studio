@@ -7466,7 +7466,8 @@ function App() {
     if(!next&&hadChat){await discardTemporary();setMessages([]);currentChatRef.current="";setChatId("");}
     else if(next&&currentChatRef.current){setMessages([]);currentChatRef.current="";setChatId("");setAttachment([]);}
     temporaryRef.current=next;setTemporary(next);setActiveView("chat");
-    showToast(next?"Temporary chat: not saved to history or memory.":hadChat?"Temporary chat ended and deleted.":"Temporary chat off.");
+    // Turning it on empties the screen, whose heading and footnote already say it is not saved: no second notice.
+    if(!next)showToast(hadChat?"Temporary chat ended and deleted.":"Temporary chat off.");
     requestAnimationFrame(()=>document.querySelector("[aria-label=\"Message input\"]")?.focus());
   };
 
