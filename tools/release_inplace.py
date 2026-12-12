@@ -69,6 +69,19 @@ def stale_ui(source=None):
     return [p.name for p in sorted(src, key=lambda p: -p.stat().st_mtime) if p.stat().st_mtime > newest]
 
 
+def retire_missing_authorities(proof, bound_by, name):
+    """Review receipts deleted from disk (2026-12-12 folder cleanup) cannot be read again. Owner decision
+    2026-12-13: the prior release's proof, verified when that release was built and listing each one's
+    sha256, stands in for them. They move to retiredAuthorities with their hashes; the native files
+    themselves are still checked by hash and signature. Returns the retired entries."""
+    bound = Path(bound_by)
+    assert bound.is_file() and any(Path(a['path']) == bound for a in proof['authorityReceipts']), 'The prior proof must stay a live authority'
+    gone = [a for a in proof['authorityReceipts'] if not Path(a['path']).is_file()]
+    proof['authorityReceipts'] = [a for a in proof['authorityReceipts'] if Path(a['path']).is_file()]
+    proof.setdefault('retiredAuthorities', []).extend(dict(a, retiredAt=name, boundBy=str(bound)) for a in gone)
+    return gone
+
+
 def prepare(prior_name, name):
     stale = stale_ui()
     assert not stale, 'Run `npx vite build` in frontend-source first; newer than ui/: ' + ', '.join(stale[:5])
@@ -106,6 +119,7 @@ def prepare(prior_name, name):
     proof = copy.deepcopy(json.loads(old_proof_path.read_text())); proof['installedExeSha256'] = current
     proof['scope'] = f'Unchanged owner-approved native pairs reused for owner-requested in-place release {name}; no new signer, bytes, origins or independent authority.'
     proof['authorityReceipts'].extend([authority(old_proof_path), authority(prior / 'BUILD_ENVIRONMENT.json')])
+    retired = retire_missing_authorities(proof, old_proof_path, name)
     # The gate admits at most 64 authorities and every in-place release appends two. Older in-place
     # chain receipts stay hash-bound through the prior proof (listed here), which lists its own
     # predecessors, so only the oldest chain pairs are dropped; independent originals are always kept.
@@ -123,7 +137,7 @@ def prepare(prior_name, name):
     _, policy = controlled_build_environment(approved, APP, old_env['interpreter'], old_env['basePrefix'], old_env['systemRoot'], os.environ, compiled)
     write('BUILD_ENVIRONMENT.json', dict(priorCompatibilityReceipt=str(approved_path), priorCompatibilitySha256=digest(approved_path), priorCompiledReceipt=str(binding),
                                           priorCompiledSha256=digest(binding), interpreter=old_env['interpreter'], basePrefix=old_env['basePrefix'], systemRoot=old_env['systemRoot'], environment=policy))
-    print(json.dumps({'status': 'PASS', 'installedExeSha256': current, 'nativePairs': len(pairs), 'validSignatures': len(signatures), 'manifestEntries': len(new), 'changedEntries': sorted(changes)}, indent=2))
+    print(json.dumps({'status': 'PASS', 'installedExeSha256': current, 'nativePairs': len(pairs), 'validSignatures': len(signatures), 'manifestEntries': len(new), 'retiredAuthorities': len(retired), 'changedEntries': sorted(changes)}, indent=2))
 
 
 def build(name):
