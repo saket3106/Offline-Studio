@@ -1,5 +1,10 @@
 # Offline Studio — checkpoint (2026-12-12, Claude session)
 
+## Side session 2026-12-13: review + Settings clean-up (owner sheet: "Settings cleanup: Apply all my suggestions · Email: Keep it") = DONE, NOT PUSHED, NOT INSTALLED
+Report (local only): OfflineGPT/docs/review-20261213/index.html + shots/. Committed 958b513 Appearance (3 accents, chat font, 3 text sizes, one technical-details switch), a998035 Knowledge = Sources/Research/References (only="memory"/"setup" embeds), 789404e Settings 15 -> 11 sections (Unload after idle carries lifecycle; Voice+Read aloud; Image compute disclosure; Backup & diagnostics; old ids redirect via SETTINGS_MERGED), then "Chats without their own thinking effort start on Auto": chats without their own effort start on Auto (DEFAULT_CHAT_EFFORT, reasoning_mode ignored).
+Stored but hidden now: VAD sensitivity, quality steps, default width/height (backend unchanged, values still valid). Suite 3560/0 (after the contract-test fix), vitest 322, node 121, lint OK.
+Next: owner picks from the keep/remove/improve sheet (menu bar, status bar, Workspace context panel, plus-menu duplicates, Write or edit tool, References, Help items, Assistant page, phone access); remove only what the owner picks.
+
 ## Side session 2026-12-12 night: features + visible UI (owner: "test all features ... improve visible front end UI") = DONE, INSTALLED 2026-12-13 (owner "Yes, install"), NOT PUSHED
 INSTALLED: InPlace-AnyPC-20261213a, exe 3a3cc897aadfb73dab63fd6d3d2d5c70322e264d0f9bae21f4d1e302a3b11291, backup tag pre-InPlace-AnyPC-20261213a (991 chats, db ok). Rollback (app closed, from Source): python -B tools/release_inplace.py rollback --name InPlace-AnyPC-20261213a. Next release: --prior InPlace-AnyPC-20261213a. Installed exe on the test profile: 6/6 (model answers, 4 UI upgrades, clean close).
 Release gate: the 12-12 cleanup deleted 60/64 historical native-pin review receipts; owner decision 12-13 ("Yes, change the check"): 383bfd4 + 6d0fcb5 retire receipts missing from disk (kept as retiredAuthorities with sha256, bound by the prior proof); native files still checked by hash and signature. Never delete Recovery/Current/InPlace-* receipts of the two newest releases.
@@ -34,14 +39,7 @@ UI work found by comparing every screen, not done: calmer, denser sidebar groups
 Features missing: custom instructions (system prompt is built at app.py build_system_prompt), Run for Python blocks (sandbox exists in code_engine), creating .xlsx (check that XlsxWriter is in the frozen app), charts from tables, "Ask about this" on selected text, a visible deep-research switch, study mode/quizzes.
 Speed: EngineManager.shutdown 4-7 s on the UI thread at closing (hide the window first); event-loop freezes of 0.8-1.0 s (app.py loadChat/message_rows); discard_temporary, delete_chat and chats on the UI thread; a stuck reading thread keeps the process alive at exit (py-spy dump finds it).
 
-## Before it (2026-12-04): online research upgrade = DONE and INSTALLED (owner: "Yes, install it")
-Owner brief "Major Online Research and Grounded Answering Upgrade": real app, no push/publish, **no install without the owner's approval**. Decisions: DECISIONS.md "Online research upgrade"; design: docs/engineering/RESEARCH_ARCHITECTURE.md (local).
-Commits 6c39de6 to the manifest commit of InPlace-AnyPC-20261204c (nothing pushed). Suite 3484/0, vitest 301, node 120.
-Unseen questions, each set run once, read strictly, new vs installed: 40 (5bd8533) 24 vs 16 right; 20 (c70618f) 15 vs 10; 15 (4f77a4a) 9 vs 7. All are seen now: a new comparison needs new questions. Reruns after fixes are development results.
-Installed: `InPlace-AnyPC-20261204c`, exe a5a25057...d72d, backup tag pre-InPlace-AnyPC-20261204c (exe, ui, database: 989 chats, ok). Next release prior = InPlace-AnyPC-20261204c. Installed exe checked: 5 of 6 web questions right on a test profile; real data: window 1.4 s, 0 freezes, 0 errors, 989 chats / 3509 messages.
-Open, most serious: "last N ..." tables (t-games) are unreliable, WITH a normal search too: the installed app gave gold medal winners for the 2028 and 2032 Games with source marks, and left out Rio and London. Tried and removed: a nearness rule in place_marks (blanked right cells, kept wrong ones) and a stricter instruction (broke the tables). Idea: work out the N years in code from the list page, drop future and youth editions, search each year, check each row against its own year.
-Also open: TLS message order, n-smr, some official sites refuse reading; 3 freezes of 0.8-1.0 s in the event loop in the test run (259 MB RAM free at its lowest; cause not confirmed).
-Next (exact): the "last N" tables, with new unseen questions written before the first run.
+## Before it (2026-12-04): online research upgrade = DONE and INSTALLED (owner yes). DECISIONS.md "Online research upgrade"; docs/engineering/RESEARCH_ARCHITECTURE.md. Unseen sets 40/20/15 all used up: new claims need new questions.
 
 ## Before it (2026-12-04): master engineering mandate + answer checks = DONE and installed
 Owner: "Yes, start" (answer checks, hard test set first) and the pasted MASTER ENGINEERING MANDATE. Report with all numbers: docs/engineering/FINAL_REPORT.md (local only), with MASTER_AUDIT, ARCHITECTURE, FEATURE_STATUS, RISK_REGISTER, IMPROVEMENT_PLAN.
