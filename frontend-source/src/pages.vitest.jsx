@@ -90,7 +90,9 @@ describe('Settings de-engineering',()=>{
     expect(screen.getByText('diag')).toBeTruthy();localStorage.removeItem('offlinegpt-ui-developer');
     const main=readFileSync('src/main.jsx','utf8');
     expect(main).toMatch(/SettingsDisclosure title="Diagnostics"[^\n]*<ModelStatusSection/);
-    expect(main).toMatch(/field\("Performance profile", "model_lifecycle_mode"/);
+    // 2026-12-13 clean-up: the Performance profile is one choice inside "Unload after idle".
+    expect(main).toMatch(/field\("Unload after idle", "model_keepalive_seconds", \{ options: keepLoadedOptions/);
+    expect(main).not.toMatch(/field\("Performance profile"/);
     expect(main).not.toMatch(/field\("Qwen3-VL/);
   });
   it('model cards use plain copy and one primary action',async()=>{

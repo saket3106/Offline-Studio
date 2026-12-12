@@ -94,7 +94,8 @@ const PRODUCT_NAME = "Offline Studio";
 const chatScrollPositions = new Map();
 
 import { SettingsDisclosure, ThemedSelect, SelectField, MenuButton } from "./controls.jsx";
-import {DETAIL_LEVELS,InternetSettings,useImageDetail,ResearchPanel,KnowledgeWorkspace} from "./Intelligence.jsx";
+import {InternetSettings,useImageDetail,ResearchPanel,KnowledgeWorkspace} from "./Intelligence.jsx";
+import { keepLoadedOptions, keepLoadedValue } from "./settingsLogic.js";
 
 import { AgentWorkspacePanel, MCPServersManagerPanel, AgentExecutionTraceView, AgentLiveSteps } from "./agent.jsx";
 
@@ -218,7 +219,9 @@ async function saveSettingsConfirmed(bridge, values) {
 
 // Runtime status and model paths live on the Models page (2026-11-15: five model sections were one too many);
 // their old ids still open it.
-const SETTINGS_MERGED = { "Model Status": "Model Manager", "Local Models": "Model Manager" };
+// 2026-12-13 clean-up (owner: "apply all my suggestions"): image compute and enhancement live in Image generation,
+// read aloud shares the Voice page and run diagnostics sits under Backup.
+const SETTINGS_MERGED = { "Model Status": "Model Manager", "Local Models": "Model Manager", "Compute & RAM": "Image Generation", "Enhancement": "Image Generation", "Read Aloud": "Voice Input", "Diagnostics": "Backup & Diagnostics" };
 const SETTINGS_SECTIONS = [
 
   ["Chat", "Models & chat", Cpu, "Choose your local engine and shape how it responds."],
@@ -227,7 +230,7 @@ const SETTINGS_SECTIONS = [
 
   ["Model Status", "Runtime status", Activity, "Read the actual state of your models and local resources."],
 
-  ["Voice Input", "Voice input", Mic, "Microphone capture and local speech recognition."],
+  ["Voice Input", "Voice", Mic, "Speech recognition, the wake word and the voice that reads answers aloud."],
 
   ["Read Aloud", "Read aloud", Volume2, "Voices, playback and listening preferences."],
 
@@ -237,7 +240,7 @@ const SETTINGS_SECTIONS = [
 
   ["Compute & RAM", "Compute & memory", SlidersHorizontal, "Balance image processing with available hardware."],
 
-  ["Image Generation", "Image generation", WandSparkles, "Prompt direction, quality and output preferences."],
+  ["Image Generation", "Image generation", WandSparkles, "How prompts are drawn, where images are saved and image compute."],
 
   ["Enhancement", "Enhancement", ImagePlus, "Local upscaling and image enhancement."],
 
@@ -245,7 +248,7 @@ const SETTINGS_SECTIONS = [
 
   ["Email", "Email account", Mail, "Optional. Only used when you schedule an email; everything else stays offline."],
 
-  ["Backup & Diagnostics", "Backup & recovery", ShieldCheck, "Protect local data and inspect recovery information."],
+  ["Backup & Diagnostics", "Backup & diagnostics", ShieldCheck, "Protect local data, restore it, and record how each run went."],
 
   ["Data", "Data controls", HardDrive, "Storage on this computer, archived chats and your conversation history."],
 
@@ -258,11 +261,11 @@ const SETTINGS_SECTIONS = [
 ];
 
 const SETTINGS_GROUPS = [
-  ["Models & performance", ["Chat", "Model Manager", "Compute & RAM"]],
-  ["Voice & memory", ["Voice Input", "Read Aloud", "Memory"]],
-  ["Creation", ["Image Generation", "Enhancement"]],
+  ["Models", ["Chat", "Model Manager"]],
+  ["Voice & memory", ["Voice Input", "Memory"]],
+  ["Creation", ["Image Generation"]],
   ["Accounts & privacy", ["Email", "Internet"]],
-  ["Application & data", ["Appearance", "Desktop", "Data", "Backup & Diagnostics", "Diagnostics"]],
+  ["Application & data", ["Appearance", "Desktop", "Data", "Backup & Diagnostics"]],
 ].map(([group, keys]) => [group, keys.map(key => SETTINGS_SECTIONS.find(([id]) => id === key))]);
 const SETTINGS_OPTIONS = SETTINGS_GROUPS.flatMap(([, rows]) => rows.map(([id, label]) => [id, label]));
 
@@ -4864,15 +4867,6 @@ const PROMPT_MODE_OPTIONS = [
 
 ];
 
-const QUALITY_PRESET_OPTIONS = [
-
-  ["balanced", "Balanced (default)"],
-
-  ["quality", "Best quality · slower"],
-
-  ["fast", "Fast · quick drafts"]
-
-];
 
 const IMAGE_FORMAT_OPTIONS = [
 
@@ -4900,23 +4894,6 @@ const HARDWARE_PROFILE_OPTIONS = [
 
 ];
 
-// PARITY A1: Settings > Unload after idle (seconds; 0 = never). Balanced mode only.
-const IDLE_UNLOAD_OPTIONS = [[0, "Never"], [90, "90 seconds"], [600, "10 minutes"], [1800, "30 minutes"], [3600, "1 hour"]];
-// A value saved before the preset list (or typed in settings.json) stays selectable instead of showing blank.
-export function idleUnloadOptions(current) {
-  const n = Number(current);
-  if (current === "" || current == null || !Number.isFinite(n) || IDLE_UNLOAD_OPTIONS.some(([v]) => v === n)) return IDLE_UNLOAD_OPTIONS;
-  return [...IDLE_UNLOAD_OPTIONS, [n, `${n} seconds`]].sort((x, y) => x[0] - y[0]);
-}
-const LIFECYCLE_OPTIONS = [
-
-  ["balanced", "Balanced · recommended"],
-
-  ["fast", "Fast · keeps the model ready"],
-
-  ["low_ram", "Low memory · frees memory after each answer"]
-
-];
 
 
 const BACKEND_OPTIONS = [
@@ -4972,23 +4949,7 @@ const LANGUAGE_OPTIONS = [
 
 const END_SILENCE_OPTIONS = [["quick", "Quick · 0.5 s"], ["balanced", "Balanced · 0.7 s"], ["patient", "Patient · 1.1 s"]];
 
-const VAD_OPTIONS = [
 
-  ["low", "Low · detect quieter speech"],
-
-  ["medium", "Balanced"],
-
-  ["high", "High · reduce background noise"]
-
-];
-
-const TRANSCRIPTION_MODE_OPTIONS = [
-
-  ["streaming", "Full transcript"],
-
-  ["final", "Final sentence only"]
-
-];
 
 
 
@@ -5588,13 +5549,9 @@ const SettingsDialog = memo(function SettingsDialog({ bridge, open, setOpen, the
 
               <div className="settings-row settings-default-model"><div><span className="field-label">Default model</span><small>New chats use this model.</small></div><button type="button" className="secondary-button" onClick={() => setActiveSection("Model Manager")}>{modelDisplayName(modelHealth) || "Choose a model"}<ChevronRight size={14} aria-hidden="true" /></button></div>
 
-              {field("Performance profile", "model_lifecycle_mode", { options: LIFECYCLE_OPTIONS, hint: "Balanced frees memory when you stop chatting. Fast keeps the model ready. Low memory frees it after every answer." })}
-
-
               {settings.model_lifecycle_mode !== "low_ram" && field("Load model at startup", "model_warm_start", { toggle: ["on", "off", "on"], hint: "Loads the chat model in the background so the first answer starts without a wait. When off, it loads with your first message." })}
-              {(settings.model_lifecycle_mode || "balanced") === "balanced" && field("Unload after idle", "model_keepalive_seconds", { options: idleUnloadOptions(settings.model_keepalive_seconds), hint: "How long the chat model stays loaded after your last answer. Never keeps it ready but holds its memory." })}
-
-              {field("Default thinking effort", "reasoning_mode", {options:[["auto","Auto · chosen per question"],["off","Off · answer straight away"],["low","Low"],["medium","Medium"],["high","High · thinks longer"]],hint:"New chats start here. Change one chat with the effort menu (Ctrl Shift M). Some models only think longer on High."})}
+              {/* The old Performance profile is one choice here: After each answer = low memory, Never = keep it ready. */}
+              {field("Unload after idle", "model_keepalive_seconds", { options: keepLoadedOptions(settings.model_keepalive_seconds), value: keepLoadedValue(settings), onChange: (_name, next) => { if (next === "low_ram") update("model_lifecycle_mode", "low_ram"); else { update("model_lifecycle_mode", "balanced"); update("model_keepalive_seconds", Number(next)); } }, hint: "How long the chat model stays loaded after your last answer. Never keeps it ready but holds its memory; After each answer frees memory straight away." })}
 
               <SettingsDisclosure title="Model files (advanced)" hint="Engine, file paths, context size and processor placement.">
 
@@ -5621,8 +5578,6 @@ const SettingsDialog = memo(function SettingsDialog({ bridge, open, setOpen, the
 
             {activeSection === "Voice Input" && <section className="settings-section"><div className="section-kicker"><Mic size={15} /> Local Whisper speech to text</div>
 
-              {field("Whisper model file", "voice_model_path", { browseKind: "file", hint: "Leave empty to use the built-in speech model. It stays loaded after the first use." })}
-
               {field("Language", "voice_language", { options: LANGUAGE_OPTIONS, hint: "Choose a speech language or enable automatic detection for multilingual recordings." })}
 
               {field("Microphone", "voice_device", { options: [["", "Default system microphone"], ...voiceDevices.map((device) => [device.id, device.name])], hint: voiceDevices.length ? "Microphones are captured by the local app and never uploaded." : "The default input is used if Windows does not expose named devices yet." })}
@@ -5631,15 +5586,11 @@ const SettingsDialog = memo(function SettingsDialog({ bridge, open, setOpen, the
 
               {field("Names and words", "voice_vocabulary", { placeholder: "e.g. Karan Aujla, Antigravity", hint: "Optional. Open apps and common names are recognized automatically; add any other names here, separated by commas." })}
 
-              {field("Speech detection sensitivity", "voice_vad_sensitivity", { options: VAD_OPTIONS, hint: "How loud speech must be to count. Choose High in a noisy room." })}
-
-              {field("Pause before reply", "voice_end_silence", { options: END_SILENCE_OPTIONS, hint: "How long you can pause before your turn is sent. In a voice conversation you can also hold the space bar while you talk and let go to send." })}
-
-              {field("Transcription mode", "voice_transcription_mode", { options: TRANSCRIPTION_MODE_OPTIONS, hint: "Your voice is turned into text on this computer before anything is sent to the chat." })}
+              {field("Reply speed", "voice_end_silence", { options: END_SILENCE_OPTIONS, onChange: (name, next) => { update(name, next); update("voice_transcription_mode", "streaming"); }, hint: "How long you can pause before your turn is sent. In a voice conversation you can also hold the space bar while you talk and let go to send." })}
 
             </section>}
 
-            {activeSection === "Read Aloud" && <section className="settings-section">
+            {activeSection === "Voice Input" && <section className="settings-section">
 
               <div className="section-kicker"><Volume2 size={15}/> Offline read aloud</div>
 
@@ -5688,6 +5639,10 @@ const SettingsDialog = memo(function SettingsDialog({ bridge, open, setOpen, the
 
               {memories.length > 0 && <div className="memory-danger-row"><button type="button" className="clear-memories-btn" onClick={clearAllMemoryItems}>Clear all memories</button></div>}
 
+              {/* Was the Knowledge page's Memory tab (2026-12-13): preferences, project facts and saved research steps. */}
+              <div className="section-kicker"><BookOpen size={15} /> Preferences, project facts and saved steps</div>
+              <KnowledgeWorkspace bridge={bridge} busy={busy} only="memory"/>
+
             </section>}
 
             {activeSection === "Model Manager" && <section className="settings-section" id="settings-model-files"><SettingsDisclosure title="Model files (advanced)" hint="Vision, projector, image model, VAE and engine paths.">
@@ -5708,10 +5663,29 @@ const SettingsDialog = memo(function SettingsDialog({ bridge, open, setOpen, the
 
               {field("Image engine (sd-cli)", "sd_cli", { browseKind: "file", hint: "The bundled image engine." })}
 
+              {field("Speech recognition model", "voice_model_path", { browseKind: "file", hint: "Leave empty to use the built-in speech model. It stays loaded after the first use." })}
+
+              {field("Upscaler model", "flux_upscaler", { browseKind: "file", hint: "Optional local model used for requested 4K output and image enhancement." })}
+
             </SettingsDisclosure></section>}
 
             {activeSection === "Model Manager" && <section className="settings-section settings-diagnostics"><SettingsDisclosure title="Diagnostics" hint="Test & benchmark, test local vision + OCR, and free up memory."><ModelStatusSection modelHealth={modelHealth} busy={busy} bridge={bridge} /></SettingsDisclosure></section>}
-            {activeSection === "Compute & RAM" && <section className="settings-section"><div className="section-kicker"><Activity size={15} /> Image compute</div>
+
+            {activeSection === "Internet" && <section className="settings-section"><div className="section-kicker"><Globe size={15} /> Internet & privacy</div><InternetSettings bridge={bridge}/><SettingsDisclosure title="Search provider and limits (advanced)" hint="Which search engine is used, how many pages are read, and optional local embeddings."><KnowledgeWorkspace bridge={bridge} busy={busy} only="setup"/></SettingsDisclosure></section>}
+            {activeSection === "Email" && <section className="settings-section"><div className="section-kicker"><Mail size={15} /> Email account</div><EmailAccountSettings bridge={bridge}/></section>}
+            {activeSection === "Image Generation" && <section className="settings-section"><div className="section-kicker"><FileImage size={15} /> Image generation & intelligence</div>
+
+              {field("Prompt style", "image_prompt_mode", { options: PROMPT_MODE_OPTIONS, hint: "How much the assistant adds to your prompt before drawing." })}
+
+              {/* Size, detail and quality are chosen per image in the Images message box (quality chip, aspect chips). */}
+              {field("Image format", "image_output_format", { options: IMAGE_FORMAT_OPTIONS, hint: "PNG keeps every detail. JPEG files are smaller." })}
+              {String(settings.image_output_format || "png").toLowerCase().startsWith("jp") && field("JPEG quality", "image_jpeg_quality", { type: "number", placeholder: "Default: 96", hint: "90–100 looks best." })}
+
+              {field("Image save folder", "image_output_directory", { browseKind: "directory", placeholder: "Default: the app's images folder" })}
+
+              {field("Enhancement passes", "upscale_repeats", { type: "number", placeholder: "Default: 1", hint: "Used for 4K output and Enhance. One pass is enough for 4K. You can run up to 4." })}
+
+              <SettingsDisclosure title="Image compute (advanced)" hint="Automatic is right on almost every PC. Change these only to troubleshoot.">
 
               {field("Compute backend", "flux_backend", { options: BACKEND_OPTIONS, hint: "Automatic selects an available accelerator. NVIDIA CUDA uses your NVIDIA graphics card." })}
 
@@ -5719,39 +5693,14 @@ const SettingsDialog = memo(function SettingsDialog({ bridge, open, setOpen, the
 
               {field("Processor threads", "flux_threads", { type: "number", placeholder: "Automatic", hint: "Leave empty or 0 to let the app choose." })}
 
-            </section>}
-
-            {activeSection === "Internet" && <section className="settings-section"><div className="section-kicker"><Globe size={15} /> Internet & privacy</div><InternetSettings bridge={bridge}/></section>}
-            {activeSection === "Email" && <section className="settings-section"><div className="section-kicker"><Mail size={15} /> Email account</div><EmailAccountSettings bridge={bridge}/></section>}
-            {activeSection === "Image Generation" && <section className="settings-section"><div className="section-kicker"><FileImage size={15} /> Image generation & intelligence</div>
-
-              {field("Prompt style", "image_prompt_mode", { options: PROMPT_MODE_OPTIONS, hint: "How much the assistant adds to your prompt before drawing." })}
-
-              {field("Detail level", "flux_detail_level", { options: DETAIL_LEVELS.map(([id, name, tip]) => [id, name + " · " + tip]), hint: "Size and detail for new images. A size written in the prompt (4k, 1080p) still wins, and \"highly / extremely detailed\" in a prompt raises it." })}
-
-              {field("Quality", "flux_quality_preset", { options: QUALITY_PRESET_OPTIONS, hint: "Higher quality takes longer." })}
-
-              <div className="field-grid">{field("Image format", "image_output_format", { options: IMAGE_FORMAT_OPTIONS })}{field("JPEG quality", "image_jpeg_quality", { type: "number", disabled: !String(settings.image_output_format || "png").toLowerCase().startsWith("jp"), placeholder: "Default: 96", hint: String(settings.image_output_format || "png").toLowerCase().startsWith("jp") ? "90–100 looks best." : "Used only when the format is JPEG." })}</div>
-
-              <div className="field-grid">{field("Default width", "flux_width", { type: "number", placeholder: "Default: 1024" })}{field("Default height", "flux_height", { type: "number", placeholder: "Default: 1024" })}</div>
-
-              {field("Image save folder", "image_output_directory", { browseKind: "directory", placeholder: "Default: the app's images folder" })}
+              </SettingsDisclosure>
 
             </section>}
 
-            {activeSection === "Enhancement" && <section className="settings-section"><div className="section-kicker"><ImagePlus size={15} /> Image enhancement</div>
-
-              {field("Upscaler model", "flux_upscaler", { browseKind: "file", hint: "Optional local model used for requested 4K output and image enhancement." })}
-
-              {field("Enhancement passes", "upscale_repeats", { type: "number", placeholder: "Default: 1", hint: "One pass is enough for 4K. You can run up to 4." })}
-
-            </section>}
-
-            {activeSection === "Backup & Diagnostics" && <RecoverySettings bridge={bridge} settings={settings} update={update} busy={busy}/>}
+            {activeSection === "Backup & Diagnostics" && <><RecoverySettings bridge={bridge} settings={settings} update={update} busy={busy}/><DiagnosticsPreferences bridge={bridge} /></>}
             {activeSection === "Data" && <DataControls bridge={bridge} busy={busy} onOpenChat={onOpenChat}/>}
 
             {activeSection === "Desktop" && <DesktopPreferences bridge={bridge} />}
-            {activeSection === "Diagnostics" && <DiagnosticsPreferences bridge={bridge} />}
             {activeSection === "Appearance" && <><AppearancePreferences bridge={bridge} themeControl={<ThemeSegment bare tiles onTheme={r=>{setTheme(r);writeTheme(r);themeAtOpen.current=r;preferenceRequest(bridge,"saveAppearancePreferences",JSON.stringify({theme:r})).catch(()=>{});}}/>} onSaved={p=>{setSettings(v=>({...v,...p}));if(settingsSavedSnapshot.current!==null){try{settingsSavedSnapshot.current=JSON.stringify({...JSON.parse(settingsSavedSnapshot.current),...p});}catch{}}if(["dark","light"].includes(p.theme)&&readUI("themeMode",null)!=="auto"){writeUI("themeMode",p.theme);window.dispatchEvent(new Event("offline-studio-display"));}setTheme(p.theme);writeTheme(p.theme);themeAtOpen.current=p.theme;}}/></>}
 
             </fieldset>
