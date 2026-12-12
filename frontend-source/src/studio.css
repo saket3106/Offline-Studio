@@ -339,7 +339,6 @@ body { background: var(--bg-canvas); color: var(--text-primary); }
 .studio-spinner { width: 22px; height: 22px; border-radius: 50%; border: 2px solid var(--border-subtle); border-top-color: var(--text-secondary); animation: studio-spin 0.9s linear infinite; }
 @keyframes studio-spin { to { transform: rotate(360deg); } }
 .studio-recent img { width: 100%; height: 100%; object-fit: cover; }
-.knowledge-studio { max-width: 1040px; margin-inline: auto; }
 
 /* ---------- Knowledge ---------- */
 .knowledge-empty { display: flex; flex-direction: column; align-items: center; text-align: center; }

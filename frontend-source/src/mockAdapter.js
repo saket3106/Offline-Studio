@@ -537,11 +537,7 @@ export function createMockAdapter({
                 ? { runs: researchRuns }
                 : op === "memories"
                   ? { memories: [] }
-                  : op === "savedReferences"
-                    ? { references: [] }
-                    : op === "references"
-                      ? { references: [] }
-                      : {};
+                  : {};
         } else if (action === "remindersList") value = { reminders: [] };
         // Read-only shapes the real workspace returns, so settings and Knowledge render their normal states.
         else if (action === "memoryStatus" || action === "memoryEnable" || action === "memoryExclude")

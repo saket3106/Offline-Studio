@@ -22,7 +22,6 @@
 .images-composer::before { content: ""; position: absolute; left: 0; right: 0; bottom: 100%; height: 40px; pointer-events: none; background: linear-gradient(to bottom, transparent, var(--bg-canvas)); }
 
 /* ---------- Advanced studio: Web references lines up with the studio (24px gutter) and is never clipped */
-.studio-with-references > .studio-references { width: auto; margin: 0 24px 16px; }
 .studio-aspect-chips .studio-chip .studio-chip-dim { font-size: 11px; letter-spacing: 0; }
 
 /* ---------- Settings: the section list fades at the bottom while more sections are below */

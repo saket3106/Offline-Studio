@@ -72,21 +72,12 @@
 .runtime-statusbar .gpu-status, .runtime-statusbar button[title^="Available system RAM"], .runtime-statusbar .status-private { display: none; }
 /* Sidebar: group counts add noise. */
 .history-group-toggle > span:last-child:not(:first-child) { display: none; }
-/* Image Studio: web references are one quiet disclosure, not a second page under the studio. */
-.studio-references { margin: 24px auto 32px; width: min(100% - 48px, 1100px); border-top: 1px solid var(--border-hairline); padding-top: 14px; }
-.studio-references > summary { list-style: none; cursor: pointer; display: flex; align-items: baseline; gap: 10px; font-size: 14px; font-weight: 600; color: var(--text-primary); }
-.studio-references > summary::-webkit-details-marker { display: none; }
-.studio-references > summary span { font-size: 12px; font-weight: 400; color: var(--text-muted); }
-.studio-references > summary::before { content: ""; width: 6px; height: 6px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: rotate(-45deg) translateY(-1px); transition: transform var(--motion-fast) ease-out; opacity: .7; align-self: center; }
-.studio-references[open] > summary::before { transform: rotate(45deg); }
-.studio-references .knowledge-workspace { padding-top: 12px; }
-.studio-references .workspace-heading { display: none; }
 
 /* One disclosure style app-wide: a quiet chevron instead of the browser's triangle. */
-:where(details:not(.studio-references):not(.model-compatibility-note)) > summary { list-style: none; cursor: pointer; display: flex; align-items: center; gap: 8px; }
-:where(details:not(.studio-references):not(.model-compatibility-note)) > summary::-webkit-details-marker { display: none; }
-:where(details:not(.studio-references):not(.model-compatibility-note)) > summary::before {
+:where(details:not(.model-compatibility-note)) > summary { list-style: none; cursor: pointer; display: flex; align-items: center; gap: 8px; }
+:where(details:not(.model-compatibility-note)) > summary::-webkit-details-marker { display: none; }
+:where(details:not(.model-compatibility-note)) > summary::before {
   content: ""; flex: none; width: 6px; height: 6px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor;
   transform: rotate(-45deg); transition: transform var(--motion-fast) ease-out; opacity: .6; margin: 0 2px;
 }
-:where(details[open]:not(.studio-references):not(.model-compatibility-note)) > summary::before { transform: rotate(45deg); }
+:where(details[open]:not(.model-compatibility-note)) > summary::before { transform: rotate(45deg); }
