@@ -10259,7 +10259,7 @@ class DesktopBridge(QObject):
             from document_tools import create_document_from_markdown, OutputMode, format_debug_trace
             target_dir = DATA_DIR / 'generated' / 'documents'
             target_dir.mkdir(parents=True, exist_ok=True)
-            path, summary = create_document_from_markdown(str(content or ''), '.pdf', target_dir, output_mode=OutputMode.PDF_EXPORT)
+            path, summary = create_document_from_markdown(str(content or ''), '.pdf', target_dir, output_mode=OutputMode.PDF_EXPORT, min_chars=1)
             pdf_created = bool(str(path).lower().endswith('.pdf'))
             words = len(re.findall(r'\b\w+\b', content or ''))
             trace = format_debug_trace(

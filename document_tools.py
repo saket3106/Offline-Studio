@@ -2144,7 +2144,7 @@ def literal_document_request(prompt: str, extension: str) -> dict | None:
     return {'title':title[1].strip().strip('"“”'), 'body':match[1].strip()}
 
 
-def create_document_from_markdown(markdown: str, extension: str, output_dir: str | Path, output_mode: OutputMode | str = OutputMode.PDF_EXPORT, *, literal_content: dict | None = None) -> tuple[str, str]:
+def create_document_from_markdown(markdown: str, extension: str, output_dir: str | Path, output_mode: OutputMode | str = OutputMode.PDF_EXPORT, *, literal_content: dict | None = None, min_chars: int = 40) -> tuple[str, str]:
     """Create and re-read a local PDF, DOCX, or PPTX from GPT-authored text."""
     if output_mode == OutputMode.CHAT or str(output_mode).upper() == "CHAT":
         pdf_created = False
@@ -2162,7 +2162,8 @@ def create_document_from_markdown(markdown: str, extension: str, output_dir: str
     else:
         blocks = _document_blocks(markdown)
     meaningful = [(kind, value) for kind, value in blocks if kind != "space" and value]
-    if not meaningful or (literal_content is None and sum(len(value) for _, value in meaningful) < 40):
+    # min_chars guards documents the model writes; an answer the user chose to save passes min_chars=1.
+    if not meaningful or (literal_content is None and sum(len(value) for _, value in meaningful) < min_chars):
         raise ValueError("The local chat model did not produce enough document content to save safely.")
     title = next((value for kind, value in meaningful if kind == "title"), meaningful[0][1])
     target = _created_file_path(title, extension, output_dir)
@@ -2174,7 +2175,7 @@ def create_document_from_markdown(markdown: str, extension: str, output_dir: str
         else:
             _create_pdf(target, blocks)
         extracted, meta = extract_document(target)
-        if not target.is_file() or target.stat().st_size < 500 or (literal_content is None and len(extracted.strip()) < 35):
+        if not target.is_file() or target.stat().st_size < 500 or (literal_content is None and len(extracted.strip()) < min(35, max(1, min_chars))):
             raise ValueError("The generated document failed its saved-file verification.")
         if literal_content is not None:
             expected = ' '.join((literal_content['title']+' '+literal_content['body']).split())
