@@ -146,7 +146,7 @@ export interface BridgeMethods {
   routeMessage(text: string, has_files: boolean, done?: (result: string) => void): void;
   saveAppearancePreferences(raw: string, done?: (result: string) => void): void;
   saveAssistantSettings(raw: string, done?: (result: string) => void): void;
-  /** Turn the summon shortcut, start at sign-in, the automatic update check or phone access on or off; phone_new_code issues a new pairing code; phone_save_chats keeps phone chats in the PC history. */
+  /** Turn the summon shortcut, start at sign-in, the automatic update check or the tray icon on or off. */
   saveDesktopPreferences(raw: string, done?: (result: string) => void): void;
   saveImage(path: string, done?: () => void): void;
   savePromptDraft(cid: string, raw: string, done?: (result: string) => void): void;
