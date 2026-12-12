@@ -189,8 +189,6 @@ html, body, #root { background: var(--bg-canvas); }
   background: transparent; border-radius: 8px; color: var(--text-secondary);
 }
 .composer-shell .icon-button:hover, .composer-shell .voice-entry:hover { color: var(--text-primary); background: var(--bg-surface-2); }
-.composer-shell .agent-mode-toggle { height: 28px; min-height: 28px; padding-inline: 11px; border-radius: 8px; font-size: 12px; }
-.composer-shell .agent-mode-toggle[aria-pressed="true"] { border-color: var(--border-focus); background: var(--bg-surface-2); }
 .composer-shell .send-button {
   height: 32px; width: 32px; min-width: 32px; border-radius: 8px;
   background: var(--btn-primary-bg) !important; color: var(--btn-primary-fg) !important;

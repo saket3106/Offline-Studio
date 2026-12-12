@@ -51,9 +51,9 @@ def check(name,value):
 def submit(text):
  js("(()=>{const e=document.querySelector('textarea');Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(e,"+json.dumps(text)+");e.dispatchEvent(new Event('input',{bubbles:true}));})()");wait(80);js("document.querySelector('[aria-label=\"Send message\"]').click()")
 try:
- check('react_ready',until("!!document.querySelector('.agent-mode-toggle')"));wait(1200)
+ check('react_ready',until("!!document.querySelector('[aria-label=\"Add files and tools\"]')"));wait(1200)
  check('isolated_library_starts_empty',backend.store.con.execute('SELECT count(*) FROM library_images').fetchone()[0]==0)
- js("document.querySelector('.agent-mode-toggle').click()");check('mode_connected_to_real_bridge',until("document.querySelector('.agent-workspace-path')?.textContent.includes('workspace')"))
+ js("document.querySelector('[aria-label=\"Add files and tools\"]').click()");wait(150);js("[...document.querySelectorAll('.plus-menu-item')].find(b=>b.textContent.includes('Agent mode')).click()");check('mode_connected_to_real_bridge',until("document.querySelector('.agent-workspace-path')?.textContent.includes('workspace')"))
  submit('READ');check('real_mcp_read_result',until("[...document.querySelectorAll('.assistant-message')].some(e=>e.textContent.includes('measured value is 73'))"));check('read_task_released',until("!document.querySelector('[aria-label=\"Stop generation\"]')"))
  submit('WRITE');check('approval_visible',until("!!document.querySelector('.agent-approval-dialog')"));check('not_written_before_approval',not(workspace/'write.txt').exists());check('exact_preview',js("document.querySelector('.agent-approval-dialog').textContent.includes('write.txt')&&document.querySelector('.agent-approval-dialog pre').textContent==='Approved content for WRITE'"))
  for theme in ['dark','light']:
@@ -95,7 +95,7 @@ try:
  finally:access.close()
  (workspace/'partial.txt').write_bytes(b'complete')
  # Reopening the Agent panel reloads persisted recovery records via QWebChannel.
- js("document.querySelector('.agent-mode-toggle').click()");wait(80);js("document.querySelector('.agent-mode-toggle').click()")
+ js("document.querySelector('.composer-tool-chip[data-tool=agent] button').click()");wait(80);js("document.querySelector('[aria-label=\"Add files and tools\"]').click()");wait(150);js("[...document.querySelectorAll('.plus-menu-item')].find(b=>b.textContent.includes('Agent mode')).click()")
  check('artifact_journal_visible',until("!!document.querySelector('.agent-artifact-journal')"))
  js("document.querySelector('.agent-artifact-journal').open=true")
  check('verified_write_present',js("document.querySelector('.agent-artifact-journal').textContent.includes('Write acknowledged and verified')"))

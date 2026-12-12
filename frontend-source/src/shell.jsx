@@ -111,13 +111,17 @@ export function StatusChip({ modelHealth = {}, busy, status, elapsedSeconds, mes
   // POLISH 2: live state without jargon. "Working" while anything runs (the step itself stays in the answer row).
   const label = note || (busy ? "Working" : attention || "Ready");
   const spoken = busy ? `${label}, working${status ? ` (${status})` : ""}` : label;
+  // Owner 2026-12-13: no always-on "Ready". Idle with a model loaded leaves only the dot (it still opens Unload and
+  // Model status); idle with nothing loaded shows nothing. Words appear while working, on a note or when it needs you.
+  const quiet = !busy && !note && !attention;
+  if (quiet && !loaded) return null;
   const eject = async () => { setEjecting(true); try { await onUnload?.(); setNote("Models unloaded"); } catch (e) { setNote(plainError(String(e?.message || e)).slice(0, 140) || "Could not unload"); } finally { setEjecting(false); } };
   const residents = Array.isArray(modelHealth.residentModels) ? modelHealth.residentModels : [];
   const ejectOne = async (row) => { setEjecting(true); try { await onUnloadModel?.(row.id); setNote(`${row.name} unloaded`); } catch (e) { setNote(plainError(String(e?.message || e)).slice(0, 140) || "Could not unload"); } finally { setEjecting(false); } };
   return <Popover.Root>
-    <Popover.Trigger className={"status-chip" + (busy ? " is-busy" : "") + (attention && !busy ? " is-attention" : "") + (share !== null && share > .85 ? " is-high" : "")} aria-label={`Local runtime: ${spoken}`} title="Local runtime">
+    <Popover.Trigger className={"status-chip" + (busy ? " is-busy" : "") + (quiet ? " is-quiet" : "") + (attention && !busy ? " is-attention" : "") + (share !== null && share > .85 ? " is-high" : "")} aria-label={`Local runtime: ${spoken}`} title={quiet ? "Model loaded · open to unload" : "Local runtime"}>
       <span className={"status-chip-dot" + (loaded ? " is-loaded" : "")} aria-hidden="true" />
-      <span className="status-chip-text">{label}</span>
+      {!quiet && <span className="status-chip-text">{label}</span>}
     </Popover.Trigger>
     <Popover.Portal><Popover.Positioner side="bottom" align="end" sideOffset={8} collisionPadding={10} className="action-menu-positioner"><Popover.Popup className="status-popover" aria-label="Local runtime">
       <div className="status-popover-head"><strong>{model || "No model selected"}</strong><span>{loaded ? "Loaded on this computer" : "Not loaded"}</span></div>
@@ -145,14 +149,12 @@ export function StatusChip({ modelHealth = {}, busy, status, elapsedSeconds, mes
 export const COMPOSER_TOOLS = {
   web: { label: "Web search", Icon: Globe, placeholder: "Search the web…" },
   image: { label: "Create image", Icon: ImagePlus, placeholder: "Describe an image…" },
-  write: { label: "Write or edit", Icon: WandSparkles, placeholder: "What should I write or edit? Who is it for?" },
 };
 
 /** Text the backend routes on: the web prefix the chat route already honours, and an image request. */
 export function applyComposerTool(tool, value) {
   const text = String(value || "").trim();
   if (!text) return text;
-  if (tool === "write") return /^help me write\s*:/i.test(text) ? text : "Help me write: " + text;
   if (tool === "web") return /^search\s+the\s+web\b/i.test(text) ? text : "Search the web: " + text;
   if (tool === "image") return /^(?:create|generate|draw|make|paint|render|design)\b.*\b(?:image|picture|photo|illustration|drawing|logo|poster|wallpaper|art)\b/i.test(text) ? text : "Create an image of " + text.replace(/^(?:an?\s+image\s+of\s+)/i, "");
   return text;
@@ -196,7 +198,7 @@ export function PlusMenuList({ items, onClose }) {
   </div>;
 }
 
-export const PLUS_ICONS = { Paperclip, ImagePlus, Globe, FolderOpen, WandSparkles, Volume2, BookOpen, AudioLines };
+export const PLUS_ICONS = { Paperclip, ImagePlus, Globe, FolderOpen, ShieldCheck, Volume2, BookOpen, AudioLines };
 
 /* ---------- Effort --------------------------------------------------------------------------------------------- */
 

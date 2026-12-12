@@ -144,8 +144,9 @@ def native_checks():
     workspace=O/'authorized-workspace';workspace.mkdir()
     granted=api('authorizeAgentWorkspace',str(workspace))
     check('only_synthetic_workspace_authorized',granted.get('ok') is True and Path(api('getAgentStatus')['workspace']).resolve()==workspace.resolve())
-    js('[...document.querySelectorAll(".composer-mode-control button")].find(e=>e.textContent.trim()==="Agent").click()')
-    check('agent_mode_selected',until('document.querySelector(".agent-mode-toggle")?.getAttribute("aria-pressed")==="true"'))
+    js("document.querySelector('[aria-label=\"Add files and tools\"]').click()");until('!!document.querySelector(".plus-menu-item")')
+    js("[...document.querySelectorAll('.plus-menu-item')].find(b=>b.textContent.includes('Agent mode')).click()")
+    check('agent_mode_selected',until('!!document.querySelector(".composer-tool-chip[data-tool=agent]")'))
     before=last()['id'];send('Use the calculator tool to calculate 217 * 31. Report the result.');value=response(before);native_results.append(value)
     check('model_driven_calculator_answer',str(217*31) in value['text'])
     traces=value['metrics'].get('agent_traces') or []

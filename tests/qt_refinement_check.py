@@ -96,11 +96,13 @@ try:
     shot('chat-code-table-dark')
     check('agent_trace_fixture',js('return !!document.querySelector(".agent-trace-container")'))
     # Real registry/state display. No planner/model request is sent.
-    button('Agent','document.querySelector(".composer-mode-control")')
+    # Agent mode is a + menu item (2026-12-13); the Agent chip's x turns it off.
+    click('[aria-label="Add files and tools"]');wait('!!document.querySelector(".plus-menu-item")')
+    js('[...document.querySelectorAll(".plus-menu-item")].find(b=>b.textContent.includes("Agent mode")).click()')
     check('agent_context_connected',wait('!!document.querySelector(".agent-workspace-panel")'))
     shot('agent-workspace')
-    click('[aria-label="Close context"]')
-    button('Chat','document.querySelector(".composer-mode-control")')
+    click('[aria-label="Close Agent desk"]')
+    click('[aria-label="Turn off Agent mode"]')
     # Explicitly presentation-only; captureRequested=False prevents microphone access.
     emit({'type':'liveVoiceSession','chatId':cid,'sessionId':'presentation-fixture','generation':1,'revision':1,'active':True,'state':'paused','muted':True,'captureRequested':False})
     check('voice_state_fixture',wait('!!document.querySelector(".live-voice-dock[data-state=paused]")'))

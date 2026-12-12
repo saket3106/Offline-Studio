@@ -4800,8 +4800,7 @@ function Composer({ autoRead = false, onAutoReadChange, bridge, chatId, busy, bu
                 {id:"recording",label:"Transcribe a recording",description:"Meetings, lectures, voice notes, videos",Icon:PLUS_ICONS.AudioLines,run:()=>chooseFile("audio")},
                 {id:"image",label:"Create image",description:"Make a picture on this PC",Icon:PLUS_ICONS.ImagePlus,run:()=>{setAttachMenuOpen(false);setTool("image");input.current?.focus();}},
                 {id:"web",label:"Web search",description:"Look it up and cite sources",Icon:PLUS_ICONS.Globe,run:()=>{setAttachMenuOpen(false);setTool("web");input.current?.focus();}},
-                {id:"project",label:"Work in a project",description:"Open your projects",Icon:PLUS_ICONS.FolderOpen,run:()=>{setAttachMenuOpen(false);window.dispatchEvent(new CustomEvent("studio:navigate",{detail:"projects"}));}},
-                {id:"studio",label:"Image studio",description:"Sizes, detail and seeds",Icon:PLUS_ICONS.WandSparkles,run:()=>{setAttachMenuOpen(false);window.dispatchEvent(new CustomEvent("studio:navigate",{detail:"studio"}));}},
+                ...(onAgentModeChange?[{id:"agent",label:"Agent mode",description:agentInfo?.available===true?"Work on files in a folder, with your approval":(agentInfo?.reason||"Not available on this computer"),Icon:PLUS_ICONS.ShieldCheck,checked:agentInfo?.available===true&&agentMode,disabled:voiceMode||busy||agentInfo?.available!==true,run:()=>{setAttachMenuOpen(false);onAgentModeChange(!agentMode);input.current?.focus();}}]:[]),
                 {id:"knowledge",label:"Ask your files",description:"Search indexed documents",Icon:PLUS_ICONS.BookOpen,run:()=>{setAttachMenuOpen(false);window.dispatchEvent(new CustomEvent("studio:navigate",{detail:"knowledge"}));}},
                 ...(onAutoReadChange?[{id:"read",label:"Read answers aloud",description:"Spoken offline when an answer finishes",Icon:PLUS_ICONS.Volume2,checked:autoRead,run:()=>{setAttachMenuOpen(false);onAutoReadChange(!autoRead);}}]:[])
               ]}/>
@@ -4812,7 +4811,8 @@ function Composer({ autoRead = false, onAutoReadChange, bridge, chatId, busy, bu
           {tool && <ToolChip tool={tool} onRemove={() => { setTool(null); input.current?.focus(); }} />}
           {tool === "image" && <StyleChip style={imageStyle} onRemove={() => { setImageStyle(null); input.current?.focus(); }} />}
 
-          {onAgentModeChange && <div className="composer-mode-control" role="group" aria-label="Conversation mode"><button type="button" className="agent-mode-toggle" aria-pressed={agentInfo?.available === true && agentMode} disabled={voiceMode || busy || agentInfo?.available !== true} title={voiceMode ? "End Live Voice before using Agent Mode" : agentInfo?.reason || (agentInfo ? (agentMode ? "Agent on — click to return to chat" : "Local Agent workspace tools") : "Checking local Agent dependencies…")} onClick={() => onAgentModeChange(!agentMode)}><ShieldCheck size={14}/>Agent</button></div>}
+          {/* Agent mode lives in the + menu (2026-12-13); while it is on, this chip shows it and turns it off. */}
+          {onAgentModeChange && agentInfo?.available === true && agentMode && <span className="composer-tool-chip" data-tool="agent"><ShieldCheck size={14} strokeWidth={2} aria-hidden="true" /><span>Agent</span><button type="button" className="composer-tool-chip-x" aria-label="Turn off Agent mode" title="Turn off Agent mode" disabled={busy} onClick={() => { onAgentModeChange(false); input.current?.focus(); }}><X size={12} /></button></span>}
 
           {toolbarExtras}
 

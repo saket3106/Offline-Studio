@@ -68,7 +68,6 @@
 /* Top bar: search, theme and the actions menu stay; the developer context inspector is hidden. */
 /* Composer: "Offline / Web" already chooses where answers come from; knowledge settings live on the Knowledge page. */
 .composer-chip[title="Knowledge and research settings"] { display: none; }
-.composer-mode-control { border: 0; padding: 0; background: transparent; }
 /* Status bar: model + state only; memory readings live in Settings → Runtime status. */
 .runtime-statusbar .gpu-status, .runtime-statusbar button[title^="Available system RAM"], .runtime-statusbar .status-private { display: none; }
 /* Sidebar: group counts add noise. */

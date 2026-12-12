@@ -54,13 +54,12 @@ describe('open sidebar navigation',()=>{
 });
 
 describe('composer chips',()=>{
-  it('Help me write is a removable chip that sends a writing request',()=>{
-    expect(COMPOSER_TOOLS.write.label).toBe('Write or edit');
-    expect(applyComposerTool('write','a note to my landlord')).toBe('Help me write: a note to my landlord');
-    expect(applyComposerTool('write','Help me write: already tagged')).toBe('Help me write: already tagged');
+  it('composer tools are Web search and Create image; Write or edit is gone (2026-12-13)',()=>{
+    expect(Object.keys(COMPOSER_TOOLS)).toEqual(['web','image']);
+    expect(applyComposerTool('write','a note')).toBe('a note');
     let removed=false;
-    render(<ToolChip tool="write" onRemove={()=>{removed=true;}}/>);
-    fireEvent.click(screen.getByRole('button',{name:'Remove Write or edit'}));
+    render(<ToolChip tool="web" onRemove={()=>{removed=true;}}/>);
+    fireEvent.click(screen.getByRole('button',{name:'Remove Web search'}));
     expect(removed).toBe(true);
   });
   it('the effort chip uses a down chevron and opens upward',()=>{

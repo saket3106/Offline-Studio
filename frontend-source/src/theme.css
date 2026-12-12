@@ -124,7 +124,6 @@ body, .app-shell, .main-panel { background: var(--bg-canvas); color: var(--text-
 .composer-wrap > .composer-shell .icon-button { width: 36px; height: 36px; border-radius: 20px; color: var(--text-secondary); }
 .composer-wrap > .composer-shell .icon-button:hover { background: var(--bg-surface-2); color: var(--text-primary); }
 .composer-wrap > .composer-shell .voice-entry { height: 36px; border-radius: 20px; color: var(--text-secondary); }
-.composer-wrap > .composer-shell .agent-mode-toggle { height: 32px !important; border-radius: 14px !important; }
 .composer-wrap > .composer-shell .send-button {
   width: 36px; height: 36px; border-radius: 20px; border: 0 !important;
   background: var(--send-bg) !important; color: var(--send-fg) !important; box-shadow: none; transform: none;
