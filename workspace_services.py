@@ -256,6 +256,19 @@ class LocalWorkspace:
                 return {'id':operation,'imageId':iid,'state':state,'identity':identity_status,'recycleOutcome':'unknown; no success inferred','physicalFilesChanged':False,'libraryVisibilityChanged':decision!='leave'}
             except BaseException:self.con.rollback();raise
 
+    def _drop_thumbnail(self,iid):
+        """Deletes the preview of a permanently deleted Library item when only that item uses it (inside app data)."""
+        # Best effort: a preview that cannot be removed never fails the deletion itself.
+        try:
+            row=self.con.execute('SELECT thumbnail_path FROM library_images WHERE id=?',(iid,)).fetchone()
+            if not row or not row[0]:return
+            thumb=Path(row[0]).resolve()
+            if not thumb.is_relative_to(self.directory.resolve()) or not thumb.is_file():return
+            if self.con.execute('SELECT 1 FROM library_images WHERE id<>? AND thumbnail_path=?',(iid,row[0])).fetchone():return
+            thumb.unlink()
+            self.con.execute('UPDATE library_images SET thumbnail_path=NULL WHERE id=?',(iid,))
+        except (OSError,sqlite3.Error):return
+
     def _library_recycle_path(self,iid,selected):
         row=self.con.execute('SELECT path FROM library_images WHERE id=?',(iid,)).fetchone()
         if not row:raise ValueError('Library item no longer exists.')
@@ -306,7 +319,8 @@ class LocalWorkspace:
 
         Successful siblings remain completed. Cancellation happens between
         items, never halfway through an OS call. Thumbnails and version metadata
-        are retained for recovery. No unlink/permanent-delete fallback.
+        are retained for recovery, except on purge: a purged entry leaves Trash
+        even when its file is gone or still used elsewhere (then the file stays).
         """
         if action not in {'hide','restore','recycle','purge'}:raise ValueError('Unsupported Library operation.')
         ids=list(dict.fromkeys(str(i) for i in ids if i))
@@ -327,7 +341,6 @@ class LocalWorkspace:
                         item=self.con.execute('SELECT deleted FROM library_images WHERE id=?',(selected_id,)).fetchone()
                         if not item or item[0]!=1:raise ValueError('Every selected image must be in Trash before permanent deletion.')
                         if self.con.execute("SELECT 1 FROM library_file_operations WHERE image_id=? AND state IN ('prepared','recycled','purged','needs_review')",(selected_id,)).fetchone():raise ValueError('Review interrupted operations before permanent deletion.')
-                        self._library_recycle_path(selected_id,selected)
                     self.con.commit()
                 except Exception as exc:
                     self.con.rollback()
@@ -360,6 +373,19 @@ class LocalWorkspace:
                             if expected:
                                 actual=self._library_fingerprint(path,cancel)
                                 if actual['sha256']!=expected['sha256']:raise ValueError('Current file differs from the recorded original. Preserve it and review recovery before restoring this reference.')
+                        if action=='purge':
+                            try:self._library_recycle_path(iid,selected);kept=''
+                            except ValueError as exc:kept=str(exc)
+                            if kept:
+                                # The file is already gone (moved to Windows Recycle Bin, or missing), or a conversation
+                                # or another Library item still uses it: the entry leaves Trash for good and the file,
+                                # if there is one, stays for whatever still shows it (owner 2026-12-12: Trash must empty).
+                                self.con.execute('INSERT INTO library_file_operations VALUES(?,?,?,?,?,?,?,?,?)',(op,batch,iid,action,path,'completed','file kept: '+kept,time.time(),time.time()))
+                                self.con.execute('UPDATE library_images SET deleted=2 WHERE id=?',(iid,))
+                                self._drop_thumbnail(iid)
+                                self.con.commit()
+                                results.append({'id':iid,'status':'completed','fileKept':kept})
+                                continue
                         if action in {'recycle','purge'}:
                             path=str(self._library_recycle_path(iid,selected))
                             if action=='purge':
@@ -403,6 +429,7 @@ class LocalWorkspace:
                             owner=self.con.execute('SELECT path FROM library_images WHERE id=?',(iid,)).fetchone()
                             if not owner or Path(owner[0]).resolve()!=Path(path).resolve():raise ValueError('Library ownership changed after the OS operation; journal retained for review.')
                             self.con.execute('UPDATE library_images SET deleted=? WHERE id=?',(2 if action=='purge' else 1,iid))
+                            if action=='purge':self._drop_thumbnail(iid)
                             self.con.execute("UPDATE library_file_operations SET state='completed',updated=? WHERE id=?",(time.time(),op));self.con.commit()
                         except BaseException:self.con.rollback();raise
                 results.append({'id':iid,'status':'completed'})

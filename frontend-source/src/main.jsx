@@ -2371,7 +2371,10 @@ function ImageLibrary({ images = [], loading = false, onRefresh, bridge, onSelec
 
       const errors=(value.results||[]).filter(result=>result.status!=='completed');
 
-      setBulkMessage(`${value.completed}/${value.expected} completed${value.cancelled?' · Cancelled before remaining items':''}${errors.length?' · '+errors[0].error:''}.`);
+      // A purged entry whose file a conversation still shows leaves Trash; the file stays for that conversation.
+      const inUse=action==='purge'?(value.results||[]).filter(result=>result.status==='completed'&&result.fileKept&&!/missing/i.test(result.fileKept)).length:0;
+      const summary=action==='purge'?`${value.completed} deleted for good${inUse?` · ${inUse} file${inUse===1?'':'s'} kept because a chat still shows ${inUse===1?'it':'them'}`:''}`:`${value.completed}/${value.expected} completed`;
+      setBulkMessage(`${summary}${value.cancelled?' · Cancelled before remaining items':''}${errors.length?' · '+errors[0].error:''}.`);
 
       await loadCurrentView();onRefresh?.();
 
@@ -2487,6 +2490,7 @@ function ImageLibrary({ images = [], loading = false, onRefresh, bridge, onSelec
 
           <SelectField aria-label="Library visibility" className="library-sort-select" value={visibility} disabled={!!bulkJob} onChange={event=>{setVisibility(event.target.value);setSelectedIds([]);setSelectionMode(false);setSelectedImage(null);setBulkMessage('');}}><option value="active">In library</option><option value="hidden">Trash</option></SelectField>
 
+          {visibility==='hidden'&&localImages.length>0&&<button type="button" className="details-btn library-empty-trash" disabled={!!bulkJob} onClick={()=>manageSelected('purge',localImages.slice(0,500).map(image=>image.id))}>Empty Trash</button>}
           <WorkspaceMenu label="Image management" items={[
             {id:"image-recovery",label:`Recovery (${recovery.pendingCount||0})`,run:()=>setShowRecovery(v=>!v)},
             {id:"image-select",label:selectionMode?"Done selecting":"Select images",disabled:!!bulkJob,run:()=>{setSelectionMode(v=>!v);setSelectedIds([]);setBulkMessage("")}}
@@ -2558,7 +2562,7 @@ function ImageLibrary({ images = [], loading = false, onRefresh, bridge, onSelec
 
       {bulkMessage&&<p className="library-bulk-message" role="status">{bulkMessage}</p>}
 
-      {visibility==='hidden'&&<p className="library-bulk-message">Trash keeps original files, prompts and version metadata until confirmed permanent deletion. Shared conversation files and unselected versions are protected. Missing files must first be restored in Windows Recycle Bin. Pending operations must be reviewed before restoring a reference.</p>}
+      {visibility==='hidden'&&<p className="library-bulk-message">Images in Trash can be restored. Empty Trash or Permanently delete removes them for good; a file that a chat still shows stays for that chat.</p>}
 
       {showRecovery&&<section className="library-recovery" aria-label="Library recovery operations">
 

@@ -8219,7 +8219,7 @@ class DesktopBridge(QObject):
                 count=len(set(args.get('ids') or []))
                 permanent=args.get('action')=='purge'
                 title='Permanently delete images' if permanent else 'Move images to Recycle Bin'
-                message=f'Permanently delete up to {count} selected Trash image files? This cannot be undone. Shared chat files, imported originals and unselected versions are protected. Audit metadata is retained.' if permanent else f'Move up to {count} selected image files to Windows Recycle Bin? Files referenced by conversations or unselected versions will be protected. Library metadata is retained for recovery.'
+                message=f'Permanently delete {count} image{"" if count==1 else "s"} from Trash? This cannot be undone. A file that a chat still shows stays for that chat.' if permanent else f'Move up to {count} selected image files to Windows Recycle Bin? Files referenced by conversations or unselected versions will be protected. Library metadata is retained for recovery.'
                 if QMessageBox.question(self.window,title,message,QMessageBox.Yes|QMessageBox.No,QMessageBox.No)!=QMessageBox.Yes:raise ValueError('Deletion cancelled; no files changed.')
                 args['confirmed']=True
             if action=='patchApply':

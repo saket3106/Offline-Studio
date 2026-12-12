@@ -49,21 +49,29 @@ class LibraryQolTests(unittest.TestCase):
         r=self.ws.manage_library(['a','b'],'purge',True)
         self.assertEqual(r['completedIds'],['a','b']);self.assertFalse(a.exists());self.assertFalse(b.exists());self.assertEqual(u.read_bytes(),before);self.assertEqual(self.state('u'),0)
     def test_parent_requires_all_versions(self):
+        # 2026-12-12: the parent's entry leaves Trash, but its file stays because an unselected version depends on it.
         a,b=self.group();r=self.ws.manage_library(['a'],'purge',True)
-        self.assertEqual(r['completed'],0);self.assertTrue(a.exists());self.assertTrue(b.exists())
+        self.assertEqual(r['completed'],1);self.assertIn('depends',r['results'][0]['fileKept']);self.assertTrue(a.exists());self.assertTrue(b.exists())
+        self.assertEqual(self.state('a'),2);self.assertEqual(self.state('b'),1)
     def test_family_delete_retains_relationship_audit(self):
         a,b=self.group();r=self.ws.manage_library(['a','b'],'purge',True)
         self.assertEqual(r['completed'],2);self.assertEqual(self.db.execute('SELECT parent_id FROM image_versions').fetchone()[0],'a')
         self.assertEqual(self.db.execute('SELECT count(*) FROM library_images WHERE deleted=2').fetchone()[0],2)
     def test_family_preflight_blocks_shared_child_before_parent_deletion(self):
         a,b=self.group();self.db.execute('INSERT INTO messages VALUES(1,?,?,?,?,?,?)',('c','assistant','Saved',1,str(b),'{}'));self.db.commit()
-        r=self.ws.manage_library(['a','b'],'purge',True);self.assertEqual(r['completed'],0);self.assertTrue(a.exists());self.assertTrue(b.exists())
+        # 2026-12-12: both entries leave Trash; the version a conversation still shows keeps its file, the parent's goes.
+        r=self.ws.manage_library(['a','b'],'purge',True);self.assertEqual(r['completed'],2);self.assertFalse(a.exists());self.assertTrue(b.exists())
+        self.assertIn('conversation',next(x for x in r['results'] if x['id']=='b')['fileKept'])
     def test_saved_markdown_reference_protected(self):
         a=self.add('a',True);self.db.execute('INSERT INTO messages VALUES(1,?,?,?,?,?,?)',('c','assistant','![image]('+str(a)+')',1,'','{}'));self.db.commit()
-        self.assertEqual(self.ws.manage_library(['a'],'purge',True)['completed'],0);self.assertTrue(a.exists())
+        r=self.ws.manage_library(['a'],'purge',True)  # the entry leaves Trash, the file stays for the conversation
+        self.assertEqual(r['completed'],1);self.assertTrue(a.exists());self.assertEqual(self.state('a'),2);self.assertTrue(r['results'][0]['fileKept'])
     def test_missing_file_not_claimed_deleted(self):
+        # Owner 2026-12-12: Trash entries whose file is already in Windows Recycle Bin must still leave Trash for good.
         a=self.add('a',True);a.unlink();r=self.ws.manage_library(['a'],'purge',True)
-        self.assertEqual(r['completed'],0);self.assertEqual(self.state('a'),1)
+        self.assertEqual(r['completed'],1);self.assertEqual(self.state('a'),2);self.assertIn('missing',r['results'][0]['fileKept'])
+        self.assertEqual(self.db.execute("SELECT state FROM library_file_operations WHERE action='purge'").fetchone()[0],'completed')
+        self.assertEqual(self.db.execute("SELECT count(*) FROM library_file_events WHERE event='os_purge_success'").fetchone()[0],0)
     def test_failed_unlink_keeps_trash_and_journal(self):
         a=self.add('a',True)
         with patch.object(Path,'unlink',side_effect=PermissionError('Locked fixture')):r=self.ws.manage_library(['a'],'purge',True)
