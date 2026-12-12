@@ -16,6 +16,8 @@ export function shouldWelcome(preferences, chats, chatsLoaded) {
   return (chats || []).every(chat => chat?.empty);
 }
 
+const KEEP_OPEN = new Set(["focus-out", "outside-press"]);
+
 // "This PC" needs the workspace bridge (hardware read and downloads); without it the welcome keeps three steps.
 const STEPS = ["Welcome", "Look", "This PC", "Ready"];
 const stepsFor = bridge => (bridge?.workspaceRequest && bridge?.event ? STEPS : STEPS.filter(s => s !== "This PC"));
@@ -152,7 +154,9 @@ export function WelcomeDialog({ open, onClose, bridge, modelHealth = {}, theme =
   const model = modelHealth.modelSelectionState === "missing-model" ? "" : formatModelName(String(modelHealth.runtimeModelName || modelHealth.modelName || "")).name;
   const ram = measuredGiB(modelHealth.freeRamBytes), gpu = measuredGiB(modelHealth.freeGpuBytes);
 
-  return <Dialog.Root open={open} onOpenChange={next => { if (!next) finish(); }}>
+  // Shown once, so only Skip, Start or Escape end it: the dialog also closes when focus leaves the window or on a stray
+  // click outside, and on a fresh install that saved "done" before anyone saw it (1.3.0 download test, 2026-12-12).
+  return <Dialog.Root open={open} onOpenChange={(next, details) => { if (next) return; if (KEEP_OPEN.has(details?.reason)) { details.cancel?.(); return; } finish(); }}>
     <Dialog.Portal>
       <Dialog.Backdrop className="dialog-overlay welcome-overlay" />
       <Dialog.Popup className="welcome-dialog" aria-describedby="welcome-step-text">

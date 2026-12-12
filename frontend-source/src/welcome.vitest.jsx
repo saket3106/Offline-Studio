@@ -40,6 +40,20 @@ describe('WelcomeDialog', () => {
     expect(onClose).toHaveBeenCalled();
   });
 
+  it('stays open and unsaved when focus leaves or a click lands outside; Escape still ends it', async () => {
+    const b = bridge(), onClose = vi.fn();
+    render(<><button type="button">elsewhere</button><WelcomeDialog open bridge={b} onTheme={vi.fn()} onClose={onClose} theme="dark" modelHealth={{}}/></>);
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.focusOut(dialog, {relatedTarget: null});
+    fireEvent.pointerDown(document.body); fireEvent.mouseDown(document.body); fireEvent.click(document.body);
+    await new Promise(resolve => setTimeout(resolve, 50));
+    expect(b.saveAppearancePreferences).not.toHaveBeenCalled(); expect(onClose).not.toHaveBeenCalled();
+    expect(screen.getByText('Welcome to Offline Studio')).toBeTruthy();
+    fireEvent.keyDown(document.activeElement || dialog, {key: 'Escape'});
+    await waitFor(() => expect(b.saveAppearancePreferences).toHaveBeenCalled());
+    expect(JSON.parse(b.saveAppearancePreferences.mock.calls[0][0])).toEqual({ui_welcome: 'done'}); expect(onClose).toHaveBeenCalled();
+  });
+
   it('Skip marks it done without touching an unchanged name', () => {
     const b = bridge(), onClose = vi.fn();
     render(<WelcomeDialog open bridge={b} onClose={onClose} name="Sam"/>);
