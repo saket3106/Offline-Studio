@@ -78,7 +78,7 @@ class CountedTests(unittest.TestCase):
 
     def test_searches_look_for_the_list_first(self):
         rows = ie.searches_for_last_few(QUERY, [('Regatta winners 2002 2006 2010 2014', None), ('Regatta hosts', ['ddg'])], '2026')
-        self.assertEqual(rows[:3], [('Basalt Regattas', ['wikimedia']), ('list of Basalt Regattas', ['wikimedia']), ('Basalt Regattas 2026', None)])
+        self.assertEqual(rows[:4], [('Basalt Regattas', ['wikimedia']), ('list of Basalt Regattas', ['wikimedia']), ('Basalt Regattas list', None), ('Basalt Regattas 2026', None)])
         self.assertIn(('Regatta winners', None), rows); self.assertFalse(any('2002' in row[0] for row in rows))
         plan = [('growth of norland', None)]
         self.assertEqual(ie.searches_for_last_few('How has the growth changed over the last five years?', plan, '2026'), plan)
@@ -225,6 +225,59 @@ class ResearchTests(unittest.TestCase):
         Provider.pages = {'Basalt Regatta news': Provider.pages['Basalt Regatta news']}
         packet = self.prepare()
         self.assertNotIn('counted', packet); self.assertIn('count the most recent Basalt Regattas back from today', packet['context'])
+
+
+class CheckedTests(unittest.TestCase):
+    """The model's table is checked against the counted rows; conditions and "since" are applied in code."""
+    def counted(self, query=QUERY):
+        return found(query, LIST)
+
+    def test_a_wrong_name_is_corrected_and_an_extra_year_removed(self):
+        editions = self.counted()['editions']
+        answer = ('Here they are:\n\n| Year | Host | Winner | Score |\n|---|---|---|---|\n| 2028 | Norland | Estia | 2–0 [K1] |\n| 2026 | Estia | Quell [K1] | 3–0 |\n'
+                  '| 2024 | Quell | Ostra | 1–1 |\n| 2022 | Ostra | Estia | 2–0 |\n| 2018 | Norland | Quell | 5–0 |\n\nDone.')
+        text, changes = ev.check_counted(answer, editions, 'K1')
+        self.assertNotIn('| 2028 |', text); self.assertIn('| 2026 | Estia | Norland [K1] | 3–0 |', text); self.assertIn('| 2018 | Norland | Quell | 5–0 |', text)
+        self.assertEqual(len(changes), 2); self.assertTrue(text.endswith('Done.'))
+
+    def test_a_missing_year_is_added_and_right_tables_stay(self):
+        editions = self.counted()['editions']
+        right = '| Year | Host | Winner |\n|---|---|---|\n| 2026 | Estia | Norland |\n| 2024 | Quell | Ostra |\n| 2022 | Ostra | Estia |\n| 2018 | Norland | Quell |'
+        self.assertEqual(ev.check_counted(right, editions, 'K1'), (right, []))
+        gap = right.replace('| 2022 | Ostra | Estia |\n', '')
+        text, changes = ev.check_counted(gap, editions, 'K1')
+        self.assertIn('| 2022 | Ostra | Estia [K1] |', text); self.assertLess(text.index('2024'), text.index('2022')); self.assertLess(text.index('2022'), text.index('2018'))
+        prose = 'Norland won in 2026 and Ostra in 2024.'; self.assertEqual(ev.check_counted(prose, editions), (prose, []))
+
+    def test_only_the_kind_asked_and_no_grids(self):
+        rows = [('8 April 2024', 'Total', 'North America'), ('2 October 2024', 'Annular', 'South America'), ('29 March 2025', 'Partial', 'Europe'), ('21 September 2025', 'Partial', 'Oceania'),
+                ('17 February 2026', 'Annular', 'Antarctica'), ('12 August 2026', 'Total', 'Iceland, Spain')]
+        eclipses = page('List of solar eclipses in the 21st century', INTRO + '<h2>Eclipses</h2>' + table(['Date', 'Type', 'Where seen'], rows))
+        counted = found('When were the last two total solar eclipses and where could they be seen?', eclipses)
+        self.assertEqual([edition['when'][:2] for edition in counted['editions']], [(2026, 8), (2024, 4)])
+        grid = page('Solar eclipse of 8 April 2024', INTRO + '<table><caption>Solar eclipse series sets</caption><tr><th colspan="3">Solar eclipse series sets</th></tr>'
+                    + ''.join(f'<tr><td>{a}</td><td>{b}</td><td>{c}</td></tr>' for a, b, c in rows) + '</table>')
+        self.assertIsNone(found('When were the last two total solar eclipses and where could they be seen?', grid))
+
+    def test_one_winner_for_all_goes_when_the_list_says_otherwise(self):
+        editions = self.counted()['editions']
+        text, changes = ev.check_counted('Norland won the last four Basalt Regattas, beating Ostra each time. In 2026 Norland beat Ostra.', editions)
+        self.assertEqual(text, 'In 2026 Norland beat Ostra.'); self.assertEqual(len(changes), 1)
+        two = self.counted('Who won the last two Basalt Regattas?')['editions']
+        kept = 'Norland won the last two Basalt Regattas.'; self.assertEqual(ev.check_counted(kept, two)[0], kept) if all(ev._agrees('Norland', [ev._value_for('winner', e)]) for e in two) else None
+        self.assertEqual(ev.counted_back('Which countries have hosted the Basalt Regatta since 2016? Give the year and city of each.')[0], 'Basalt Regatta')
+
+    def test_a_condition_and_since_are_applied(self):
+        self.assertEqual(ev.at_least('List the last two earthquakes of magnitude 8.5 or more'), ('magnitude', 8.5))
+        self.assertIsNone(ev.at_least('the last three World Cups'))
+        self.assertEqual(ev.counted_back('List the last two earthquakes of magnitude 8.5 or more with date')[:2], ('earthquakes', 2))
+        rows = [('3 May 2011', 'Norland coast', '9.0'), ('11 April 2012', 'Quell Sea', '8.6'), ('6 June 2016', 'Estia', '7.8'), ('29 July 2025', 'Ostra', '8.8'), ('1 March 2026', 'Quell', '8.1')]
+        quakes = page('Lists of earthquakes', INTRO + '<h2>Largest earthquakes by magnitude</h2>' + table(['Date', 'Location', 'Magnitude'], sorted(rows, key=lambda row: row[2], reverse=True)))
+        counted = found('List the last two earthquakes of magnitude 8.5 or more with date, place and magnitude.', quakes)
+        self.assertEqual([edition['when'][0] for edition in counted['editions']], [2025, 2012])
+        thing, count, years = ev.counted_back('Which countries have hosted the Basalt Regatta since 2016?')
+        self.assertEqual((thing, years), ('Basalt Regatta', True)); self.assertEqual(count, time.localtime().tm_year - 2016 + 1)
+        self.assertEqual(ev.counted_back('What has changed since 2016 to 2020?'), ('', 0, False))
 
 
 class LookedUpTests(unittest.TestCase):

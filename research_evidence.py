@@ -601,15 +601,32 @@ _LEAD = re.compile(r"^(?:please|can you|could you|tell me|show me|show|give me|g
                    r"has|have|had|did|does|do|was|were|is|are|won|win|hosted|led|been|team|teams|country|countries|player|players|person|people|much|many)\b[\s,:]*", re.I)
 
 
+_SINCE = re.compile(r"\s+since\s+((?:19|20)\d\d)\b(?!\s*[-–]|\s+(?:to|until|till)\b)", re.I)
+_SINCE_YEARS = re.compile(_LAST_YEARS.pattern.replace(f"(?P<count>{_FEW})", r"(?P<count>\d{1,3})"), re.I | re.S)
+_AT_LEAST = re.compile(r"\s+(?:(?:of|with|having)\s+)?(?:an?\s+)?(?:(?P<what>[a-z]+)\s+(?:of\s+)?)?(?:(?P<n1>\d+(?:\.\d+)?)\s*(?:\+|or\s+(?:more|higher|greater|above|over|bigger|larger|stronger))"
+                       r"|(?:at\s+least|above|over|more\s+than|greater\s+than)\s+(?P<n2>\d+(?:\.\d+)?))", re.I)
+
+
+def at_least(query):
+    """The condition on what is counted: ("magnitude", 8.5) for "earthquakes of magnitude 8.5 or more", else None."""
+    found = _AT_LEAST.search(" ".join(str(query or "").split()))
+    return ((found.group("what") or "").casefold(), float(found.group("n1") or found.group("n2"))) if found and found.group("what") else None
+
+
 def counted_back(query):
     """What "the last five …" counts, how many, and whether they are years: ("men's football World Cups", 5, False); ('', 0, False) otherwise."""
     query = " ".join(str(query or "").split())
     found = _LAST_FEW.search(query); years = False
     if not found:
-        found = _LAST_YEARS.search(re.split(r"(?<=[.!?:])\s+(?=[A-Z])", query)[-1]); years = bool(found)
+        found = next((hit for part in re.split(r"(?<=[.!?:])\s+(?=[A-Z])", query)[::-1] if (hit := _LAST_YEARS.search(part))), None); years = bool(found)
+    if not found and (since := _SINCE.search(query)) and 0 < (span := time.localtime().tm_year - int(since.group(1)) + 1) < 200:
+        said = query[:since.start()] + f" in the last {span} years" + query[since.end():]
+        found = next((hit for part in re.split(r"(?<=[.!?:])\s+(?=[A-Z])", said)[::-1] if (hit := _SINCE_YEARS.search(part))), None); years = bool(found)
     if not found:
         return "", 0, False
     thing = found.group("thing")
+    if (condition := _AT_LEAST.search(thing)) and condition.group("what"):
+        thing = thing[:condition.start()]  # "earthquakes of magnitude 8.5 or more": the list is of earthquakes
     while years and (shorter := _LEAD.sub("", thing)) != thing:
         thing = shorter
     thing = re.sub(r"\s+(?:change[ds]?|grown?|grew|develop(?:ed)?|evolved?|been|won|win|performed)$", "", thing).strip(" .,:'’-"); word = found.group("count").casefold()
@@ -693,7 +710,7 @@ def _series(tables):
     return out
 
 
-def table_editions(table, today, kinds=frozenset()):
+def table_editions(table, today, kinds=frozenset(), ranked=False):
     """The finished editions in a table, the newest first: [{'name', 'year', 'when', 'rows': [cells]}]; [] when its rows are no list in time.
 
     today: (year, month, day). Later, open and cancelled ones are left out, and the rows of one edition stay together. kinds: words of
@@ -743,8 +760,8 @@ def table_editions(table, today, kinds=frozenset()):
         return []
     order = [row["when"][0] for row in found]
     rising, falling = (sum(test(a, b) for a, b in zip(order, order[1:])) for test in (lambda a, b: a <= b, lambda a, b: a >= b))
-    if max(rising, falling) < .9 * (len(order) - 1) or len(set(order)) < 2:
-        return []  # a ranking, not a list in time
+    if not ranked and max(rising, falling) < .9 * (len(order) - 1) or len(set(order)) < 2:
+        return []  # a ranking, not a list in time (unless a condition picks from it: "magnitude 8.5 or more" on the largest earthquakes)
     if falling > rising:
         found.reverse()
     groups = []
@@ -813,13 +830,19 @@ def last_editions(query, pages, today):
     thing, count, years = counted_back(query)
     if not thing:
         return None
-    subject = _subject(thing); own = _asked(query, thing); found = []; said = {word.casefold() for word in _DEPUTIES.findall(query)}
+    subject = _subject(thing); own = _asked(query, thing); found = []; condition = at_least(query); said = {word.casefold() for word in _DEPUTIES.findall(query)}
     for key, title, text, tables in pages:
         for index, table in enumerate(_series(tables)):
             if {word.casefold() for word in _DEPUTIES.findall(f"{title} {table['caption']} {table['heading']}")} - said:
                 continue  # the vice-chancellors were given as the chancellors (live run 2026-12-05)
             fit, covered = _list_fit(query, thing, title, text[:1500], table)
-            editions = table_editions(table, today, subject) if fit else []
+            editions = table_editions(table, today, subject, ranked=bool(condition)) if fit else []
+            if len({column for edition in editions for cells in edition["rows"] for column, _ in cells}) < 2 and any(len(cells) > 1 for edition in editions for cells in edition["rows"]):
+                continue  # one heading over every cell: a grid ("Solar eclipse series sets"), not a list (unseen set 2026-12-12)
+            editions = _of_kind(editions, thing)
+            if editions and condition:  # only the rows that meet it, newest first (a list by size is not in time order)
+                kept = [edition for edition in editions if (value := _measure(edition, condition[0])) is not None]
+                editions = sorted((edition for edition in kept if _measure(edition, condition[0]) >= condition[1]), key=lambda edition: edition["when"], reverse=True) if kept else editions
             if len(editions) < min(count, 3):
                 continue
             steps = sorted(a["when"][0] - b["when"][0] for a, b in zip(editions[:12], editions[1:13])); step = max(1, steps[len(steps) // 2])
@@ -912,6 +935,130 @@ def edition_note(found, numbers, day, room=3400):
     return (f'\nCounted back from today ({day}), these are the last {count} for "{found["thing"]}", taken from the list in source {numbers[found["key"]]}, the newest first:\n{text}\n'
             f"The answer covers exactly these {count}, each with the values of its own line: none is left out, none from another year is added. What a line does not say may come from another source "
             "that names the same one; where none says it, write “—”.")
+
+
+def _of_kind(editions, thing):
+    """"total solar eclipses" on a list of all eclipses: only the rows whose Type is "Total"."""
+    said = {word.casefold() for word in re.findall(r"[A-Za-z]+", thing)}
+    for column in dict.fromkeys(column for edition in editions for cells in edition["rows"] for column, _ in cells):
+        if not re.search(r"\b(?:type|kind|class|category|format|nature)\b", column, re.I):
+            continue
+        firsts = [next(((re.findall(r"[A-Za-z]+", value) or [""])[0].casefold() for cells in edition["rows"] for name, value in cells if name == column), "") for edition in editions]
+        hit = said & set(firsts)
+        if len(hit) == 1 and 1 < len(set(firsts)) <= 8:
+            word = hit.pop(); return [edition for edition, first in zip(editions, firsts) if first == word]
+    return editions
+
+
+def _measure(edition, what):
+    """The number in the column named like `what` ("Magnitude: 8.8 Mw" -> 8.8), else None."""
+    for cells in edition["rows"]:
+        for column, value in cells:
+            if what[:5] in column.casefold() and (number := re.search(r"\d+(?:\.\d+)?", value)):
+                return float(number.group(0))
+    return None
+
+
+def _cells(line):
+    return [cell.strip() for cell in re.split(r"(?<!\\)\|", re.sub(r"^\s*\||\|\s*$", "", line))]
+
+
+def _plain(text):
+    text = unicodedata.normalize("NFKD", str(text)); return " ".join(re.sub(r"[^\w\s]", " ", "".join(c for c in text if not unicodedata.combining(c))).casefold().split())
+
+
+def _agrees(cell, values):
+    """Whether a cell names one of the values (a shared word of 3+ letters: "Merz" and "Friedrich Merz")."""
+    own = {word for word in _plain(re.sub(r"\[[^\]]*\]", "", cell)).split() if len(word) > 2}
+    return any(own & {word for word in _plain(value).split() if len(word) > 2} for value in values)
+
+
+_NOT_COMPARED = re.compile(r"\b(?:year|date|edition|season|no|number|score|result|time|record|notes?|sources?|citations?|references?|age|term|tenure|days?|duration|length|attendance|venue|stadium|location|city)\b", re.I)
+
+
+def check_counted(answer, editions, mark="", more=False):
+    """The model's table of "the last N …" checked row by row against the list counted back on (live runs 2026-12-05: a
+    wrong film for 2021, the 2028 and 2032 Games added). A row of a year that is not counted goes when the table has more
+    rows than were asked; a name that is none of its edition's values becomes the list's value; a counted year with no row
+    is added from the list. Returns (answer, changes)."""
+    if not editions:
+        return answer, []
+    answer, changes = _one_winner(str(answer), editions)
+    if "|" not in answer:
+        return answer, changes
+    years = {}
+    for edition in editions:
+        for year in {edition["year"], edition["when"][0]}:
+            years.setdefault(year, edition)
+    lines = str(answer).split("\n"); out = []; at = 0; before = len(changes)
+    while at < len(lines):
+        if not (lines[at].lstrip().startswith("|") and at + 1 < len(lines) and re.fullmatch(r"\s*\|?[\s:|-]*-[\s:|-]*", lines[at + 1])):
+            out.append(lines[at]); at += 1; continue
+        end = at + 2
+        while end < len(lines) and lines[end].lstrip().startswith("|"):
+            end += 1
+        head = _cells(lines[at]); body = [_cells(line) for line in lines[at + 2:end]]; rows = []; seen = []
+        dated = [(row, [int(year) for cell in row[:2] for year in re.findall(r"\b(?:19|20)\d\d\b", cell)]) for row in body]
+        if sum(bool(found) for _, found in dated) < 2 or any(len(row) != len(head) for row in body):
+            out += lines[at:end]; at = end; continue
+        for row, found in dated:
+            edition = next((years[year] for year in found if year in years), None)
+            if edition is None:
+                if found and not more and len(body) > len(editions):
+                    changes.append({"spec": "row of another year", "was": " | ".join(row)[:120], "now": "removed"}); continue
+                rows.append(row); continue
+            seen.append(edition); values = [value for cells in edition["rows"] for _, value in cells] + [edition["name"]]
+            for index, (name, cell) in enumerate(zip(head, row)):
+                if _NOT_COMPARED.search(name) or not re.search(r"[A-Za-z]{3}", cell) or re.search(r"\d", re.sub(r"\[[^\]]*\]", "", cell)) or _agrees(cell, values):
+                    continue
+                want = _value_for(name, edition)
+                if want and not re.search(r"\d", want):
+                    row[index] = want + (f" [{mark}]" if mark else "")
+                    changes.append({"spec": name, "was": cell[:80], "now": want[:80]})
+            rows.append(row)
+        for edition in editions:
+            if edition not in seen:
+                made = [str(edition["year"]) if re.search(r"year|edition|season", name, re.I) else (_value_for(name, edition) or "—") for name in head]
+                if sum(cell != "—" for cell in made) >= max(2, len(head) // 2):
+                    made[-1] += f" [{mark}]" if mark else ""; rows.append(made); changes.append({"spec": "missing year", "was": "", "now": str(edition["year"])})
+        newest_first = [found[0] for _, found in dated if found]
+        if len(newest_first) > 1 and newest_first[0] != newest_first[-1]:
+            first = lambda row: max([int(year) for cell in row[:2] for year in re.findall(r"\b(?:19|20)\d\d\b", cell)] or [0])
+            rows.sort(key=first, reverse=newest_first[0] > newest_first[-1])
+        out += [lines[at], lines[at + 1]] + ["| " + " | ".join(row) + " |" for row in rows]; at = end
+    return ("\n".join(out), changes) if len(changes) > before else (answer, changes)
+
+
+_ALL_WON = re.compile(r"(?:(?<=^)|(?<=\n)|(?<=[.!?]\s))(?P<who>[A-Z][^.!?\n|]{1,60}?)\s+(?:has\s+|have\s+)?won\s+(?:each\s+of\s+|all\s+(?:of\s+)?)?(?:the\s+|all\s+)?"
+                      r"(?:(?:last|past|previous|most\s+recent)\s+)?(?P<n>two|three|four|five|six|seven|eight|nine|ten|\d{1,2})\b[^.!?\n]*[.!?]?[ \t]*")
+
+
+def _one_winner(answer, editions):
+    """"Paris Saint-Germain won the last four finals" when the list has two other winners (unseen set 2026-12-12): such a
+    sentence goes; the rows after it name each winner."""
+    winners = [_value_for("winner", edition) for edition in editions]
+    if not all(winners):
+        return answer, []
+    changes = []
+    def judge(found):
+        count = _FEW_NUMBERS.get(found.group("n").casefold()) or int(found.group("n")) if found.group("n").isdigit() or found.group("n").casefold() in _FEW_NUMBERS else 0
+        if count != len(editions) or all(_agrees(found.group("who"), [winner]) for winner in winners):
+            return found.group(0)
+        changes.append({"spec": "one winner for all", "was": found.group(0).strip()[:120], "now": "removed"}); return ""
+    return _ALL_WON.sub(judge, answer), changes
+
+
+def _value_for(name, edition):
+    """The edition's value for one column of the model's table: "Winner" finds "Final Champions", "Host" finds "Hosts"."""
+    words = _terms(name); wanted = words.union(*(_ASKED_AS[word].split() for word in words if word in _ASKED_AS))
+    best = (0, "")
+    for cells in edition["rows"]:
+        for column, value in cells:
+            score = len(wanted & _terms(column))
+            value = re.sub(r"\s*[†‡*§#^◊~]+\s*$", "", value).strip()
+            if score > best[0] and value and value.casefold() not in ("n/a", "tbd", "—", "-"):
+                best = (score, value)
+    return best[1]
 
 
 def edition_rows(found, key):

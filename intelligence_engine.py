@@ -2,9 +2,9 @@
 from pathlib import Path
 from urllib.parse import urlsplit
 import ctypes,base64,hashlib,json,re,threading,time,uuid
-from research_network import NetworkGrant,SafeWebClient,SearchProviders,ResearchError,canonical_url,extract_page,FRESH,PAGES
+from research_network import NetworkGrant,SafeWebClient,SearchProviders,ResearchError,canonical_url,extract_page,FRESH,PAGES,_WIKI_COOLDOWN
 from knowledge_engine import KnowledgeStore,tokens
-from research_evidence import (counted_back,last_editions,list_pages,edition_line,edition_note,edition_rows,source_conflicts,asked_conflicts,newest_counts,clean_link,page_key,rank_pages,unique_pages,source_kind,without_instructions,
+from research_evidence import (check_counted,counted_back,last_editions,list_pages,edition_line,edition_note,edition_rows,source_conflicts,asked_conflicts,newest_counts,clean_link,page_key,rank_pages,unique_pages,source_kind,without_instructions,
     part_covered,unmentioned,place_marks,check_diagram,strip_marks)
 
 MODES={'offline','web','hybrid'}
@@ -1567,13 +1567,16 @@ def listed_thing(query):
     return thing if not years or re.search(r'\b[A-Z]',thing) and re.search(r"\b(?:who|winners?|won|champions?|awarded|recipients?|laureates?|hosts?|hosted|held|elected)\b",str(query),re.I) else ''
 
 
+WIKI_RETRY_WAIT=40  # seconds worth waiting for Wikipedia's pause to end when its list page is the one to count on
+
+
 def searches_for_last_few(query,queries,year):
     """The model wrote the years from its memory ("winners 2002 2006 … 2022") and the 2026 cup was missing (unseen question set
     2026-12-04): lists of years the user did not write go, the list itself and the newest one are searched for first."""
     thing=listed_thing(query)
     if not thing:return list(queries)
     said=set(re.findall(r'\b(?:19|20)\d\d\b',query));out=[];seen=set()
-    for row in [(thing,['wikimedia']),(f'list of {thing}',['wikimedia']),(f'{thing} {year}',None),*queries]:
+    for row in [(thing,['wikimedia']),(f'list of {thing}',['wikimedia']),(f'{thing} list',None),(f'{thing} {year}',None),*queries]:
         text=row[0]
         if len(set(re.findall(r'\b(?:19|20)\d\d\b',text))-said)>=2:text=' '.join(re.sub(r'\b(?:19|20)\d\d\b,?',lambda m:m.group(0) if m.group(0).rstrip(',') in said else ' ',text).split())
         if text.casefold() in seen or not text:continue
@@ -1776,7 +1779,7 @@ class IntelligenceEngine:
                     else:queries=fan_out(query,base,cfg)
                     packet['searchPlan']='model' if plan else 'rules'
                     if listed_thing(query) and not rule_search(query):
-                        queries=searches_for_last_few(query,queries,time.strftime('%Y'));lists=[row[0] for row in queries[:2]];cfg={**cfg,'research_max_queries':max(int(cfg['research_max_queries']),min(len(queries),6))}
+                        queries=searches_for_last_few(query,queries,time.strftime('%Y'));lists=[row[0] for row in queries[:3]];cfg={**cfg,'research_max_queries':max(int(cfg['research_max_queries']),min(len(queries),7))}
                     docs=documentation_site(query)
                     if docs:
                         queries=[(f'site:{docs} '+words,['ddg']) for words in documentation_words(queries[0][0])]+list(queries)
@@ -1936,6 +1939,12 @@ class IntelligenceEngine:
                 if counts:
                     counted=last_editions(query,listed,today)
                     if not counted and (more:=[url for url in listing if url not in tried][:3]):read+=read_more(more,GAP_READ_SECONDS);counted=last_editions(query,listed,today)
+                    refused=[url for url in listing[:3] if 'wikipedia.org' in url and any(url in error and '429' in error for error in packet['errors'])]
+                    wait=_WIKI_COOLDOWN[0]-time.monotonic()
+                    if not counted and refused and 0<wait<=WIKI_RETRY_WAIT and getattr(client,'deadline',0)-time.monotonic()>wait+GAP_READ_SECONDS+20:
+                        event('WAITING','Wikipedia asked for a pause; reading the list again in '+str(round(wait))+' s')
+                        if cancel.wait(wait+.5):raise InterruptedError('Research cancelled.')
+                        tried.difference_update(refused);read+=read_more(refused[:2],GAP_READ_SECONDS);counted=last_editions(query,listed,today)
                 round_done(dict.fromkeys(row[0] for row in planned) if provider else [],begun,'search' if provider else 'links')
                 # Further rounds: the chat model names what the pages do not state yet ("<laureate's name> date of birth"), until
                 # nothing is missing, a round brings no new page, or the rounds or the time are used up.
@@ -2054,7 +2063,9 @@ class IntelligenceEngine:
                 opening={key:clip_at_sentence('\n'.join(line for line in text.split('\n') if len(line)>120 and re.search(r'[.!?]\s*$',line))[:700],500) for key,_,text,_ in listed if key in lists_used}
                 shown=[dict(source,excerpt=opening.get(source['id']) or source['title']) if source['id'] in lists_used else source for source in shown]
                 counted_note=edition_note(counted,{source['id']:index for index,source in enumerate(shown,1)},f'{today[2]} {time.strftime("%B %Y")}',3400 if room>8000 else 1500)
-                packet['counted']={'thing':counted['thing'],'list':counted['title'],'sourceIds':lists_used,'years':[edition['year'] for edition in counted['editions']],'names':[edition['name'] for edition in counted['editions']],'lacking':counted['lacking']}
+                extra={edition['year']:edition['rows'] for edition in (counted.get('extra') or {}).get('editions',[])}
+                packet['counted']={'thing':counted['thing'],'list':counted['title'],'sourceIds':lists_used,'years':[edition['year'] for edition in counted['editions']],'names':[edition['name'] for edition in counted['editions']],'lacking':counted['lacking'],
+                                   'editions':[{'year':edition['year'],'when':list(edition['when']),'name':edition['name'],'rows':[[list(cell) for cell in cells] for cells in edition['rows']+extra.get(edition['year'],[])][:8]} for edition in counted['editions']]}
             packet['context'],packet['contextSourceIds']=citation_context(shown,packet.get('memories',[]),budget=max(2600,room-len(counted_note)),query=query,depth=depth,subject=subject,scale=scale)
             for source in packet['sources']:
                 if rows:=edition_rows(counted,source['id']):source['excerpt']='\n'.join([*rows,source['excerpt']])  # the marks are checked against what the model was given
@@ -2105,6 +2116,11 @@ class IntelligenceEngine:
             if rates:packet['specCorrections']=list(packet['specCorrections'])+[{'spec':'unsupported rate','was':value,'now':'removed'} for value in rates]
         if packet.get('webSearchLimited') and LIMITED_NOTE not in answer:
             answer=answer.rstrip()+'\n\n'+LIMITED_NOTE  # the user should know why figures may be missing (held-out run 20261114z3)
+        counted=packet.get('counted') or {}
+        if counted.get('editions'):  # the rows of "the last N …" as the list states them
+            answer,fixed=check_counted(answer,[dict(edition,when=tuple(edition['when'])) for edition in counted['editions']],(counted.get('sourceIds') or [''])[0],
+                                       bool(re.search(r'\b(?:next|upcoming|future|planned|scheduled)\b',packet.get('query',''),re.I)))
+            if fixed:packet['specCorrections']=list(packet['specCorrections'])+fixed
         packet['showCitations']=bool(getattr(self,'config',{}).get('research_citations',True))
         answer,validation=finalize_citations(answer,packet);answer=drop_empty_sources(answer);packet.update(citationValidation=validation,state='COMPLETED' if validation['status']=='PASS' and not packet.get('errors') else 'PARTIAL');packet['counts']['cited']=len(validation['citedSourceIds']);self.knowledge.save_run(packet);return answer,packet
     def reference_candidates(self,run_id):

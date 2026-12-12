@@ -960,3 +960,9 @@ Owner: "it should run on any pc laptop ... standalone ... configuring itself". P
 - "The last N <something in the world>" is always looked up, also as "make a table of ..."; the user's own rows, files, messages and orders are not.
 - A bracket is read round by round only when its first cell names a round; tall and wide cells end with their table section. Random tables are part of the tests because one bracket made the reader loop forever.
 - The message box shows one round button: voice while empty, send with text, stop while answering.
+
+## Answers checked against the counted list (2026-12-12)
+- After the model writes a "last N" table, the app compares each row with the list it counted on: a name that is none of that edition's values becomes the list's value (cited to the list), rows of years that were not asked go, missing years are added. Numbers, scores, dates and venues are not rewritten.
+- A sentence that gives one winner for all N editions goes when the list names others.
+- Conditions in the request ("magnitude 8.5 or more", "total", "since 2000") are applied to the list in code, so the model sees only matching rows.
+- When Wikipedia pauses the app, the list is also searched with the general engine, and the Wikipedia list page is read again once if the pause ends within 40 seconds.
