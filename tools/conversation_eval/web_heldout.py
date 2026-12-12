@@ -183,3 +183,32 @@ HELD4 = [
     ('t-tcp', 'diagram', 'Look up the TCP three-way handshake and draw it as a sequence diagram.',
      [r'SYN', r'SYN[- /+]?ACK', r'[Cc]lient', r'[Ss]erver'], [], {'sources': 1, 'diagram': 1}, r'.'),
 ]
+
+# A fifth unseen set, written 2026-12-12 before the work on counted lists, conditions and counts it tests; run once on the
+# installed InPlace-AnyPC-20261205a and once on the finished new code. Facts from the official lists (checked 2026-12-05).
+HELD5 = [
+    ('h5-winter', 'table', 'Make a table of the last three Winter Olympics with host city and the country that topped the medal table.',
+     [r'Milan|Cortina', r'Beijing', r'Pyeong[Cc]hang', r'Norway'], [r'\|\s*2014\s*\|'], {'sources': 1, 'table': 1}, r'olympic|wikipedia|' + NEWS),
+    ('h5-quake', 'current fact', 'List the last two earthquakes of magnitude 8.5 or more with date, place and magnitude.',
+     [r'Kamchatka', r'8\.8', r'2012', r'8\.6'], [r'\b7\.\d\b'], {'sources': 1}, r'usgs|wikipedia|' + NEWS),
+    ('h5-ucl', 'current fact', 'Who won the last four UEFA Champions League finals, and who did they beat?',
+     [r'Paris|PSG', r'Arsenal', r'Inter', r'Real Madrid', r'Dortmund', r'Manchester City'], [r'Liverpool (?:won|beat)', r'Chelsea (?:won|beat)'], {'sources': 1}, r'uefa|wikipedia|' + NEWS),
+    ('h5-copa', 'current fact', 'How many times has Argentina won the Copa América, and when was its latest title?',
+     [r'\b16\b|sixteen', r'2024'], [r'\b1[57] (?:times|titles)\b'], {'sources': 1}, r'conmebol|wikipedia|' + NEWS),
+    ('h5-spain', 'current fact', 'How many FIFA World Cups has Spain won, and in which years?',
+     [r'\b(?:two|2)\b', r'2010', r'2026'], [r'\bwon (?:the World Cup )?once\b|\bone World Cup title\b'], {'sources': 1}, r'fifa|wikipedia|' + NEWS),
+    ('h5-f1', 'current fact', "List the last four Formula One world drivers' champions with the team of each.",
+     [r'Antonelli', r'Norris', r'Verstappen', r'Mercedes', r'McLaren', r'Red Bull'], [r'Hamilton (?:won|was (?:the )?champion)'], {'sources': 1}, r'formula1|fia|wikipedia|' + NEWS),
+    ('h5-ukpm', 'current fact', 'Name the last five prime ministers of the United Kingdom with when each took office.',
+     [r'Burnham', r'Starmer', r'Sunak', r'Truss', r'Johnson'], [], {'sources': 1}, r'gov\.uk|wikipedia|' + NEWS),
+    ('h5-eclipse', 'current fact', 'When were the last two total solar eclipses and where could they be seen?',
+     [r'12 August 2026|August 12,? 2026', r'8 April 2024|April 8,? 2024', r'Spain|Iceland|Greenland'], [], {'sources': 1}, r'nasa|timeanddate|wikipedia|' + NEWS),
+    ('h5-t20', 'current fact', "Who won the last three ICC Men's T20 World Cups?",
+     [r'India', r'2026', r'2024', r'England', r'2022'], [], {'sources': 1}, r'icc|cricinfo|wikipedia|' + NEWS),
+    ('h5-ballon', 'current fact', "Who won the last three men's Ballon d'Or awards?",
+     [r'Kane', r'Demb[eé]l[eé]', r'Rodri'], [r'Messi won (?:the )?20(?:24|25|26)'], {'sources': 1}, r'ballon|francefootball|wikipedia|' + NEWS),
+    ('h5-since', 'current fact', 'Which countries have hosted the Summer Olympics since 2000? Give the year and city of each.',
+     [r'Sydney', r'Athens', r'Beijing', r'London', r'Rio', r'Tokyo', r'Paris'], [r'Atlanta'], {'sources': 1}, r'olympic|wikipedia|' + NEWS),
+    ('h5-tour', 'current fact', 'Who won the last three editions of the Tour de France?',
+     [r'Poga[cč]ar', r'2026', r'2025', r'2024'], [r'Vingegaard won (?:the )?202[4-6]'], {'sources': 1}, r'letour|wikipedia|' + NEWS),
+]
