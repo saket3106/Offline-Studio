@@ -298,3 +298,10 @@ html[data-accent]:not([data-accent="neutral"]) .composer-wrap > .composer-shell 
 .command-hit-snippet { font-size: 12.5px; line-height: 1.45; color: var(--text-secondary); white-space: normal; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 .command-hit-snippet mark { background: rgba(255, 255, 255, 0.14); color: var(--text-primary); border-radius: 3px; padding: 0 2px; }
 :root[data-theme="light"] .command-hit-snippet mark { background: rgba(0, 0, 0, 0.1); }
+
+/* "Ask about this" over selected answer text (2026-12-12). */
+.ask-selection { position: fixed; z-index: 60; transform: translate(-50%, -100%); display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--popover-border); background: var(--popover-bg); color: var(--text-primary); font-size: 12.5px; font-weight: 500; box-shadow: 0 6px 20px rgba(0,0,0,.45); cursor: pointer; animation: ask-selection-in 120ms ease-out; }
+.ask-selection:hover { background: var(--hover-bg); }
+.ask-selection svg { color: var(--text-secondary); }
+@keyframes ask-selection-in { from { opacity: 0; transform: translate(-50%, calc(-100% + 4px)); } }
+@media (prefers-reduced-motion: reduce) { .ask-selection { animation: none; } }

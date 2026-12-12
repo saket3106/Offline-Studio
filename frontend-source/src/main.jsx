@@ -39,6 +39,7 @@ import { ArrowLeft,
 
   Keyboard, Upload, SquarePen, HardDrive, Archive, Monitor } from "lucide-react";
 
+import {AskAboutSelection,quoteForComposer} from "./askSelection.jsx";
 import "./styles.css";
 import "./product.css";
 import "./refinement.css";
@@ -4452,8 +4453,15 @@ function Composer({ autoRead = false, onAutoReadChange, bridge, chatId, busy, bu
     };
     const onEffortKey = () => document.querySelector(".effort-chip")?.click();
     window.addEventListener("studio:composer-tool", onTool);
+    const onQuote = (event) => {
+      const words = event.detail?.text;
+      if (!words) return;
+      setText((value) => quoteForComposer(words, value));
+      requestAnimationFrame(() => { const field = input.current; if (field) { field.focus(); const end = field.value.length; field.setSelectionRange?.(end, end); } });
+    };
+    window.addEventListener("studio:composer-quote", onQuote);
     window.addEventListener("studio:effort-menu", onEffortKey);
-    return () => { window.removeEventListener("studio:composer-tool", onTool); window.removeEventListener("studio:effort-menu", onEffortKey); };
+    return () => { window.removeEventListener("studio:composer-tool", onTool); window.removeEventListener("studio:composer-quote", onQuote); window.removeEventListener("studio:effort-menu", onEffortKey); };
   }, []);
 
   useEffect(() => {
@@ -8020,6 +8028,7 @@ function App() {
     {inspectorOpen&&<button type="button" className="inspector-dismiss" aria-label="Close workspace context" onClick={()=>setInspectorOpen(false)}/>}
     <ContextInspector open={inspectorOpen} autonomy={agentInfo?.autonomy} onClose={()=>{setInspectorOpen(false);requestAnimationFrame(()=>document.querySelector('[title="Workspace context"]')?.focus())}} agentMode={agentMode} agentPanel={<AgentWorkspacePanel inlineApprovals={!!bridge?.approveAgent} bridge={bridge} chatId={chatId} info={agentInfo} onInfo={setAgentInfo} request={agentRequest} error={agentError} onAttach={file=>setAttachment(items=>[...items.filter(item=>item.path!==file.path),file].slice(-4))} onOpenMcpManager={() => setMcpManagerOpen(true)} onDisable={() => {setAgentMode(false);setInspectorOpen(false)}}/>} attachments={attachment} messages={messages} bridge={bridge} modelHealth={modelHealth} onModels={()=>openSettings("Model Manager")} onImages={()=>openSettings("Image Generation")} liveSession={liveSession} onVoice={toggleLiveVoiceMode} onLiveControl={liveControl} activeView={activeView}/>
     <ToastHost />
+    <AskAboutSelection />
     <CommandPalette open={commandOpen} onOpenChange={setCommandOpen} searchMessages={searchMessageText} onOpenMessage={openMessageHit} actions={[
       {label:"New conversation",hint:"Ctrl N",run:newChat},
       {label:"Search conversations",run:()=>{setSidebarOpen(true);requestAnimationFrame(()=>document.querySelector(".history-search")?.focus())}},
