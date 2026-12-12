@@ -4264,7 +4264,8 @@ class VisionWorker(CancelableWorker):
             vision=engine_visible_text(self.engine,vision).strip()
             if not vision:raise RuntimeError('Qwen3-VL returned no visual analysis. Check its local model status and retry.')
             if self.cancel_event.is_set():raise RuntimeError('Cancelled')
-            action=_attached_image_action(self.text)
+            # analyze() passes the action it settled on, including an edit the caller forced (image editor).
+            action=getattr(self,'action',None) or _attached_image_action(self.text)
             if action in {'edit_image','enhance_image'}:
                 self.progress.emit('Reasoning over the requested change with the local model…')
                 planner_system=('Prepare a concise image-to-image instruction for Offline Studio’s existing local image model. '
@@ -7506,7 +7507,7 @@ class App(QMainWindow):
         if image_task:initial.update({'taskType':'image','imageAction':image_action,'prompt':text,'userPrompt':text,'promptPrepared':False})
         self.emit_frontend({'type':'chat','id':self.operation_event_id,'message':initial})
         b=self.bubble('assistant','Checking local vision…');self.operation_bubble=b
-        thr=QThread();w=VisionWorker(self.model,text,att,self.engines);w.paths=getattr(self,'request_image_paths',[]) if att in getattr(self,'request_image_paths',[]) else [att];w.moveToThread(thr);thr.started.connect(w.run);w.progress.connect(self.on_worker_progress);w.token.connect(self.on_chat_token)
+        thr=QThread();w=VisionWorker(self.model,text,att,self.engines);w.action=image_action;w.paths=getattr(self,'request_image_paths',[]) if att in getattr(self,'request_image_paths',[]) else [att];w.moveToThread(thr);thr.started.connect(w.run);w.progress.connect(self.on_worker_progress);w.token.connect(self.on_chat_token)
         self.register_worker('vision',thr,w,[(w.done,self.vision_done),(w.failed,self.vision_failed),(w.cancelled,self.worker_cancelled)]);thr.start()
     def recording(self,text,path):
         """Transcribe an attached recording, then answer about the transcript in the same reply."""
@@ -7634,6 +7635,9 @@ class App(QMainWindow):
             self.set_busy(False,'Image required');message='This action needs an attached image.';self.bubble('assistant',message);self.store_notice(message);return
         if action=='edit_image' and not prompt_prepared:
             self._image_planning_started=time.perf_counter()
+            # The caller already chose an edit (image editor > Edit whole image): a prompt without an edit verb,
+            # such as "the same apple but green", must not be re-read as a question about the picture.
+            self._forced_image_action='edit_image'
             self.analyze(prompt,att);return
         b=self.operation_bubble if reuse_bubble and self.operation_bubble else self.bubble('assistant','Preparing the local image engine…')
         if not (reuse_bubble and self.operation_event_id):self.operation_event_id=str(uuid.uuid4())
