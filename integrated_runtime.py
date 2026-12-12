@@ -168,7 +168,8 @@ RELEASES_PAGE = "https://github.com/saket3106/Offline-Studio/releases/"
 
 
 DEFAULT_CONFIG = {
-    "chat_model": "openai/gpt-oss-20b",
+    # Defaults name models Offline Studio installs (2026-12-12: gpt-oss-20b and FLUX base were removed from this PC).
+    "chat_model": "Qwen3.5-9B",
     "chat_backend": "bundled",
     # Retained as inert migration data for older profiles.  OfflineGPT's
     # normal configuration always uses the application-owned bundled runtime.
@@ -182,12 +183,12 @@ DEFAULT_CONFIG = {
     "chat_context": 16384,
     "chat_system_prompt_path": "assistant_system_prompt.md",
     "chat_validation_retries": 2,
-    "gpt_oss_gguf": "gpt-oss-20b-MXFP4.gguf",
+    "gpt_oss_gguf": "Qwen3.5-9B-Q4_K_M.gguf",
     "vision_model": "Qwen3VL-8B-Instruct-Q4_K_M.gguf",
     "vision_projector": "mmproj-Qwen3VL-8B-Instruct-F16.gguf",
     "vision_context": 4096,
     "sd_cli": "stable-diffusion/sd-cli.exe",
-    "flux_model": "flux-2-klein-base-9b-Q4_K_M.gguf",
+    "flux_model": "flux-2-klein-9b-Q4_K_M.gguf",
     "flux_encoder": "Qwen3-8B-Q4_K_S.gguf",
     "flux_vae": "flux2-vae.safetensors",
     "flux_upscaler": "4x-UltraSharp.pth",
@@ -272,7 +273,9 @@ def load_config():
     # Keep the bundled engine as the default; the external engine is opt-in.
     legacy_bundled = str(result.get("chat_model", "")).strip().lower() in {"", "gpt-oss-20b-local"}
     if legacy_bundled:
-        result["chat_model"] = DEFAULT_CONFIG["chat_model"]
+        # An older profile that still loads its gpt-oss file keeps that name; others take the current default.
+        legacy_gpt_oss = "gpt-oss" in Path(str(saved.get("gpt_oss_gguf", ""))).name.lower()
+        result["chat_model"] = "openai/gpt-oss-20b" if legacy_gpt_oss else DEFAULT_CONFIG["chat_model"]
     # Older profiles may contain the removed external-backend selection.  Do
     # not allow that value to make the desktop app depend on another AI
     # application; the bundled llama.cpp runtime is the sole normal route.
@@ -2631,7 +2634,7 @@ class _LMStudioRuntime:
                         time.sleep(0.35)
                 if not self._server_ready():
                     self._launch_bionic(progress, cancel_event)
-            model = str(model or self.cfg.get("chat_model", "openai/gpt-oss-20b")).strip()
+            model = str(model or self.cfg.get("chat_model", DEFAULT_CONFIG["chat_model"])).strip()
             if model == "gpt-oss-20b-local":
                 model = "openai/gpt-oss-20b"
             if self.loaded_model == model and time.monotonic() - self.last_activity < self.MODEL_TTL - 30:
@@ -2748,7 +2751,7 @@ class _LMStudioRuntime:
         fitted = self._fit_messages(messages, output_tokens, progress, context)
         tools = _local_tool_schemas(allowed_tools)
         payload = {
-            "model": self.loaded_model or self.cfg.get("chat_model", "openai/gpt-oss-20b"),
+            "model": self.loaded_model or self.cfg.get("chat_model", DEFAULT_CONFIG["chat_model"]),
             "messages": fitted, "stream": True, "max_tokens": output_tokens,
             "temperature": float(temperature), "top_p": float(0.92 if top_p is None else top_p),
         }
