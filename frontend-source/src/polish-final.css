@@ -312,3 +312,13 @@ html[data-accent]:not([data-accent="neutral"]) .composer-wrap > .composer-shell 
 
 /* 2026-12-13: an idle runtime chip is only its dot, a 32 px square like the other topbar icons. */
 .topbar .status-chip.is-quiet { width: 32px; min-width: 32px; padding: 0; justify-content: center; gap: 0; }
+
+/* 2026-12-13 design consistency (owner pick "Improve first: Design consistency"): every page shares one header
+   position (32 px gutter, 12 px top), one control scale (28/32/36/44) and one button corner (8 px; chips stay pills,
+   cards 12 px). Measured in the mock: Image studio sat 8 px left and 18 px low, its Generate was 46 px/14 px, Library
+   card actions 34 px, Project tabs 31 px/6 px, and primary buttons used 8, 12, 14 and 999 px corners. */
+.workspace-view.creation-workspace { padding: 6px 32px 24px; } /* its controls column adds 6 px: heading lands at the shared 12 px */
+.creation-workspace .studio-generate { height: 44px !important; border-radius: 8px !important; font-size: 14px !important; }
+.project-tabs button { min-height: 32px; border-radius: 8px; }
+.library-menu-trigger, .library-overlay-action { width: 32px; height: 32px; padding: 0; display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; }
+main .workspace-view .primary-button:not(.is-pill) { border-radius: 8px; }
