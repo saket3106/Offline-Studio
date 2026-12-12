@@ -44,8 +44,9 @@ describe('open sidebar navigation',()=>{
     expect(document.querySelector('.rail-indicator')).toBeNull();
     expect(screen.queryByRole('button',{name:'Home'})).toBeNull();
     expect(screen.getByRole('button',{name:'Library'}).getAttribute('aria-current')).toBe('page');
-    fireEvent.click(screen.getByRole('button',{name:'Assistant'}));
-    expect(seen).toEqual(['assistant']);
+    expect(screen.queryByRole('button',{name:'Assistant'})).toBeNull(); // merged into chat and Live Voice 2026-12-13
+    fireEvent.click(screen.getByRole('button',{name:'Knowledge'}));
+    expect(seen).toEqual(['knowledge']);
   });
   it('keeps the brand to its name, with no logo mark',()=>{
     expect(main).toContain('<span className="brand-name">Offline Studio</span>');

@@ -8657,6 +8657,11 @@ class DesktopBridge(QObject):
                 if pc_control.quick_command(text):
                     # Instant PC controls typed in chat run through the assistant (risk tiers apply).
                     return json.dumps({'ok':True,'run':self._assistant_agent().start(text,'chat')})
+                # The Assistant page merged into chat (2026-12-13): "next song", "play the radio" and the other
+                # follow-ups it understood work typed here too. Free-form PC requests the rules miss stay in Live Voice.
+                agent=self._assistant_agent()
+                steps=agent.contextual_media(text,'chat') or agent.contextual_radio(text,'chat')
+                if steps:return json.dumps({'ok':True,'run':agent.start(text,'chat',planned=(steps,'','rules'))})
         except Exception as exc:return json.dumps({'ok':False,'error':str(exc)[:300]})
         # No card is the usual answer (an ordinary chat message), not a failure: ok stays true so run diagnostics do not
         # count every chat send as a bridge error (first-run diagnostics 2026-12-01). The page acts only on a card or run.
@@ -9407,8 +9412,9 @@ class DesktopBridge(QObject):
     @Slot(result=str)
     @checked
     def startWakeVoice(self):
-        """The wake word was heard: a Live Voice session on the Assistant that ends on "stop" or after a quiet follow-up."""
-        result=json.loads(DesktopBridge._set_live_voice_mode(self,True,'assistant'))
+        """The wake word was heard: a Live Voice session in chat that ends on "stop" or after a quiet follow-up.
+        Chat Live Voice runs PC commands and answers questions, so the separate Assistant surface is no longer used."""
+        result=json.loads(DesktopBridge._set_live_voice_mode(self,True,'chat'))
         live=DesktopBridge._live_voice_session(self)
         if result.get('active'):
             live.wake=True;result['session']=live.publish()

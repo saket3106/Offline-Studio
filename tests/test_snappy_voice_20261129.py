@@ -94,11 +94,12 @@ class SpeculativeWiringTests(unittest.TestCase):
 
 
 class AssistantTranscriptTests(unittest.TestCase):
-    def test_assistant_voice_bar_shows_live_words(self):
+    def test_the_assistant_page_and_its_voice_bar_are_gone(self):
+        # Merged into chat and Live Voice (owner pick 2026-12-13); chat Live Voice shows the live words itself.
         ws = (SRC / 'frontend-source/src/assistantWorkspace.jsx').read_text(encoding='utf-8')
         main = (SRC / 'frontend-source/src/main.jsx').read_text(encoding='utf-8')
-        self.assertIn('transcript={voiceTranscript} partial={voiceTranscriptPartial}', ws)
-        self.assertIn('voiceTranscript={voicePartial || voiceEvent?.text || ""}', main)
+        self.assertNotIn('export function AssistantWorkspace', ws)
+        self.assertNotIn('<AssistantWorkspace', main)
 
 
 if __name__ == '__main__':

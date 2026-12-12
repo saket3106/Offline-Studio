@@ -25,7 +25,7 @@ import { rehypePlugins, safeUrl } from "./markdownSafety.js";
 import { cachedTokens, highlightTokens, shikiLanguage } from "./highlight.js";
 
 import { ArrowLeft,
-  Server, BookOpen, Bot,
+  Server, BookOpen,
 
   Activity, AudioLines, AlertCircle, ArrowDown, ArrowUp, ArrowUpRight, Check, ChevronDown, ChevronRight, Copy, Download,
 
@@ -64,8 +64,8 @@ import {ArtifactPane,openArtifact,canPreview,toggleSidePanel} from "./ArtifactPa
 import {startBargeInMonitor,smoothLiveState,PcmCarry,resampleInt16} from "./bargeIn.js";
 import {startWakeListener,chunkPcm,pcmToBase64,playChime,queueWakeBurst,wakeRetryDelay,WAKE_WATCHDOG_MS,WAKE_FOLLOW_UP_MS,WAKE_ERROR_END_MS,LIVE_START_WAIT_MS} from "./wakeWord.js";
 import {createSpeechOutput} from "./speechOutput.js";
-import {AssistantCards,mergeAssistantCard,EmailSetup,TaskTray} from "./assistantCards.jsx";
-import {AssistantWorkspace,RunCard,mergeRun} from "./assistantWorkspace.jsx";
+import {mergeAssistantCard,EmailSetup,TaskTray} from "./assistantCards.jsx";
+import {RunCard,mergeRun} from "./assistantWorkspace.jsx";
 import {ChatBulkBar,ChatRenameInput} from "./sidebarControls.jsx";
 import {Rail,ProfileMenu,StatusChip,ToolChip,COMPOSER_TOOLS,applyComposerTool,PlusMenuList,PLUS_ICONS,EffortMenu,ProjectsSection,HoverTooltips,useFeedback,initFeedback,writeFeedback,MessageCircleDashed} from "./shell.jsx";
 import {ThumbsUp,ThumbsDown} from "lucide-react";
@@ -122,16 +122,11 @@ const parse = (value, fallback = null) => { try { const v = JSON.parse(value); r
 const readTheme = () => { try { const mode = JSON.parse(localStorage.getItem("offlinegpt-ui-themeMode") || "null"); if (mode === "dark" || mode === "light") return mode; return localStorage.getItem("offline-gpt-theme") || "dark"; } catch { return "dark"; } };
 
 const writeTheme = (value) => { try { localStorage.setItem("offline-gpt-theme", value); } catch { /* Python settings also persist the selected theme. */ } };
-const ASSISTANT_HISTORY_KEY = "offline-studio-assistant-history";
-const ASSISTANT_FINISHED = new Set(["done", "error", "failed", "skipped", "cancelled", "stopped"]);
-const isStoredAssistantRun = run => run && ["assistant", "assistant-voice"].includes(run.source) && ASSISTANT_FINISHED.has(run.status);
-const readAssistantHistory = () => { try { const rows = JSON.parse(localStorage.getItem(ASSISTANT_HISTORY_KEY) || "[]"); return Array.isArray(rows) ? rows.filter(isStoredAssistantRun).slice(0, 40) : []; } catch { return []; } };
-const writeAssistantHistory = (runs) => { try { localStorage.setItem(ASSISTANT_HISTORY_KEY, JSON.stringify((runs || []).filter(isStoredAssistantRun).slice(0, 40))); } catch { /* history is a convenience */ } };
 
 // Keep the helper executable in the deterministic Node contract tests too;
 // the real desktop path always supplies the shared data-access implementation.
-// Real app 13zj: Knowledge and Assistant had an empty top bar while every other page named itself.
-const VIEW_TITLES = {assistant:"Assistant",knowledge:"Knowledge",library:"Library",documents:"Documents",projects:"Projects",studio:"Image studio",models:"Models"};
+// Real app 13zj: Knowledge had an empty top bar while every other page named itself.
+const VIEW_TITLES = {knowledge:"Knowledge",library:"Library",documents:"Documents",projects:"Projects",studio:"Image studio",models:"Models"};
 const call = typeof desktopCall === "function" ? desktopCall : (bridge, method, ...args) => new Promise((resolve, reject) => {
 
   if (!bridge?.[method]) return resolve(null);
@@ -4256,7 +4251,7 @@ function composerTextWidth(text,style){
   }catch{return null;}
 }
 
-function Composer({ autoRead = false, onAutoReadChange, bridge, chatId, busy, busyElsewhere = false, onSend, attachment, setAttachment, voiceState, voicePartial, voiceEvent, voiceError, clearVoiceError, onVoiceInserted, onVoiceToggle, dragActive = false, className = "", initialText = "", onPrefillConsumed, agentMode = false, agentInfo, onAgentModeChange, voiceMode = false, liveVoiceState = "idle", onLiveVoiceToggle, liveSession = {state:"idle"}, onLiveControl, toolbarExtras = null, onEditLast = null, reasoningModel = true, autoSendPrefill = false, showImageStrip = false, imageLevel = "standard" }) {
+function Composer({ autoRead = false, onAutoReadChange, bridge, chatId, busy, busyElsewhere = false, onSend, attachment, setAttachment, voiceState, voicePartial, voiceEvent, voiceError, clearVoiceError, onVoiceInserted, onVoiceToggle, dragActive = false, className = "", initialText = "", onPrefillConsumed, agentMode = false, agentInfo, onAgentModeChange, voiceMode = false, liveVoiceState = "idle", onLiveVoiceToggle, liveSession = {state:"idle"}, onLiveControl, toolbarExtras = null, onEditLast = null, reasoningModel = true, autoSendPrefill = false, showImageStrip = false, imageLevel = "standard", liveScreenOn = false, onLiveScreenToggle = null }) {
   // Attachments still being read or saved (pasted pictures, long pasted text): shown with progress, never sent.
   const [uploads, setUploads] = useState([]);
   const cancelledUploads = useRef(new Set());
@@ -4801,6 +4796,7 @@ function Composer({ autoRead = false, onAutoReadChange, bridge, chatId, busy, bu
                 {id:"image",label:"Create image",description:"Make a picture on this PC",Icon:PLUS_ICONS.ImagePlus,run:()=>{setAttachMenuOpen(false);setTool("image");input.current?.focus();}},
                 {id:"web",label:"Web search",description:"Look it up and cite sources",Icon:PLUS_ICONS.Globe,run:()=>{setAttachMenuOpen(false);setTool("web");input.current?.focus();}},
                 ...(onAgentModeChange?[{id:"agent",label:"Agent mode",description:agentInfo?.available===true?"Work on files in a folder, with your approval":(agentInfo?.reason||"Not available on this computer"),Icon:PLUS_ICONS.ShieldCheck,checked:agentInfo?.available===true&&agentMode,disabled:voiceMode||busy||agentInfo?.available!==true,run:()=>{setAttachMenuOpen(false);onAgentModeChange(!agentMode);input.current?.focus();}}]:[]),
+                ...(onLiveScreenToggle?[{id:"live-screen",label:"Live Screen",description:liveScreenOn?"On: answers can look at your screen. Nothing is saved.":"Let answers look at your screen when you ask",Icon:PLUS_ICONS.ScreenShare,checked:liveScreenOn,run:()=>{setAttachMenuOpen(false);onLiveScreenToggle();}}]:[]),
                 {id:"knowledge",label:"Ask your files",description:"Search indexed documents",Icon:PLUS_ICONS.BookOpen,run:()=>{setAttachMenuOpen(false);window.dispatchEvent(new CustomEvent("studio:navigate",{detail:"knowledge"}));}},
                 ...(onAutoReadChange?[{id:"read",label:"Read answers aloud",description:"Spoken offline when an answer finishes",Icon:PLUS_ICONS.Volume2,checked:autoRead,run:()=>{setAttachMenuOpen(false);onAutoReadChange(!autoRead);}}]:[])
               ]}/>
@@ -5581,7 +5577,9 @@ const SettingsDialog = memo(function SettingsDialog({ bridge, open, setOpen, the
 
               {field("Microphone", "voice_device", { options: [["", "Default system microphone"], ...voiceDevices.map((device) => [device.id, device.name])], hint: voiceDevices.length ? "Microphones are captured by the local app and never uploaded." : "The default input is used if Windows does not expose named devices yet." })}
 
-              {field("Wake word", "wake_word", { toggle: ["on", "off"], value: settings.wake_word === "on" ? "on" : "off", onChange: (name, next) => { update(name, next); bridge?.setWakeWord?.(next === "on", () => {}); }, hint: "Say “Hey Studio” to talk to the Assistant, and “stop” to end. Listening stays on this computer." })}
+              {field("Wake word", "wake_word", { toggle: ["on", "off"], value: settings.wake_word === "on" ? "on" : "off", onChange: (name, next) => { update(name, next); bridge?.setWakeWord?.(next === "on", () => {}); }, hint: "Say “Hey Studio” to start Live Voice, and “stop” to end. Listening stays on this computer." })}
+
+              <PcActionsSetting bridge={bridge}/>
 
               {field("Names and words", "voice_vocabulary", { placeholder: "e.g. Karan Aujla, Antigravity", hint: "Optional. Open apps and common names are recognized automatically; add any other names here, separated by commas." })}
 
@@ -5826,10 +5824,7 @@ function App() {
   const [status, setStatus] = useState("Local models idle");
   const [research, setResearch] = useState(null);  // live web-search steps before the answer starts
   const [assistantCards, setAssistantCards] = useState([]);
-  const [assistantRuns, setAssistantRuns] = useState(readAssistantHistory);
-  // Finished Assistant conversations survive a restart; live runs are never stored.
-  useEffect(() => { writeAssistantHistory(assistantRuns); }, [assistantRuns]);
-  const [assistantSettings, setAssistantSettings] = useState({autoLowRisk: true});
+  const [assistantRuns, setAssistantRuns] = useState([]);
 
   const [modelHealth, setModelHealth] = useState({});
   const [ramReminderDismissed, setRamReminderDismissed] = useState(false);
@@ -5885,7 +5880,6 @@ function App() {
   const activeViewRef=useRef("chat");activeViewRef.current=activeView;
   useEffect(()=>{if(!settingsOpen)diagNav("view:"+activeView);},[activeView,settingsOpen]);
   useEffect(()=>{if(activeView==="studio"||activeView==="images")loadLibrary(false);},[activeView,bridge]);
-  useEffect(()=>{if(activeView!=="assistant")return;call(bridge,"assistantSettings").then(raw=>{const s=parse(raw,{});if(s&&typeof s==="object")setAssistantSettings({autoLowRisk:s.autoLowRisk!==false,speakReplies:s.speakReplies!==false});});},[activeView]);
 
   const [composerPrefill, setComposerPrefill] = useState("");
   // The Images page sends its request straight away; other prefills only fill the message box.
@@ -6482,12 +6476,6 @@ function App() {
     });
   };
 
-  useEffect(() => {
-    if (activeView !== "assistant" && liveSessionRef.current.surface === "assistant" && liveSessionRef.current.active) {
-      liveControl("exit");
-    }
-  }, [activeView]);
-
   const toggleLiveVoiceMode = async () => {
     if (voiceModeTransition.current) return;
     voiceModeTransition.current = true;
@@ -6503,7 +6491,7 @@ function App() {
     }
     try {
       if(next)await materializeChat();
-      const method = next && activeViewRef.current === "assistant" ? "setAssistantVoiceMode" : "setLiveVoiceMode";
+      const method = "setLiveVoiceMode";
       const result = parse(await settingsRequest(bridge, method, next), {});
       if (!result?.ok || result.active !== next) throw new Error(result?.error || "Live Voice could not confirm its state.");
       voiceOptions.current.enabled = next;
@@ -6556,7 +6544,7 @@ function App() {
         await settingsRequest(bridge, "setLiveVoiceMode", false);
         voiceOptions.current.enabled = false; setVoiceMode(false);
       }
-      setActiveView("assistant"); activeViewRef.current = "assistant";
+      setActiveView("chat"); activeViewRef.current = "chat";
       await materializeChat();
       const result = parse(await settingsRequest(bridge, "startWakeVoice"), {});
       if (!result?.ok || !result.active) throw new Error(result?.error || "The assistant could not start listening.");
@@ -7570,7 +7558,7 @@ function App() {
   useEffect(() => { if (bridge) initFeedback(bridge); }, [bridge]);
   useEffect(() => { const reload = () => { loadSidebarProjects(); syncChats(); }; window.addEventListener("studio:projects-changed", reload); return () => window.removeEventListener("studio:projects-changed", reload); }, [loadSidebarProjects]);
   useEffect(() => {
-    const onNavigate = (event) => { const view = String(event.detail || ""); if (["projects","studio","images","knowledge","library","assistant","documents"].includes(view)) navBind.current.navigateTo?.(view); };
+    const onNavigate = (event) => { const view = String(event.detail || ""); if (["projects","studio","images","knowledge","library","documents"].includes(view)) navBind.current.navigateTo?.(view); };
     const onOpenSettings = (event) => navBind.current.openSettings?.(String(event.detail || "Chat"));
     window.addEventListener("studio:navigate", onNavigate);
     window.addEventListener("studio:open-settings", onOpenSettings);
@@ -7779,7 +7767,7 @@ function App() {
     // Keep the message the person was reading in place while older ones appear above it.
     requestAnimationFrame(() => { if (viewport) viewport.scrollTop = viewport.scrollHeight - height + top; });
   };
-  const composerProps = { autoRead, onAutoReadChange: setAutoRead, bridge, chatId, busy, busyElsewhere: !!(busy && busyChatId && chatId && busyChatId !== chatId), onSend: send, attachment, setAttachment, voiceState, voicePartial, voiceEvent, voiceError, voiceMode, liveVoiceState, liveSession, onLiveControl:liveControl, onLiveVoiceToggle:toggleLiveVoiceMode, clearVoiceError: () => setVoiceError(""), onVoiceInserted: () => setVoiceEvent(null), onVoiceToggle: toggleVoiceCapture, dragActive, reasoningModel: supportsThinking(modelHealth?.modelName || modelHealth?.modelPath || ""), onEditLast: () => { if (busy || voiceMode) return false; const index = lastEditableUserIndex(shownMessages); if (index < 0) return false; setEditRequest(r => ({ id: shownMessages[index].id, nonce: r.nonce + 1 })); return true; }, initialText: composerPrefill, autoSendPrefill: composerAutoSend, onPrefillConsumed: () => { setComposerPrefill(""); setComposerAutoSend(false); }, showImageStrip: !messages.length, imageLevel: imageDetail?.level || "standard", agentMode, agentInfo, onAgentModeChange: null, toolbarExtras: null };
+  const composerProps = { liveScreenOn, onLiveScreenToggle: toggleLiveScreen, autoRead, onAutoReadChange: setAutoRead, bridge, chatId, busy, busyElsewhere: !!(busy && busyChatId && chatId && busyChatId !== chatId), onSend: send, attachment, setAttachment, voiceState, voicePartial, voiceEvent, voiceError, voiceMode, liveVoiceState, liveSession, onLiveControl:liveControl, onLiveVoiceToggle:toggleLiveVoiceMode, clearVoiceError: () => setVoiceError(""), onVoiceInserted: () => setVoiceEvent(null), onVoiceToggle: toggleVoiceCapture, dragActive, reasoningModel: supportsThinking(modelHealth?.modelName || modelHealth?.modelPath || ""), onEditLast: () => { if (busy || voiceMode) return false; const index = lastEditableUserIndex(shownMessages); if (index < 0) return false; setEditRequest(r => ({ id: shownMessages[index].id, nonce: r.nonce + 1 })); return true; }, initialText: composerPrefill, autoSendPrefill: composerAutoSend, onPrefillConsumed: () => { setComposerPrefill(""); setComposerAutoSend(false); }, showImageStrip: !messages.length, imageLevel: imageDetail?.level || "standard", agentMode, agentInfo, onAgentModeChange: on => { autoAgentRef.current = false; setAgentMode(!!on); if (on && agentInfo?.available !== true) setAgentMode(false); }, toolbarExtras: null };
 
   const renderProfile = expanded => <ProfileMenu theme={theme} onTheme={setThemeTo} onSettings={()=>openSettings("Chat")} onModels={()=>openSettings("Model Manager")} onShortcuts={()=>setShortcutsOpen(true)} onAbout={()=>setAboutOpen(true)} onMcp={()=>setMcpManagerOpen(true)} onRuntime={()=>openSettings("Model Status")} onAgentDesk={openAgentDesk} agentAvailable={agentInfo?.available===true} name={userName||""} expanded={expanded}/>;
 
@@ -7872,25 +7860,7 @@ function App() {
       </aside>}
       {localReminders.length>0 && <aside className="local-reminder" role="status">{localReminders.map(r=><span key={r.id}>{r.title} <button onClick={async()=>{await workspaceCall(bridge,'reminderDismiss',{id:r.id});setLocalReminders(v=>v.filter(x=>x.id!==r.id))}}>Dismiss</button></span>)}</aside>}
 
-      <ViewBoundary key={activeView} onHome={()=>setActiveView("chat")}>{activeView === "assistant" ? <AssistantWorkspace runs={assistantRuns.filter(run => run.source === "assistant" || run.source === "assistant-voice")}
-          onCommand={async text => { const r = parse(await call(bridge, "assistantCommand", text), {}); if (r?.run) setAssistantRuns(runs => mergeRun(runs, r.run)); else if (r?.error) showToast(r.error); }}
-          onQuick={async (tool, args) => parse(await call(bridge, "assistantQuick", tool, JSON.stringify(args || {})), {})}
-          onClearHistory={() => setAssistantRuns(runs => runs.filter(run => !["assistant", "assistant-voice"].includes(run.source) || ["planning", "running", "awaiting"].includes(run.status)))}
-          isSpeaking={String(globalSpeech?.messageId || "").startsWith("assistant-typed-") && globalSpeech?.state === "speaking"}
-          onDecide={(runId, index, allow) => call(bridge, "assistantDecide", runId, index, !!allow)}
-          onCancel={runId => call(bridge, "assistantStop", runId)}
-          onOpenFile={async path => { const r = parse(await call(bridge, "assistantOpenFile", path), {}); showToast(r?.ok ? r.message : (r?.error || "Could not open that file.")); }}
-          settings={assistantSettings}
-          onSettings={async patch => { setAssistantSettings(s => ({...s, ...patch})); await call(bridge, "saveAssistantSettings", JSON.stringify(patch)); }}
-          voiceActive={voiceMode} liveSession={liveSession} voiceError={voiceError} onLiveControl={liveControl} voiceTranscript={voicePartial || voiceEvent?.text || ""} voiceTranscriptPartial={!!voicePartial} onToggleVoice={toggleLiveVoiceMode}
-          liveScreenOn={liveScreenOn} onToggleLiveScreen={toggleLiveScreen}
-          cards={assistantCards}
-          cardHandlers={{
-            onExecute: (id, overrides) => { setAssistantCards(cards => mergeAssistantCard(cards, {id, status: "running", error: ""})); call(bridge, "assistantExecute", id, JSON.stringify(overrides || {})); },
-            onCancel: async id => { const r = parse(await call(bridge, "assistantCancel", id), {}); setAssistantCards(cards => r?.card ? mergeAssistantCard(cards, r.card) : cards.filter(c => c.id !== id)); },
-            onDismiss: id => setAssistantCards(cards => cards.filter(c => c.id !== id)),
-            onSaveEmail: async data => parse(await call(bridge, "saveAssistantSettings", JSON.stringify(data)), {}),
-          }}/> : activeView === "knowledge" ? <KnowledgeWorkspace bridge={bridge} busy={busy||voiceMode} onPrompt={openImagePrompt}/> : activeView === "library" ? (
+      <ViewBoundary key={activeView} onHome={()=>setActiveView("chat")}>{activeView === "knowledge" ? <KnowledgeWorkspace bridge={bridge} busy={busy||voiceMode} onPrompt={openImagePrompt}/> : activeView === "library" ? (
 
         <ImageLibrary
           onNewImage={()=>setActiveView("images")} onEditPhoto={uploadPhotoToChat}
@@ -8017,6 +7987,14 @@ if(import.meta.env.DEV && location.pathname==='/__ui-kit') {
 } else root.render(<MotionConfig reducedMotion="user"><ViewBoundary><App /></ViewBoundary></MotionConfig>);
 
 // Settings > Email account: the one place to connect, check and disconnect the sending account.
+// The Assistant page merged into chat and Live Voice (2026-12-13): its one lasting choice lives in Settings › Voice.
+export function PcActionsSetting({ bridge }) {
+  const [auto, setAuto] = useState(null);
+  useEffect(() => { let live = true; call(bridge, "assistantSettings").then(raw => { const s = parse(raw, null); if (live && s && typeof s === "object") setAuto(s.autoLowRisk !== false); }).catch(() => {}); return () => { live = false; }; }, [bridge]);
+  const change = async (_name, next) => { const on = next === "on"; setAuto(on); const r = parse(await call(bridge, "saveAssistantSettings", JSON.stringify({autoLowRisk: on})), {}); if (r?.ok === false) setAuto(!on); };
+  return <SettingField label="Run everyday PC actions without asking" name="assistant_auto_low_risk" value={auto === false ? "off" : "on"} toggle={["on", "off"]} disabled={auto === null} onChange={change} hint="Everyday actions like opening apps, media and volume run straight away. Riskier ones, like shutting down, always ask first."/>;
+}
+
 function EmailAccountSettings({ bridge }) {
   const [account, setAccount] = useState(null), [failed, setFailed] = useState(false), [attempt, setAttempt] = useState(0);
   // Resolve to the form or to a plain error with Retry; never sit on "Loading" (no reply within 8 s counts as failed).
