@@ -266,6 +266,11 @@ from rag_engine import document_budget, document_evidence, search_document_exact
 
 
 DATA_DIR=default_data_dir().resolve()
+def _voice_stage_metric(name,ms,slow_ms):
+    """Live Voice stage latency (live_voice.VOICE_STAGE_METRICS) into Run Diagnostics; above slow_ms it is a slow operation."""
+    from thread_diagnostics import DIAG
+    DIAG.record_span(name,'voice',ms,threshold_ms=slow_ms,main=False)
+
 def apply_windows_titlebar_theme(widget,dark):
     """Make the native Windows caption follow the app theme (DWM attributes).
     20/19 = immersive dark mode (Win10 20H1+/earlier), 35/36 = caption/text colour (Win11)."""
@@ -9275,7 +9280,7 @@ class DesktopBridge(QObject):
         from live_voice import LiveVoiceSession
         live=getattr(self.backend,'live_voice_session',None)
         if not isinstance(live,LiveVoiceSession):
-            live=LiveVoiceSession(lambda event:self.event.emit(json.dumps(event)))
+            live=LiveVoiceSession(lambda event:self.event.emit(json.dumps(event)),metric=_voice_stage_metric)
             self.backend.live_voice_session=live
         if isinstance(self,QObject) and getattr(self,'live_voice_timer',None) is None:
             self.live_voice_timer=QTimer(self);self.live_voice_timer.timeout.connect(self._sync_live_voice)

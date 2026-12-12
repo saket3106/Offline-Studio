@@ -737,13 +737,24 @@ def _session_locked(method):
     return locked
 
 
+# Per-turn latencies sent to Run Diagnostics (name, from stage, to stage, slow above ms). "transcribing" is
+# when the page ends the user's turn; "qt_playback_started" when the first spoken word is heard. A stage
+# reached twice in one turn counts once. Budgets are this laptop's p90 from turn_trace (2026-12-02).
+VOICE_STAGE_METRICS=(
+    ('voice.stt_final_ms','transcribing','thinking',1200),
+    ('voice.llm_first_token_ms','thinking','first_llm_token',2000),
+    ('voice.tts_first_audio_ms','first_llm_token','qt_playback_started',1500),
+    ('voice.reply_latency_ms','transcribing','qt_playback_started',3000),
+)
+
+
 class LiveVoiceSession:
-    def __init__(self,emit,clock=time.monotonic,*,history_limit=256):
+    def __init__(self,emit,clock=time.monotonic,*,history_limit=256,metric=None):
         if type(history_limit) is not int or not 1 <= history_limit <= 4096:
             raise ValueError('Voice diagnostic history_limit must be an integer from 1 to 4096.')
         self._state_lock=threading.RLock();self.history_limit=history_limit
         self._turn_history_limit=min(history_limit,64)
-        self.emit=emit;self.clock=clock;self.session_id='';self.chat_id=''
+        self.emit=emit;self.clock=clock;self.metric=metric;self.session_id='';self.chat_id=''
         self.generation=0;self.revision=0;self.state='idle';self.active=False;self.paused=False
         self.turn_id='';self.capture_requested=False;self.prepared=False;self.capture_ready=False
         self.awaiting_model=False;self.busy_seen=False;self.response_id=''
@@ -768,7 +779,7 @@ class LiveVoiceSession:
             self.state=state
             entry={'stage':state,'elapsedMs':round((self.clock()-self.started)*1000,2),'turnId':self.turn_id}
             self.timeline.append(entry)
-            if self.turn_id:self.turn_timelines.setdefault(self.turn_id,deque(maxlen=self._turn_history_limit)).append({'stage':state,'elapsedMs':round((self.clock()-self.turn_started)*1000,2)})
+            if self.turn_id:self._turn_stage(self.turn_timelines.setdefault(self.turn_id,deque(maxlen=self._turn_history_limit)),state)
         snapshot=self.snapshot()
         if snapshot!=self.last_snapshot:
             self.revision+=1;snapshot=self.snapshot()
@@ -780,8 +791,21 @@ class LiveVoiceSession:
     def mark(self,stage):
         entries=self.turn_timelines.get(self.turn_id)
         if entries is not None and not any(r['stage']==stage for r in entries):
-            entries.append({'stage':stage,'elapsedMs':round((self.clock()-self.turn_started)*1000,2)})
+            self._turn_stage(entries,stage)
             self.publish()
+
+    def _turn_stage(self,entries,stage):
+        """Append a stage to the current turn's timeline and report any latency it completes."""
+        elapsed=round((self.clock()-self.turn_started)*1000,2)
+        first=not any(r['stage']==stage for r in entries)
+        entries.append({'stage':stage,'elapsedMs':elapsed})
+        if not first or self.metric is None:return
+        for name,start,end,slow in VOICE_STAGE_METRICS:
+            if end!=stage:continue
+            began=next((r['elapsedMs'] for r in entries if r['stage']==start),None)
+            if began is None or elapsed<began:continue
+            try:self.metric(name,round(elapsed-began,1),slow)
+            except Exception:pass  # diagnostics never break a call
 
     @_session_locked
     def start(self,chat,busy=False):
