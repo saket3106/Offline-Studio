@@ -113,6 +113,22 @@ class LocalApiServes(unittest.TestCase):
         self.assertEqual((r.status, r.getheader('Access-Control-Allow-Origin')), (403, None))
         self.assertEqual(self.request('GET', '/v1/models', headers={'Host': f'localhost:{self.port}'})[0].status, 200)
 
+    def test_a_refusal_does_not_spoil_the_next_request_on_the_same_connection(self):
+        # Found on the installed app: a 403 sent before the body was read left the body on a kept-alive
+        # connection, and the tool's next request came back 501 (the body was read as a request line).
+        conn = http.client.HTTPConnection('127.0.0.1', self.port, timeout=10)
+        self.addCleanup(conn.close)
+        conn.request('POST', '/v1/chat/completions', body=json.dumps({'messages': [{'role': 'user', 'content': 'Hi'}]}).encode(),
+                     headers={'Content-Type': 'application/json', 'Origin': 'https://attacker.example'})
+        refused = conn.getresponse()
+        refused.read()
+        self.assertEqual(refused.status, 403)
+        sock = conn.sock
+        conn.request('GET', '/v1/models')
+        self.assertEqual(conn.getresponse().status, 200)
+        self.assertIs(conn.sock, sock)  # the same connection carried on
+        self.assertEqual(self.engine.calls, [])
+
     def test_tools_pictures_and_bad_input_get_clear_errors(self):
         cases = [({'messages': [{'role': 'user', 'content': 'Hi'}], 'tools': [{'type': 'function'}]}, 'Tool calling'),
                  ({'messages': [{'role': 'user', 'content': [{'type': 'image_url', 'image_url': {'url': 'data:'}}]}]}, 'Pictures'),
@@ -145,9 +161,10 @@ class LocalApiServes(unittest.TestCase):
         self.assertFalse(any(t.is_alive() for t in threads))
 
     def test_a_tool_that_hangs_up_stops_the_generation(self):
-        cancelled = threading.Event()
+        cancelled, started = threading.Event(), threading.Event()
 
         def endless(messages, on_token, cancel_event, **_):
+            started.set()
             while not cancel_event.is_set():
                 on_token('word ')
                 time.sleep(0.01)
@@ -161,6 +178,8 @@ class LocalApiServes(unittest.TestCase):
         client.sendall(b'POST /v1/chat/completions HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\n'
                        + f'Content-Length: {len(body)}\r\n\r\n'.encode() + body)
         self.assertIn(b'200 OK', client.recv(4096))
+        # Hang up only once it is generating: a hang-up before that ends the request without generating at all.
+        self.assertTrue(started.wait(5))
         client.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack('ii', 1, 0))  # hang up hard
         client.close()
         self.assertTrue(cancelled.wait(5))

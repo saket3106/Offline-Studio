@@ -17,6 +17,7 @@ from __future__ import annotations
 import json
 import logging
 import socket
+import sys
 import threading
 import time
 import uuid
@@ -118,6 +119,13 @@ class _Server(ThreadingHTTPServer):
         if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
             self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
         super().server_bind()
+
+    def handle_error(self, request, client_address):
+        # socketserver prints a full traceback to stderr for every tool that simply hangs up; that is normal here.
+        error = sys.exc_info()[1]
+        if isinstance(error, (ConnectionError, TimeoutError)):
+            return
+        logger.warning("Local API request failed", exc_info=True)
 
 
 class LocalApi:
@@ -238,6 +246,8 @@ def _handler(api):
             self.send_header("Content-Type", content_type)
             self.send_header("Content-Length", str(len(data)))
             self.send_header("Cache-Control", "no-store")
+            if self.close_connection:
+                self.send_header("Connection", "close")
             self.end_headers()
             if self.command != "HEAD":
                 self.wfile.write(data)
@@ -246,10 +256,32 @@ def _handler(api):
             if err.status == 499:
                 self.close_connection = True
                 return
+            self._drop_unread_body()
             self._send(err.status, {"error": {"message": err.message, "type": err.kind}} if not self.path.startswith("/api/")
                        else {"error": err.message})
 
+        def _drop_unread_body(self):
+            """A refusal can come before the body is read. Left on a kept-alive connection, that body would be read
+            as the next request (found on the installed app: the tool's next call got 501), and closing a socket
+            with unread data resets it on Windows, which can lose the reply. So a body of a sane size is read and
+            dropped; anything else ends the connection."""
+            if getattr(self, "_body_done", True):
+                return
+            self._body_done = True
+            try:
+                length = int(self.headers.get("Content-Length") or 0)
+            except ValueError:
+                length = -1
+            if self.headers.get("Transfer-Encoding") or not 0 <= length <= MAX_BODY:
+                self.close_connection = True
+                return
+            try:
+                self.rfile.read(length)
+            except OSError:
+                self.close_connection = True
+
         def _body(self):
+            self._body_done = True
             try:
                 length = int(self.headers.get("Content-Length") or 0)
             except ValueError:
@@ -286,6 +318,7 @@ def _handler(api):
                 self.close_connection = True
 
         def _dispatch(self, routes):
+            self._body_done = False
             try:
                 self._guard()
                 route = routes.get(self.path.split("?", 1)[0].rstrip("/") or "/")
