@@ -53,9 +53,10 @@ class ModelLibrary:
             result.append(row)
         return result
 
-    def import_file(self,path,cancel=None):
+    def import_file(self,path,cancel=None,source=None):
         selected=Path(path)
-        if selected.suffix.lower()!='.gguf':raise ValueError('Import an existing local GGUF file.')
+        from model_inspection import looks_like_gguf
+        if not looks_like_gguf(selected):raise ValueError('Import an existing local GGUF file.')
         inspection=inspect_gguf(selected,cancel_event=cancel);model=ModelInfo.from_inspection(inspection)
         details=model.capability_report()
         quant=model.metadata.get('general.file_type')
@@ -65,6 +66,9 @@ class ModelLibrary:
         details.update(selectable=text_candidate,selectionWarning=('Native compatibility is unverified. Selection is experimental and requires confirmation.' if text_candidate else 'This reference cannot be selected for chat: unknown/specialist architecture, missing template or incomplete split model.'),
                        templateSha256=model.template_sha256,headerMetadataSha256=model.header_sha256,
                        quantizationFileType=model.metadata.get('general.file_type'))
+        if isinstance(source,dict) and source.get('app') in ('Ollama','LM Studio'):
+            # Used in place from the other app's folder (owner 2026-12-14); that app still owns the file.
+            details.update(sourceApp=source['app'],sourceName=str(source.get('name') or '')[:200])
         if cancel and cancel.is_set():raise RuntimeError('Model import cancelled before database write.')
         self._initialize()
         with self._mutation():
@@ -109,7 +113,12 @@ class ModelLibrary:
         op=args.get('operation')
         if op=='discover':return discover_models(args.get('directory',''),cancel)
         if op=='list':return {'models':self.list(),'status':engine.chat_status()}
-        if op=='import':return self.import_file(args.get('path',''),cancel)
+        if op=='import':
+            source={'app':args.get('sourceApp'),'name':args.get('sourceName')} if args.get('sourceApp') else None
+            return self.import_file(args.get('path',''),cancel,source)
+        if op=='externalScan':
+            import external_models
+            return external_models.scan([m.get('path') for m in self.list()])
         if op=='remove':
             loaded_path=getattr(getattr(engine,'runtime',None),'model_path','')
             return self.remove_reference(args.get('id',''),engine.cfg.get('gpt_oss_gguf',''),cancel,loaded_path=loaded_path if isinstance(loaded_path,(str,os.PathLike)) else '')

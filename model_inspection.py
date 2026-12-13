@@ -21,6 +21,16 @@ class InspectionError(ValueError):
     pass
 
 
+_OLLAMA_BLOB = re.compile(r"sha256[-:][0-9a-f]{64}")
+
+
+def looks_like_gguf(path) -> bool:
+    """A .gguf file, or Ollama's weights blob (blobs/sha256-<hex>, a GGUF without the extension), read in place."""
+    p = Path(str(path or ""))
+    name = p.name.lower()
+    return name.endswith(".gguf") or (bool(_OLLAMA_BLOB.fullmatch(name)) and p.parent.name.lower() == "blobs")
+
+
 def ordinary_file(path):
     path=Path(path)
     if not path.is_absolute() or '..' in path.parts or str(path).startswith(('\\\\','//')):

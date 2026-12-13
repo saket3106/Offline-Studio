@@ -297,7 +297,7 @@ class EngineChoiceTests(unittest.TestCase):
         self.assertIn("self.cfg.get('chat_gpu_layers',-1),self.cfg.get('chat_engine','auto'))", source)
         self.assertIn('cwd=str(server.parent if alternate else APP_DIR)', source)
         app_source = (Path(ml.__file__).parent / 'app.py').read_text(encoding='utf-8')
-        self.assertIn("args.get('operation') in {'list','hardware'}", app_source)
+        self.assertIn("args.get('operation') in {'list','hardware','externalScan'}", app_source)
 
     def test_runtime_uses_the_choice(self):
         import integrated_runtime

@@ -8242,7 +8242,7 @@ class DesktopBridge(QObject):
             allowed.update({'libraryManage','libraryReview','libraryRename','libraryExport','modelLibrary','intelligence'})
             if action not in allowed:raise ValueError('Unsupported workspace operation.')
             # Registry reads inspect metadata only; no native load or ownership change.
-            model_read=(action=='modelLibrary' and args.get('operation') in {'list','hardware'}) or (action=='intelligence' and args.get('operation') in {'health','list','runs','search','references','savedReferences','memories'})
+            model_read=(action=='modelLibrary' and args.get('operation') in {'list','hardware','externalScan'}) or (action=='intelligence' and args.get('operation') in {'health','list','runs','search','references','savedReferences','memories'})
             # Short reads of the assistant store (each under its lock) never wait for another task: the
             # sidebar refreshes its project list while a page's own job runs (DECISIONS "Diagnostics round 3").
             model_read=model_read or action in WORKSPACE_QUICK_READS
@@ -11023,7 +11023,7 @@ def warm_model_inspections(config=None):
     for name in names:
         try:
             path=resolve_path(str(name)) if name else None
-            if path and str(path).lower().endswith('.gguf') and path.is_file():
+            if path and model_inspection.looks_like_gguf(path) and path.is_file():
                 model_inspection.inspect_gguf(path);warmed+=1
         except Exception:swallowed()
     return warmed

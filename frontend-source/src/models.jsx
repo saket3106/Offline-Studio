@@ -75,11 +75,31 @@ export function HardwarePanel({info,models,status,voice,disabled,onRun,progress=
 // A failed refresh must retain the last successful registry for this bridge.
 const registryCache=new WeakMap();
 
+export function externalScanNotice(found){
+  const rows=found?.models||[];const chat=rows.filter(m=>m.kind==='chat');
+  if(!rows.length)return 'No Ollama or LM Studio models were found on this PC.';
+  const apps=[...new Set(rows.map(m=>m.source))].join(' and ');
+  return `Found ${chat.length} chat ${chat.length===1?'model':'models'} in ${apps}. Use one in place: nothing is copied, and the other app keeps working with it.`;
+}
+// Ollama and LM Studio models used where they are (owner 2026-12-14): a reference to the file, never a copy.
+export function ExternalModels({found,disabled,onAdd}){
+  const rows=found?.models||[];
+  return <section className="external-models" aria-label="Models from Ollama and LM Studio">
+    {!rows.length&&<p className="model-manager-guidance">Looked in {found?.ollamaFolder} and {(found?.lmstudioFolders||[]).join(', ')}.</p>}
+    {rows.map(m=><div className="external-model" key={m.path}>
+      <div className="external-model-name"><strong>{m.name}</strong><small>{m.source} · {gib(m.sizeBytes)}{m.architecture?` · ${m.architecture}`:''}{m.projector?' · reads images':''}</small></div>
+      {m.kind!=='chat'?<span className="external-model-note">Picture model, not for chat</span>
+        :m.added?<span className="external-model-note is-added"><Check size={14} aria-hidden="true"/> Added</span>
+        :<button type="button" className="secondary-button" disabled={disabled} onClick={()=>onAdd(m)}>Use in place</button>}
+    </div>)}
+  </section>;
+}
 export function ModelManager({bridge,busy,onSelection,onHealth}){
  const [models,setModels]=useState([]),[query,setQuery]=useState(''),[running,setRunning]=useState(''),[error,setError]=useState(''),[notice,setNotice]=useState(''),[status,setStatus]=useState({}),[details,setDetails]=useState(''),[fit,setFit]=useState({});
  const active=useRef(true),pending=useRef(''),gen=useRef(0);
  const [loaded,setLoaded]=useState(false);
  const [discovered,setDiscovered]=useState([]);
+ const [external,setExternal]=useState(null);
  const [pc,setPc]=useState(null),[voice,setVoice]=useState(''),[downloading,setDownloading]=useState('');
  const readPc=async()=>{const g=gen.current;try{const r=await request({operation:'hardware'});const settings=parse(await call(bridge,'getSettings'));if(active.current&&g===gen.current){setPc(r.value);setVoice(settings.voice_model_path||'')}}catch{}};
  useEffect(()=>{active.current=true;return()=>{active.current=false}},[]);
@@ -92,10 +112,11 @@ export function ModelManager({bridge,busy,onSelection,onHealth}){
  const run=async args=>{
   if(running || (busy && args.operation!=='list'))return;
   setRunning('starting');setError('');setNotice('');if(args.operation==='download')setDownloading(args.id);
-  try{if(args.operation==='list'){await refresh();return;}const r=await request(args);if(args.operation==='discover'){setDiscovered(r.value.paths);setNotice(r.value.truncated?'Discovery bounded; narrow the folder to see more files.':'Found local GGUF filenames. Import individually to inspect compatibility.')}
+  try{if(args.operation==='list'){await refresh();return;}const r=await request(args);if(args.operation==='externalScan'){setExternal(r.value);setNotice(externalScanNotice(r.value))}
+   else if(args.operation==='discover'){setDiscovered(r.value.paths);setNotice(r.value.truncated?'Discovery bounded; narrow the folder to see more files.':'Found local GGUF filenames. Import individually to inspect compatibility.')}
    else if(args.operation==='estimate')setFit(old=>({...old,[args.id]:r.value}));
    else if(args.operation==='download'||args.operation==='useVoice'){await refresh();await readPc();setNotice(args.operation==='download'?`Downloaded and verified ${r.value.name}.${r.value.reference?' Use as default to chat with it.':''}`:'Voice input now uses this model.')}
-   else{if(args.operation==='select'){const settings=parse(await call(bridge,'getSettings'));onSelection?.(settings)}await refresh();setNotice(args.operation==='remove'?'Reference removed. Model files are preserved.':args.operation==='import'?'Model reference imported. Native compatibility is not yet verified.':args.operation==='load'?'Model loaded. This does not certify tool reliability.':args.operation==='unload'?'Model unloaded.':args.operation==='select'?'Default model selected. Conversations preserved.':'')}
+   else{if(args.operation==='select'){const settings=parse(await call(bridge,'getSettings'));onSelection?.(settings)}await refresh();setNotice(args.operation==='remove'?'Reference removed. Model files are preserved.':args.operation==='import'?(args.sourceApp?`Added from ${args.sourceApp}. The file stays where it is; nothing was copied.`:'Model reference imported. Native compatibility is not yet verified.'):args.operation==='load'?'Model loaded. This does not certify tool reliability.':args.operation==='unload'?'Model unloaded.':args.operation==='select'?'Default model selected. Conversations preserved.':'')}
   }catch(e){if(active.current)setError(e.message)}finally{pending.current='';if(active.current){setRunning('');setDownloading('')}}
  };
  useEffect(()=>{if(!bridge?.getModelLibraryVersion)return;const cached=registryCache.get(bridge);if(cached){setModels(cached.models);setStatus(cached.status);setLoaded(true)}setRunning('starting');refresh().then(readPc).catch(e=>active.current&&setError(e.message)).finally(()=>{pending.current='';if(active.current)setRunning('')})},[bridge]);
@@ -103,7 +124,7 @@ export function ModelManager({bridge,busy,onSelection,onHealth}){
  const visible=models.filter(m=>(m.name+' '+m.path+' '+m.architecture).toLowerCase().includes(query.toLowerCase()));
  if(!bridge?.getModelLibraryVersion)return <section className="model-manager"><p>This application backend does not provide Model Manager. Keep using the existing Models &amp; chat settings until a matching backend update is installed.</p></section>;
  return <section className="model-manager" aria-label="Model Manager" aria-busy={!!running}>
-  <div className="model-manager-toolbar"><button type="button" className="primary-button" disabled={!!running||busy} onClick={browse}>Add a model file</button><button type="button" className="secondary-button" disabled={!!running||busy} onClick={async()=>{const result=parse(await call(bridge,'choosePath','directory'));if(result?.path)run({operation:'discover',directory:result.path})}}>Find in folder</button><button type="button" className="secondary-button" disabled={!!running} onClick={()=>run({operation:'list'})}>Refresh</button>{(status.runtimeLoaded??status.loaded)?<button type="button" className="secondary-button" disabled={!!running||busy} title="Free the memory used by the loaded model" onClick={()=>run({operation:'unload'})}>Unload model</button>:<button type="button" className="secondary-button" disabled={!!running||busy||!status.modelExists||!status.runtimePresent} title="Load the default model now so the first answer starts faster" onClick={()=>run({operation:'load'})}>Load default</button>}</div>
+  <div className="model-manager-toolbar"><button type="button" className="primary-button" disabled={!!running||busy} onClick={browse}>Add a model file</button><button type="button" className="secondary-button" disabled={!!running||busy} onClick={async()=>{const result=parse(await call(bridge,'choosePath','directory'));if(result?.path)run({operation:'discover',directory:result.path})}}>Find in folder</button><button type="button" className="secondary-button" disabled={!!running} title="List the models Ollama and LM Studio keep on this PC; they can be used where they are, without copying" onClick={()=>run({operation:'externalScan'})}>From Ollama &amp; LM Studio</button><button type="button" className="secondary-button" disabled={!!running} onClick={()=>run({operation:'list'})}>Refresh</button>{(status.runtimeLoaded??status.loaded)?<button type="button" className="secondary-button" disabled={!!running||busy} title="Free the memory used by the loaded model" onClick={()=>run({operation:'unload'})}>Unload model</button>:<button type="button" className="secondary-button" disabled={!!running||busy||!status.modelExists||!status.runtimePresent} title="Load the default model now so the first answer starts faster" onClick={()=>run({operation:'load'})}>Load default</button>}</div>
   <p className="model-manager-guidance" role="status">Default: {status.modelName?formatModelName(status.modelName).name:(loaded?'No model selected':'Reading registry…')}{' · '}Loaded: {(status.runtimeLoaded??status.loaded)?formatModelName(status.runtimeModelName||status.modelName||'').name:'None'}</p>
   <HardwarePanel info={pc} models={models} status={status} voice={voice} disabled={!!running||busy} onRun={run} progress={notice} downloading={downloading}/>
   <details className="model-compatibility-note"><summary>Compatibility & file safety</summary><p>Import references existing files; weights are never copied or deleted here. Metadata does not verify native, vision or Agent capabilities.</p></details>
@@ -111,6 +132,7 @@ export function ModelManager({bridge,busy,onSelection,onHealth}){
   {(running||notice)&&<div className="model-manager-feedback" role="status"><span>{notice||'Reading local models…'}</span>{running&&<button type="button" onClick={()=>bridge?.cancelWorkspace?.(pending.current)}>Cancel</button>}</div>}
   {busy&&<p className="model-manager-guidance">A model task is active. Registry reads remain available; model changes wait until it finishes.</p>}
   {error&&<p className="settings-feedback is-error" role="alert">{error} {loaded?"Showing the last successful registry read.":"The registry could not be read. Use Refresh to retry."}</p>}
+  {external&&<ExternalModels found={external} disabled={!!running||busy} onAdd={m=>run({operation:'import',path:m.path,sourceApp:m.source,sourceName:m.name}).then(()=>run({operation:'externalScan'}))}/>}
   {!!discovered.length&&<details className="model-manager-discovery"><summary>{discovered.length} discovered GGUF filenames</summary>{discovered.map(path=><div className="model-manager-path" key={path}>{path} <button type="button" className="secondary-button" disabled={!!running||busy} onClick={()=>run({operation:'import',path})}>Inspect and import</button></div>)}</details>}
   {loaded&&!error&&!models.length&&!running&&<div className="model-manager-empty"><strong>No model references imported</strong><p>Choose a local GGUF to inspect its architecture, template and hardware estimate.</p>{status.modelPath&&<button type="button" className="secondary-button" disabled={busy} onClick={()=>run({operation:'import',path:status.modelPath})}>Import current selection</button>}</div>}
   <div className="model-manager-list">{visible.map(m => {
@@ -124,6 +146,7 @@ export function ModelManager({bridge,busy,onSelection,onHealth}){
             <strong>{formatModelName(m.name).name}</strong>
             <div className="model-badges-group">
               <span className="model-size">{gib(m.fileBytes)}</span>
+              {m.sourceApp&&<span className="model-source" title={`Used in place from ${m.sourceApp}${m.sourceName?` (${m.sourceName})`:''}; that app still owns the file`}>{m.sourceApp}</span>}
               {modelCapabilities(m).map(([id,label,Icon])=><span key={id} role="img" className="model-cap" title={label} aria-label={label}><Icon size={13} aria-hidden="true"/></span>)}
             </div>
             <small className="model-blurb">{modelBlurb(m)}</small>
