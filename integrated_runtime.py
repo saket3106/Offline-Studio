@@ -967,6 +967,30 @@ def _normalized_tool_calls(calls):
 _HARMONY_TAG_PREFIXES = ("<|channel", "<|start", "<|return", "<|end", "<|call", "<|calls", "<|im_end", "<|fim_suffix", "<|ghissue")
 
 
+def repeating_tail_cut(text, min_period=40, max_period=800, long_period=150):
+    """Where a reply that repeats one passage at its end should be cut (keeping one copy), or -1.
+
+    A model stuck in a loop ("42 … I need to stop … 42 …" to the 450-token cap, installed app 2026-12-14) writes the
+    same passage back to back. Real text almost never repeats 40+ characters with 8+ words three times in a row, or a
+    passage of 150+ characters twice. Text inside an open code block is left alone: generated code and data repeat."""
+    if len(text) < 2 * long_period or text.count("```") % 2:
+        return -1
+    for period in range(min_period, min(max_period, len(text) // 2) + 1):
+        repeats = 2 if period >= long_period else 3
+        if len(text) < repeats * period:
+            continue  # too short for three copies; a longer passage needs only two
+        block = text[-period:]
+        if any(text[-(k + 1) * period:-k * period] != block for k in range(1, repeats)):
+            continue
+        if len(re.findall(r"[^\W\d_]{2,}", block)) < 8:
+            continue
+        cut = len(text) - (repeats - 1) * period
+        while cut - period >= 0 and text[cut - 2 * period:cut - period] == block:
+            cut -= period  # the loop began before the copies at the end
+        return cut
+    return -1
+
+
 class _VisibleChatStream:
     """Pass normal completion text through and filter GPT-OSS Harmony channels."""
     def __init__(self):
@@ -2339,6 +2363,8 @@ class _LocalLlamaServer:
             parts = []
             generation_diagnostics = {}
             stream_error = ""
+            looped = False
+            shown = checked = 0
             try:
                 progress(f"Reading {prompt_tokens:,} local prompt tokens · reserving {output_tokens:,} answer tokens…")
                 while True:
@@ -2357,14 +2383,33 @@ class _LocalLlamaServer:
                         generation_diagnostics = value if isinstance(value, dict) else {}
                         stream_error = stream_error or str(generation_diagnostics.get("stream_error") or "")
                         break
+                    if looped:
+                        continue  # the engine was let go; drain until the reader reports it is done
                     text = visible.feed(value)
                     if text:
                         parts.append(text)
                         on_token(text)
-                tail = visible.finish()
-                if tail:
-                    parts.append(tail)
-                    on_token(tail)
+                        shown += len(text)
+                        if shown - checked >= 48:
+                            checked = shown
+                            joined = "".join(parts)
+                            cut = repeating_tail_cut(joined)
+                            if cut > 0:
+                                # A reply stuck in a loop is ended here instead of running to its token cap. Closing
+                                # the socket makes llama-server drop the task; the model stays loaded.
+                                looped = True
+                                parts = [joined[:cut].rstrip()]
+                                connection = state.get("connection")
+                                if connection is not None:
+                                    try:
+                                        if connection.sock:connection.sock.shutdown(socket.SHUT_RDWR)
+                                    except OSError:
+                                        pass
+                if not looped:
+                    tail = visible.finish()
+                    if tail:
+                        parts.append(tail)
+                        on_token(tail)
             except Exception:
                 cancelled = cancel_event is not None and cancel_event.is_set()
                 # Socket shutdown releases an outstanding read during prefill, and llama-server drops a task
@@ -2390,6 +2435,10 @@ class _LocalLlamaServer:
                 raise
             finally:
                 reader.join(timeout=0.1 if cancel_event is not None and cancel_event.is_set() else 1)
+            if looped:
+                generation_diagnostics.update({"finish_reason": "repetition", "repetition_cut_at": len(parts[0])})
+                generation_diagnostics.pop("stream_error", None); stream_error = ""
+                self._free_after_cancel()
             raw_output = str(generation_diagnostics.get("raw_output", ""))
             generation_diagnostics.pop("raw_output", None)
             if self.behavior.harmony:parsed = parse_visible_assistant_output(raw_output)

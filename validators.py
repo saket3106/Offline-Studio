@@ -23,7 +23,10 @@ _SELF_CORRECTION = re.compile(
     r"|check\s+(?:\w+\s+){0,4}again|look at\s+(?:\w+\s+){0,3}again)"
     r"|\bupon re-?(?:evaluat|examin|check)\w*"
     r"|\bno,\s+(?:that|this|it)\s+(?:is|was|'s)\s+(?:wrong|incorrect|not|the)"
-    r"|\b(?:correction and clarification|i made an error|i was wrong|that'?s wrong)\b",
+    r"|\b(?:correction and clarification|i made an error|i was wrong|that'?s wrong)\b"
+    # "Let me correct this … I need to stop overthinking … I've been going in circles" (installed app 2026-12-14).
+    r"|\blet me (?:correct (?:this|that|myself)|try (?:that|this) again)\b|\bi need to stop\b|\bstop overthinking\b"
+    r"|\b(?:i'?ve|i have) been (?:repeating myself|going in circles)\b",
     re.I,
 )
 

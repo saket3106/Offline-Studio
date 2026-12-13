@@ -159,7 +159,7 @@ class SelfCorrectionGuardTests(unittest.TestCase):
         text = (Path(__file__).resolve().parents[1] / 'app.py').read_text(encoding='utf-8')
         self.assertIn('cancel_event=StopWhen(workflow_cancel,ramble_stop)', text)
         self.assertIn("**({'reasoning_effort':'high'} if thinking_retry[0] else", text)
-        self.assertIn('not thinking_retry[0] and recovery_prefix[0] is None and (ramble_stop[0] or self_correction_loop(visible))', text)
+        self.assertIn('not thinking_retry[0] and recovery_prefix[0] is None and (ramble_stop[0] or self_correction_loop(visible) or runtime_diag.get(\'finish_reason\')==\'repetition\')', text)
 
 
 if __name__ == '__main__':

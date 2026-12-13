@@ -3349,7 +3349,7 @@ class ChatWorker(CancelableWorker):
                         visible=merge_continuation(recovery_prefix[0],visible)
                         retained_visible=visible
                         self.partial.emit(visible)
-                    if visible and ramble_guard and not is_multi_task and not thinking_retry[0] and recovery_prefix[0] is None and (ramble_stop[0] or self_correction_loop(visible)) and not self.analysis.get('thinking_off'):
+                    if visible and ramble_guard and not is_multi_task and not thinking_retry[0] and recovery_prefix[0] is None and (ramble_stop[0] or self_correction_loop(visible) or runtime_diag.get('finish_reason')=='repetition') and not self.analysis.get('thinking_off'):
                         from validators import trim_to_complete_sentence
                         retained_visible=trim_to_complete_sentence(visible)  # what is shown if the second attempt runs out of time
                         if workflow.seconds_left<40:

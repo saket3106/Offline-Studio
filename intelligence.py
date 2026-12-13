@@ -173,6 +173,11 @@ def _names_product(text: str) -> bool:
 
 
 _FORM_ASKED = re.compile(r"\b(?:finish|end|conclude|answer|reply|respond)\s+(?:with|in|as)\b|\bin the form\b|\bin this format\b", re.I)
+# "Reply with the number only": a form the calculator can follow by giving the bare value. The model, sent the
+# calculator tool instead, looped "42 … I need to stop … 42" to its 450-token cap (installed app 2026-12-14).
+_BARE_VALUE = re.compile(r"\b(?:(?:reply|answer|respond|finish|give)\s+(?:with\s+)?(?:only\s+|just\s+)?(?:the\s+|a\s+)?"
+                         r"(?:number|result|value|answer)(?:\s+only)?|(?:only|just)\s+(?:the\s+|a\s+)?(?:number|result|value)"
+                         r"|(?:the\s+)?(?:number|result|value)\s+only)\b", re.I)
 
 
 def _question_parts(text: str) -> int:
@@ -858,7 +863,8 @@ def resolve_deterministic_task(task: dict[str, Any], document_text: str | None =
     if clock:
         return {"answer": clock, "tool": "datetime", "status": "succeeded"}
     # "…Finish with one line in the form 'Answer: <number>'": a fixed shortcut cannot follow that (hard set 2026-12-03).
-    if _FORM_ASKED.search(prompt):
+    bare_value = bool(_BARE_VALUE.search(prompt))
+    if _FORM_ASKED.search(_BARE_VALUE.sub(" ", prompt)):
         return None
     if route == "CALCULATOR":
         # Guard: an aggregate prompt containing multiple questions or non-math tasks
@@ -885,6 +891,10 @@ def resolve_deterministic_task(task: dict[str, Any], document_text: str | None =
             if re.search(r"\d", rest):
                 return None
         if result and result.get("type") in {"arithmetic", "percentage", "percentage_sequence", "ram_calculation", "diagnostic_probability", "number_sequence"}:
+            value = result.get("result", result.get("expected_number"))
+            if bare_value and isinstance(value, (int, float)) and not isinstance(value, bool):
+                return {"answer": f"{value:g}" if isinstance(value, float) else str(value), "tool": "calculator",
+                        "status": "succeeded", "value": value}
             return {"answer": str(result["summary"]), "tool": "calculator",
                     "status": "succeeded", "value": result.get("result", result.get("expected_number"))}
     # Deterministic dependency planning / schedule solver
