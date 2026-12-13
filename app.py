@@ -203,7 +203,7 @@ from PySide6.QtGui import QFont, QPixmap, QTextCursor, QDesktopServices, QImage,
 from PySide6.QtWebChannel import QWebChannel
 
 
-from PySide6.QtWebEngineCore import QWebEnginePage, QWebEngineSettings
+from PySide6.QtWebEngineCore import QWebEnginePage, QWebEngineSettings, QWebEngineUrlRequestInterceptor
 
 
 from PySide6.QtWebEngineWidgets import QWebEngineView
@@ -10453,6 +10453,20 @@ def navigation_decision(url,ui_dir,main_frame=True):
     return 'block'
 
 
+class OfflineRequestFilter(QWebEngineUrlRequestInterceptor):
+    """Strict Offline for the page: a picture or file an answer points to on the web is not fetched.
+
+    The app's Python code is held by the network hook (netwatch.ledger); this covers what the web engine itself loads.
+    Runs on the engine's network thread for every request, so it only reads a flag and the host."""
+    def interceptRequest(self,info):
+        from netwatch.ledger import strict_offline,on_this_pc,note_blocked
+        if not strict_offline():return
+        url=info.requestUrl()
+        if url.scheme() in ('http','https','ws','wss','ftp') and not on_this_pc(url.host()):
+            note_blocked(url.host(),'Page')
+            info.block(True)
+
+
 class GuardedWebPage(QWebEnginePage):
     """Keeps the privileged app page on its own UI; links open outside only after the user agrees."""
     def __init__(self,ui_dir,parent=None,opener=None):
@@ -10545,6 +10559,9 @@ class DesktopWindow(QMainWindow):
         restore_window_geometry(self)  # last size, position and maximized state, when saved
         self.view=DesktopWebView(DesktopBridge(backend,self),self);self.bridge=self.view.bridge;backend.frontend_bridge=self.bridge;self.setCentralWidget(self.view)
         self.ui_dir=(Path(os.environ['OFFLINE_STUDIO_DEV_UI_DIR']) if not getattr(sys,'frozen',False) and os.environ.get('OFFLINE_STUDIO_DEV_UI_DIR') else APP_DIR/'ui');self.view.setPage(GuardedWebPage(self.ui_dir,self.view))
+        self.offline_filter=OfflineRequestFilter(self.view)
+        try:self.view.page().profile().setUrlRequestInterceptor(self.offline_filter)
+        except Exception:logger.warning('Strict Offline page filter unavailable',exc_info=True)
         # No white flash: the page paints the saved theme's canvas before the UI script runs.
         try:self.view.page().setBackgroundColor(QColor('#FBFAF7' if load_config().get('theme')=='light' else '#000000'))
         except Exception:logger.debug('Page background not set',exc_info=True)
@@ -10894,7 +10911,9 @@ INTERNET_NEVER_TEXT='Internet access is set to Never in Settings ▸ Internet & 
 
 
 def internet_blocked(config):
-    return str((config or {}).get('intelligence_mode','hybrid'))=='offline'
+    from netwatch.ledger import strict_mode
+    # Saved settings always carry a mode (DEFAULT_CONFIG: hybrid); a hand-made one without it keeps that default.
+    return strict_mode({'intelligence_mode':'hybrid',**dict(config or {})})
 
 
 def check_for_update(timeout=10,opener=None):
@@ -11087,6 +11106,7 @@ if __name__=='__main__':
     try:  # Settings > Internet & privacy > Network activity: every trip off this PC, kept locally
         import netwatch.ledger as _netwatch
         app.aboutToQuit.connect(_netwatch.start(DATA_DIR/'network_ledger.jsonl').save)
+        _netwatch.set_strict_offline(_netwatch.strict_mode(load_config()))  # Strict Offline refuses every outside connection
     except Exception:logger.warning('Network activity ledger unavailable',exc_info=True)
     if sys.platform=='win32':
         import ctypes

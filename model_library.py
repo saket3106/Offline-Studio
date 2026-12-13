@@ -707,7 +707,8 @@ def adapt_server_command(command,flags):
     renamed={'--no-ui':'--no-webui'}
     # Options the app passes with a value: their value is never read as an option (an API key can start with '-').
     valued={'-m','-c','-b','-ub','-np','-ngl','--fit','--fit-target','--load-mode','--flash-attn','-t','-tb','--cache-ram',
-            '--mmproj','--reasoning-effort','--api-key','--host','--port','--device','--n-cpu-moe','-ncmoe'}
+            '--mmproj','--reasoning-effort','--api-key','--host','--port','--device','--n-cpu-moe','-ncmoe',
+            '-ctk','-ctv','--spec-type'}
     def option(a):return a.startswith('-') and not re.match(r'^-\d',a)
     out=[command[0]];i=1
     while i<len(command):

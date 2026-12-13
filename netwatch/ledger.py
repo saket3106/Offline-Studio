@@ -132,14 +132,90 @@ class NetworkLedger:
             recent = [dict(e) for e in self.entries if e['last'] >= cutoff]
         recent.sort(key=lambda e: e['last'], reverse=True)
         return {'days': days, 'connections': sum(e['count'] for e in recent), 'hosts': len({e['host'] for e in recent}),
-                'entries': recent[:300], 'watching': True}
+                'entries': recent[:300], 'watching': True, 'strictOffline': _strict, 'blocked': blocked_summary()}
 
 
 _ledger: NetworkLedger | None = None
 _hook_installed = False
 
+# Strict Offline (airplane mode): every lookup or connection the app's Python code makes outside this PC is refused here,
+# at one place, so no feature can forget a check. The page has its own filter (app.py `_OfflineRequestFilter`).
+_strict = False
+_blocked = {'count': 0, 'recent': []}
+_blocked_lock = threading.Lock()
+_OWN_NAMES: set[str] = set()
+
+
+class StrictOfflineBlocked(PermissionError):
+    pass
+
+
+def strict_mode(config) -> bool:
+    """True when the settings choose Strict Offline. An unset mode is Strict Offline, as on the page."""
+    try:
+        from intelligence_engine import settings
+        return settings(dict(config or {}))['intelligence_mode'] == 'offline'
+    except Exception:
+        return str((config or {}).get('intelligence_mode') or 'offline') == 'offline'
+
+
+def set_strict_offline(on: bool):
+    global _strict
+    _strict = bool(on)
+    if _strict and not _OWN_NAMES:
+        import socket
+        with contextlib.suppress(OSError):
+            _OWN_NAMES.update({socket.gethostname().casefold(), socket.getfqdn().casefold()})
+    if _strict and not _hook_installed:
+        _install_hook()
+
+
+def strict_offline() -> bool:
+    return _strict
+
+
+def on_this_pc(host) -> bool:
+    """Loopback or this PC's own name: the only places Strict Offline lets the app reach."""
+    text = str(host or '').strip().strip('[]').casefold()
+    if text in _LOCAL_NAMES or text.endswith('.localhost') or text in _OWN_NAMES:
+        return True
+    try:
+        address = ipaddress.ip_address(text.split('%')[0])
+    except ValueError:
+        return False
+    if address.version == 6 and address.ipv4_mapped:
+        address = address.ipv4_mapped
+    return address.is_loopback or address.is_unspecified
+
+
+def note_blocked(host, purpose_name=None):
+    with _blocked_lock:
+        _blocked['count'] += 1
+        _blocked['recent'] = (_blocked['recent'] + [{'host': str(host)[:255], 'purpose': (purpose_name if purpose_name is not None else current_purpose()) or '',
+                                                      'time': time.time()}])[-20:]
+
+
+def blocked_summary():
+    with _blocked_lock:
+        return {'count': _blocked['count'], 'recent': list(reversed(_blocked['recent']))}
+
+
+def _blocked_message():
+    reason = current_purpose()
+    return ('Strict Offline is on, so Offline Studio makes no internet connections' + (f' ({reason})' if reason else '')
+            + '. Choose Web or Smart Hybrid in the composer to allow it.')
+
 
 def _audit(event, args):
+    if _strict and event in ('socket.getaddrinfo', 'socket.connect', 'socket.sendto', 'socket.gethostbyname'):
+        host = args[0] if event in ('socket.getaddrinfo', 'socket.gethostbyname') else args[1]
+        if event != 'socket.getaddrinfo' and event != 'socket.gethostbyname':
+            host = host[0] if isinstance(host, tuple) and host else None
+        if isinstance(host, bytes):
+            host = host.decode('ascii', 'replace')
+        if isinstance(host, str) and not on_this_pc(host):
+            note_blocked(host)
+            raise StrictOfflineBlocked(_blocked_message())
     ledger = _ledger
     if ledger is None:
         return
@@ -193,14 +269,19 @@ def sweep(ledger, connections=None, tree=None):
     return found
 
 
-def start(path, sweep_seconds=SWEEP_SECONDS):
-    """Install the hook (once per process) and start the sweep thread. Returns the ledger."""
-    global _ledger, _hook_installed
-    if _ledger is None:
-        _ledger = NetworkLedger(path)
+def _install_hook():
+    global _hook_installed
     if not _hook_installed:
         sys.addaudithook(_audit)
         _hook_installed = True
+
+
+def start(path, sweep_seconds=SWEEP_SECONDS):
+    """Install the hook (once per process) and start the sweep thread. Returns the ledger."""
+    global _ledger
+    if _ledger is None:
+        _ledger = NetworkLedger(path)
+    _install_hook()
     ledger = _ledger
 
     def loop():

@@ -349,6 +349,12 @@ def save_config(value):
     finally:
         try:os.unlink(name)
         except FileNotFoundError:pass
+    try:
+        import netwatch.ledger as netwatch
+        if netwatch.ledger() is not None:  # the running app; tests and tools that save a config are not switched
+            netwatch.set_strict_offline(netwatch.strict_mode(value))
+    except Exception:
+        pass
 
 
 def resolve_path(value):
@@ -1842,6 +1848,11 @@ class _LocalLlamaServer:
             cache_ram=max(0,min(4096,int((memory_profile or {}).get('cache_ram_mb',128))))
             command.extend(['--cache-ram',str(cache_ram)])
             command.extend(self._speculative_args(projector or audio, not alternate))
+            command.extend(self._kv_cache_args((target, projector or audio), self.context, layers, fit_target,
+                                               getattr(descriptor, "metadata", None)))
+            if self.kv_cache_type != "f16" or self.kv_cache_reason == "gpu_short":
+                _runtime_logger.info("Attention cache %s (%s) %s", self.kv_cache_type, self.kv_cache_reason,
+                                     getattr(self, "kv_cache_estimate", ""))
             if projector or audio:
                 command.extend(["--mmproj", projector or audio])
             elif self.behavior.harmony:
@@ -1922,6 +1933,43 @@ class _LocalLlamaServer:
             info=Path(path).stat()
             return (info.st_dev,info.st_ino,info.st_size,info.st_mtime_ns)
         except OSError:return None
+    KV_QUANT_ARGS = ("-ctk", "q8_0", "-ctv", "q8_0")
+    KV_COMPUTE_RESERVE_MB = 300  # compute buffers beside weights and cache (token embeddings stay in RAM), measured
+
+    def _kv_cache_args(self, files, context, layers, fit_target_mb, metadata):
+        """q8_0 keys and values (symmetric) when the f16 attention cache would not fit beside the weights on the GPU.
+
+        llama.cpp --fit then moves layers to the processor, which costs far more speed than q8_0 costs quality; half
+        the cache keeps them on the GPU. Measured 2026-12-14 on 8 GB (6.8 GB free): Qwen3 8B 41.8 -> 49.0 tok/s at 16k
+        and 16.6 -> 31.4 at 32k; Qwen3.5 9B fits either way (41.6 both), so f16 stays when everything fits.
+        OFFLINE_STUDIO_KV_CACHE=f16|q8_0 forces a choice for comparisons."""
+        self.kv_cache_type, self.kv_cache_reason = "f16", "fits"
+        forced = os.environ.get("OFFLINE_STUDIO_KV_CACHE", "").strip().lower()
+        if forced in ("f16", "q8_0"):
+            self.kv_cache_type, self.kv_cache_reason = forced, "forced"
+            return list(self.KV_QUANT_ARGS) if forced == "q8_0" else []
+        if layers == "0":
+            self.kv_cache_reason = "processor"
+            return []
+        from model_runtime import kv_bytes_per_token
+        per_token = kv_bytes_per_token(metadata)
+        try:
+            free = available_cuda_memory()
+        except Exception:  # the choice must never stop a model from loading
+            free = None
+        if not per_token or not free:
+            self.kv_cache_reason = "unknown"
+            return []
+        weights = sum(os.path.getsize(f) for f in files if f and os.path.isfile(f))
+        mib = 1024 * 1024
+        need = weights + per_token * int(context) + (int(fit_target_mb) + self.KV_COMPUTE_RESERVE_MB) * mib
+        self.kv_cache_estimate = {"freeMb": free // mib, "weightsMb": weights // mib,
+                                  "cacheF16Mb": per_token * int(context) // mib, "needMb": need // mib}
+        if need <= free:
+            return []
+        self.kv_cache_type, self.kv_cache_reason = "q8_0", "gpu_short"
+        return list(self.KV_QUANT_ARGS)
+
     SPECULATIVE_ARGS = ("--spec-type", "ngram-mod")
 
     def _speculative_args(self, multimodal, bundled=True):

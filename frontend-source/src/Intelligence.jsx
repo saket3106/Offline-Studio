@@ -130,6 +130,10 @@ export function networkHeadline(summary){
   const places=summary.hosts===1?'1 place':`${summary.hosts} places`;
   return `${summary.connections} ${summary.connections===1?'trip':'trips'} off this PC in the last ${days} days, to ${places}.`;
 }
+export function strictOfflineLine(blocked){
+  const n=Number(blocked?.count)||0;
+  return n?`Strict Offline is on: ${n} ${n===1?'attempt':'attempts'} to reach the internet stopped since the app started.`:'Strict Offline is on: nothing can reach the internet.';
+}
 const NET_WHEN=t=>{const d=new Date(t*1000);const today=new Date();return d.toDateString()===today.toDateString()?d.toLocaleTimeString([], {hour:'numeric',minute:'2-digit'}):d.toLocaleDateString([], {month:'short',day:'numeric'})+' '+d.toLocaleTimeString([], {hour:'numeric',minute:'2-digit'});};
 // Proof, not policy: what Offline Studio and the helpers it started actually reached outside this PC and home network.
 export function NetworkActivity({bridge}){
@@ -141,6 +145,7 @@ export function NetworkActivity({bridge}){
   return <div className="settings-field network-activity">
     <span className="settings-label">Network activity</span>
     <p className="network-headline" role="status">{networkHeadline(summary)}</p>
+    {summary?.strictOffline&&<p className="network-strict" role="status"><WifiOff size={14} aria-hidden="true"/> {strictOfflineLine(summary.blocked)}</p>}
     <small className="network-note">Recorded on this PC only: the place, the reason and the time, never what was sent. Your home network and this PC are not listed.</small>
     <div className="network-actions">
       {entries.length>0&&<button type="button" className="secondary-button" aria-expanded={open} onClick={()=>setOpen(v=>!v)}>{open?'Hide details':'Show details'}</button>}
