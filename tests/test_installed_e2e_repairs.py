@@ -107,10 +107,11 @@ class InstalledInferenceRegressions(unittest.TestCase):
                     if runtime.log_handle:runtime.log_handle.close()
             return launch.call_args.args[0],runtime
     def test_native_launch_uses_measured_thread_and_load_profile(self):
-        # GPU offload loads mapped (then trims) even when the small-PC profile says 'none'.
+        # GPU offload of a Qwen model loads with DirectIO (then trims), even when the small-PC profile says 'none'
+        # (DECISIONS 2026-12-13 "Memory and speed"; Gemma and vision loads stay mapped: test_memory_speed_20261213).
         args,runtime=self._launch_args('auto')
-        self.assertEqual(args[args.index('--load-mode')+1],'mmap')
-        self.assertEqual(runtime.load_mode,'mmap')
+        self.assertEqual(args[args.index('--load-mode')+1],'dio')
+        self.assertEqual(runtime.load_mode,'dio')
         cpu,_=self._launch_args(0)
         self.assertEqual(cpu[cpu.index('--load-mode')+1],'none')
         self.assertEqual(args[args.index('-t')+1],'4')
@@ -127,7 +128,11 @@ class InstalledInferenceRegressions(unittest.TestCase):
         with patch('integrated_runtime.trim_process_working_set') as trim:
             timer.call_args.args[1]()
         trim.assert_called_once_with(4321)
-        for mode,layers in (('none','auto'),('mmap','0')):
+        runtime.load_mode='dio'
+        with patch('integrated_runtime.threading.Timer') as dio_timer:
+            runtime._trim_after_load()
+        dio_timer.return_value.start.assert_called_once()
+        for mode,layers in (('none','auto'),('mmap','0'),('dio','0')):
             runtime.load_mode=mode;runtime.loaded_gpu_layers=layers
             with patch('integrated_runtime.threading.Timer') as skipped:
                 runtime._trim_after_load()

@@ -78,5 +78,35 @@ class AppWiring(unittest.TestCase):
         self.assertEqual(fake.restored, ['image'])
 
 
+
+class LoadMode(unittest.TestCase):
+    """Measured 2026-12-13 on the RTX 4060 laptop (synthetic prompt, test llama-server, owner's app closed):
+    Qwen3.5 9B mmap: free RAM 7.6 -> 1.0-2.3 GB during load, 5.3 GB working set, 2.9-4.5 s;
+    DirectIO: free RAM stays 6.1-6.7 GB, 1.0 GB peak, 2.5 s; prompt 2,000 t/s and 41 t/s generation in both.
+    Gemma 4 E4B DirectIO: +2.7 GB private memory and a slower load, so it stays mapped."""
+    def mode(self, projector='', layers='auto', architecture='qwen35', bundled=True, profile=None):
+        from integrated_runtime import _LocalLlamaServer
+        runtime = _LocalLlamaServer.__new__(_LocalLlamaServer)
+        return runtime._load_mode_for(projector, layers, profile, architecture, bundled)
+
+    def test_gpu_loads_of_qwen_use_direct_io(self):
+        for arch in ('qwen35', 'qwen3', 'llama', 'gpt-oss'):
+            self.assertEqual(self.mode(architecture=arch), 'dio')
+
+    def test_gemma_vision_cpu_and_other_engines_keep_their_mode(self):
+        self.assertEqual(self.mode(architecture='gemma4'), 'mmap')
+        self.assertEqual(self.mode(architecture='Gemma3n'), 'mmap')
+        self.assertEqual(self.mode(projector='mmproj.gguf'), 'mmap')
+        self.assertEqual(self.mode(bundled=False), 'mmap')  # a Vulkan build may not know "dio"
+        self.assertEqual(self.mode(layers='0', profile={'load_mode': 'none'}), 'none')
+        self.assertEqual(self.mode(layers='0'), 'mmap')
+
+    def test_launch_passes_the_model_architecture(self):
+        import inspect
+        import integrated_runtime
+        source = inspect.getsource(integrated_runtime._LocalLlamaServer._start_once)
+        self.assertIn('self._load_mode_for(projector, layers, memory_profile, getattr(descriptor, "architecture", ""), not alternate)', source)
+
+
 if __name__ == '__main__':
     unittest.main()

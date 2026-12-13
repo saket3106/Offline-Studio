@@ -1045,6 +1045,8 @@ VOICE_VRAM_RESERVE_MB = 1400
 
 # ran Whisper on the CPU (12 s per spoken turn). Windows kill-on-close job + startup sweep.
 
+# Models whose large embedding tables stay in system RAM with GPU offload: they load memory-mapped, never DirectIO.
+HOST_TABLE_ARCHITECTURES = ("gemma3n", "gemma4")
 HELPER_SERVER_NAMES = ('llama-server.exe', 'whisper-server.exe', 'sd-server.exe', 'sd-cli.exe')
 
 _CHILD_JOB = None
@@ -1772,7 +1774,7 @@ class _LocalLlamaServer:
                 str(server), "-m", target, "-c", str(self.context),
                 "-b", str(batch), "-ub", str(ubatch), "-np", "1", "-ngl", layers,
                 "--fit", "on", "--fit-target", str(fit_target), *self._fit_limit_args(), "--load-mode",
-                self._load_mode_for(projector, layers, memory_profile), "--jinja",
+                self._load_mode_for(projector, layers, memory_profile, getattr(descriptor, "architecture", ""), not alternate), "--jinja",
                 "--flash-attn", "on",
             ]
             self.engine_path = str(server)
@@ -1862,11 +1864,18 @@ class _LocalLlamaServer:
             info=Path(path).stat()
             return (info.st_dev,info.st_ino,info.st_size,info.st_mtime_ns)
         except OSError:return None
-    def _load_mode_for(self, projector, layers, memory_profile):
+    def _load_mode_for(self, projector, layers, memory_profile, architecture="", bundled=True):
         # Owner 2026-11-30 "slow and sluggish": the old rule loaded models unmapped on <=18 GB PCs. With GPU
         # offload that kept Gemma's 2.7 GB embedding table as private memory Windows could only page to disk.
         # Mapped + trimmed (see trim_process_working_set) is lighter and loads ~2.5 s faster. CPU-only keeps it.
-        mode = "mmap" if projector or layers != "0" else (memory_profile or {}).get("load_mode", "mmap")
+        # 2026-12-13 (DECISIONS "Memory and speed"): mmap pins the whole file in RAM while it is copied to the GPU
+        # (Qwen3.5 9B: 5.4 GB working set, free RAM 7.6 -> 1.5 GB until the trim). DirectIO reads it straight to the
+        # GPU (peak 1.1 GB, free RAM stays above 6 GB, 2.5 s instead of 2.9-4.5 s, same speed). Gemma 4/3n keep
+        # mmap: their per-layer embedding tables stay on the CPU and DirectIO makes them 2.7 GB of private memory.
+        if layers != "0" and not projector and bundled and str(architecture or "").lower() not in HOST_TABLE_ARCHITECTURES:
+            mode = "dio"
+        else:
+            mode = "mmap" if projector or layers != "0" else (memory_profile or {}).get("load_mode", "mmap")
         self.load_mode = mode
         return mode
 
@@ -1879,7 +1888,7 @@ class _LocalLlamaServer:
         return ["--fit-device-limit", str(limit)] if self.loaded_fit_limit else []
 
     def _trim_after_load(self):
-        if getattr(self, "load_mode", "") != "mmap" or getattr(self, "loaded_gpu_layers", None) == "0":
+        if getattr(self, "load_mode", "") not in ("mmap", "dio") or getattr(self, "loaded_gpu_layers", None) == "0":
             return
         process = getattr(self, "process", None)
         pid = getattr(process, "pid", None)
