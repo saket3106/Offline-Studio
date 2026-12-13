@@ -5202,6 +5202,7 @@ class FluxWorker(CancelableWorker):
         log_dir=DATA_DIR/'logs';log_dir.mkdir(exist_ok=True);log_path=Path(stage_log) if stage_log else log_dir/f'{label}.log';tail=[]
         started=time.perf_counter()
         process=subprocess.Popen(command,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,encoding='utf-8',errors='replace',bufsize=1,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0),cwd=str(cli.parent));tie_child_to_app(process)
+        tie_child_to_app(process)  # a crash mid-picture must not leave FLUX holding the graphics card
         self.image_profile.process_ids.append(process.pid)
         if label=='flux':self.image_profile.milliseconds('FLUX_PROCESS_START_MS',time.perf_counter()-started)
         attempt={'label':label,'pid':process.pid,'backend':command[command.index('--backend')+1] if '--backend' in command else 'auto','parameters':command[command.index('--params-backend')+1] if '--params-backend' in command else 'auto','width':command[command.index('-W')+1] if '-W' in command else None,'height':command[command.index('-H')+1] if '-H' in command else None,'steps':expected_steps}
@@ -5527,7 +5528,7 @@ class App(QMainWindow):
         super().__init__();self.workerThreadFinished.connect(self._worker_thread_finished);self.voicePartialReady.connect(self._voice_partial_ready,Qt.QueuedConnection);self.voice_partials=None;self._partial_session='';self._partial_live=False;self._partial_language='';self.setWindowTitle('Offline Studio');self.resize(1320,860);self.engines=startup_step('engines',EngineManager);self.engines.state_listeners=[lambda reason='':self.modelStateChanged.emit(str(reason or ''))];self.modelStateChanged.connect(self._push_model_health,Qt.QueuedConnection);self.store=startup_step('store',lambda:Store(background_discovery=True));self.memory=startup_step('memory',lambda:Memory(self.store));self.current='';self.busy=False;self.stopping=False;self.active_worker=None;self.active_thread=None;self.active_kind='';self.operation_bubble=None;self.operation_event_id='';self.response_started=False;self.progress_text='';self.close_after_stop=False;self.attachment='';self.follow_output=True;self.frontend_bridge=None;self.model_ids=models();self.model=pick_model(self.model_ids,ROUTER_MODEL) or ROUTER_MODEL;self.voice_worker=None;self.voice_audio=bytearray();self.voice_sample_rate=16000;self.voice_lock=threading.Lock();self.voice_recording=False;self.voice_mode_active=False
         self.engines.secondary_release=self._release_whisper_for_model;self.voice_profiles={};self._whisper_rewarm=False
         self.engines.speech_resident=warm_whisper_status
-        self.whisper_rewarm_timer=QTimer(self);self.whisper_rewarm_timer.timeout.connect(self._maybe_rewarm_whisper);self.whisper_rewarm_timer.start(500)
+        self.whisper_rewarm_timer=QTimer(self);self.whisper_rewarm_timer.setInterval(500);self.whisper_rewarm_timer.timeout.connect(self._maybe_rewarm_whisper)  # runs only while a re-warm is pending
         self.reminder_seen=set();self.reminder_timer=QTimer(self);self.reminder_timer.timeout.connect(self._poll_reminders);self.reminder_timer.start(15000)
         startup_step('build',self.build);startup_step('history',self.refresh_history);startup_step('models',self.refresh_models);startup_step('new_chat',lambda:self.new_chat(reuse_empty=True))
 
@@ -5537,16 +5538,25 @@ class App(QMainWindow):
         # Live Voice: a GPU Whisper stays resident and llama.cpp --fit sizes the chat model around it.
         if purpose in ('chat','speech') and getattr(self,'voice_mode_active',False) and warm_whisper_backend()=='cuda':return
         stop_warm_whisper()
-        if getattr(self,'voice_mode_active',False):self._whisper_rewarm=True
+        if getattr(self,'voice_mode_active',False):
+            self._whisper_rewarm=True
+            timer=getattr(self,'whisper_rewarm_timer',None)
+            if timer is not None and not timer.isActive():timer.start()
 
     def _maybe_rewarm_whisper(self):
-        if not getattr(self,'_whisper_rewarm',False):return
-        if not getattr(self,'voice_mode_active',False):self._whisper_rewarm=False;return
+        if not getattr(self,'_whisper_rewarm',False) or not getattr(self,'voice_mode_active',False):
+            self._whisper_rewarm=False
+            timer=getattr(self,'whisper_rewarm_timer',None)
+            if timer is not None:timer.stop()
+            return
         runtime=getattr(self.engines,'runtime',None)
         if not runtime or not getattr(runtime,'ready',False):return
         recognition=getattr(self,'voice_worker',None)
         if recognition is not None and recognition.isRunning():return
-        self._whisper_rewarm=False;self.prewarm_whisper()
+        self._whisper_rewarm=False
+        timer=getattr(self,'whisper_rewarm_timer',None)
+        if timer is not None:timer.stop()
+        self.prewarm_whisper()
 
     def wake_status(self):
         """How the wake word is checked: a small model on the processor, or the main Whisper."""

@@ -1627,6 +1627,39 @@ class _LocalLlamaServer:
                 self._health_snap = (pid, time.monotonic(), value); self._health_busy = False
             threading.Thread(target=refresh, name="llama-health", daemon=True).start()
         return True if snap is None else snap[2]
+    CANCEL_RELEASE_SECONDS = 1.5
+
+    def _slot_busy(self):
+        """True while llama-server still works on a task, False when idle, None when it cannot say."""
+        try:
+            request = urllib.request.Request(self._url("/slots"), headers={"Authorization": f"Bearer {self.api_key}"})
+            with self._local_opener.open(request, timeout=0.5) as response:
+                slots = json.loads(response.read())
+            return any(bool(slot.get("is_processing")) for slot in slots) if isinstance(slots, list) else None
+        except Exception:
+            return None
+
+    def _free_after_cancel(self):
+        """After a cancelled request: True when the engine dropped it and stays loaded, else it is stopped (False).
+
+        Measured 2026-12-14 (Qwen3.5 9B, RTX 4060): idle 58-118 ms after a stop mid-answer, ~1 s mid-prompt (9k
+        tokens), next request at once. The old rule stopped the server on every cancel, so the next turn reloaded
+        the model (2.5-10 s)."""
+        process = getattr(self, "process", None)
+        if not (process and process.poll() is None and self.port):
+            return False
+        deadline = time.monotonic() + self.CANCEL_RELEASE_SECONDS
+        while time.monotonic() < deadline:
+            busy = self._slot_busy()
+            if busy is False:
+                return True
+            if busy is None:
+                break
+            time.sleep(0.02)
+        # Hidden Windows console servers cannot answer taskkill's polite close; stop it without waiting.
+        self.stop(graceful=False)
+        return False
+
     def _is_healthy(self):
         if not self.ready:
             return False
@@ -2296,7 +2329,7 @@ class _LocalLlamaServer:
                 while True:
                     EngineManager._raise_if_cancelled(cancel_event)
                     try:
-                        kind, value = events.get(timeout=0.25)
+                        kind, value = events.get(timeout=0.05)  # Stop is noticed within 50 ms, also mid-prompt
                     except queue.Empty:
                         continue
                     if kind == "error":
@@ -2318,19 +2351,9 @@ class _LocalLlamaServer:
                     parts.append(tail)
                     on_token(tail)
             except Exception:
-                # Stop the app-owned runtime before closing a buffered reader.
-                # Socket shutdown releases an outstanding read during prefill.
-                if cancel_event is not None and cancel_event.is_set():
-                    # This server is app-owned and its request is explicitly
-                    # cancelled. Hidden Windows console servers cannot answer
-                    # taskkill's polite window-close path; waiting three seconds
-                    # there delayed every voice interruption. Still wait for
-                    # actual managed-process death before releasing ownership.
-                    self.stop(graceful=False)
-                    self._log_generation_diagnostics({'finish_reason':'cancelled','prompt_token_count':prompt_tokens,
-                        'requested_output_tokens':output_tokens,'generated_token_count':None,
-                        'partial_visible_characters':sum(len(p) for p in parts),'timings':{},
-                        'prompt_fit':dict(self.last_prompt_fit)})
+                cancelled = cancel_event is not None and cancel_event.is_set()
+                # Socket shutdown releases an outstanding read during prefill, and llama-server drops a task
+                # whose client went away.
                 connection = state.get("connection")
                 if connection:
                     try:
@@ -2341,9 +2364,17 @@ class _LocalLlamaServer:
                         connection.close()
                     except OSError:
                         pass
+                if cancelled:
+                    # Stop and voice barge-in keep the loaded model when the engine lets the task go (DECISIONS
+                    # 2026-12-14 "Stop keeps the model loaded"); only an engine still busy is stopped, as before.
+                    kept = self._free_after_cancel()
+                    self._log_generation_diagnostics({'finish_reason':'cancelled','prompt_token_count':prompt_tokens,
+                        'requested_output_tokens':output_tokens,'generated_token_count':None,
+                        'partial_visible_characters':sum(len(p) for p in parts),'timings':{},
+                        'prompt_fit':dict(self.last_prompt_fit),'engine_kept_after_cancel':kept})
                 raise
             finally:
-                reader.join(timeout=1)
+                reader.join(timeout=0.1 if cancel_event is not None and cancel_event.is_set() else 1)
             raw_output = str(generation_diagnostics.get("raw_output", ""))
             generation_diagnostics.pop("raw_output", None)
             if self.behavior.harmony:parsed = parse_visible_assistant_output(raw_output)

@@ -116,7 +116,8 @@ with con:
     con.executemany('INSERT INTO messages(chat_id,role,content,created,attachment,metrics) VALUES(?,?,?,?,?,?)', rows_m)
 fill_s = time.perf_counter() - t
 con.close()
-t = time.perf_counter(); store = app.Store(); open_s = time.perf_counter() - t
+app.Store(background_discovery=True).con.close()  # one-time title migrations run on the first open of new data
+t = time.perf_counter(); store = app.Store(background_discovery=True); open_s = time.perf_counter() - t  # as at launch
 t = time.perf_counter(); listed = store.chats(); list_s = time.perf_counter() - t
 bridge = SimpleNamespace(backend=SimpleNamespace(store=store))
 search = getattr(app.DesktopBridge.searchMessages, '__wrapped__', app.DesktopBridge.searchMessages)
@@ -157,41 +158,80 @@ def _server(profile):
     return rt, time.perf_counter() - t
 
 
+_RUN = [0]
+_SENT = {}
+
+
 def _prompt(words):
-    return [{'role': 'user', 'content': 'Read these notes, then write a long summary of the ledger practice.\n' + PARA * (words // 36 + 1)}]
+    # A new opening line each run, so neither side reuses the other's prompt cache for the notes.
+    _RUN[0] += 1
+    return [{'role': 'user', 'content': f'Request {_RUN[0]}. Read these notes, then write a long summary of the ledger practice.\n'
+             + PARA * (words // 36 + 1)}]
 
 
-def _raw_stream(rt, messages, max_tokens, stop_after=None):
-    """Straight to llama-server: the reference with no app code in the way."""
-    body = {'messages': messages, 'max_tokens': max_tokens, 'temperature': 0, 'stream': True, 'cache_prompt': False,
-            'chat_template_kwargs': {'enable_thinking': False}, 'ignore_eos': True}
+def _spy_requests():
+    """Record the JSON body the app sends, so the raw run can replay exactly the same request."""
+    import http.client
+    original = http.client.HTTPConnection.request
+    if getattr(original, '_bench_spy', False):
+        return
+    def spy(self, method, url, body=None, headers={}, **kw):
+        try:
+            data = json.loads(body) if body and url.endswith('/chat/completions') else None
+            if isinstance(data, dict) and 'messages' in data:
+                _SENT['body'] = data
+        except Exception:
+            pass
+        return original(self, method, url, body, headers, **kw)
+    spy._bench_spy = True
+    http.client.HTTPConnection.request = spy
+
+
+def _raw_stream(rt, messages, max_tokens):
+    """Straight to llama-server with the app's own request body: the reference with no app code in the way."""
+    body = dict(_SENT.get('body') or {'temperature': 0, 'stream': True, 'chat_template_kwargs': {'enable_thinking': False}})
+    sent = body.get('messages') or []
+    body.update(messages=[m for m in sent if m.get('role') == 'system'] + messages, max_tokens=max_tokens, stream=True)
     req = urllib.request.Request(f'http://127.0.0.1:{rt.port}/v1/chat/completions', json.dumps(body).encode(),
                                  {'Content-Type': 'application/json', 'Authorization': 'Bearer ' + rt.api_key})
-    t0 = time.perf_counter(); first = None; n = 0; stopped = None
+    t0 = time.perf_counter(); first = None; n = 0
     with urllib.request.urlopen(req, timeout=300) as r:
         for raw in r:
             line = raw.decode('utf-8', 'replace').strip()
             if not line.startswith('data:') or line.endswith('[DONE]'):
                 continue
             delta = (json.loads(line[5:]).get('choices') or [{}])[0].get('delta') or {}
-            if delta.get('content') or delta.get('reasoning_content'):
+            if delta.get('content'):
                 n += 1
                 first = first or time.perf_counter()
-                if stop_after and n >= stop_after:
-                    stopped = time.perf_counter(); break
     end = time.perf_counter()
     return {'ttftMs': round((first - t0) * 1000, 1) if first else None, 'chunks': n,
-            'chunksPerS': round((n - 1) / (end - first), 1) if first and n > 1 and not stopped else None}
+            'chunksPerS': round((n - 1) / (end - first), 1) if first and n > 1 else None}
 
 
-def _app_stream(rt, messages, max_tokens, stop_after=None):
+def _slots_busy(rt):
+    try:
+        with urllib.request.urlopen(urllib.request.Request(f'http://127.0.0.1:{rt.port}/slots',
+                                    headers={'Authorization': 'Bearer ' + rt.api_key}), timeout=2) as r:
+            return any(s.get('is_processing') for s in json.loads(r.read()))
+    except Exception:
+        return None
+
+
+def _app_stream(rt, messages, max_tokens, stop_after=None, stop_at_s=None):
     """Through the app's own engine client (_LocalLlamaServer.complete): what a chat turn pays."""
+    _spy_requests()
     cancel = threading.Event(); marks = {'first': None, 'n': 0, 'cancelAt': None}
+    def stop_now():
+        if not marks['cancelAt']:
+            marks['cancelAt'] = time.perf_counter(); cancel.set()
     def on_token(_text):
         marks['n'] += 1
         marks['first'] = marks['first'] or time.perf_counter()
-        if stop_after and marks['n'] >= stop_after and not marks['cancelAt']:
-            marks['cancelAt'] = time.perf_counter(); cancel.set()
+        if stop_after and marks['n'] >= stop_after:
+            stop_now()
+    if stop_at_s:
+        threading.Timer(stop_at_s, stop_now).start()
     t0 = time.perf_counter()
     try:
         rt.complete(messages, 16384, max_tokens, 0.0, cancel, on_token, lambda _s: None, reasoning_effort='low')
@@ -201,15 +241,15 @@ def _app_stream(rt, messages, max_tokens, stop_after=None):
     out = {'ttftMs': round((marks['first'] - t0) * 1000, 1) if marks['first'] else None, 'chunks': marks['n']}
     if marks['cancelAt']:
         out['stopReturnMs'] = round((end - marks['cancelAt']) * 1000, 1)
-        # Stop is complete when the engine is free again: the next request gets a slot at once.
-        t = time.perf_counter()
-        with urllib.request.urlopen(urllib.request.Request(f'http://127.0.0.1:{rt.port}/slots',
-                                    headers={'Authorization': 'Bearer ' + rt.api_key}), timeout=10) as r:
-            busy = any(s.get('is_processing') for s in json.loads(r.read()))
-        out['engineBusyAfterStop'] = busy; out['slotCheckMs'] = round((time.perf_counter() - t) * 1000, 1)
+        alive = bool(rt.process and rt.process.poll() is None and rt.port)
+        out['engineKept'] = alive
+        if alive:  # Stop is complete when the engine is free for the next request
+            while _slots_busy(rt) and time.perf_counter() - marks['cancelAt'] < 10:
+                time.sleep(0.01)
+            out['engineIdleMs'] = round((time.perf_counter() - marks['cancelAt']) * 1000, 1)
     elif marks['first'] and marks['n'] > 1:
         out['chunksPerS'] = round((marks['n'] - 1) / (end - marks['first']), 1)
-    if 'error' in marks: out['error'] = marks['error']
+    if 'error' in marks and marks['error'] != 'RuntimeError': out['error'] = marks['error']
     return out
 
 
@@ -222,17 +262,22 @@ def bench_engine():
     rt, load_s = _server(profile)
     try:
         res = {'model': MODEL.name, 'loadS': round(load_s, 2), 'loadMode': getattr(rt, 'load_mode', None)}
-        _raw_stream(rt, _prompt(200), 16)  # warm the graphs
+        _app_stream(rt, _prompt(200), 16)  # warm the graphs and record the app's request body
         for label, words in (('short', 200), ('long', 1900)):
-            raw = [_raw_stream(rt, _prompt(words), 200) for _ in range(2)]
-            app_ = [_app_stream(rt, _prompt(words), 200) for _ in range(2)]
+            app_, raw = [], []
+            for _ in range(3):
+                app_.append(_app_stream(rt, _prompt(words), 200))
+                raw.append(_raw_stream(rt, _prompt(words), 200))
             best = lambda runs, k: min(r[k] for r in runs if r.get(k) is not None) if any(r.get(k) for r in runs) else None
             top = lambda runs, k: max(r[k] for r in runs if r.get(k) is not None) if any(r.get(k) for r in runs) else None
             res[label] = {'raw': raw, 'app': app_, 'ttftOverheadMs': round(best(app_, 'ttftMs') - best(raw, 'ttftMs'), 1)
                           if best(app_, 'ttftMs') and best(raw, 'ttftMs') else None,
                           'throughputOverheadPct': round(100 * (1 - top(app_, 'chunksPerS') / top(raw, 'chunksPerS')), 2)
                           if top(app_, 'chunksPerS') and top(raw, 'chunksPerS') else None}
-        res['stop'] = [_app_stream(rt, _prompt(1900), 1500, stop_after=40) for _ in range(3)]
+        res['stopMidAnswer'] = [_app_stream(rt, _prompt(1900), 1500, stop_after=40) for _ in range(3)]
+        res['stopMidPrompt'] = [_app_stream(rt, _prompt(7500), 1500, stop_at_s=0.4) for _ in range(2)]
+        after = _raw_stream(rt, _prompt(200), 32)
+        res['nextRequestAfterStop'] = {'ttftMs': after['ttftMs'], 'engineStillLoaded': bool(rt.process and rt.process.poll() is None)}
         return res
     finally:
         rt.stop()
@@ -249,7 +294,7 @@ import os, sys, time
 sys.path.insert(0, sys.argv[1])
 from integrated_runtime import _LocalLlamaServer
 rt = _LocalLlamaServer(sys.argv[2])
-rt.start(sys.argv[3], 2048, '0', lambda _s: None, memory_profile={'batch': 64, 'ubatch': 32, 'threads': 2})
+rt.start(sys.argv[3], 2048, 0, lambda _s: None, memory_profile={'batch': 64, 'ubatch': 32, 'threads': 2})
 print('PID', rt.process.pid, flush=True)
 time.sleep(600)
 '''

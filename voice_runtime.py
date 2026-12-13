@@ -1104,6 +1104,11 @@ def background_process_class():
                 self._send('error', str(exc))
                 return
             self._popen = popen
+            try:  # a crashed app must not leave the voice engine running (kill-on-close job object)
+                from integrated_runtime import tie_child_to_app
+                tie_child_to_app(popen)
+            except Exception:
+                pass
             if self._killed:
                 self.kill()
             self._send('started')

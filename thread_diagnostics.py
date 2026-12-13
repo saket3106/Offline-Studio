@@ -576,7 +576,9 @@ class RunDiagnostics:
             return
         try:
             from PySide6.QtCore import QTimer, Qt
-            timer = QTimer(app); timer.setTimerType(Qt.PreciseTimer); timer.timeout.connect(self.heartbeat); timer.start(HEARTBEAT_MS)
+            # CoarseTimer (±5% = ±5 ms, under the 50 ms jank threshold): a PreciseTimer asks Windows for 1 ms timer
+            # precision for as long as the app is open, which costs power while idle (DECISIONS 2026-12-14).
+            timer = QTimer(app); timer.setTimerType(Qt.CoarseTimer); timer.timeout.connect(self.heartbeat); timer.start(HEARTBEAT_MS)
             self._timer = timer
             app.aboutToQuit.connect(lambda: self.close('normal exit'))
             app.applicationStateChanged.connect(lambda state: self._app_state(state))
@@ -726,7 +728,9 @@ class RunDiagnostics:
             if now >= next_sample:
                 next_sample = now + SAMPLE_S
                 self._sample(proc, now)
-            if now >= next_gpu:
+            if now >= next_gpu and (getattr(self, 'helpers_running', True) or not self.gpu):
+                # With no engine of the app running it holds no graphics memory: polling nvidia-smi then only
+                # kept a laptop's GPU awake. One sample at start still names the card.
                 next_gpu = now + GPU_SAMPLE_S
                 self._sample_gpu()
 
@@ -765,6 +769,7 @@ class RunDiagnostics:
                     helpers[child.name()] = round(helpers.get(child.name(), 0) + mb)
                 except Exception:
                     continue
+            self.helpers_running = bool(helpers)
             cpu = proc.cpu_percent(None) / max(1, psutil.cpu_count() or 1)
             avail = psutil.virtual_memory().available / 1024 ** 2
         except Exception:
