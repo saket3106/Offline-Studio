@@ -10960,7 +10960,60 @@ def desktop_preferences():
             'start_at_login':start_at_login_enabled(),'start_at_login_available':bool(login_launch_command()),
             'update_check':config.get('update_check') is True,'app_version':APP_VERSION,
             'update_last':last if isinstance(last,dict) else None,'internet_never':internet_blocked(config),
-            'tray_icon':config.get('tray_icon',True) is not False}
+            'tray_icon':config.get('tray_icon',True) is not False,
+            'local_api':config.get('local_api') is True,**local_api_status()}
+
+
+# Settings > Desktop & startup > Local API (owner 2026-12-14): off by default. Coding tools on this PC can use the chosen
+# chat model through /v1/chat/completions and Ollama-style /api routes on 127.0.0.1 only (local_api.py has the rules).
+_local_api=None
+
+
+def local_api_model(engines):
+    def model():
+        cfg=load_config()
+        backend=cfg.get('chat_backend','bundled')
+        path=str((getattr(engines,'loaded_model',None) if backend=='bundled' else None) or (cfg.get('gpt_oss_gguf') if backend=='bundled' else cfg.get('chat_model')) or '')
+        if not path:return {}
+        name=Path(path).stem if ('\\' in path or '/' in path or path.lower().endswith('.gguf')) else path
+        if name.lower().startswith('sha256-'):name='ollama-model'  # an Ollama blob used in place has no readable file name
+        runtime=getattr(engines,'runtime',None);descriptor=getattr(runtime,'model_descriptor',None)
+        try:size=Path(path).stat().st_size if backend=='bundled' else 0
+        except OSError:size=0
+        return {'id':name,'loaded':bool(getattr(engines,'loaded_model',None)),'size':size,
+                'architecture':str(getattr(descriptor,'architecture','') or ''),
+                'context':int(getattr(runtime,'context',0) or cfg.get('chat_context') or 0)}
+    return model
+
+
+def local_api_answer(engines):
+    """One API reply on the app's chat model: it waits behind the app's own answers (engine lease) and has no tools."""
+    def answer(messages,on_token,cancel_event,max_tokens=2048,temperature=0.6,top_p=None):
+        result=engines.chat_completion(list(messages),on_token=on_token,cancel_event=cancel_event,max_tokens=max_tokens,
+                                       temperature=temperature,top_p=top_p,allowed_tools=[])
+        ident=dict(getattr(engines,'last_completion_identity',None) or {})
+        return {'text':result if isinstance(result,str) else '','prompt_tokens':ident.get('promptTokens') or 0,
+                'completion_tokens':ident.get('generatedTokens') or 0,'finish':ident.get('completionReason')}
+    return answer
+
+
+def start_local_api(engines):
+    global _local_api
+    from local_api import LocalApi,DEFAULT_PORT
+    if _local_api is None:
+        try:port=int(load_config().get('local_api_port') or DEFAULT_PORT)
+        except (TypeError,ValueError):port=DEFAULT_PORT
+        _local_api=LocalApi(local_api_answer(engines),local_api_model(engines),port=port if 1024<=port<=65535 else DEFAULT_PORT)
+    return _local_api.start()
+
+
+def stop_local_api():
+    if _local_api is not None:_local_api.stop()
+
+
+def local_api_status():
+    status=_local_api.status() if _local_api is not None else {'running':False,'url':'','error':'','requests':0}
+    return {'local_api_'+key:value for key,value in status.items()}
 
 
 # Phone access (companion server on the home Wi-Fi) was removed 2026-12-13 (owner pick); a phone_access or
@@ -10968,7 +11021,7 @@ def desktop_preferences():
 
 
 def save_desktop_preferences(values,engines=None,backend=None):
-    if not isinstance(values,dict) or set(values)-{'summon_shortcut','start_at_login','update_check','tray_icon'}:raise ValueError('Unknown desktop preference.')
+    if not isinstance(values,dict) or set(values)-{'summon_shortcut','start_at_login','update_check','tray_icon','local_api'}:raise ValueError('Unknown desktop preference.')
     for name,value in values.items():
         if type(value) is not bool:raise ValueError(f'{name} must be on or off.')
     if 'summon_shortcut' in values:
@@ -10981,6 +11034,12 @@ def save_desktop_preferences(values,engines=None,backend=None):
     if 'tray_icon' in values:
         update_config(tray_icon=values['tray_icon'])
         if _tray_window is not None:set_main_tray(_tray_window,values['tray_icon'])
+    if 'local_api' in values:
+        update_config(local_api=values['local_api'])
+        if values['local_api']:
+            if engines is None:raise ValueError('The local API needs the running app.')
+            start_local_api(engines)
+        else:stop_local_api()
     return desktop_preferences()
 
 
@@ -11136,6 +11195,9 @@ if __name__=='__main__':
         except Exception:logger.warning('Summon shortcut unavailable',exc_info=True)
         # Settings ▸ This PC: self-check + last run's advice, 20 s after start. Scheduled here, not in DesktopBridge, so a bridge built by a test never runs it.
         QTimer.singleShot(20000,lambda:DesktopBridge._optimizer_launch_review(w.bridge))
+        if load_config().get('local_api') is True:  # opt-in (Settings > Desktop & startup > Local API); off by default
+            QTimer.singleShot(3000,lambda:start_local_api(backend.engines))
+        app.aboutToQuit.connect(stop_local_api)
         try:set_main_tray(w,load_config().get('tray_icon',True) is not False)
         except Exception:logger.warning('Tray icon unavailable',exc_info=True)
         _session_end=SessionEndFilter(lambda:close_for_session_end(w));app.installNativeEventFilter(_session_end)

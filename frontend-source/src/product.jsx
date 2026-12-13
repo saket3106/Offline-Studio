@@ -319,6 +319,14 @@ export function AppearancePreferences({ bridge, onSaved, themeControl = null }) 
 // Desktop (2026-11-29): the summon shortcut, starting at sign-in, and the long-reply notification.
 export const NOTIFY_KEY = 'offline-gpt-notify';
 export const readNotifyDone = () => { try { return localStorage.getItem(NOTIFY_KEY) === 'true'; } catch { return false; } };
+// Settings > Desktop & startup > Local API (owner 2026-12-14): what the switch says, off by default, this PC only.
+export function localApiHint(p) {
+  if (!p?.local_api) return 'Off. When on, coding tools on this PC can use the chosen chat model. Other devices and web pages cannot.';
+  if (p.local_api_error && !p.local_api_running) return p.local_api_error;
+  if (!p.local_api_running) return 'Starting…';
+  const served = p.local_api_requests ? ` ${p.local_api_requests} ${p.local_api_requests === 1 ? 'request' : 'requests'} answered so far.` : '';
+  return `On, for this PC only. Chat-completions base URL ${p.local_api_url}/v1, or Ollama address ${p.local_api_url}. No tools or pictures; requests wait behind your own chats.${served}`;
+}
 export function DesktopPreferences({ bridge }) {
   const [prefs, setPrefs] = useState(null);
   const [error, setError] = useState('');
@@ -377,6 +385,10 @@ export function DesktopPreferences({ bridge }) {
         <h3 className="pref-group">Notifications</h3>
         <PrefRow label="Notify when a long reply finishes" hint="A Windows notification when an answer or task took 30 seconds or more.">
           <PrefSwitch label="Notify when a long reply finishes" checked={notify} onChange={toggleNotify} />
+        </PrefRow>
+        <h3 className="pref-group">Local API</h3>
+        <PrefRow label="Local API for coding tools" hint={localApiHint(prefs)}>
+          <PrefSwitch label="Local API for coding tools" checked={!!prefs?.local_api} onChange={on => save({ local_api: on })} />
         </PrefRow>
         <h3 className="pref-group">Updates</h3>
         <PrefRow label={`Version ${prefs?.app_version || ''}`.trim()} hint={updateHint}>
