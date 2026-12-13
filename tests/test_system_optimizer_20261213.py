@@ -367,6 +367,19 @@ class AdvisorTests(unittest.TestCase):
         self.assertTrue(any(c['id'].startswith('freeze:') and 'Images' in c['title'] for c in review['cards']))
         self.assertFalse(any(c['id'].startswith('crash:') for c in review['cards']))
 
+    def test_cards_about_code_fixed_by_an_update_are_left_out(self):
+        events = [{'type': 'ui_block', 'screen': 'view:library', 'duration_ms': 1500}] + [{'type': 'resource_spike', 'avail_mb': 600}] * 6
+        folder = self.p.run('20261213-100000_old', events)
+        info = json.loads((folder / 'run.json').read_text(encoding='utf-8'))
+        info['app_version'] = 'installed build of 2026-12-13 11:50'
+        (folder / 'run.json').write_text(json.dumps(info), encoding='utf-8')
+        same = self.p.optimizer(current_build=lambda: 'installed build of 2026-12-13 11:50').review(auto_optimize=False)
+        self.assertTrue(any(c['id'].startswith('library') for c in same['cards']))
+        newer = self.p.optimizer(current_build=lambda: 'installed build of 2026-12-13 15:05').review(auto_optimize=False)
+        kinds = {c['id'].split(':')[0] for c in newer['cards']}
+        self.assertNotIn('library', kinds)
+        self.assertIn('low_ram', kinds)  # memory advice still applies after an update
+
     def test_crashed_previous_run(self):
         self.p.run('20261213-100000_dead', [], status='running')
         cards = self.review()['cards']

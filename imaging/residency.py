@@ -4,8 +4,11 @@ The rules, measured on the 8 GB RTX 4060 this ships on:
 - At most one heavy model is resident, unless both fit with HEADROOM (3 GiB) to spare.
 - Qwen3-VL loads on demand and is released after each vision job (EngineManager.vision_completions already stops it).
 - FLUX runs as a one-shot sd-cli process; its weights leave VRAM when the job ends. After an image job the chat
-  model is restored in the background, except while the user stays on Images with enough RAM for the FLUX files
-  to stay in the OS file cache (the "warm" window, FLUX_WARM_SECONDS).
+  model is restored in the background, except while the user stays on an image screen (Images, Image studio,
+  Library): then it waits until they leave (checked every WAIT_POLL_MS after FLUX_WARM_SECONDS). Measured
+  2026-12-12: chat was reloaded 16 times in one image session (4-7 s each), and FLUX's files (10.8 GB) plus the
+  chat model (5.7 GB) do not fit a 15.7 GB PC's file cache together, so every reload pushed the next picture's
+  files out of RAM and drove free memory toward zero.
 - Image briefs never load the default 9B chat model: they use the model that is already resident, else the small
   Qwen3 4B, else the rule parser.
 """
@@ -15,6 +18,13 @@ GiB = 1024 ** 3
 HEADROOM = 3 * GiB
 FLUX_WARM_SECONDS = 120
 RESTORE_DELAY_MS = 1500
+WAIT_POLL_MS = 10_000
+IMAGE_SCREENS = ('view:images', 'view:studio', 'view:library')
+
+
+def on_image_screen(screen):
+    """True on Images, Image studio and Library (the page's diagnostics screen names)."""
+    return str(screen or '') in IMAGE_SCREENS
 
 
 def keep_chat_for_image(free_vram, free_ram, flux_bytes):
@@ -39,9 +49,19 @@ def after_heavy_job(kind, free_ram, flux_bytes=0, queued_images=0, on_images_pag
         return {'action': 'skip', 'delay_ms': 0, 'reason': 'another image is queued'}
     if free_ram is not None and free_ram < HEADROOM:
         return {'action': 'skip', 'delay_ms': 0, 'reason': 'free RAM under 3 GiB'}
-    if kind == 'image' and on_images_page and free_ram is not None and flux_bytes and free_ram >= flux_bytes + 2 * HEADROOM:
-        return {'action': 'wait', 'delay_ms': FLUX_WARM_SECONDS * 1000, 'reason': 'FLUX warm window on Images'}
+    if kind == 'image' and on_images_page:
+        # Waiting holds no memory; restoring between pictures costs a 5.7 GB read and evicts FLUX's cached files.
+        return {'action': 'wait', 'delay_ms': FLUX_WARM_SECONDS * 1000, 'reason': 'still on an image screen'}
     return {'action': 'restore', 'delay_ms': RESTORE_DELAY_MS, 'reason': f'{kind} job finished'}
+
+
+def after_wait(on_images_page, superseded=False):
+    """The warm window ended: keep waiting while the user is still on an image screen, else restore now."""
+    if superseded:
+        return {'action': 'skip', 'delay_ms': 0, 'reason': 'a newer image job planned its own restore'}
+    if on_images_page:
+        return {'action': 'wait', 'delay_ms': WAIT_POLL_MS, 'reason': 'still on an image screen'}
+    return {'action': 'restore', 'delay_ms': 0, 'reason': 'left the image screens'}
 
 
 def _is_chat_model(path):

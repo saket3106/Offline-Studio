@@ -5461,18 +5461,38 @@ class App(QMainWindow):
     def _after_heavy_job(self,kind):
         """A5: after a vision or image job, restore the chat model in the background so the next answer starts warm."""
         try:
-            from imaging.residency import after_heavy_job
+            from imaging.residency import after_heavy_job,on_image_screen
             cfg=load_config();runtime=getattr(self.engines,'runtime',None)
             resident=bool(runtime and runtime.ready and not getattr(runtime,'projector_path',''))
             plan=after_heavy_job(kind,physical_memory_status().get('available'),
                 flux_bytes=(getattr(self.engines,'last_image_residency',None) or {}).get('fluxBytes',0),
-                queued_images=1 if self.busy else 0,chat_resident=resident,
+                queued_images=1 if self.busy else 0,on_images_page=on_image_screen(App._current_screen()),chat_resident=resident,
                 low_ram_mode=str(cfg.get('model_lifecycle_mode','balanced')).lower()=='low_ram',
                 warm_start=str(cfg.get('model_warm_start','on')).lower()!='off')
         except Exception:
             logger.debug('Residency plan failed',exc_info=True);return None
         self.last_residency_plan=plan
-        if plan['action']!='skip':QTimer.singleShot(int(plan['delay_ms']),lambda:self._restore_chat_model(kind))
+        stamp=self.heavy_job_stamp=time.monotonic()
+        if plan['action']=='wait':QTimer.singleShot(int(plan['delay_ms']),lambda:self._restore_after_wait(kind,stamp))
+        elif plan['action']!='skip':QTimer.singleShot(int(plan['delay_ms']),lambda:self._restore_chat_model(kind))
+        return plan
+    @staticmethod
+    def _current_screen():
+        """The page's visible screen as Run Diagnostics last heard it ('' when diagnostics are off)."""
+        try:
+            from thread_diagnostics import DIAG
+            return DIAG.screen if DIAG.enabled else ''
+        except Exception:return ''
+    def _restore_after_wait(self,kind,stamp):
+        """End of the warm window after an image: keep waiting while the user stays on an image screen."""
+        try:
+            from imaging.residency import after_wait,on_image_screen
+            plan=after_wait(on_image_screen(App._current_screen()),superseded=getattr(self,'heavy_job_stamp',None)!=stamp)
+        except Exception:
+            logger.debug('Residency wait failed',exc_info=True);return None
+        self.last_residency_plan=plan
+        if plan['action']=='wait':QTimer.singleShot(int(plan['delay_ms']),lambda:self._restore_after_wait(kind,stamp))
+        elif plan['action']=='restore':self._restore_chat_model(kind)
         return plan
     def _restore_chat_model(self,kind):
         if self.busy or getattr(self,'voice_mode_active',False):return 'busy'
@@ -9787,7 +9807,7 @@ class DesktopBridge(QObject):
                 return {'state':getattr(engines,'chat_load_state',''),'error':getattr(engines,'chat_last_error','')}
             found=self._system_optimizer=SystemOptimizer(data_dir=DATA_DIR,app_dir=APP_DIR,load_config=load_config,apply_settings=apply,
                 resolve=resolve_path,hardware=lambda refresh:detect_hardware(refresh=refresh),engine_status=engine,
-                current_session=lambda:DIAG.session_id if DIAG.enabled else '',pack_ok=lambda:nvidia_pack_installed(APP_DIR),
+                current_session=lambda:DIAG.session_id if DIAG.enabled else '',current_build=lambda:str((getattr(DIAG,'meta',None) or {}).get('app_version') or '') if DIAG.enabled else '',pack_ok=lambda:nvidia_pack_installed(APP_DIR),
                 rebuild_previews=lambda:backend.store.start_background_discovery(),model_folder=models_root())
         return found
     @Slot()

@@ -32,10 +32,12 @@ class AfterHeavyJob(unittest.TestCase):
             self.assertEqual(plan['action'], 'restore')
             self.assertLessEqual(plan['delay_ms'], 1500)
 
-    def test_flux_warm_window_only_on_images_with_headroom(self):
-        plan = after_heavy_job('image', FLUX + 2 * HEADROOM, flux_bytes=FLUX, on_images_page=True)
-        self.assertEqual((plan['action'], plan['delay_ms']), ('wait', FLUX_WARM_SECONDS * 1000))
-        self.assertEqual(after_heavy_job('image', 9 * GiB, flux_bytes=FLUX, on_images_page=True)['action'], 'restore')
+    def test_flux_warm_window_on_image_screens_whatever_the_free_ram(self):
+        # 2026-12-13: waiting holds no memory, so it no longer needs FLUX + 6 GiB free (never true on a 15.7 GB PC).
+        for free in (FLUX + 2 * HEADROOM, 9 * GiB, 4 * GiB):
+            plan = after_heavy_job('image', free, flux_bytes=FLUX, on_images_page=True)
+            self.assertEqual((plan['action'], plan['delay_ms']), ('wait', FLUX_WARM_SECONDS * 1000))
+        self.assertEqual(after_heavy_job('vision', 9 * GiB, flux_bytes=FLUX, on_images_page=True)['action'], 'restore')
 
     def test_skips(self):
         self.assertEqual(after_heavy_job('image', 9 * GiB, queued_images=1)['action'], 'skip')

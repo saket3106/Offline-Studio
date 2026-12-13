@@ -604,6 +604,19 @@ def read_events(folder, limit=200_000):
     return events
 
 
+# Patterns only a code change fixes: after an update they describe the old version (2026-12-13: the first run of
+# 20261213c still offered "opening Images" from the run before the fix that removed that pause).
+CODE_PATTERNS = ('library', 'freeze', 'errors')
+
+
+def drop_fixed_by_update(cards, info, current_build):
+    """Leave out code-fix cards when the last run was an older build than this one. Memory and crash cards stay."""
+    before = str((info or {}).get('app_version') or '')
+    if not before or not current_build or before == current_build:
+        return cards
+    return [c for c in cards if str(c.get('id', '')).split(':')[0] not in CODE_PATTERNS]
+
+
 def advise(events, info, cfg, profile=None):
     """Cards for known patterns in one run. Never quotes message text: only kinds, places, screens and numbers."""
     cards = []
@@ -671,7 +684,7 @@ class SystemOptimizer:
 
     def __init__(self, *, data_dir, app_dir, load_config, apply_settings, resolve, hardware, nvidia=nvidia_info,
                  engine_status=None, current_session=None, installed=None, pack_ok=None, rebuild_previews=None,
-                 disk_usage=shutil.disk_usage, model_folder=None):
+                 disk_usage=shutil.disk_usage, model_folder=None, current_build=None):
         self.data_dir = Path(data_dir)
         self.app_dir = Path(app_dir)
         self.load_config = load_config
@@ -681,6 +694,7 @@ class SystemOptimizer:
         self.nvidia = nvidia
         self.engine_status = engine_status or (lambda: {})
         self.current_session = current_session or (lambda: '')
+        self.current_build = current_build or (lambda: '')  # run.json app_version of this run ('' = unknown)
         # The packaged app (or a folder that has the engine): a missing engine there is a real problem.
         self.installed = (bool(getattr(sys, 'frozen', False)) or (self.app_dir / 'llama-server.exe').is_file()) if installed is None else bool(installed)
         self.pack_ok = pack_ok or (lambda: True)
@@ -805,6 +819,7 @@ class SystemOptimizer:
         cfg = self.load_config()
         folder, info = last_finished_run(self.data_dir / 'diagnostics', self.current_session())
         cards = advise(read_events(folder), info, cfg, profile) if folder else []
+        cards = drop_fixed_by_update(cards, info, self.current_build())
         done = set(state.get('autoFixed') or [])
         notes = []
         logs = self.data_dir / 'logs'
