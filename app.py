@@ -119,7 +119,7 @@ def ensure_wake_whisper(cfg,server,timeout=20):
         command=[str(server),'--model',str(model),'--host','127.0.0.1','--port',str(port),'--threads','2',
                  '--best-of','1','--beam-size','1','--no-timestamps','--no-gpu','--language','en']
         logs=DATA_DIR/'logs';logs.mkdir(exist_ok=True)
-        with (logs/'whisper-wake.log').open('a',encoding='utf-8') as runtime_log:
+        with bounded_log(logs/'whisper-wake.log').open('a',encoding='utf-8') as runtime_log:
             process=subprocess.Popen(command,cwd=str(server.parent),stdin=subprocess.DEVNULL,stdout=runtime_log,stderr=subprocess.STDOUT,
                                      creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0)|getattr(subprocess,'BELOW_NORMAL_PRIORITY_CLASS',0))
         tie_child_to_app(process)
@@ -400,6 +400,20 @@ def install_app_log(folder):
         root.addHandler(handler);return handler
     except OSError:return None
 install_app_log(DATA_DIR/'logs')
+SIDE_LOG_LIMIT=2_000_000
+
+
+def bounded_log(path,limit=SIDE_LOG_LIMIT):
+    """Speech-server and per-turn logs were appended forever (whisper-wake.log reached 15.8 MB, 2026-12-13).
+    Past `limit` the file becomes <name>.1 (one older copy kept) and a fresh one starts. Returns the path."""
+    path=Path(path)
+    try:
+        if path.is_file() and path.stat().st_size>limit:os.replace(path,path.with_name(path.name+'.1'))
+    except OSError:pass  # still open by a running server: rotate next time
+    return path
+
+
+for _side_log in ('whisper-wake.log','whisper-runtime.log','turn_trace.jsonl'):bounded_log(DATA_DIR/'logs'/_side_log)
 
 
 DB_PATH=DATA_DIR/'offline_gpt.sqlite3'
@@ -2279,7 +2293,7 @@ class WhisperTranscriptionWorker(QThread):
                     if backend=='cpu':command.append('--no-gpu')
                     else:command.append('--flash-attn')
                     logs=DATA_DIR/'logs';logs.mkdir(exist_ok=True)
-                    with (logs/'whisper-runtime.log').open('a',encoding='utf-8') as runtime_log:
+                    with bounded_log(logs/'whisper-runtime.log').open('a',encoding='utf-8') as runtime_log:
                         process=subprocess.Popen(command,cwd=str(server.parent),env=env,stdin=subprocess.DEVNULL,stdout=runtime_log,stderr=subprocess.STDOUT,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0));tie_child_to_app(process)
                     _WARM_WHISPER.update(process=process,port=port,key=key)
                     load_started=time.perf_counter()
@@ -2300,7 +2314,7 @@ class WhisperTranscriptionWorker(QThread):
                         command=[c for c in command if c not in ('--flash-attn','--no-fallback')]+['--no-gpu']
                         command[command.index('--threads')+1]=str(threads)
                         with _WARM_WHISPER['lock']:
-                            with (logs/'whisper-runtime.log').open('a',encoding='utf-8') as runtime_log:
+                            with bounded_log(logs/'whisper-runtime.log').open('a',encoding='utf-8') as runtime_log:
                                 process=subprocess.Popen(command,cwd=str(server.parent),env=env,stdin=subprocess.DEVNULL,stdout=runtime_log,stderr=subprocess.STDOUT,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0));tie_child_to_app(process)
                             _WARM_WHISPER.update(process=process,port=port,key=(str(server),str(model),threads,'cpu'))
                         with self.process_lock:self.process=process
@@ -10176,11 +10190,25 @@ class DesktopBridge(QObject):
     def refreshLibrary(self, force=False):
         try:
             if force:
-                self.backend.store.auto_discover_historical_images()
+                # The disk scan resolves every image path (0.1-0.3 s per open, 2026-12-13 diagnostics): run it
+                # off the UI thread and reload the page only when it found something new.
+                DesktopBridge._discover_library_async(self)
             images = self.backend.store.get_library_images()
             return json.dumps(images, ensure_ascii=False)
         except Exception as e:
             return json.dumps([], ensure_ascii=False)
+    def _discover_library_async(self):
+        """One background Library disk scan at a time; emits libraryUpdated when it added rows."""
+        running=getattr(self,'_library_discovery',None)
+        if running is not None and running.is_alive():return
+        store=self.backend.store;backend=self.backend
+        def run():
+            try:
+                if store.auto_discover_historical_images():backend.emit_frontend({'type':'libraryUpdated'})
+            except Exception:
+                logger.warning('Library discovery failed',exc_info=True)
+        self._library_discovery=threading.Thread(target=run,name='library-refresh',daemon=True)
+        self._library_discovery.start()
     @Slot(str, bool, result=str)
     @checked
     def deleteLibraryImage(self, image_id, delete_file=False):
@@ -10916,6 +10944,7 @@ def start_run_diagnostics(application=None):
     DIAG.start(DATA_DIR/'diagnostics',app_version=diagnostics_build_label(),source_root=None if getattr(sys,'frozen',False) else APP_DIR,
                extra_meta=diagnostics_models())
     DIAG.install_hooks();DIAG.attach_qt(application or QApplication.instance())
+    DIAG.wrap_dialogs(QMessageBox,QFileDialog)
     contract_validation.OBSERVER=diagnostics_observe_bridge
     if not getattr(start_run_diagnostics,'instrumented',False):
         start_run_diagnostics.instrumented=True

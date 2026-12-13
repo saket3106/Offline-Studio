@@ -75,6 +75,7 @@ class ThreadDiagnostics:
 # Never recorded: message text, prompts, transcripts, chat titles or arguments of calls (only names, timings, places).
 # ---------------------------------------------------------------------------------------------------------------------
 import collections
+import contextlib
 import functools
 import json
 import os
@@ -92,6 +93,8 @@ SLOW_MS = 1000           # background work longer than this is slow (unless its 
 CATEGORY_SLOW_MS = {'llm': 20000, 'model': 30000, 'speech': 8000, 'image': 120000, 'worker': 15000, 'startup': 8000}
 FREEZE_MS = 300          # the UI thread missed its heartbeat this long: a freeze
 HEARTBEAT_MS = 100
+# Bridge calls whose time is mostly a Windows file dialog the user is in (the page cannot tell it apart).
+DIALOG_METHODS = frozenset({'choosePath', 'exportChats', 'pickAttachment', 'pickLibraryExportFile', 'pickMemoryImportFile', 'saveImage', 'saveTextFile'})
 SAMPLE_S = 5             # process memory/CPU
 GPU_SAMPLE_S = 30        # nvidia-smi, if present
 SUMMARY_S = 60           # summary.md rewritten while running (a crash still leaves a recent one)
@@ -202,6 +205,8 @@ class RunDiagnostics:
         self.peaks = {'rss_mb': 0, 'children_mb': 0, 'cpu': 0, 'js_heap_mb': 0}
         self.spikes = []
         self.last_beat = None
+        self.waiting = 0                     # native dialogs open right now (file picker, confirm box)
+        self.wait_spans = collections.deque(maxlen=20)  # (start, end) perf_counter of recent dialogs on the UI thread
         self.events_bytes = 0
         self.dropped = 0
         self.meta = {}
@@ -342,6 +347,8 @@ class RunDiagnostics:
         if not self.enabled:
             return
         main = threading.get_ident() == self.main_ident if main is None else main
+        if main and count == 1 and self.wait_spans and total is None and max_ms is None:
+            ms = max(0.0, ms - self._waited_ms(ms))  # time the user spent in a Windows dialog is not a slow call
         total = ms if total is None else total; max_ms = ms if max_ms is None else max_ms
         limit = threshold_ms or (UI_BLOCK_MS if main else CATEGORY_SLOW_MS.get(category, SLOW_MS))
         now = time.monotonic()
@@ -506,11 +513,50 @@ class RunDiagnostics:
                 with self.lock:
                     self.peaks['js_heap_mb'] = max(self.peaks['js_heap_mb'], round(mb))
         for method, (count, total, max_ms) in list((payload.get('ipc') or {}).items())[:200]:
+            if method in DIALOG_METHODS:
+                continue  # the page timed the user choosing a file in a Windows dialog
             try:
                 self.record_span('ipc:' + _clip(method, 60), 'ipc', float(max_ms), main=False, count=int(count), total=float(total),
                                  max_ms=float(max_ms), threshold_ms=2000)
             except (TypeError, ValueError):
                 continue
+
+    # ----------------------------------------------------------------------------------------------- user waits
+    @contextlib.contextmanager
+    def user_wait(self):
+        """A native dialog is open on the UI thread. The 2026-12-13 run counted the user reading a confirm box
+        or browsing the file picker as an 806 ms freeze and 1-2.5 s bridge blocks; that time is now left out."""
+        start = time.perf_counter(); self.waiting += 1
+        try:
+            yield
+        finally:
+            self.waiting -= 1
+            self.wait_spans.append((start, time.perf_counter()))
+            self.last_beat = time.monotonic()
+            if self.enabled:
+                self.counts['user_waits'] += 1
+
+    def _waited_ms(self, ms):
+        end = time.perf_counter(); start = end - ms / 1000
+        return sum(max(0.0, min(e, end) - max(s, start)) for s, e in list(self.wait_spans)) * 1000
+
+    def wrap_dialogs(self, *classes, names=('question', 'warning', 'critical', 'information', 'getOpenFileName',
+                                             'getOpenFileNames', 'getSaveFileName', 'getExistingDirectory')):
+        """Time inside these static Qt dialog helpers counts as user time (see user_wait). Once per class."""
+        diag = self
+        for cls in classes:
+            for name in names:
+                fn = getattr(cls, name, None)
+                if fn is None or getattr(fn, '__user_wait__', False):
+                    continue
+
+                def make(original):
+                    def wrapped(*args, **kwargs):
+                        with diag.user_wait():
+                            return original(*args, **kwargs)
+                    wrapped.__user_wait__ = True; wrapped.__wrapped__ = original
+                    return wrapped
+                setattr(cls, name, staticmethod(make(fn)))
 
     # ----------------------------------------------------------------------------------------------- Qt hooks
     def heartbeat(self):
@@ -519,7 +565,7 @@ class RunDiagnostics:
         if last is None or not self.enabled:
             return
         late = (now - last) * 1000 - HEARTBEAT_MS
-        if late > 50:
+        if late > 50 and not self.waiting:
             self.counts['ui_jank'] += 1
             self.counts['ui_dropped_frames'] += int(late // FRAME_MS)
 
@@ -663,7 +709,9 @@ class RunDiagnostics:
             suspended = now - last_loop > 5  # the whole process (or PC) slept: not a UI freeze
             last_loop = now
             beat = self.last_beat
-            if beat is not None and not suspended:
+            if self.waiting:
+                freeze_start = None  # a Windows dialog is opening or open: the user is in it, not a freeze
+            elif beat is not None and not suspended:
                 lag = (now - beat) * 1000
                 if lag > FREEZE_MS and freeze_start is None:
                     freeze_start = beat

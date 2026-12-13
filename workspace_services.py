@@ -1075,7 +1075,7 @@ def redacted_diagnostics(status,voice,workspace,config):
 
 def library_asset_key(path,base):
     p=Path(path)
-    return os.path.normcase(str((p if p.is_absolute() else Path(base)/p).resolve()))
+    return resolved_path_key(str(p if p.is_absolute() else Path(base)/p))
 
 
 @functools.lru_cache(maxsize=8192)

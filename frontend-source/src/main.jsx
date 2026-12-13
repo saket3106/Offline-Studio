@@ -7113,6 +7113,9 @@ function App() {
     if (!bridge?.getModelResidency) return;
 
     let alive = true;
+    // Every 2 s while something changed in the last 20 s (a model loading or unloading), every 6 s once it is
+    // steady: 1,676 calls in a 56-minute run were almost all "no change" (2026-12-13 diagnostics).
+    let lastChange = Date.now(), tick = 0;
 
     const poll = () =>
 
@@ -7138,6 +7141,7 @@ function App() {
 
           }
 
+          if (changed) lastChange = Date.now();
           return changed ? { ...old, ...state } : old;
 
         });
@@ -7146,7 +7150,12 @@ function App() {
 
     poll();
 
-    const timer = window.setInterval(() => { if (!document.hidden) poll(); }, 2000);
+    const timer = window.setInterval(() => {
+      tick += 1;
+      if (document.hidden) return;
+      if (Date.now() - lastChange > 20000 && tick % 3) return;
+      poll();
+    }, 2000);
 
     return () => {
 

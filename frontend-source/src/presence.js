@@ -17,5 +17,7 @@ export function usePresence(open, ms = EXIT_MS) {
     return () => clearTimeout(timer);
   }, [open, ms]);
   const closing = !open && shown;
-  return { mounted: open || shown, closing, props: closing ? { inert: true, "aria-hidden": true } : {} };
+  // inert alone: it already hides the menu from assistive technology, and moves focus out instead of the
+  // browser refusing aria-hidden over a focused item (diagnostics warning, 2026-12-13).
+  return { mounted: open || shown, closing, props: closing ? { inert: true } : {} };
 }

@@ -1468,7 +1468,36 @@ _AGGREGATE = re.compile(r"\b(?:in total|together|altogether|combined|overall|sum
 _NUMBER_WORD = re.compile(r"\d|\b(?:two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|twenty|thirty|fifty|hundred|thousand|dozen)\b", re.I)
 _ONE_FACT = re.compile(r"\b(?:how (?:many|much|long|old|far|tall|often)|who|whom|whose|when|where|which|what (?:is|are|was|were|day|time|year|date|number|percentage|does \w+ have))\b", re.I)
 _ADVICE = re.compile(r"\b(?:should|best|better|recommend|advise|suggest|think|opinion)\b", re.I)
-_LAST_QUESTION = re.compile(r"([^.?!\n]*\?)[^?]*$")
+_LAST_QUESTION_RE = re.compile(r"([^.?!\n]*\?)[^?]*$")  # reference semantics; quadratic on long text without a "?"
+
+
+class _LastQuestion:
+    """The sentence that ends at the text's last "?", as _LAST_QUESTION_RE.search found it, in linear time.
+    The regex backtracked over every start position: 13.5 s on a 60,000-character pasted note (2026-12-13)."""
+    __slots__ = ("_text", "_start", "_end")
+
+    def __init__(self, text, start, end):
+        self._text, self._start, self._end = text, start, end
+
+    def group(self, index=0):
+        return self._text[self._start:self._end]
+
+    def end(self, index=0):
+        return self._end
+
+    def start(self, index=0):
+        return self._start
+
+    @staticmethod
+    def search(text):
+        end = text.rfind("?")
+        if end < 0:
+            return None
+        start = max(text.rfind(ch, 0, end) for ch in ".?!\n") + 1
+        return _LastQuestion(text, start, end + 1)
+
+
+_LAST_QUESTION = _LastQuestion
 
 
 def compute_question(text: str) -> bool:

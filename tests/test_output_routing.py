@@ -579,7 +579,9 @@ class TestDesktopResponseIntegration(unittest.TestCase):
                 finally:
                     backend.store.con.execute("PRAGMA wal_checkpoint(TRUNCATE)")
                     backend.store.con.close()
-                    backend.close()
+                    # A worker still busy after a failure asks "close anyway?": answer No so the suite never waits on a box.
+                    with patch.object(desktop.QMessageBox, "question", return_value=desktop.QMessageBox.No):
+                        backend.close()
 
 
 if __name__ == "__main__":
