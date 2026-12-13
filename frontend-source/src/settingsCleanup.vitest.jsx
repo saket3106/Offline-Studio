@@ -9,9 +9,9 @@ const product=readFileSync('src/product.jsx','utf8');
 const groups=main.slice(main.indexOf('const SETTINGS_GROUPS'),main.indexOf('const SETTINGS_OPTIONS'));
 
 describe('Settings sections',()=>{
-  it('lists 11 sections and keeps Email',()=>{
+  it('lists 12 sections (This PC added 2026-12-13) and keeps Email',()=>{
     const ids=[...groups.matchAll(/\[\s*"[^"]+",\s*\[([^\]]*)\]\s*\]/g)].flatMap(m=>[...m[1].matchAll(/"([^"]+)"/g)].map(x=>x[1]));
-    expect(ids).toEqual(['Chat','Model Manager','Voice Input','Memory','Image Generation','Email','Internet','Appearance','Desktop','Data','Backup & Diagnostics']);
+    expect(ids).toEqual(['Chat','Model Manager','Voice Input','Memory','Image Generation','Email','Internet','Appearance','Desktop','This PC','Data','Backup & Diagnostics']);
   });
   it('old section ids open the page that holds their settings now',()=>{
     for(const [from,to] of [['Compute & RAM','Image Generation'],['Enhancement','Image Generation'],['Read Aloud','Voice Input'],['Diagnostics','Backup & Diagnostics']])

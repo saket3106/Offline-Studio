@@ -37,9 +37,10 @@ import { ArrowLeft,
 
   WandSparkles, X, ZoomIn, ZoomOut, Cpu, Volume2, VolumeX, Play, Pause, Pin, Bookmark, BookmarkCheck, Bell, Globe, WifiOff, Mail, WrapText,
 
-  Keyboard, Upload, SquarePen, HardDrive, Archive, Monitor, RefreshCw } from "lucide-react";
+  Keyboard, Upload, SquarePen, HardDrive, Archive, Monitor, RefreshCw, Gauge } from "lucide-react";
 
 import {AskAboutSelection,quoteForComposer} from "./askSelection.jsx";
+import {ThisPcSettings,OPTIMIZER_EVENT,THIS_PC_SECTION,selfCheckNotice} from "./thisPc.jsx";
 import "./styles.css";
 import "./product.css";
 import "./refinement.css";
@@ -250,6 +251,8 @@ const SETTINGS_SECTIONS = [
 
   ["Desktop", "Desktop & startup", Monitor, "A shortcut from anywhere, starting at sign-in, and notifications."],
 
+  ["This PC", "This PC", Gauge, "Tune Offline Studio to this computer and check that everything it needs is in place."],
+
   ["Diagnostics", "Run diagnostics", Activity, "A report of slow steps, freezes and errors in this run, ready to copy for an assistant."]
 
 ];
@@ -259,7 +262,7 @@ const SETTINGS_GROUPS = [
   ["Voice & memory", ["Voice Input", "Memory"]],
   ["Creation", ["Image Generation"]],
   ["Accounts & privacy", ["Email", "Internet"]],
-  ["Application & data", ["Appearance", "Desktop", "Data", "Backup & Diagnostics"]],
+  ["Application & data", ["Appearance", "Desktop", "This PC", "Data", "Backup & Diagnostics"]],
 ].map(([group, keys]) => [group, keys.map(key => SETTINGS_SECTIONS.find(([id]) => id === key))]);
 const SETTINGS_OPTIONS = SETTINGS_GROUPS.flatMap(([, rows]) => rows.map(([id, label]) => [id, label]));
 
@@ -5698,6 +5701,7 @@ const SettingsDialog = memo(function SettingsDialog({ bridge, open, setOpen, the
             {activeSection === "Data" && <DataControls bridge={bridge} busy={busy} onOpenChat={onOpenChat}/>}
 
             {activeSection === "Desktop" && <DesktopPreferences bridge={bridge} />}
+            {activeSection === THIS_PC_SECTION && <ThisPcSettings bridge={bridge} />}
             {activeSection === "Appearance" && <><AppearancePreferences bridge={bridge} themeControl={<ThemeSegment bare tiles onTheme={r=>{setTheme(r);writeTheme(r);themeAtOpen.current=r;preferenceRequest(bridge,"saveAppearancePreferences",JSON.stringify({theme:r})).catch(()=>{});}}/>} onSaved={p=>{setSettings(v=>({...v,...p}));if(settingsSavedSnapshot.current!==null){try{settingsSavedSnapshot.current=JSON.stringify({...JSON.parse(settingsSavedSnapshot.current),...p});}catch{}}if(["dark","light"].includes(p.theme)&&readUI("themeMode",null)!=="auto"){writeUI("themeMode",p.theme);window.dispatchEvent(new Event("offline-studio-display"));}setTheme(p.theme);writeTheme(p.theme);themeAtOpen.current=p.theme;}}/></>}
 
             </fieldset>
@@ -6921,6 +6925,13 @@ function App() {
       }
 
       if (event.type === "notice" && event.text) showToast(event.text);
+
+      if (event.type === "optimizer") {
+        // Settings ▸ This PC listens for these; the launch review also says so once when something needs a look.
+        window.dispatchEvent(new CustomEvent(OPTIMIZER_EVENT, { detail: event }));
+        const notice = event.op === "review" && event.state === "done" ? selfCheckNotice(event.value) : "";
+        if (notice) showToast(notice, { label: "Review", run: () => window.dispatchEvent(new CustomEvent("studio:open-settings", { detail: THIS_PC_SECTION })) });
+      }
 
       if (event.type === "libraryUpdated") {
 

@@ -8020,6 +8020,7 @@ def _first_run_pending(cfg,store):
 class DesktopBridge(QObject):
     historyChanged=Signal();event=Signal(str);statusChanged=Signal(str);filesDropped=Signal(str);fileDragState=Signal(bool)
     workspaceThreadFinished=Signal(str)
+    optimizerApplied=Signal()
     speechPrepared=Signal(str,str)
     assistantMainCall=Signal(object)
     def __init__(self,backend,window):
@@ -8036,6 +8037,7 @@ class DesktopBridge(QObject):
         QTimer.singleShot(4000,lambda:self._assistant_host())  # warm the installed-app index before the first request
         QTimer.singleShot(2500,self._warm_chat_model)  # PARITY A1: the first answer should not wait for the model load
         QTimer.singleShot(60000,self._automatic_update_check)  # opt-in, at most once a day; after start-up has settled
+        self.optimizer_job=None;self.optimizer_cancel=None;self.optimizerApplied.connect(self._optimizer_applied)
         import voice_runtime as _voice_runtime
         _voice_runtime.WEB_AUDIO_SINK=(lambda payload:self.event.emit(json.dumps(payload))) if str(load_config().get('speech_output','web')).lower()!='qt' else None
         self.speech_pending=None;self.speech_prepare_thread=None
@@ -9767,6 +9769,72 @@ class DesktopBridge(QObject):
             try:self.event.emit(json.dumps({'type':'updateCheck','manual':manual,'result':result}))
             except Exception:swallowed()
         threading.Thread(target=run,name='update-check',daemon=True).start()
+    # ---- Settings ▸ This PC: Optimize for this PC, the launch self-check and the run advisor (system_optimizer.py) ----
+    def _optimizer(self):
+        found=getattr(self,'_system_optimizer',None)
+        if found is None:
+            from system_optimizer import SystemOptimizer
+            from model_library import detect_hardware,nvidia_pack_installed,models_root
+            from thread_diagnostics import DIAG
+            backend=self.backend;bridge=self
+            def apply(settings):
+                # Same guard as saveSettings: never change model settings under a running turn or call.
+                if getattr(backend,'voice_mode_active',False):raise RuntimeError('End Live Voice first')
+                if getattr(backend,'busy',False) or workspace_task_running(bridge):raise RuntimeError('Finish the running task first')
+                update_config(**settings);bridge.optimizerApplied.emit()
+            def engine():
+                engines=getattr(backend,'engines',None)
+                return {'state':getattr(engines,'chat_load_state',''),'error':getattr(engines,'chat_last_error','')}
+            found=self._system_optimizer=SystemOptimizer(data_dir=DATA_DIR,app_dir=APP_DIR,load_config=load_config,apply_settings=apply,
+                resolve=resolve_path,hardware=lambda refresh:detect_hardware(refresh=refresh),engine_status=engine,
+                current_session=lambda:DIAG.session_id if DIAG.enabled else '',pack_ok=lambda:nvidia_pack_installed(APP_DIR),
+                rebuild_previews=lambda:backend.store.start_background_discovery(),model_folder=models_root())
+        return found
+    @Slot()
+    def _optimizer_applied(self):
+        """Settings the optimizer saved take effect like Settings ▸ Save (UI thread)."""
+        try:self.backend.engines.reload();self.backend.refresh_models();self.statusChanged.emit('Settings tuned for this PC')
+        except Exception:swallowed()
+    def _optimizer_launch_review(self):
+        try:
+            if getattr(self,'optimizer_job',None) is None:DesktopBridge._optimizer_start(self,'review','')
+        except Exception:swallowed()
+    def _optimizer_start(self,op,target):
+        running=getattr(self,'optimizer_job',None)
+        if running is not None and running.is_alive():raise ValueError('Offline Studio is already checking this PC.')
+        optimizer=DesktopBridge._optimizer(self);cancel=threading.Event();self.optimizer_cancel=cancel
+        emit=lambda payload:self.event.emit(json.dumps({'type':'optimizer','op':op,**payload}))
+        def run():
+            try:
+                if op=='optimize':value=optimizer.optimize(lambda message,fraction:emit({'state':'progress','message':message,'fraction':fraction}),cancel)
+                elif op=='check':value=optimizer.review(auto_optimize=False)
+                elif op=='review':value=optimizer.review()
+                elif op=='repair':value=optimizer.repair(target)
+                else:value=optimizer.undo()
+                emit({'state':'done','value':value,'status':optimizer.status()})
+            except Exception as exc:
+                logger.warning('This PC %s failed',op,exc_info=True)
+                emit({'state':'failed','error':str(exc),'status':optimizer.status()})
+        self.optimizer_job=threading.Thread(target=run,name='optimizer-'+op,daemon=True);self.optimizer_job.start()
+    @Slot(str,result=str)
+    @checked
+    def optimizerRequest(self,raw):
+        """Settings > This PC: status, optimize, check, repair or dismiss a card or check (by id), undo, cancel. Long work answers with optimizer events."""
+        try:
+            args=json.loads(raw or '{}');op=str(args.get('op') or 'status');target=str(args.get('target') or '')[:200]
+            optimizer=DesktopBridge._optimizer(self)
+            running=getattr(self,'optimizer_job',None)
+            if op=='status':return json.dumps({'ok':True,'status':{**optimizer.status(),'running':bool(running and running.is_alive())}})
+            if op=='dismiss':optimizer.dismiss(target);return json.dumps({'ok':True,'status':optimizer.status()})
+            if op=='cancel':
+                if getattr(self,'optimizer_cancel',None):self.optimizer_cancel.set()
+                return json.dumps({'ok':True})
+            if op not in ('optimize','check','repair','undo'):raise ValueError('Unknown request.')
+            if op in ('optimize','undo') and (getattr(self.backend,'busy',False) or workspace_task_running(self) or getattr(self.backend,'voice_mode_active',False)):
+                raise ValueError('Finish the running task first.')
+            DesktopBridge._optimizer_start(self,op,target)
+            return json.dumps({'ok':True,'started':op})
+        except Exception as exc:return json.dumps({'ok':False,'error':str(exc)})
     def _automatic_update_check(self):
         try:
             if update_check_due(load_config()):DesktopBridge._start_update_check(self,manual=False)
@@ -11016,6 +11084,8 @@ if __name__=='__main__':
                 logger.info('Summon shortcut not registered: %s',_summon_shortcut.error)
             app.aboutToQuit.connect(_summon_shortcut.unregister)
         except Exception:logger.warning('Summon shortcut unavailable',exc_info=True)
+        # Settings ▸ This PC: self-check + last run's advice, 20 s after start. Scheduled here, not in DesktopBridge, so a bridge built by a test never runs it.
+        QTimer.singleShot(20000,lambda:DesktopBridge._optimizer_launch_review(w.bridge))
         try:set_main_tray(w,load_config().get('tray_icon',True) is not False)
         except Exception:logger.warning('Tray icon unavailable',exc_info=True)
         _session_end=SessionEndFilter(lambda:close_for_session_end(w));app.installNativeEventFilter(_session_end)

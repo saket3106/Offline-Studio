@@ -120,6 +120,8 @@ export interface BridgeMethods {
   openImage(path: string, done?: () => void): void;
   openIntelligenceSource(run_id: string, source_id: string, done?: (result: string) => void): void;
   openRecycleBin(done?: (result: string) => void): void;
+  /** Settings > This PC: status, optimize, check, repair or dismiss a card or check (by id), undo, cancel. Long work answers with optimizer events. */
+  optimizerRequest(raw: string, done?: (result: string) => void): void;
   pickAgentWorkspace(done?: (result: string) => void): void;
   pickAttachment(kind: string, done?: (result: string) => void): void;
   pickKnowledgeSources(folder: boolean, done?: (result: string) => void): void;
@@ -225,6 +227,7 @@ export interface Event_messages { type: "messages"; messages: unknown[]; }
 export interface Event_modelHealth { type: "modelHealth"; status: Record<string, unknown>; reason?: unknown; }
 export interface Event_navigateChat { type: "navigateChat"; targetChatId: string | number; messageId?: string | number; }
 export interface Event_notice { type: "notice"; text: string; }
+export interface Event_optimizer { type: "optimizer"; op: string; state: string; message?: string; fraction?: number; value?: unknown; status?: Record<string, unknown>; error?: string; }
 export interface Event_recolorRequested { type: "recolorRequested"; image: unknown; }
 export interface Event_reminderDismissed { type: "reminderDismissed"; id?: string | number; }
 export interface Event_speechAudio { type: "speechAudio"; op: string; seq: number; }
@@ -242,7 +245,7 @@ export interface Event_wakeResult { type: "wakeResult"; id: string; wake: boolea
 export interface Event_wakeWord { type: "wakeWord"; enabled: boolean; }
 export interface Event_workspaceProgress { type: "workspaceProgress"; requestId: string | number; message: string; }
 export interface Event_workspaceResult { type: "workspaceResult"; requestId: string | number; action: string; ok: boolean; value?: unknown; cancelled?: boolean; error?: unknown; }
-export type BridgeEvent = Event_activity | Event_agentStatus | Event_appearancePreferences | Event_append | Event_assistantAction | Event_assistantNotice | Event_assistantRun | Event_busy | Event_chat | Event_chatChanged | Event_intelligenceNotice | Event_intelligenceProgress | Event_intelligenceResult | Event_intelligenceSettings | Event_job | Event_libraryUpdated | Event_liveScreen | Event_liveVoiceMode | Event_liveVoiceSession | Event_localReminder | Event_messageUpdate | Event_messages | Event_modelHealth | Event_navigateChat | Event_notice | Event_recolorRequested | Event_reminderDismissed | Event_speechAudio | Event_speechPlayback | Event_status | Event_summon | Event_trayCommand | Event_updateCheck | Event_voiceError | Event_voiceLiveState | Event_voicePartial | Event_voiceState | Event_voiceText | Event_wakeResult | Event_wakeWord | Event_workspaceProgress | Event_workspaceResult;
+export type BridgeEvent = Event_activity | Event_agentStatus | Event_appearancePreferences | Event_append | Event_assistantAction | Event_assistantNotice | Event_assistantRun | Event_busy | Event_chat | Event_chatChanged | Event_intelligenceNotice | Event_intelligenceProgress | Event_intelligenceResult | Event_intelligenceSettings | Event_job | Event_libraryUpdated | Event_liveScreen | Event_liveVoiceMode | Event_liveVoiceSession | Event_localReminder | Event_messageUpdate | Event_messages | Event_modelHealth | Event_navigateChat | Event_notice | Event_optimizer | Event_recolorRequested | Event_reminderDismissed | Event_speechAudio | Event_speechPlayback | Event_status | Event_summon | Event_trayCommand | Event_updateCheck | Event_voiceError | Event_voiceLiveState | Event_voicePartial | Event_voiceState | Event_voiceText | Event_wakeResult | Event_wakeWord | Event_workspaceProgress | Event_workspaceResult;
 export declare const METHODS: Record<keyof BridgeMethods, { params: [string, string, boolean][]; required: number; returns: "json" | "none" }>;
 export declare const EVENTS: Record<BridgeEvent["type"], Record<string, string>>;
 export declare function checkCall(name: string, args: unknown[]): string | null;

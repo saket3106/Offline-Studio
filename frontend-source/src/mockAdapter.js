@@ -260,6 +260,54 @@ export function createMockAdapter({
     retryLastMessageStyled: (style, cb) => { (window.__mockRetries ||= []).push(style); reply(cb, { ok: true }); },
     listSystemFonts: (cb) => reply(cb, { ok: true, fonts: ["Arial", "Calibri", "Cambria", "Cascadia Code", "Consolas", "Georgia", "Segoe UI", "Times New Roman", "Verdana"] }),
     reportDiagnostics: (raw, cb) => { (window.__mockDiagnostics ||= []).push(JSON.parse(raw)); reply(cb, { ok: true, enabled: window.__mockDiagOn !== false }); },
+    // Settings ▸ This PC (demo data shaped like system_optimizer.py answers).
+    optimizerRequest: (raw, cb) => {
+      const req = JSON.parse(raw || "{}"); const op = req.op || "status";
+      const o = window.__mockOptimizer || (window.__mockOptimizer = {
+        optimizedAt: null, changes: [], hardware: [], canUndo: false, auto: false, checkedAt: "2026-12-13 14:02", measured: {}, dismissed: [],
+        checks: [
+          { id: "models", label: "Models", state: "ok", detail: "4 models present and readable." },
+          { id: "engines", label: "Engines", state: "ok", detail: "Chat, speech and image engines are in place." },
+          { id: "driver", label: "Graphics driver", state: "warn", detail: "NVIDIA driver 537.58 is older than 551.61, which the bundled engines need. They run on the processor until it is updated.", link: "https://www.nvidia.com/en-us/drivers/", linkLabel: "Get the NVIDIA driver" },
+          { id: "disk", label: "Free disk space", state: "ok", detail: "112 GB free." },
+          { id: "database", label: "Chat database", state: "ok", detail: "Integrity check passed." },
+          { id: "runtimes", label: "Bundled runtimes", state: "ok", detail: "Visual C++ and CUDA libraries are in place." },
+          { id: "housekeeping", label: "Logs and previews", state: "warn", detail: "3 image previews are damaged.", repair: { id: "thumbnails", label: "Rebuild previews" } },
+        ],
+        cards: [
+          { id: "library:a1b2", severity: "warn", title: "This made the app slower: opening Images", detail: "Images paused the window for up to 1.0 s. Rebuilding the previews removes damaged ones and makes them again in the background.", fix: { id: "thumbnails", label: "Rebuild previews" } },
+          { id: "low_ram:a1b2", severity: "warn", title: "This made the app slower: memory ran low", detail: "Free memory fell to 671 MB 27 times during your last session. Low RAM mode unloads models sooner so Windows has room.", fix: { id: "settings", label: "Use Low RAM mode", settings: { model_lifecycle_mode: "low_ram" } } },
+          { id: "freeze:a1b2:view:library", severity: "info", title: "The window froze on Images", detail: "2 times, the longest 0.8 s. Settings cannot fix this; copy diagnostics for Claude so the code can be fixed.", open: "Backup & Diagnostics", openLabel: "Open diagnostics" },
+        ],
+      });
+      const status = () => ({ ...o, cards: o.cards.filter(c => !o.dismissed.includes(c.id)), running: false });
+      const send = (payload) => event.emit(encode({ type: "optimizer", op, ...payload }));
+      if (op === "status") return reply(cb, { ok: true, status: status() });
+      if (op === "dismiss") { o.dismissed.push(req.target); return reply(cb, { ok: true, status: status() }); }
+      if (op === "cancel") return reply(cb, { ok: true });
+      reply(cb, { ok: true, started: op });
+      if (op === "optimize") {
+        const steps = [["Reading graphics card, processor and memory", 0.05], ["Timing the processor", 0.2], ["Timing the disk your models load from", 0.6], ["Choosing settings", 0.9]];
+        steps.forEach(([message, fraction], i) => setTimeout(() => send({ state: "progress", message, fraction }), 300 * (i + 1)));
+        setTimeout(() => {
+          Object.assign(o, { optimizedAt: "2026-12-13 14:05", canUndo: true, measured: { seconds: 6.8 },
+            hardware: ["NVIDIA GeForce RTX 4060 Laptop GPU · 8 GB · driver 566.36", "Intel(R) Core(TM) i7-14650HX · 16 cores, 24 threads", "15.7 GB memory, 6.1 GB free now", "Disk: models load at 1,840 MB/s, 112.8 GB free"],
+            changes: [
+              { key: "hardware_profile", label: "Assistant resources", before: "Balanced", after: "Performance", why: "16 cores and 16 GB of memory" },
+              { key: "voice_threads", label: "Speech processor threads", before: "4", after: "12", why: "the measured sweet spot of this processor (24 threads)" },
+              { key: "flux_threads", label: "Image processor threads", before: "4", after: "16", why: "the measured sweet spot of this processor (24 threads)" },
+            ] });
+          send({ state: "done", value: { changes: o.changes, hardware: o.hardware, seconds: 6.8, changed: 3 }, status: status() });
+        }, 1600);
+        return;
+      }
+      setTimeout(() => {
+        if (op === "repair") { o.cards = o.cards.filter(c => c.id !== req.target); o.checks = o.checks.map(c => c.id === req.target || (req.target.startsWith("library") && c.id === "housekeeping") ? { ...c, state: "ok", detail: "Logs use 18 MB; image previews are fine.", repair: undefined } : c); }
+        if (op === "undo") Object.assign(o, { changes: [], canUndo: false });
+        if (op === "check") o.checkedAt = "2026-12-13 14:06";
+        send({ state: "done", value: {}, status: status() });
+      }, 500);
+    },
     getDiagnostics: (cb) => reply(cb, { ok: true, diagnostics: window.__mockDiagOn === false ? { enabled: false } : { enabled: true, session_id: "a1b2c3d4", duration_s: 754, errors: 2, warnings: 5, unique_issues: 4, slow_ops: 3, ui_blocks: 1, ui_freezes: 1, frontend_long_tasks: 2, resource_spikes: 0, peak_ram_mb: 612, peak_helpers_mb: 7140, gpu: { used_mb: 6120, total_mb: 8188 }, screen: "settings/Diagnostics", tasks: [] } }),
     setDiagnosticsEnabled: (on, cb) => { window.__mockDiagOn = on; bridge.getDiagnostics(cb); },
     exportDiagnostics: (cb) => { window.__mockDiagExports = (window.__mockDiagExports || 0) + 1; reply(cb, { ok: true, path: "C:/fixture/UserData/diagnostics/latest_run/summary.md", folder: "C:/fixture/UserData/diagnostics/latest_run", characters: 4200 }); },

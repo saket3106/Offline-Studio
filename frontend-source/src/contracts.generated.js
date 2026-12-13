@@ -972,6 +972,17 @@ export const METHODS = {
   "required": 0,
   "returns": "json"
  },
+ "optimizerRequest": {
+  "params": [
+   [
+    "raw",
+    "str",
+    true
+   ]
+  ],
+  "required": 1,
+  "returns": "json"
+ },
  "pickAgentWorkspace": {
   "params": [],
   "required": 0,
@@ -1830,6 +1841,15 @@ export const EVENTS = {
  },
  "notice": {
   "text": "str"
+ },
+ "optimizer": {
+  "error": "str?",
+  "fraction": "number?",
+  "message": "str?",
+  "op": "str",
+  "state": "str",
+  "status": "object?",
+  "value": "any?"
  },
  "recolorRequested": {
   "image": "any"

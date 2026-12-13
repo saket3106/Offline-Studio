@@ -163,7 +163,7 @@ export function usePresentation(bridge) {
 }
 
 // One row per setting: what it is on the left, a single control on the right.
-function PrefRow({ label, hint, children, stacked = false }) {
+export function PrefRow({ label, hint, children, stacked = false }) {
   return <div className={stacked ? 'pref-row is-stacked' : 'pref-row'}><div className="pref-text"><span className="pref-label">{label}</span>{hint && <small>{hint}</small>}</div><div className="pref-control">{children}</div></div>;
 }
 function PrefSegment({ label, value, options, onChange }) {
