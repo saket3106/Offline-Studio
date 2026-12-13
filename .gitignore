@@ -125,3 +125,6 @@ Thumbs.db
 /SourceMirror/
 /runtime/
 # Never use `git add .` as a substitute for exact-path publication review.
+
+# Benchmark output (benchmarks/run_benchmarks.py): machine-specific numbers
+benchmarks/results/
