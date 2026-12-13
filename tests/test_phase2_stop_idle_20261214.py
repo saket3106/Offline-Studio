@@ -131,6 +131,11 @@ class SpeculativeDecoding(unittest.TestCase):
         self.assertEqual(s._speculative_args('mmproj.gguf', True), []); self.assertEqual(s.speculative, '')
         self.assertEqual(s._speculative_args('', False), [])
 
+    def test_it_can_be_switched_off_for_a_comparison(self):
+        s = _LocalLlamaServer.__new__(_LocalLlamaServer)
+        with patch.dict(os.environ, {'OFFLINE_STUDIO_SPECULATIVE': 'off'}):
+            self.assertEqual(s._speculative_args('', True), [])
+
     def test_launch_command_uses_it(self):
         import inspect
         self.assertIn('self._speculative_args(projector or audio, not alternate)', inspect.getsource(_LocalLlamaServer._start_once))

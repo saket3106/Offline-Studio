@@ -1906,7 +1906,7 @@ class _LocalLlamaServer:
         Measured 2026-12-14 (Qwen3.5 9B, RTX 4060, temperature 0): a code edit 41 -> 98 tok/s, a summary quoting
         the notes 42 -> 49, free writing unchanged (42.7 -> 43.0). ngram-simple was faster on code (107) but 5 %
         slower on free writing. Off for vision/audio loads and for other engine builds (flag support unknown)."""
-        if multimodal or not bundled:
+        if multimodal or not bundled or os.environ.get("OFFLINE_STUDIO_SPECULATIVE", "").lower() == "off":
             self.speculative = ""
             return []
         self.speculative = self.SPECULATIVE_ARGS[1]
