@@ -169,3 +169,12 @@ test("markdownToPlainText drops Markdown marks but keeps the words", () => {
   assert.equal(markdownToPlainText("snake_case_name stays and 2*3*4 too"), "snake_case_name stays and 2*3*4 too");
   assert.equal(markdownToPlainText(""), "");
 });
+import {contextFitNote} from './uiLogic.js';
+test('a turn shortened to fit says so in plain words; an untouched turn says nothing',()=>{
+ assert.equal(contextFitNote({}),'');assert.equal(contextFitNote({prompt_fits:[{transformations:[]}]}),'');
+ assert.equal(contextFitNote({prompt_fits:[{transformations:[{kind:'older_turns_dropped',message_count:2},{kind:'older_turns_dropped',message_count:2}]}]}),"To fit the model's memory, the oldest 4 messages were left out.");
+ assert.equal(contextFitNote({prompt_fits:[{transformations:[{kind:'older_turns_dropped',message_count:1}]}]}),"To fit the model's memory, the oldest message was left out.");
+ const both=contextFitNote({prompt_fits:[{transformations:[{kind:'document_excerpt_selected'}]},{transformations:[{kind:'tool_output_shortened'}]}]});
+ assert.match(both,/most relevant parts/);assert.match(both,/background material was shortened/);
+});
+

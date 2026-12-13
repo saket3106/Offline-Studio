@@ -560,3 +560,24 @@ export function markdownToPlainText(markdown = "") {
   text = text.replace(/~~(.+?)~~/g, "$1").replace(/`([^`\n]+)`/g, "$1");
   return text.replace(/\n{3,}/g, "\n\n").trim();
 }
+
+// Pillar 4 (2026-12-14): nothing is cut silently. When the engine had to shorten this turn to fit the model's
+// memory (integrated_runtime._fit_messages "transformations"), the answer says so in plain words.
+export function contextFitNote(metrics) {
+  const kinds = new Set();
+  let dropped = 0;
+  for (const fit of Array.isArray(metrics?.prompt_fits) ? metrics.prompt_fits : []) {
+    for (const t of Array.isArray(fit?.transformations) ? fit.transformations : []) {
+      kinds.add(t?.kind);
+      if (t?.kind === "older_turns_dropped") dropped += Number(t.message_count) || 0;
+    }
+  }
+  const parts = [];
+  if (kinds.has("older_turns_dropped")) parts.push(dropped > 0 ? `the oldest ${dropped === 1 ? "message was" : `${dropped} messages were`} left out` : "older messages were left out");
+  if (kinds.has("document_excerpt_selected")) parts.push("only the most relevant parts of your message or document were read");
+  if (kinds.has("tool_output_shortened") || kinds.has("evidence_shortened") || kinds.has("system_shortened")) parts.push("some background material was shortened");
+  if (!parts.length) return "";
+  const text = parts.join("; ");
+  return `To fit the model's memory, ${text}.`;
+}
+
