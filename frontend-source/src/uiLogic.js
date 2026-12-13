@@ -563,6 +563,51 @@ export function markdownToPlainText(markdown = "") {
 
 // Pillar 4 (2026-12-14): nothing is cut silently. When the engine had to shorten this turn to fit the model's
 // memory (integrated_runtime._fit_messages "transformations"), the answer says so in plain words.
+// Live context meter beside the prompt box (owner 2026-12-14): about how much of the model's window the next send
+// fills, updated as the user types. The conversation counts from the latest measured turn (prompt + reply tokens,
+// which already include instructions and tools) plus what came after it; text is about 3.6 characters a token.
+export const CHARS_PER_TOKEN = 3.6;
+const TEXT_ATTACHMENT = /\.(txt|md|markdown|csv|tsv|json|jsonl|log|py|js|jsx|ts|tsx|html?|css|xml|ya?ml|ini|toml|c|cc|cpp|h|hpp|cs|java|kt|go|rs|rb|php|sh|ps1|bat|sql|r|lua|swift)$/i;
+export function estimateTokens(chars) {
+  return Math.ceil(Math.max(0, Number(chars) || 0) / CHARS_PER_TOKEN);
+}
+export function historyTokens(messages = []) {
+  const list = Array.isArray(messages) ? messages : [];
+  let total = 0;
+  for (let i = list.length - 1; i >= 0; i--) {
+    const m = list[i] || {};
+    const measured = Number(m.metrics?.prompt_tokens || 0) + Number(m.metrics?.generated_tokens || 0);
+    if (m.role === "assistant" && measured > 0 && !m.streaming) return total + measured;
+    total += estimateTokens(String(m.content || "").length);
+  }
+  return total;
+}
+export function attachmentTokens(attachments = []) {
+  return (Array.isArray(attachments) ? attachments : []).reduce((sum, a) => {
+    const text = a && (a.kind === "Pasted text" || TEXT_ATTACHMENT.test(String(a.name || "")));
+    return sum + (text ? estimateTokens(Number(a.size) || 0) : 0);
+  }, 0);
+}
+export function contextEstimate({ history = 0, draft = "", attachments = [], context = 0 } = {}) {
+  const ctx = Number(context) || 0;
+  if (ctx <= 0) return null;
+  const message = estimateTokens(String(draft || "").length) + attachmentTokens(attachments);
+  const used = Math.max(0, Number(history) || 0) + message;
+  const share = used / ctx;
+  return { used, history: used - message, message, context: ctx, share: Math.min(1, share), level: share >= 1 ? "over" : share >= 0.85 ? "high" : "ok" };
+}
+export function compactTokens(n) {
+  const v = Math.max(0, Math.round(Number(n) || 0));
+  if (v < 1000) return String(v);
+  const k = v / 1024 >= 100 || v % 1024 === 0 ? Math.round(v / 1024) : Math.round(v / 102.4) / 10;
+  return `${k}k`;
+}
+export function contextMeterTitle(e) {
+  if (!e) return "";
+  const base = `About ${e.used.toLocaleString()} of ${e.context.toLocaleString()} tokens: conversation ${e.history.toLocaleString()}, this message ${e.message.toLocaleString()}.`;
+  return e.level === "over" ? `${base} This is over the limit, so the oldest messages will be left out.` : e.level === "high" ? `${base} Nearly full: a new chat keeps answers sharp.` : base;
+}
+
 export function contextFitNote(metrics) {
   const kinds = new Set();
   let dropped = 0;

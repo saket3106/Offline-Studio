@@ -54,6 +54,8 @@ export function createMockAdapter({
     totalRamBytes: 16 * 1024 ** 3,
     loaded: false,
     backend: "UI fixture — no inference",
+    effectiveContext: 16384,  // the real status always reports the chat window (live context meter)
+    context: 16384,
     // A5: ?mock&resident shows the per-model memory rows in the status popover.
     residentModels: /[?&]resident\b/.test(globalThis.location?.search || "") ? [
       { id: "chat", kind: "chat", name: "Qwen3.5-9B-Q4_K_M", ramBytes: 1.4 * 1024 ** 3, vramBytes: 5.9 * 1024 ** 3, vramEstimated: true, unloadable: true },

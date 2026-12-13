@@ -270,3 +270,11 @@ body, .app-shell, .main-panel { background: var(--bg-canvas); color: var(--text-
   --line: 255 255 255 / 0.7 !important; --line-strong: 255 255 255 / 0.9 !important;
   --border-control: #eee !important; --border-subtle: #eee !important; --border-hairline: #aaa !important;
 }
+
+/* Live context meter beside the send button (2026-12-14): muted until nearly full; monochrome like the header ring. */
+.composer-context { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 8px; border-radius: 999px; color: var(--text-secondary); font: 500 12px/1 var(--font-sans); font-variant-numeric: tabular-nums; white-space: nowrap; cursor: default; user-select: none; }
+.composer-context .context-ring { flex: none; }
+.composer-context.is-high, .composer-context.is-over { color: var(--text-primary); }
+.composer-context.is-over { box-shadow: inset 0 0 0 1px var(--text-primary); }
+.composer-context.is-high .context-ring, .composer-context.is-over .context-ring { background: conic-gradient(var(--text-primary) calc(var(--share) * 1turn), rgb(var(--line-strong)) 0); }
+@media (max-width: 560px) { .composer-context-text { display: none; } .composer-context { padding: 0 6px; } }
