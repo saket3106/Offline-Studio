@@ -49,6 +49,8 @@ NEW_FILES = [
     'imaging/residency.py',
     'recordings/__init__.py', 'recordings/transcript.py', 'recordings/decode.py',
     'netwatch/__init__.py', 'netwatch/ledger.py',
+    # Settings > This PC: Optimize for this PC, launch self-check and run advisor (imported by app.py; root module).
+    'system_optimizer.py',
 ]
 
 
