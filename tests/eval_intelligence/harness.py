@@ -410,7 +410,8 @@ def read_xlsx(path) -> list[dict]:
         return sheets
 
 
-MD_LEAK = re.compile(r"\*\*|__\w|(?:^|\s)#{1,6}\s|```|`[^`\n]+`|^\s*\|?\s*:?-{3,}\s*\||^\s*-{3,}\s*$|\]\(https?:|<br\s*/?>|^\s*>\s|^\s*[-*]\s+\[[ xX]\]|(?<![\w*])\*(?!\s)[^*\n]+(?<!\s)\*(?![\w*])")
+# A heading mark at the start of a line (after a bullet glyph too) is a leak; "a hash symbol # and" in prose is not.
+MD_LEAK = re.compile(r"\*\*|__\w|^\s*(?:[\u2022\u25aa\u2013-]\s*)?#{1,6}\s|```|`[^`\n]+`|^\s*\|?\s*:?-{3,}\s*\||^\s*-{3,}\s*$|\]\(https?:|<br\s*/?>|^\s*>\s|^\s*[-*]\s+\[[ xX]\]|(?<![\w*])\*(?!\s)[^*\n]+(?<!\s)\*(?![\w*])")
 
 
 def artifact_text(path: str) -> list[str]:

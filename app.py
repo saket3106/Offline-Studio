@@ -4722,7 +4722,10 @@ class CreateDocumentWorker(CancelableWorker):
                    'Then write each sheet as a ## sheet name followed by one Markdown table: a header row, then one row per item. '
                    'Put plain numbers in number cells (1200, $1,200.50 or 12%), never words or ranges, and keep units in the header. '
                    'Do not add a total row or formulas: totals, number formats and a chart are added automatically. '
-                   'After a table you may add up to 4 short bullets of assumptions. ')
+                   'After a table you may add up to 4 short bullets of assumptions. '
+                   # "make an exel sheet of my monthly expenses" came back as a request for data (installed eval 2026-12-14).
+                   'When the request gives no data of its own, never ask for it: write a ready-to-use template with the usual rows '
+                   '(for example the common expense categories) and realistic example numbers, and say in the line under the title that they are examples to replace. ')
         elif ext=='.pptx':
             shape=('Return Markdown only. Begin with # deck title and one subtitle line, then start every slide with a # slide title and 3–6 short bullets. '
                    'Write key numbers as "Label: value" bullets, data to chart as a Markdown table (first column names, other columns plain numbers), '
@@ -4757,7 +4760,8 @@ class CreateDocumentWorker(CancelableWorker):
             retry=self.engine.chat_completion(
                 [{'role':'system','content':instruction},{'role':'user','content':self.text},{'role':'assistant','content':content[:4000]},
                  {'role':'user','content':'That has no Markdown table, so no spreadsheet can be made from it. Write it again as a # title, '
-                  'then ## sheet name and one Markdown table (| header | ... | then one row per item), with plain numbers in number cells.'}],
+                  'then ## sheet name and one Markdown table (| header | ... | then one row per item), with plain numbers in number cells. '
+                  'Do not ask for data: where none was given, use typical rows and example numbers the user can replace.'}],
                 progress=self.progress.emit,cancel_event=self.cancel_event,max_tokens=2400,temperature=0.2,
                 connection_callback=self._set_connection,allowed_tools=[])
             retry=strip_meta_labels(engine_visible_text(self.engine,str(retry or '')).strip() or str(retry or ''))
