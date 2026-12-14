@@ -4670,7 +4670,9 @@ class CreateDocumentWorker(CancelableWorker):
                 'You are writing the complete content of a local '+format_name+'. '
                 'Follow the user request closely and produce useful, factually careful content. '
                 'Return Markdown only: begin with one # title, use ## section headings and concise paragraphs or bullet lists. '
-                'For a presentation, start every slide with a # slide title and use 3–6 short bullets per slide. '
+                'For a presentation: begin with # deck title and one subtitle line, then start every slide with a # slide title and 3–6 short bullets. '
+                'Write key numbers as "Label: value" bullets, data to chart as a Markdown table (first column names, other columns plain numbers), '
+                'milestones as "Q1 2027: what happens" bullets, a comparison as two ### subheadings with bullets under each, and speaker notes as "Notes: ...". '
                 'Do not include code fences, file creation instructions, or a preface outside the document. '
                 'If facts are uncertain, say so in the content rather than inventing them.'
             )
@@ -4710,7 +4712,7 @@ class CreateDocumentWorker(CancelableWorker):
                 self.done.emit(json.dumps({'kind':'answer','content':content,'raw_content':raw_content},ensure_ascii=False))
                 return
             self.progress.emit('Saving and checking the document…')
-            path,summary=create_document_from_markdown(content,self.extension,DATA_DIR/'generated'/'documents', output_mode=mode)
+            path,summary=create_document_from_markdown(content,self.extension,DATA_DIR/'generated'/'documents', output_mode=mode, request=self.text)
             pdf_created = bool(str(path).lower().endswith('.pdf'))
             if mode == OutputMode.CHAT:
                 assert not pdf_created, "Hard guard violation: PDF creation attempted when output_mode is CHAT"

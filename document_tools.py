@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import re
 import csv
+import logging
 import html
 import io
 import zipfile
@@ -13,6 +14,8 @@ import copy
 from functools import lru_cache
 from enum import Enum
 from pathlib import Path
+
+logger = logging.getLogger("offline_gpt.documents")
 
 
 SUPPORTED = {".pdf", ".docx", ".pptx", ".xlsx", ".csv", ".html", ".htm", ".txt", ".md", ".rtf"}
@@ -2144,8 +2147,8 @@ def literal_document_request(prompt: str, extension: str) -> dict | None:
     return {'title':title[1].strip().strip('"“”'), 'body':match[1].strip()}
 
 
-def create_document_from_markdown(markdown: str, extension: str, output_dir: str | Path, output_mode: OutputMode | str = OutputMode.PDF_EXPORT, *, literal_content: dict | None = None, min_chars: int = 40) -> tuple[str, str]:
-    """Create and re-read a local PDF, DOCX, or PPTX from GPT-authored text."""
+def create_document_from_markdown(markdown: str, extension: str, output_dir: str | Path, output_mode: OutputMode | str = OutputMode.PDF_EXPORT, *, literal_content: dict | None = None, min_chars: int = 40, request: str = "") -> tuple[str, str]:
+    """Create and re-read a local PDF, DOCX, or PPTX from GPT-authored text. request (the user's words) picks a slide theme."""
     if output_mode == OutputMode.CHAT or str(output_mode).upper() == "CHAT":
         pdf_created = False
         assert not pdf_created, "Hard assertion failed: PDF creation attempted while output_mode is CHAT"
@@ -2171,7 +2174,13 @@ def create_document_from_markdown(markdown: str, extension: str, output_dir: str
         if extension == ".docx":
             _create_docx(target, blocks)
         elif extension == ".pptx":
-            _create_pptx(target, blocks)
+            try:
+                import slide_deck
+                slide_deck.create_deck(markdown, target, request)  # layouts, theme, text fit, charts (owner 2026-12-14)
+            except Exception:
+                logger.warning("Slide layouts failed; saving the plain layout instead", exc_info=True)
+                target.unlink(missing_ok=True)
+                _create_pptx(target, blocks)
         else:
             _create_pdf(target, blocks)
         extracted, meta = extract_document(target)
