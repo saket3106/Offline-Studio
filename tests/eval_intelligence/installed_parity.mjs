@@ -24,6 +24,8 @@ const log = (...a) => console.log(new Date().toISOString().slice(11, 19), ...a);
 
 const env = { ...process.env, OFFLINE_GPT_DATA_DIR: PROFILE, QTWEBENGINE_REMOTE_DEBUGGING: `127.0.0.1:${PORT}` };
 env.QTWEBENGINE_CHROMIUM_FLAGS = ((env.QTWEBENGINE_CHROMIUM_FLAGS || "") + " --remote-allow-origins=*").trim();
+// An offscreen Qt platform (set for the Python evals) makes the real app's web view leak tens of GB of commit.
+delete env.QT_QPA_PLATFORM;
 const app = spawn(EXE, [], { env, cwd: path.dirname(EXE), stdio: "ignore" });
 let exited = null; app.on("exit", (c) => { exited = c; });
 let cdp;
