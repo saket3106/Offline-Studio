@@ -120,6 +120,32 @@ class _Server(ThreadingHTTPServer):
             self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
         super().server_bind()
 
+    def __init__(self, *args, **kwargs):
+        self._connections = set()
+        self._connections_lock = threading.Lock()
+        super().__init__(*args, **kwargs)
+
+    # A tool keeps its connection open between requests; shutdown() only stops new connections, so those are tracked
+    # and closed when the API is turned off (found on the installed app: a kept-alive connection was still answered).
+    def process_request(self, request, client_address):
+        with self._connections_lock:
+            self._connections.add(request)
+        super().process_request(request, client_address)
+
+    def shutdown_request(self, request):
+        with self._connections_lock:
+            self._connections.discard(request)
+        super().shutdown_request(request)
+
+    def close_connections(self):
+        with self._connections_lock:
+            open_now = list(self._connections)
+        for request in open_now:
+            try:
+                request.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
+
     def handle_error(self, request, client_address):
         # socketserver prints a full traceback to stderr for every tool that simply hangs up; that is normal here.
         error = sys.exc_info()[1]
@@ -179,6 +205,7 @@ class LocalApi:
             try:
                 server.shutdown()
                 server.server_close()
+                server.close_connections()
             except Exception:
                 logger.debug("Local API stop", exc_info=True)
             logger.info("Local API stopped")
@@ -320,6 +347,9 @@ def _handler(api):
         def _dispatch(self, routes):
             self._body_done = False
             try:
+                if not api.running:  # turned off while this connection was still open
+                    self.close_connection = True
+                    raise ApiError(503, "The local API is off.", "unavailable")
                 self._guard()
                 route = routes.get(self.path.split("?", 1)[0].rstrip("/") or "/")
                 if route is None:

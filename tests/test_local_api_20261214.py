@@ -129,6 +129,24 @@ class LocalApiServes(unittest.TestCase):
         self.assertIs(conn.sock, sock)  # the same connection carried on
         self.assertEqual(self.engine.calls, [])
 
+    def test_turning_it_off_also_ends_open_connections(self):
+        # Found on the installed app: after Off, a tool's kept-alive connection was still answered.
+        conn = http.client.HTTPConnection('127.0.0.1', self.port, timeout=10)
+        self.addCleanup(conn.close)
+        conn.request('GET', '/v1/models')
+        first = conn.getresponse()
+        first.read()
+        self.assertEqual(first.status, 200)
+        self.api.stop()
+        try:
+            conn.request('POST', '/v1/chat/completions', body=json.dumps({'messages': [{'role': 'user', 'content': 'Hi'}]}).encode(),
+                         headers={'Content-Type': 'application/json'})
+            answered = conn.getresponse().status
+        except (OSError, http.client.HTTPException):
+            answered = None
+        self.assertIn(answered, (None, 503))
+        self.assertEqual(self.engine.calls, [])
+
     def test_tools_pictures_and_bad_input_get_clear_errors(self):
         cases = [({'messages': [{'role': 'user', 'content': 'Hi'}], 'tools': [{'type': 'function'}]}, 'Tool calling'),
                  ({'messages': [{'role': 'user', 'content': [{'type': 'image_url', 'image_url': {'url': 'data:'}}]}]}, 'Pictures'),
