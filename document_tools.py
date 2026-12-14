@@ -2490,6 +2490,11 @@ def parse_document_command(prompt: str, path: str | Path, page_count: int = 0, e
     text = " ".join(str(prompt or "").split())
     low = text.lower()
     suffix = Path(path).suffix.lower()
+    if suffix == ".pdf":
+        import pdf_forms  # fill a PDF's own form fields, or list them (owner 2026-12-14)
+        form = pdf_forms.form_command(str(prompt or ""), path)
+        if form:
+            return form
     # "How do I rotate a page?" is a question to answer, not an instruction to act on.
     if re.match(r"^(?:how|why|what|when|where|which|who|is|are|does|do|explain|tell me)\b", low) and not re.search(r"\b(?:can|could|would|will)\s+you\b", low):
         return None
@@ -2584,6 +2589,9 @@ def run_document_command(command: dict, path: str | Path, output_dir: str | Path
     kind = command.get("command")
     if kind == "convert":
         return convert_document(source, command["target"], output_dir)
+    if kind == "fill_form":
+        import pdf_forms
+        return pdf_forms.fill_form(source, command["values"], output_dir)
     if kind == "merge":
         target = _command_output(source, output_dir, "merged")
         merged = pymupdf.open()

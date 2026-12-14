@@ -52,7 +52,7 @@ NEW_FILES = [
     # Settings > This PC: Optimize for this PC, launch self-check and run advisor (imported by app.py; root module).
     'system_optimizer.py',
     # Ollama / LM Studio models used in place, and the opt-in 127.0.0.1 API (imported by app.py; root modules).
-    'external_models.py', 'local_api.py', 'slide_deck.py', 'spreadsheet_engine.py',
+    'external_models.py', 'local_api.py', 'slide_deck.py', 'spreadsheet_engine.py', 'pdf_forms.py',
 ]
 
 
