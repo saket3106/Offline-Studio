@@ -766,7 +766,7 @@ function FilePill({ file, onRemove }) {
 
   const isImage = ["png", "jpg", "jpeg", "webp", "bmp"].includes(ext);
 
-  const Icon = isImage ? FileImage : ["pdf", "doc", "docx", "pptx", "txt", "md", "rtf"].includes(ext) ? FileText : File;
+  const Icon = isImage ? FileImage : ["pdf", "doc", "docx", "pptx", "xlsx", "csv", "txt", "md", "rtf"].includes(ext) ? FileText : File;
 
   const pasted = file.kind === "Pasted text";
   const thumb = file.preview || (isImage && file.path ? fileUrl(file.path) : "");
@@ -3575,7 +3575,7 @@ const Message = React.memo(function Message({ message: sourceMessage, bridge, vo
 
   const attachedFiles = user ? (message.attachments || (effectiveAttachment ? [effectiveAttachment] : [])) : (effectiveAttachment ? [effectiveAttachment] : []);
 
-  const documentAttachment = assistant && effectiveAttachment && /\.(pdf|docx|pptx|txt|md|rtf)$/i.test(effectiveAttachment) ? effectiveAttachment : "";
+  const documentAttachment = assistant && effectiveAttachment && /\.(pdf|docx|pptx|xlsx|txt|md|rtf)$/i.test(effectiveAttachment) ? effectiveAttachment : "";
 
   const isFailure = assistant && (message.error || /^(?:Error:|Image engine error:|Vision error:|Document error:|(?:GPT-OSS|Local model) prompt planning error:|Routing error:)/i.test(message.content || ""));
 

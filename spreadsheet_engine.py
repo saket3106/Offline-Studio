@@ -1,0 +1,489 @@
+"""Spreadsheet engine (owner 2026-12-14, super-app suite 3): Markdown tables -> a real Excel workbook.
+
+The local model writes plain Markdown tables. Everything that has to be exact is done here: numbers are read
+from the cells, totals are live SUM formulas whose results are worked out here (so every reader sees them),
+a native chart is drawn from the data, and the saved file is read back and checked before it is offered.
+Formulas the model writes itself are kept only when they use cell references, numbers, + - * / and
+SUM/AVERAGE/MIN/MAX/ROUND/ABS; anything else is saved as plain text, never as a formula.
+"""
+from __future__ import annotations
+
+import ast
+import math
+import operator
+import re
+from pathlib import Path
+
+MAX_SHEETS = 20
+MAX_ROWS = 5000
+MAX_COLUMNS = 50
+SHEET_NAME_MAX = 31
+
+_CURRENCY = "$€£₹¥"
+_NUMBER = re.compile(r"^\(?([-+])?\s*([$€£₹¥])?\s*(\d{1,3}(?:,\d{3})+|\d+)(\.\d+)?\s*(%)?\)?$")
+_NOT_SUMMED = re.compile(r"%|\b(?:rate|ratio|avg|average|mean|median|price|margin|share|score|growth|percent(?:age)?|"
+                         r"per|unit\s+cost|cost\s+per|rank|rating|age|index)\b", re.I)
+# Columns of numbers that name things (IDs, codes, years): never added up or charted.
+_LABEL_COLUMN = re.compile(r"\b(?:id|code|zip|postcode|phone|sku|year|serial)\b|^\s*(?:#|no\.?|(?:order|invoice|item|account|row)\s*(?:no\.?|number|#))\s*$", re.I)
+_TOTAL_LABEL = re.compile(r"^\s*(?:grand\s+)?(?:totals?|sum|overall)\b", re.I)
+_TIME_LIKE = re.compile(r"^(?:\d{4}\b|Q[1-4]\b|H[12]\b|FY\s?\d{2,4}|(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\b|"
+                        r"(?:week|month|day|wk)\s*\d+|\d{4}-\d{2}(?:-\d{2})?$|\d{1,2}/\d{1,2}(?:/\d{2,4})?$)", re.I)
+_FORMULA_TOKENS = re.compile(r"\s*(?:(?P<range>\$?[A-Z]{1,2}\$?\d{1,5}:\$?[A-Z]{1,2}\$?\d{1,5})|(?P<ref>\$?[A-Z]{1,2}\$?\d{1,5})|"
+                             r"(?P<func>SUM|AVERAGE|MIN|MAX|ROUND|ABS)(?=\s*\()|(?P<num>\d+(?:\.\d+)?)|(?P<op>[-+*/(),]))", re.I)
+
+
+# ---------------------------------------------------------------- reading what the model wrote
+def clean_cell(text: str) -> str:
+    value = re.sub(r"\[([^\]]+)\]\([^)]*\)", r"\1", str(text or ""))
+    value = re.sub(r"(\*\*|__)(.+?)\1", r"\2", value)
+    value = re.sub(r"(?<![\w*])([*_])(?!\s)(.+?)(?<!\s)\1(?![\w*])", r"\2", value)
+    return " ".join(value.replace("`", "").split())
+
+
+def parse_number(text: str) -> dict | None:
+    """'$1,250.50' / '(40)' / '12%' / '-3' -> {'value', 'currency', 'percent', 'decimals'}; anything else -> None.
+    A percentage becomes its fraction (12% -> 0.12) so Excel shows and calculates it as a percentage."""
+    raw = str(text or "").strip()
+    if not raw or re.match(r"^0\d", raw.lstrip("+-$€£₹¥ ")):  # leading zeros are codes (zip, ID), not numbers
+        return None
+    match = _NUMBER.match(raw)
+    if not match:
+        return None
+    sign, currency, whole, fraction, percent = match.groups()
+    value = float(whole.replace(",", "") + (fraction or ""))
+    if sign == "-" or (raw.startswith("(") and raw.endswith(")")):
+        value = -value
+    decimals = len(fraction) - 1 if fraction else 0
+    if percent:
+        value /= 100
+    return {"value": value, "currency": currency or "", "percent": bool(percent), "decimals": decimals}
+
+
+def _table_row(line: str) -> list[str] | None:
+    line = line.strip()
+    if not (line.startswith("|") and line.endswith("|") and line.count("|") >= 3):
+        return None
+    return [clean_cell(cell) for cell in line[1:-1].split("|")]
+
+
+def _is_divider(cells: list[str]) -> bool:
+    return any(cells) and all(re.fullmatch(r":?-{2,}:?", cell.replace(" ", "")) for cell in cells if cell)
+
+
+def sheet_name(text: str, used: set) -> str:
+    name = re.sub(r"[\[\]:*?/\\]", " ", clean_cell(text)).strip(" '") or "Sheet"
+    name = " ".join(name.split())[:SHEET_NAME_MAX].strip() or "Sheet"
+    base, number = name, 2
+    while name.casefold() in used:
+        suffix = f" {number}"
+        name = base[:SHEET_NAME_MAX - len(suffix)].rstrip() + suffix
+        number += 1
+    used.add(name.casefold())
+    return name
+
+
+def markdown_to_workbook(markdown: str, title: str = "") -> dict:
+    """{'title', 'intro', 'sheets': [{'name', 'header', 'rows', 'notes'}]} from the model's Markdown."""
+    lines = str(markdown or "").replace("\r\n", "\n").split("\n")
+    doc_title, intro, sheets = clean_cell(title), [], []
+    heading, pending_rows, notes_target, label_values, in_code = "", [], None, [], False
+
+    def flush_table():
+        nonlocal pending_rows, notes_target
+        rows = [r for r in pending_rows if not _is_divider(r)]
+        pending_rows = []
+        if len(rows) >= 2:
+            width = min(MAX_COLUMNS, max(len(r) for r in rows))
+            rows = [(r + [""] * width)[:width] for r in rows]
+            sheets.append({"heading": heading, "header": rows[0], "rows": rows[1:MAX_ROWS + 1], "notes": []})
+            notes_target = sheets[-1]
+
+    for line in lines:
+        if line.strip().startswith("```"):
+            in_code = not in_code
+            continue
+        if in_code:
+            continue
+        cells = _table_row(line)
+        if cells is not None:
+            pending_rows.append(cells)
+            continue
+        if pending_rows:
+            flush_table()
+        stripped = line.strip()
+        if not stripped:
+            continue
+        match = re.match(r"^(#{1,6})\s+(.+?)\s*#*$", stripped)
+        if match:
+            text = clean_cell(match.group(2))
+            if len(match.group(1)) == 1 and (not doc_title or text.casefold() == doc_title.casefold()):
+                doc_title = text
+            else:
+                heading, notes_target = text, None
+            continue
+        text = clean_cell(re.sub(r"^(?:[-*+•]|\d+[.)])\s+", "", stripped))
+        if not text:
+            continue
+        pair = re.match(r"^([^:]{1,60}):\s+(.{1,80})$", text)
+        if pair and parse_number(pair.group(2).split()[0].rstrip(",;")) is not None:
+            label_values.append((heading, pair.group(1).strip(), pair.group(2).strip()))
+        if notes_target is not None:
+            notes_target["notes"].append(text)
+        else:
+            intro.append((heading, text))
+    if pending_rows:
+        flush_table()
+    if not sheets and len(label_values) >= 2:
+        # No table, but "Label: value" lines: a two-column sheet of them (the lines are not repeated as notes).
+        used_text = {f"{label}: {value}" for _, label, value in label_values}
+        sheets.append({"heading": label_values[0][0] or "Data", "header": ["Item", "Value"],
+                       "rows": [[label, value.split()[0].rstrip(",;")] for _, label, value in label_values], "notes": []})
+        intro = [(h, t) for h, t in intro if t not in used_text]
+    if not sheets:
+        raise ValueError("The local model did not write a table for the spreadsheet.")
+    used: set = set()
+    for index, sheet in enumerate(sheets[:MAX_SHEETS]):
+        sheet["name"] = sheet_name(sheet.pop("heading") or (doc_title if len(sheets) == 1 else f"Sheet {index + 1}") or "Sheet 1", used)
+    return {"title": doc_title or sheets[0]["name"], "intro": [t for _, t in intro], "sheets": sheets[:MAX_SHEETS]}
+
+
+# ---------------------------------------------------------------- planning cells, totals and charts
+def _column_letter(index: int) -> str:
+    letters = ""
+    index += 1
+    while index:
+        index, rest = divmod(index - 1, 26)
+        letters = chr(65 + rest) + letters
+    return letters
+
+
+def _cell_ref(text: str) -> tuple[int, int]:
+    match = re.fullmatch(r"\$?([A-Z]{1,2})\$?(\d{1,5})", text.upper())
+    column = 0
+    for char in match.group(1):
+        column = column * 26 + ord(char) - 64
+    return int(match.group(2)) - 1, column - 1
+
+
+def safe_formula(text: str) -> str | None:
+    """'=B2-C2' / '=SUM(B2:B9)' as an expression of the allowed pieces only; None for anything else."""
+    body = str(text or "").strip()
+    if not body.startswith("=") or len(body) > 300:
+        return None
+    body, position, out = body[1:], 0, []
+    while position < len(body):
+        match = _FORMULA_TOKENS.match(body, position)
+        if not match or match.end() == position:
+            return None
+        out.append(match.group(0).strip().upper())
+        position = match.end()
+    formula = "".join(out)
+    return formula if formula and re.search(r"[A-Z]+\d|\d", formula) else None
+
+
+class _Evaluator:
+    """Works out allowed formulas over the planned grid so the saved file carries their results."""
+    _ops = {ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul, ast.Div: operator.truediv}
+
+    def __init__(self, grid: list[list]):
+        self.grid, self.busy = grid, set()
+
+    def value(self, row: int, column: int) -> float:
+        if row < 0 or column < 0 or row >= len(self.grid) or column >= len(self.grid[row]):
+            return 0.0
+        cell = self.grid[row][column]
+        if cell["kind"] == "number":
+            return cell["value"]
+        if cell["kind"] != "formula":
+            return 0.0
+        if "result" not in cell:
+            if (row, column) in self.busy:
+                raise ValueError("circular formula")
+            self.busy.add((row, column))
+            try:
+                cell["result"] = self.run(cell["formula"])
+            finally:
+                self.busy.discard((row, column))
+        return cell["result"]
+
+    def run(self, formula: str) -> float:
+        def cells(match):
+            first, last = (_cell_ref(p) for p in match.group(0).split(":"))
+            return "[" + ",".join(f"_v({r},{c})" for r in range(min(first[0], last[0]), max(first[0], last[0]) + 1)
+                                  for c in range(min(first[1], last[1]), max(first[1], last[1]) + 1)) + "]"
+        text = re.sub(r"\$?[A-Z]{1,2}\$?\d{1,5}:\$?[A-Z]{1,2}\$?\d{1,5}", cells, formula)
+        text = re.sub(r"(?<![A-Z_])\$?([A-Z]{1,2})\$?(\d{1,5})\b", lambda m: "_v(%d,%d)" % _cell_ref(m.group(0)), text)
+        return float(self._eval(ast.parse(text, mode="eval").body))
+
+    def _eval(self, node):
+        if isinstance(node, ast.Constant) and isinstance(node.value, (int, float)):
+            return node.value
+        if isinstance(node, ast.BinOp) and type(node.op) in self._ops:
+            left, right = self._eval(node.left), self._eval(node.right)
+            if isinstance(node.op, ast.Div) and right == 0:
+                raise ValueError("division by zero")
+            return self._ops[type(node.op)](left, right)
+        if isinstance(node, ast.UnaryOp) and isinstance(node.op, (ast.USub, ast.UAdd)):
+            value = self._eval(node.operand)
+            return -value if isinstance(node.op, ast.USub) else value
+        if isinstance(node, ast.List):
+            return [self._eval(item) for item in node.elts]
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and not node.keywords:
+            name = node.func.id
+            if name == "_v":
+                return self.value(*(self._eval(a) for a in node.args))
+            values = []
+            for arg in node.args:
+                item = self._eval(arg)
+                values.extend(item if isinstance(item, list) else [item])
+            if name == "SUM":
+                return math.fsum(values)
+            if name == "AVERAGE":
+                return math.fsum(values) / len(values) if values else 0.0
+            if name in ("MIN", "MAX"):
+                return (min if name == "MIN" else max)(values) if values else 0.0
+            if name == "ABS" and len(values) == 1:
+                return abs(values[0])
+            if name == "ROUND" and len(values) in (1, 2):
+                digits = int(values[1]) if len(values) == 2 else 0
+                return float(round(values[0], digits))
+        raise ValueError("formula not allowed")
+
+
+def plan_sheet(sheet: dict) -> dict:
+    """Cells typed, number formats chosen per column, a total row of SUM formulas, and a chart choice."""
+    header, rows = sheet["header"], sheet["rows"]
+    width = len(header)
+    grid = [[{"kind": "text", "text": h} for h in header]]
+    for row in rows:
+        planned = []
+        for text in row:
+            formula = safe_formula(text) if text.startswith("=") else None
+            number = parse_number(text) if formula is None else None
+            planned.append({"kind": "formula", "formula": formula} if formula else
+                           dict(number, kind="number", text=text) if number else {"kind": "text", "text": text})
+        grid.append(planned)
+    model_total = len(grid) > 2 and _TOTAL_LABEL.match(grid[-1][0].get("text", ""))
+    data_end = len(grid) - 1 if model_total else len(grid)  # exclusive grid row index of the data rows
+    data = grid[1:data_end]
+    formats, numeric = [], []
+    for column in range(width):
+        cells = [r[column] for r in data if r[column]["kind"] != "text" or r[column]["text"]]
+        numbers = [c for c in cells if c["kind"] == "number"]
+        is_numeric = bool(cells) and (len(numbers) + sum(c["kind"] == "formula" for c in cells)) >= max(1, math.ceil(len(cells) * 0.8)) \
+            and len(numbers) + sum(c["kind"] == "formula" for c in cells) >= 1
+        if column == 0 and width > 1:
+            is_numeric = False  # the first column names the rows, even when the names are years
+        if is_numeric and numbers and all(c["kind"] == "number" and not c["percent"] and float(c["value"]).is_integer()
+                                          and 1900 <= c["value"] <= 2100 for c in cells):
+            is_numeric = False  # a column of years labels, it is not summed or charted
+        currency = max((c["currency"] for c in numbers), key=[c["currency"] for c in numbers].count, default="")
+        percent = sum(c["percent"] for c in numbers) > len(numbers) / 2 if numbers else False
+        decimals = min(4, max((c["decimals"] for c in numbers), default=0))
+        formats.append({"currency": currency, "percent": percent, "decimals": decimals})
+        numeric.append(is_numeric)
+        if not is_numeric:
+            for r in data:  # a stray number in a text column keeps the text as written
+                if r[column]["kind"] == "number":
+                    r[column] = {"kind": "text", "text": r[column]["text"]}
+    labels = {c for c in range(width) if _LABEL_COLUMN.search(header[c] or "")}
+    summed = [c for c in range(width) if numeric[c] and c not in labels and not formats[c]["percent"] and not _NOT_SUMMED.search(header[c] or "")]
+    total = None
+    if len(data) >= 2 and summed:
+        total_row = [{"kind": "text", "text": ""} for _ in range(width)]
+        total_row[0] = {"kind": "text", "text": grid[-1][0]["text"] if model_total else "Total"}
+        for column in summed:
+            letter = _column_letter(column)
+            total_row[column] = {"kind": "formula", "formula": f"SUM({letter}2:{letter}{data_end})", "total": True}
+        if model_total:
+            # The model's own total row: its other cells stay, its sums are replaced by formulas worked out here.
+            for column in range(1, width):
+                if column not in summed and grid[-1][column].get("text"):
+                    total_row[column] = {"kind": "text", "text": grid[-1][column]["text"]}
+            grid[-1] = total_row
+        else:
+            grid.append(total_row)
+        total = len(grid) - 1
+    elif model_total:
+        pass  # nothing to sum: the model's row is kept as written
+    evaluator = _Evaluator(grid)
+    for r, row in enumerate(grid):
+        for c, cell in enumerate(row):
+            if cell["kind"] == "formula":
+                try:
+                    evaluator.value(r, c)
+                except (ValueError, ZeroDivisionError, RecursionError, SyntaxError, TypeError, AttributeError):
+                    grid[r][c] = {"kind": "text", "text": "=" + cell["formula"]}  # saved as text, never as a broken formula
+    candidates = [c for c in range(1, width) if numeric[c] and c not in labels]
+    # One chart shows one kind of number: amounts, or percentages when the table has nothing else.
+    plain = [c for c in candidates if not formats[c]["percent"]]
+    series = (plain or candidates)[:4]
+    chart = None
+    categories = [r[0].get("text", "") for r in grid[1:data_end]]
+    if series and 2 <= len(categories) <= 50 and width > 1:
+        time_like = sum(bool(_TIME_LIKE.match(c or "")) for c in categories)
+        kind = "line" if time_like >= max(3, len(categories) * 0.6) else "column"
+        if len(series) == 1 and 2 <= len(categories) <= 8 and (formats[series[0]]["percent"] or
+                                                               re.search(r"%|share|split|mix|breakdown", header[series[0]] or "", re.I)) \
+                and all(evaluator.value(r, series[0]) >= 0 for r in range(1, data_end)):
+            kind = "pie"
+        chart = {"kind": kind, "series": series, "first": 1, "last": data_end - 1}
+    return {"name": sheet["name"], "grid": grid, "formats": formats, "numeric": numeric, "total": total,
+            "chart": chart, "notes": sheet.get("notes") or [], "evaluator": evaluator}
+
+
+# ---------------------------------------------------------------- writing and checking
+def _number_format(fmt: dict, total: bool = False) -> str:
+    places = "0" if not fmt["decimals"] else "0." + "0" * fmt["decimals"]
+    if fmt["percent"]:
+        return ("0" if fmt["decimals"] <= 2 else "0." + "0" * (fmt["decimals"] - 2)) + "%"
+    base = "#,##" + places
+    if fmt["currency"]:
+        return f'"{fmt["currency"]}"{base};-"{fmt["currency"]}"{base}'
+    return base
+
+
+def _shown(cell: dict, fmt: dict) -> str:
+    if cell["kind"] == "text":
+        return cell["text"]
+    value = cell["value"] if cell["kind"] == "number" else cell.get("result", 0.0)
+    if fmt["percent"]:
+        return f"{value * 100:,.{max(0, fmt['decimals'])}f}%"
+    return f"{fmt['currency']}{value:,.{fmt['decimals']}f}"
+
+
+def write_workbook(plan: dict, target: str | Path) -> list[dict]:
+    import xlsxwriter
+
+    target = Path(target)
+    sheets = [plan_sheet(s) for s in plan["sheets"]]
+    # Strings are never turned into numbers, formulas or links by the writer: only the plan decides.
+    book = xlsxwriter.Workbook(str(target), {"strings_to_numbers": False, "strings_to_formulas": False, "strings_to_urls": False})
+    book.set_properties({"title": plan["title"], "comments": "Created locally by Offline Studio"})
+    header_fmt = book.add_format({"bold": True, "font_color": "#FFFFFF", "bg_color": "#1F3A5F", "border": 1, "border_color": "#1F3A5F",
+                                  "valign": "vcenter", "text_wrap": True})
+    text_fmt = book.add_format({"valign": "top"})
+    total_text = book.add_format({"bold": True, "top": 2, "bg_color": "#EEF2F7"})
+    note_fmt = book.add_format({"italic": True, "font_color": "#5B6575"})
+    cache: dict = {}
+
+    def number_fmt(fmt, total):
+        key = (_number_format(fmt), total)
+        if key not in cache:
+            spec = {"num_format": key[0]}
+            if total:
+                spec.update(bold=True, top=2, bg_color="#EEF2F7")
+            cache[key] = book.add_format(spec)
+        return cache[key]
+
+    palette = ["#2563EB", "#F59E0B", "#10B981", "#8B5CF6"]
+    report = []
+    for planned in sheets:
+        ws = book.add_worksheet(planned["name"])
+        grid, formats = planned["grid"], planned["formats"]
+        width = len(grid[0])
+        widths = [8.0] * width
+        for r, row in enumerate(grid):
+            is_total = r == planned["total"]
+            for c, cell in enumerate(row):
+                fmt = formats[c]
+                widths[c] = max(widths[c], min(60.0, len(_shown(cell, fmt)) * 1.15 + 2))
+                if r == 0:
+                    ws.write_string(r, c, cell["text"], header_fmt)
+                elif cell["kind"] == "number":
+                    ws.write_number(r, c, cell["value"], number_fmt(fmt, is_total))
+                elif cell["kind"] == "formula":
+                    result = cell["result"]
+                    ws.write_formula(r, c, "=" + cell["formula"], number_fmt(fmt, is_total), int(result) if float(result).is_integer() and abs(result) < 2 ** 53 else result)
+                else:
+                    ws.write_string(r, c, cell["text"], total_text if is_total else text_fmt)
+        for c, w in enumerate(widths):
+            ws.set_column(c, c, w)
+        ws.freeze_panes(1, 0)
+        ws.set_row(0, 22)
+        data_last = planned["chart"]["last"] if planned["chart"] else (planned["total"] - 1 if planned["total"] else len(grid) - 1)
+        if data_last >= 1:
+            ws.autofilter(0, 0, data_last, width - 1)
+        row_after = len(grid) + 1
+        for note in planned["notes"][:40]:
+            ws.write_string(row_after, 0, note, note_fmt)
+            row_after += 1
+        chart_kind = None
+        if planned["chart"]:
+            spec = planned["chart"]
+            chart_kind = spec["kind"]
+            chart = book.add_chart({"type": "pie" if chart_kind == "pie" else chart_kind})
+            for n, column in enumerate(spec["series"]):
+                series = {"name": [planned["name"], 0, column], "categories": [planned["name"], spec["first"], 0, spec["last"], 0],
+                          "values": [planned["name"], spec["first"], column, spec["last"], column]}
+                if chart_kind == "line":
+                    series.update(line={"color": palette[n % 4], "width": 2.25}, marker={"type": "circle", "size": 6,
+                                                                                         "fill": {"color": palette[n % 4]}, "border": {"color": palette[n % 4]}})
+                elif chart_kind == "column":
+                    series.update(fill={"color": palette[n % 4]}, gap=80)
+                else:
+                    series.update(points=[{"fill": {"color": palette[i % 4]}} for i in range(spec["last"] - spec["first"] + 1)],
+                                  data_labels={"percentage": True})
+                chart.add_series(series)
+            chart.set_title({"name": planned["name"] if len(spec["series"]) > 1 else grid[0][spec["series"][0]]["text"] or planned["name"],
+                             "name_font": {"size": 12, "bold": True}})
+            chart.set_legend({"position": "bottom"} if len(spec["series"]) > 1 or chart_kind == "pie" else {"none": True})
+            if chart_kind != "pie":
+                chart.set_y_axis({"major_gridlines": {"visible": True, "line": {"color": "#E5E7EB"}},
+                                  "num_format": _number_format(formats[spec["series"][0]])})
+            chart.set_size({"width": 620, "height": 340})
+            ws.insert_chart(1, width + 1, chart, {"x_offset": 10, "y_offset": 4})
+        report.append({"name": planned["name"], "rows": (planned["total"] or len(grid)) - 1, "columns": width,
+                       "totals": planned["total"] is not None, "chart": chart_kind,
+                       "header": [c["text"] for c in grid[0]],
+                       "total_values": {grid[0][c]["text"]: cell["result"] for c, cell in enumerate(grid[planned["total"]])
+                                        if cell["kind"] == "formula"} if planned["total"] is not None else {}})
+    about = book.add_worksheet(sheet_name("About", {s["name"].casefold() for s in sheets}))
+    about.set_column(0, 0, 100)
+    about.write_string(0, 0, plan["title"], book.add_format({"bold": True, "font_size": 16}))
+    line = 2
+    for text in plan.get("intro", [])[:60]:
+        about.write_string(line, 0, text, book.add_format({"text_wrap": True}))
+        line += 1
+    about.write_string(line + 1, 0, "Totals are live formulas: change a value and they update.", note_fmt)
+    book.close()
+    return report
+
+
+def verify_workbook(target: str | Path, report: list[dict]) -> None:
+    """Read the saved file back: every sheet is there with its header and rows, and each total is what it should be."""
+    import zipfile
+    from document_tools import _ooxml_text, read_table
+
+    target = Path(target)
+    with zipfile.ZipFile(target) as package:
+        if package.testzip() is not None:
+            raise ValueError("The saved spreadsheet is damaged.")
+    text, meta = _ooxml_text(target)
+    if meta.get("sheets", 0) < len(report) + 1:
+        raise ValueError("The saved spreadsheet is missing a sheet.")
+    for sheet in report:
+        if f"[Sheet: {sheet['name']}]" not in text:
+            raise ValueError(f"The saved spreadsheet is missing the sheet {sheet['name']}.")
+    first, expected = read_table(target), report[0]
+    if [str(c).strip() for c in first["columns"][:len(expected["header"])]] != \
+            [h.strip() or f"Column {n + 1}" for n, h in enumerate(expected["header"])][:len(first["columns"])]:
+        raise ValueError("The saved spreadsheet's header does not match the table.")
+    if expected["totals"]:
+        saved = first["rows"][expected["rows"]] if len(first["rows"]) > expected["rows"] else {}
+        for name, value in expected["total_values"].items():
+            got = saved.get(name.strip())
+            if not isinstance(got, (int, float)) or not math.isclose(float(got), value, rel_tol=1e-9, abs_tol=1e-9):
+                raise ValueError(f"The saved total of {name} does not match its rows.")
+    for sheet in report:
+        for name, value in sheet["total_values"].items():
+            if not math.isfinite(value):
+                raise ValueError(f"The total of {name} is not a number.")
+
+
+def create_workbook(markdown: str, target: str | Path, title: str = "") -> dict:
+    """Markdown -> checked .xlsx. Returns the plan summary with 'sheetCount'."""
+    plan = markdown_to_workbook(markdown, title)
+    report = write_workbook(plan, target)
+    verify_workbook(target, report)
+    return {"title": plan["title"], "sheets": report, "sheetCount": len(report)}

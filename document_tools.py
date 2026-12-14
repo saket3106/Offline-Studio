@@ -1987,6 +1987,14 @@ AFFIRMATIVE_PPTX_PATTERNS: tuple[str, ...] = (
     r"\b(?:export|save|download|render)(?:\s+(?:this|the\s+response|it))?\s+(?:to|as|into)\s+(?:a\s+)?(?:powerpoint|presentation|pptx)\b",
 )
 
+# A spreadsheet the model fills with Markdown tables; spreadsheet_engine adds formulas and a chart (owner 2026-12-14).
+_SHEET_WORD = r"(?:excel\s+(?:file|sheet|spreadsheet|workbook|document)|excel|xlsx(?:\s+file)?|spread\s?sheet|workbook)"
+AFFIRMATIVE_XLSX_PATTERNS: tuple[str, ...] = (
+    r"\b(?:create|make|generate|export|save|download|draft|build|produce|prepare|set\s+up)\s+(?:(?:me|us)\s+)?(?:an?\s+)?(?:new\s+)?"
+    r"(?:[\w&'-]+\s+){0,3}?" + _SHEET_WORD + r"\b(?!\s+(?:formula|function|macro|shortcut|tip|template\s+code))",
+    r"\b(?:export|save|download|render|put|turn)(?:\s+(?:this|the\s+response|it|that|these|them))?\s+(?:to|as|into|in)\s+(?:an?\s+)?" + _SHEET_WORD + r"\b",
+)
+
 
 def format_debug_trace(
     model_output_type: str = "text",
@@ -2043,6 +2051,7 @@ def resolve_output_mode(prompt: str, has_attachment: bool = False) -> tuple[Outp
         ('.pdf', AFFIRMATIVE_PDF_PATTERNS, 'affirmative_pdf', OutputMode.PDF_EXPORT),
         ('.docx', AFFIRMATIVE_DOCX_PATTERNS, 'affirmative_docx', OutputMode.FILE_EXPORT),
         ('.pptx', AFFIRMATIVE_PPTX_PATTERNS, 'affirmative_pptx', OutputMode.FILE_EXPORT),
+        ('.xlsx', AFFIRMATIVE_XLSX_PATTERNS, 'affirmative_xlsx', OutputMode.FILE_EXPORT),
     )
 
     for ext, patterns, reason_prefix, mode_enum in formats:
@@ -2053,7 +2062,7 @@ def resolve_output_mode(prompt: str, has_attachment: bool = False) -> tuple[Outp
                 if is_coding_info or is_doc_reference:
                     # If prompt is asking about coding/parsing/info or retrieved document, only trigger if command begins affirmatively
                     if not re.match(
-                        r'^\s*(?:please\s+)?(?:create|make|generate|export|save|download|draft|produce)\s+(?:(?:me|us)\s+)?(?:a\s+)?(?:new\s+)?(?:pdf|word|docx|powerpoint|pptx|presentation|slide\s*deck)\b',
+                        r'^\s*(?:please\s+)?(?:create|make|generate|export|save|download|draft|produce)\s+(?:(?:me|us)\s+)?(?:a\s+)?(?:new\s+)?(?:pdf|word|docx|powerpoint|pptx|presentation|slide\s*deck|excel|xlsx|spread\s?sheet|workbook)\b',
                         low,
                         re.I
                     ):
@@ -2154,8 +2163,8 @@ def create_document_from_markdown(markdown: str, extension: str, output_dir: str
         assert not pdf_created, "Hard assertion failed: PDF creation attempted while output_mode is CHAT"
         raise ValueError("Cannot create document: output_mode is CHAT")
 
-    if extension not in {".pdf", ".docx", ".pptx"}:
-        raise ValueError("Create a PDF, Word document, or PowerPoint presentation.")
+    if extension not in {".pdf", ".docx", ".pptx", ".xlsx"}:
+        raise ValueError("Create a PDF, Word document, PowerPoint presentation, or Excel workbook.")
     if literal_content is not None:
         if extension not in {'.pdf', '.docx'}:
             raise ValueError('Literal-body output supports PDF and Word documents.')
@@ -2171,7 +2180,10 @@ def create_document_from_markdown(markdown: str, extension: str, output_dir: str
     title = next((value for kind, value in meaningful if kind == "title"), meaningful[0][1])
     target = _created_file_path(title, extension, output_dir)
     try:
-        if extension == ".docx":
+        if extension == ".xlsx":
+            import spreadsheet_engine
+            workbook = spreadsheet_engine.create_workbook(markdown, target, title)  # formulas, chart, read back
+        elif extension == ".docx":
             _create_docx(target, blocks)
         elif extension == ".pptx":
             try:
@@ -2192,6 +2204,9 @@ def create_document_from_markdown(markdown: str, extension: str, output_dir: str
                 raise ValueError('The saved document did not preserve the exact requested title and body.')
         if " ".join(title[:40].split()).casefold() not in " ".join(extracted.split()).casefold():
             raise ValueError("The saved document does not contain its requested title.")
+        if extension == ".xlsx":
+            parts = [f"{s['name']} ({s['rows']} rows{', totals' if s['totals'] else ''}{', ' + s['chart'] + ' chart' if s['chart'] else ''})" for s in workbook["sheets"]]
+            return str(target), f"Created {target.name}: " + "; ".join(parts) + "."
         amount = meta.get("slides", meta.get("pages", 1))
         unit = "slide" if extension == ".pptx" else "page"
         return str(target), f"Created {target.name} ({amount} {unit}{'' if amount == 1 else 's'})."

@@ -4665,14 +4665,24 @@ class CreateDocumentWorker(CancelableWorker):
                 return
             self.model_display=self.engine.ensure_chat(self.progress.emit,self.model,self.cancel_event);self.modelReady.emit(self.model_display)
             if self.cancel_event.is_set():raise RuntimeError('Cancelled')
-            format_name={'.pdf':'PDF document','.docx':'Word document','.pptx':'PowerPoint presentation'}[self.extension]
+            format_name={'.pdf':'PDF document','.docx':'Word document','.pptx':'PowerPoint presentation','.xlsx':'Excel workbook'}[self.extension]
+            if self.extension=='.xlsx':
+                # The model writes tables only; spreadsheet_engine writes the formulas, totals and chart (owner 2026-12-14).
+                shape=('Return Markdown only: begin with one # title and one short line saying what the workbook is for. '
+                       'Then write each sheet as a ## sheet name followed by one Markdown table: a header row, then one row per item. '
+                       'Put plain numbers in number cells (1200, $1,200.50 or 12%), never words or ranges, and keep units in the header. '
+                       'Do not add a total row or formulas: totals, number formats and a chart are added automatically. '
+                       'After a table you may add up to 4 short bullets of assumptions. ')
+            elif self.extension=='.pptx':
+                shape=('Return Markdown only. Begin with # deck title and one subtitle line, then start every slide with a # slide title and 3–6 short bullets. '
+                       'Write key numbers as "Label: value" bullets, data to chart as a Markdown table (first column names, other columns plain numbers), '
+                       'milestones as "Q1 2027: what happens" bullets, a comparison as two ### subheadings with bullets under each, and speaker notes as "Notes: ...". ')
+            else:
+                shape='Return Markdown only: begin with one # title, use ## section headings and concise paragraphs or bullet lists. '
             instruction=(
                 'You are writing the complete content of a local '+format_name+'. '
                 'Follow the user request closely and produce useful, factually careful content. '
-                'Return Markdown only: begin with one # title, use ## section headings and concise paragraphs or bullet lists. '
-                'For a presentation: begin with # deck title and one subtitle line, then start every slide with a # slide title and 3–6 short bullets. '
-                'Write key numbers as "Label: value" bullets, data to chart as a Markdown table (first column names, other columns plain numbers), '
-                'milestones as "Q1 2027: what happens" bullets, a comparison as two ### subheadings with bullets under each, and speaker notes as "Notes: ...". '
+                +shape+
                 'Do not include code fences, file creation instructions, or a preface outside the document. '
                 'If facts are uncertain, say so in the content rather than inventing them.'
             )
