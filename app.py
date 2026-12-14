@@ -4413,6 +4413,17 @@ class DocumentWorker(CancelableWorker):
     def _finish(self,result):
         self.metrics.emit({**getattr(self,'document_metrics',{}),'document_total_ms':round((time.perf_counter()-self.operation_started)*1000,2)})
         self.done.emit(result)
+    def _direct_edit(self,content):
+        """A deterministic edit, only when the text it replaces is in the document: "Change the budget to Rs 5,00,000"
+        names a part of the document, not its words, so the model plans that edit (intelligence eval 2026-12-14)."""
+        ops=parse_direct_edit(self.text,self.replacement_path,content)
+        if ops and str(content or '').strip():
+            norm=lambda value:re.sub(r'\s+',' ',str(value or '')).strip().casefold()
+            body=norm(content)
+            if any(op.get('type')=='replace' and norm(op.get('find')) not in body for op in ops):
+                logger.info('Direct edit: the text to replace is not in the document; the model plans the edit')
+                return None
+        return ops
     def run(self):
         self.operation_started=time.perf_counter()
         self.document_metrics={}
@@ -4439,7 +4450,7 @@ class DocumentWorker(CancelableWorker):
                     self.progress.emit('Working on a separate copy and verifying the saved result…')
                     output,summary=run_document_command(command,self.path,DATA_DIR/'generated'/'documents')
                     self._finish(json.dumps({'kind':'edited','path':output,'content':summary,'meta':meta},ensure_ascii=False));return
-            direct = parse_direct_edit(self.text, self.replacement_path, content) if not has_chat_override else None
+            direct = self._direct_edit(content) if not has_chat_override else None
             if direct and not (scanned_only and any(op.get('type')=='replace' for op in direct)):
                 self.progress.emit('Editing a separate copy and verifying the saved result…')
                 output,summary=apply_document_operations(self.path,direct,self.replacement_path,DATA_DIR/'generated'/'documents')
@@ -4472,7 +4483,7 @@ class DocumentWorker(CancelableWorker):
                 meta['ocr_pages']=len(scanned_pages)
                 meta['ocr_characters']=sum(len(section) for section in sections)
             if direct is None and not has_chat_override:
-                direct=parse_direct_edit(self.text,self.replacement_path,content)
+                direct=self._direct_edit(content)
             if direct:
                 if scanned_only and any(op.get('type')=='replace' for op in direct):
                     raise RuntimeError('OCR can read this scanned PDF, but its page text is stored as an image. Text replacement is available for selectable-text PDFs; convert this scan to a searchable PDF before editing its text.')
@@ -4653,128 +4664,152 @@ class CreateDocumentWorker(CancelableWorker):
     def __init__(self,model,text,extension,engine):
         super().__init__();self.model=model;self.text=text;self.extension=extension;self.engine=engine
     def run(self):
+        # "Save both a PDF summary and an Excel schedule" (intelligence eval 2026-12-14): one file per format asked for,
+        # each written for its own format; the message carries them all.
+        extensions=[self.extension]+[e for e in (getattr(self,'extra_extensions',None) or []) if e!=self.extension]
         try:
-            literal=literal_document_request(self.text,self.extension)
-            if literal is not None:
-                if self.cancel_event.is_set():raise RuntimeError('Cancelled')
-                self.progress.emit('Saving the exact supplied document text…')
-                mode,_,_=resolve_output_mode(self.text)
-                path,summary=create_document_from_markdown('',self.extension,DATA_DIR/'generated'/'documents',output_mode=mode,literal_content=literal)
-                content=literal['title']+'\n\n'+literal['body']
-                self.done.emit(json.dumps({'kind':'created','path':path,'content':content,'raw_content':content,'summary':summary},ensure_ascii=False))
-                return
-            previous=str(getattr(self,'previous_answer','') or '').strip()
-            if previous and (self.extension in ('.pdf','.docx') or (self.extension=='.xlsx' and has_markdown_table(previous))):
-                # "Export this table to Excel" / "save it as a PDF": the earlier answer is saved as written, numbers untouched.
-                if self.cancel_event.is_set():raise RuntimeError('Cancelled')
-                self.progress.emit('Saving the previous answer as a file…')
-                mode,_,_=resolve_output_mode(self.text)
-                path,summary=create_document_from_markdown(previous,self.extension,DATA_DIR/'generated'/'documents',output_mode=mode,request=self.text,min_chars=1)
-                self.done.emit(json.dumps({'kind':'created','path':path,'content':summary,'raw_content':previous,'summary':summary},ensure_ascii=False))
-                return
-            import spreadsheet_engine
-            loan=spreadsheet_engine.loan_schedule_markdown(self.text) if self.extension=='.xlsx' else None
-            if loan:
-                # An EMI schedule is arithmetic: written as formulas here, never left to the model (it got the EMI wrong).
-                if self.cancel_event.is_set():raise RuntimeError('Cancelled')
-                self.progress.emit('Working out the loan schedule…')
-                mode,_,_=resolve_output_mode(self.text)
-                path,summary=create_document_from_markdown(loan,'.xlsx',DATA_DIR/'generated'/'documents',output_mode=mode,request=self.text)
-                self.done.emit(json.dumps({'kind':'created','path':path,'content':summary,'raw_content':loan,'summary':summary},ensure_ascii=False))
-                return
-            self.model_display=self.engine.ensure_chat(self.progress.emit,self.model,self.cancel_event);self.modelReady.emit(self.model_display)
-            if self.cancel_event.is_set():raise RuntimeError('Cancelled')
-            format_name={'.pdf':'PDF document','.docx':'Word document','.pptx':'PowerPoint presentation','.xlsx':'Excel workbook'}[self.extension]
-            if self.extension=='.xlsx':
-                # The model writes tables only; spreadsheet_engine writes the formulas, totals and chart (owner 2026-12-14).
-                shape=('Return Markdown only: begin with one # title and one short line saying what the workbook is for. '
-                       'Then write each sheet as a ## sheet name followed by one Markdown table: a header row, then one row per item. '
-                       'Put plain numbers in number cells (1200, $1,200.50 or 12%), never words or ranges, and keep units in the header. '
-                       'Do not add a total row or formulas: totals, number formats and a chart are added automatically. '
-                       'After a table you may add up to 4 short bullets of assumptions. ')
-            elif self.extension=='.pptx':
-                shape=('Return Markdown only. Begin with # deck title and one subtitle line, then start every slide with a # slide title and 3–6 short bullets. '
-                       'Write key numbers as "Label: value" bullets, data to chart as a Markdown table (first column names, other columns plain numbers), '
-                       'milestones as "Q1 2027: what happens" bullets, a comparison as two ### subheadings with bullets under each, and speaker notes as "Notes: ...". ')
-            else:
-                shape='Return Markdown only: begin with one # title, use ## section headings and concise paragraphs or bullet lists. '
-            instruction=(
-                'You are writing the complete content of a local '+format_name+'. '
-                'Follow the user request closely and produce useful, factually careful content. '
-                +shape+
-                'Do not include code fences, file creation instructions, or a preface outside the document. '
-                'If facts are uncertain, say so in the content rather than inventing them.'
-            )
-            self.progress.emit('Writing the document with the local model…')
-            out = []
-            def on_tok(t):
-                out.append(t)
-                if not self.cancel_event.is_set():
-                    self.token.emit(t)
-            content=self.engine.chat_completion(
-                [{'role':'system','content':instruction},{'role':'user','content':self.text+((lambda facts:f'\n\n(Offline Studio note, not written by the user: {facts})' if facts else '')(calendar_facts(self.text)))
-                 +(('\n\n(Offline Studio note, not written by the user: the request refers to your previous answer, below. Build the '+format_name+' from it, keeping its facts and numbers.)\n\n'+previous[:12000]) if previous else '')}],
-                progress=self.progress.emit,on_token=on_tok,cancel_event=self.cancel_event,max_tokens=2400,temperature=0.35,
-                connection_callback=self._set_connection,allowed_tools=[],
-            )
-            raw_content = str(content or ''.join(out))
-            content=strip_meta_labels(engine_visible_text(self.engine,raw_content).strip() or raw_content)
-            if self.cancel_event.is_set():raise RuntimeError('Cancelled')
-            if self.extension=='.xlsx' and not spreadsheet_engine.has_sheet_table(content):
-                # "Create an Excel inventory sheet for a small grocery shop" came back as prose (battery 2026-12-14): asked once more.
-                self.progress.emit('The model wrote no table; asking for the table again…')
-                retry=self.engine.chat_completion(
-                    [{'role':'system','content':instruction},{'role':'user','content':self.text},{'role':'assistant','content':content[:4000]},
-                     {'role':'user','content':'That has no Markdown table, so no spreadsheet can be made from it. Write it again as a # title, '
-                      'then ## sheet name and one Markdown table (| header | ... | then one row per item), with plain numbers in number cells.'}],
-                    progress=self.progress.emit,cancel_event=self.cancel_event,max_tokens=2400,temperature=0.2,
-                    connection_callback=self._set_connection,allowed_tools=[])
-                retry=strip_meta_labels(engine_visible_text(self.engine,str(retry or '')).strip() or str(retry or ''))
-                if self.cancel_event.is_set():raise RuntimeError('Cancelled')
-                if spreadsheet_engine.has_sheet_table(retry):content=raw_content=retry
-            # The user's routed request owns output mode. Model prose cannot
-            # promote a chat reply into a file or veto an explicit export.
-            mode, _, reason = resolve_output_mode(self.text)
-            pdf_created = False
-            if mode == OutputMode.CHAT:
-                assert not pdf_created, "Hard guard violation: PDF creation attempted when output_mode is CHAT"
-                trace = format_debug_trace(
-                    model_output_type="text",
-                    validated_output_type="text",
-                    output_mode="CHAT",
-                    backend_response_type="chat_message",
-                    http_content_type="application/json",
-                    frontend_message_type="text",
-                    artifact_created=False,
-                    pdf_created=False,
-                    function_that_created_pdf="none",
-                    reason=f"chat mode enforced by the user's request ({reason})"
-                )
-                logger.info(trace)
-                self.done.emit(json.dumps({'kind':'answer','content':content,'raw_content':raw_content},ensure_ascii=False))
-                return
-            self.progress.emit('Saving and checking the document…')
-            path,summary=create_document_from_markdown(content,self.extension,DATA_DIR/'generated'/'documents', output_mode=mode, request=self.text)
-            pdf_created = bool(str(path).lower().endswith('.pdf'))
-            if mode == OutputMode.CHAT:
-                assert not pdf_created, "Hard guard violation: PDF creation attempted when output_mode is CHAT"
-            trace = format_debug_trace(
-                model_output_type="text",
-                validated_output_type="markdown",
-                output_mode=str(mode),
-                backend_response_type="document_file",
-                http_content_type="application/json",
-                frontend_message_type="file_attachment",
-                artifact_created=True,
-                pdf_created=pdf_created,
-                function_that_created_pdf="create_document_from_markdown" if pdf_created else "none",
-                reason=f"Explicit document created: {summary}"
-            )
-            logger.info(trace)
-            self.done.emit(json.dumps({'kind':'created','path':path,'content':content,'raw_content':raw_content,'summary':summary},ensure_ascii=False))
+            results=[]
+            for ext in extensions:
+                obj=json.loads(self._make(ext))
+                results.append(obj)
+                if obj.get('kind')!='created':break
+            first=results[0]
+            if len(results)>1 and all(r.get('kind')=='created' for r in results):
+                names=', '.join(Path(r['path']).name for r in results)
+                first={**first,'paths':[r['path'] for r in results],'content':(first.get('content') or '')+'\n\nSaved '+str(len(results))+' files: '+names+'.'}
+            self.done.emit(json.dumps(first,ensure_ascii=False))
         except Exception as exc:
             if self.cancel_event.is_set():self.cancelled.emit()
             else:self.failed.emit(str(exc))
+    def _make(self,ext):
+        multi=len([self.extension]+[e for e in (getattr(self,'extra_extensions',None) or []) if e!=self.extension])>1
+        literal=literal_document_request(self.text,ext)
+        if literal is not None:
+            if self.cancel_event.is_set():raise RuntimeError('Cancelled')
+            self.progress.emit('Saving the exact supplied document text…')
+            mode,_,_=resolve_output_mode(self.text)
+            path,summary=create_document_from_markdown('',ext,DATA_DIR/'generated'/'documents',output_mode=mode,literal_content=literal)
+            content=literal['title']+'\n\n'+literal['body']
+            return json.dumps({'kind':'created','path':path,'content':content,'raw_content':content,'summary':summary},ensure_ascii=False)
+        previous=str(getattr(self,'previous_answer','') or '').strip()
+        source_text=''
+        if getattr(self,'source_path',''):
+            self.progress.emit('Reading '+Path(self.source_path).name+'…')
+            source_text,_=extract_document_cached(self.source_path,limit=200_000)
+            source_text=str(source_text or '').strip()
+        if previous and (ext in ('.pdf','.docx') or (ext=='.xlsx' and has_markdown_table(previous))):
+            # "Export this table to Excel" / "save it as a PDF": the earlier answer is saved as written, numbers untouched.
+            if self.cancel_event.is_set():raise RuntimeError('Cancelled')
+            self.progress.emit('Saving the previous answer as a file…')
+            mode,_,_=resolve_output_mode(self.text)
+            path,summary=create_document_from_markdown(previous,ext,DATA_DIR/'generated'/'documents',output_mode=mode,request=self.text,min_chars=1)
+            return json.dumps({'kind':'created','path':path,'content':summary,'raw_content':previous,'summary':summary},ensure_ascii=False)
+        import spreadsheet_engine
+        loan=spreadsheet_engine.loan_schedule_markdown(self.text) if ext=='.xlsx' else None
+        if loan:
+            # An EMI schedule is arithmetic: written as formulas here, never left to the model (it got the EMI wrong).
+            if self.cancel_event.is_set():raise RuntimeError('Cancelled')
+            self.progress.emit('Working out the loan schedule…')
+            mode,_,_=resolve_output_mode(self.text)
+            path,summary=create_document_from_markdown(loan,'.xlsx',DATA_DIR/'generated'/'documents',output_mode=mode,request=self.text)
+            return json.dumps({'kind':'created','path':path,'content':summary,'raw_content':loan,'summary':summary},ensure_ascii=False)
+        self.model_display=self.engine.ensure_chat(self.progress.emit,self.model,self.cancel_event);self.modelReady.emit(self.model_display)
+        if self.cancel_event.is_set():raise RuntimeError('Cancelled')
+        format_name={'.pdf':'PDF document','.docx':'Word document','.pptx':'PowerPoint presentation','.xlsx':'Excel workbook'}[ext]
+        if ext=='.xlsx':
+            # The model writes tables only; spreadsheet_engine writes the formulas, totals and chart (owner 2026-12-14).
+            shape=('Return Markdown only: begin with one # title and one short line saying what the workbook is for. '
+                   'Then write each sheet as a ## sheet name followed by one Markdown table: a header row, then one row per item. '
+                   'Put plain numbers in number cells (1200, $1,200.50 or 12%), never words or ranges, and keep units in the header. '
+                   'Do not add a total row or formulas: totals, number formats and a chart are added automatically. '
+                   'After a table you may add up to 4 short bullets of assumptions. ')
+        elif ext=='.pptx':
+            shape=('Return Markdown only. Begin with # deck title and one subtitle line, then start every slide with a # slide title and 3–6 short bullets. '
+                   'Write key numbers as "Label: value" bullets, data to chart as a Markdown table (first column names, other columns plain numbers), '
+                   'milestones as "Q1 2027: what happens" bullets, a comparison as two ### subheadings with bullets under each, and speaker notes as "Notes: ...". ')
+        else:
+            shape='Return Markdown only: begin with one # title, use ## section headings and concise paragraphs or bullet lists. '
+        instruction=(
+            'You are writing the complete content of a local '+format_name+'. '
+            'Follow the user request closely and produce useful, factually careful content. '
+            +shape+
+            'Do not include code fences, file creation instructions, or a preface outside the document. '
+            'If facts are uncertain, say so in the content rather than inventing them.'
+        )
+        self.progress.emit('Writing the document with the local model…')
+        out = []
+        def on_tok(t):
+            out.append(t)
+            if not self.cancel_event.is_set():
+                self.token.emit(t)
+        content=self.engine.chat_completion(
+            [{'role':'system','content':instruction},{'role':'user','content':self.text+((lambda facts:f'\n\n(Offline Studio note, not written by the user: {facts})' if facts else '')(calendar_facts(self.text)))
+             +(f'\n\n(Offline Studio note, not written by the user: the request asks for several files; write only the {format_name} now.)' if multi else '')+(('\n\n(Offline Studio note, not written by the user: the user attached '+Path(self.source_path).name+'. Its content is below; build the '+format_name+' from it, keeping its facts and numbers.)\n\n'+source_text[:12000]) if source_text else '')+(('\n\n(Offline Studio note, not written by the user: the request refers to your previous answer, below. Build the '+format_name+' from it, keeping its facts and numbers.)\n\n'+previous[:12000]) if previous else '')}],
+            progress=self.progress.emit,on_token=on_tok,cancel_event=self.cancel_event,max_tokens=2400,temperature=0.35,
+            connection_callback=self._set_connection,allowed_tools=[],
+        )
+        raw_content = str(content or ''.join(out))
+        content=strip_meta_labels(engine_visible_text(self.engine,raw_content).strip() or raw_content)
+        if self.cancel_event.is_set():raise RuntimeError('Cancelled')
+        if ext=='.xlsx' and not spreadsheet_engine.has_sheet_table(content):
+            # "Create an Excel inventory sheet for a small grocery shop" came back as prose (battery 2026-12-14): asked once more.
+            self.progress.emit('The model wrote no table; asking for the table again…')
+            retry=self.engine.chat_completion(
+                [{'role':'system','content':instruction},{'role':'user','content':self.text},{'role':'assistant','content':content[:4000]},
+                 {'role':'user','content':'That has no Markdown table, so no spreadsheet can be made from it. Write it again as a # title, '
+                  'then ## sheet name and one Markdown table (| header | ... | then one row per item), with plain numbers in number cells.'}],
+                progress=self.progress.emit,cancel_event=self.cancel_event,max_tokens=2400,temperature=0.2,
+                connection_callback=self._set_connection,allowed_tools=[])
+            retry=strip_meta_labels(engine_visible_text(self.engine,str(retry or '')).strip() or str(retry or ''))
+            if self.cancel_event.is_set():raise RuntimeError('Cancelled')
+            if spreadsheet_engine.has_sheet_table(retry):content=raw_content=retry
+        if ext=='.pptx' and previous and has_markdown_table(previous):
+            # "Turn that into slides" after a table: the model designs the deck from it, but a deck that kept none of the
+            # table's figures is replaced by the table as it stands (its chart slide keeps the numbers; eval 2026-12-14).
+            figures={n.replace(',','') for n in re.findall(r'\d[\d,]*(?:\.\d+)?',previous) if len(n.replace(',',''))>=2}
+            kept={n.replace(',','') for n in re.findall(r'\d[\d,]*(?:\.\d+)?',content)}
+            if figures and not figures&kept:
+                logger.info('Deck from the previous answer: the model kept none of its figures; the table is used as written')
+                content=raw_content=previous
+        # The user's routed request owns output mode. Model prose cannot
+        # promote a chat reply into a file or veto an explicit export.
+        mode, _, reason = resolve_output_mode(self.text)
+        pdf_created = False
+        if mode == OutputMode.CHAT:
+            assert not pdf_created, "Hard guard violation: PDF creation attempted when output_mode is CHAT"
+            trace = format_debug_trace(
+                model_output_type="text",
+                validated_output_type="text",
+                output_mode="CHAT",
+                backend_response_type="chat_message",
+                http_content_type="application/json",
+                frontend_message_type="text",
+                artifact_created=False,
+                pdf_created=False,
+                function_that_created_pdf="none",
+                reason=f"chat mode enforced by the user's request ({reason})"
+            )
+            logger.info(trace)
+            return json.dumps({'kind':'answer','content':content,'raw_content':raw_content},ensure_ascii=False)
+        self.progress.emit('Saving and checking the document…')
+        path,summary=create_document_from_markdown(content,ext,DATA_DIR/'generated'/'documents', output_mode=mode, request=self.text)
+        pdf_created = bool(str(path).lower().endswith('.pdf'))
+        if mode == OutputMode.CHAT:
+            assert not pdf_created, "Hard guard violation: PDF creation attempted when output_mode is CHAT"
+        trace = format_debug_trace(
+            model_output_type="text",
+            validated_output_type="markdown",
+            output_mode=str(mode),
+            backend_response_type="document_file",
+            http_content_type="application/json",
+            frontend_message_type="file_attachment",
+            artifact_created=True,
+            pdf_created=pdf_created,
+            function_that_created_pdf="create_document_from_markdown" if pdf_created else "none",
+            reason=f"Explicit document created: {summary}"
+        )
+        logger.info(trace)
+        return json.dumps({'kind':'created','path':path,'content':content,'raw_content':raw_content,'summary':summary},ensure_ascii=False)
 
 
 def image_cli_progress(line, label, phase, expected_steps):
@@ -5962,7 +5997,10 @@ class App(QMainWindow):
                 replacement=''
                 logger.info('Request attachment: reusing prior conversation document=%s',Path(att).name)
         context_image='';image_intent=None
-        if not att:
+        # A file, a refusal, a question back or plain text is not about the picture shown earlier (intelligence eval 2026-12-14).
+        from intent_router import understand
+        not_about_image=bool(not att and understand(text,previous_answer=True)['action'] in ('file','files','refuse','ask','text'))
+        if not att and not not_about_image:
             # An image in this chat is context, never the decision: router.image_turn_intent reads what the message asks.
             from router import image_turn_intent,latest_assistant_image
             latest=latest_assistant_image(rows) or ''
@@ -6044,7 +6082,27 @@ class App(QMainWindow):
             recent=[{'role':r[0],'content':r[1],'metrics':r[3] if len(r)>3 else {}} for r in self.store.messages(self.current)[-11:-1]]
             if memory_intent(text,recent).get('historyOnly'):self.answer(text);return
         if att and is_audio(att):self.recording(text,att);return
-        if att and is_document(att):self.document(text,att,replacement);return
+        if att and is_document(att):
+            # "Build a 4-slide PPTX summary" of an attached CSV, "save the summary as a Word document" of a PDF: a new file of
+            # another kind made from the attachment, not an edit of it (intelligence eval 2026-12-14). Conversions stay commands.
+            from intent_router import requested_formats
+            made=[e for e in requested_formats(text) if e!=Path(att).suffix.lower()]
+            if made and not re.search(r"\b(?:convert|export|turn|change|save)\s+(?:(?:it|this|that)\s+|the\s+(?:file|document|pdf|doc|deck|sheet|workbook|presentation|form)\s+)?(?:in)?(?:to|as|into)\b",low):
+                logger.info('New %s from the attached %s',made[0],Path(att).suffix.lower())
+                self.create_document(text,made[0],extra=made[1:],source=att);return
+            self.document(text,att,replacement);return
+        if not att and image_intent is None and (getattr(self,'variation_overrides',None) or {}).get('image_brief') is None:
+            # What the message asks for, read before any picture rule (intent_router: typos, Hinglish, Hindi, word order).
+            from intent_router import understand
+            earlier=self.store.messages(self.current)[:-1]
+            intent=understand(text,previous_answer=any(r[0]=='assistant' for r in earlier))
+            if intent['action']:logger.info('Intent: %s %s (%s)',intent['action'],'+'.join(intent['formats']),intent['why'])
+            if intent['action'] in ('refuse','ask'):self.quick_reply(text,intent['reply'],intent['why']);return
+            if intent['action'] in ('file','files'):self.create_document(text,intent['formats'][0],extra=intent['formats'][1:]);return
+            if intent['action']=='image':image_intent='generate'
+            elif intent['action']=='text':
+                self.answer(text,document_unavailable=True) if has_document_reference(text) else self.answer(text)
+                return
         # P0: STRUCTURED IMAGE OPERATION SELECTOR
         from image_pipeline import select_image_operation, ImageOperation
         has_img = bool(att and Path(att).suffix.lower() in {'.png','.jpg','.jpeg','.webp','.bmp'})
@@ -7635,11 +7693,16 @@ class App(QMainWindow):
                 return answer
             if row[0]=='user':return ''
         return ''
-    def create_document(self,text,extension):
+    def quick_reply(self,text,message,why=''):
+        """A reply that needs no model: a question back about a file with no topic, or a refusal (intent_router)."""
+        self.set_busy(False,'Ready');self.bubble('assistant',message)
+        self.store.add(self.current,'assistant',message,metrics={'model_calls':0,'operation_route':'INTENT','status':why})
+        self.refresh_history();self.push_messages()
+    def create_document(self,text,extension,extra=(),source=''):
         active_model=(self.store.get_chat_model(self.current) if getattr(self,'current','') else '') or self.model
         self.operation_event_id=str(uuid.uuid4());self.emit_frontend({'type':'chat','id':self.operation_event_id,'message':{'id':self.operation_event_id,'role':'assistant','status':'Creating the document locally…'}})
         b=self.bubble('assistant','Creating the document locally…');self.operation_bubble=b;self.response_started=False
-        thr=QThread();w=CreateDocumentWorker(active_model,text,extension,self.engines);w.previous_answer=self.previous_answer_for(text);w.moveToThread(thr);thr.started.connect(w.run);w.progress.connect(self.on_worker_progress);w.modelReady.connect(self.model_ready);w.token.connect(self.on_chat_token)
+        thr=QThread();w=CreateDocumentWorker(active_model,text,extension,self.engines);w.extra_extensions=list(extra or ());w.source_path=source or '';w.previous_answer='' if source else self.previous_answer_for(text);w.moveToThread(thr);thr.started.connect(w.run);w.progress.connect(self.on_worker_progress);w.modelReady.connect(self.model_ready);w.token.connect(self.on_chat_token)
         self.register_worker('document',thr,w,[(w.done,self.document_done),(w.failed,self.document_failed),(w.cancelled,self.worker_cancelled)]);thr.start()
     def document_done(self,result):
         try:obj=json.loads(result)
@@ -7656,7 +7719,8 @@ class App(QMainWindow):
         if obj.get('kind') in ('edited','created'):
             path=obj['path']
             body_content = obj.get('content') or obj.get('summary') or 'Document saved.'
-            self.store.add(self.current,'assistant',body_content,path,metrics=self.completed_metrics())
+            stored=json.dumps(obj['paths'],ensure_ascii=False) if len(obj.get('paths') or [])>1 else path
+            self.store.add(self.current,'assistant',body_content,stored,metrics=self.completed_metrics())
             msg = body_content
             pdf_created = bool(str(path).lower().endswith('.pdf'))
             output_mode_str = "PDF_EXPORT" if pdf_created else "FILE_EXPORT"

@@ -102,6 +102,10 @@ def has_document_reference(text: str, has_document: bool = False) -> bool:
         return True
     if re.search(r"\bmissing-document\b", value):
         return True
+    # "What does the document say about the South region?" (intelligence eval 2026-12-14)
+    if re.search(r"\b(?:the|this|that|your|my)\s+(?:pdf|document|doc|file|report|spreadsheet|workbook|deck|presentation|slides?)\s+"
+                 r"(?:say|says|said|mention|mentions|state|states|show|shows|contain|contains|cover|covers|list|lists|recommend|recommends)\b", value):
+        return True
     # A document operation tied to a source, including "search an uploaded PDF".
     operation = r"\b(?:according\s+to|based\s+on|from|in|within|search(?:\s+for)?|look\s+(?:in|through)|find\s+in|refer\s+to|read|summari[sz]e|analy[sz]e|edit|explain|what\s+(?:is|does|are)\s+(?:in|from))\s+"
     if re.search(operation + source + nouns + r"\b", value):
@@ -888,6 +892,13 @@ def image_followup_edit(text, rows):
 IMAGE_TURN_ROUTES = ('generate', 'edit', 'resize', 'crop', 'upscale', 'describe', 'chat')
 _IMG_NOUN = (r"(?:image|picture|pic|photo|photograph|wallpaper|artwork|art|illustration|portrait|rendering|render|logo|poster|"
              r"icon|banner|painting|drawing|sketch|thumbnail|sticker|avatar|meme|visual|graphic|cover\s+art)s?")
+# A question about something in the picture ("this dog", "these flowers"), not about an idea ("this question", "that error").
+_PICTURED_THING = re.compile(
+    r"\b(?:this|that|these|those|the)\s+(?!(?:question|topic|idea|answer|reply|response|code|word|sentence|text|error|issue|problem|"
+    r"concept|approach|method|step|process|plan|article|story|poem|essay|book|movie|song|chat|conversation|message|app|program|function|"
+    r"formula|equation|number|result|case|way|time|year|month|week|day|point|part|one|thing|stuff|rule|law|theory|example|term|phrase|"
+    r"meaning|difference|definition|statement|claim|argument|fact|reason|option|choice|feature|setting|file|document|pdf|link|website|"
+    r"site|page|list|table|data|chart|graph)s?\b)[a-z]+(?:'s)?(?:\s+[a-z]+)?\s*\??$")
 _TARGETS_EXISTING = re.compile(
     r"\b(?:this|that|these|those|the\s+(?:same|previous|last|above|attached|uploaded|original|current|generated|first|second))\s+"
     r"(?:image|picture|pic|photo|photograph|one|version|render|rendering|drawing|painting|result|wallpaper)s?\b"
@@ -1004,7 +1015,8 @@ def image_turn_intent(text, attached=False, recent=False):
     if _RESTYLE.match(low):
         return 'edit'
     if _IMG_QUESTION.match(low):
-        return 'describe' if (attached or targets) else 'chat'
+        # "what breed is this dog?" right after a picture of a dog: a question about the thing in the picture.
+        return 'describe' if (attached or targets or (recent and _PICTURED_THING.search(low))) else 'chat'
     if re.match(r"(?:" + _STRONG + r")\w*\b", low) or is_image_edit_instruction(value):
         return 'edit'
     if attached or targets:
@@ -1145,6 +1157,20 @@ def agent_route(text: str, has_files: bool = False) -> str:
         return "agent"
     if _NOT_AGENT.search(low):
         return "chat"
+    # A file for the chat to write (or a refusal, or a question back): not work on the user's folder (intelligence eval
+    # 2026-12-14: "Make me a spreadsheet to track my daily water intake" went to the Agent).
+    # "Make a project report on plastic pollution for class 10" is schoolwork, not a code project.
+    if not has_files and re.search(r"\bproject\s+(?:report|file|work|ideas?|on|about|topic)\b|\b(?:school|college|class\s*\d*|science|mini|"
+                                   r"final[- ]year|art|holiday|summer)\s+project\b", low, re.I) \
+            and not re.search(r"\b(?:folder|workspace|directory|repo(?:sitory)?|codebase|source\s+code)\b|\b[\w-]+\.(?:py|js|ts|json)\b", low, re.I):
+        return "chat"
+    # "a Gantt chart for a 3-month project": "a ... project" is any piece of work, not the user's code project.
+    plain = re.sub(r"\b(?:a|an)\s+(?:[\w-]+\s+){0,2}project\b", "a job", low, flags=re.I)
+    if not has_files and not re.search(r"\b(?:folder|workspace|directory|project|repo(?:sitory)?|codebase|desktop|downloads)\b|"
+                                       r"\b[\w-]+\.(?:py|js|jsx|ts|tsx|json|csv|txt|md|xlsx|docx|pdf|pptx|html|css|yml|yaml|toml|ini|log)\b", plain, re.I):
+        from intent_router import understand
+        if understand(low, previous_answer=True)["action"] in ("file", "files", "ask", "refuse"):
+            return "chat"
     # Real app 13q: "How would you organize the files in my project folder? Just describe the plan" went to chat,
     # which cannot see the folder and asked for a file list. Questions about the user's own folder need the Agent.
     # Real app 13ze: "Which files in this folder are Python files?" has no action verb, so this runs before that check.

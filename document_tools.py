@@ -2096,6 +2096,30 @@ def format_debug_trace(
     )
 
 
+def _rule_format(low: str, with_reason: bool = False):
+    """The file the phrasing rules see in a lower-cased message ('' when none), without the chat-only overrides."""
+    low = (low or '').strip().lower()
+    # Check if prompt is discussing or querying a retrieved document
+    is_doc_reference = any(re.search(pat, low, re.I) for pat in DOCUMENT_REFERENCE_PATTERNS)
+    is_coding_info = any(re.search(pat, low, re.I) for pat in CODING_OR_INFORMATIONAL_PATTERNS)
+    # Strip quoted substrings to prevent quoted mentions (e.g. 'create PDF') from triggering file creation
+    unquoted = re.sub(r"['\"][^'\"]*['\"]", " ", low)
+    formats = (
+        ('.pdf', AFFIRMATIVE_PDF_PATTERNS, 'affirmative_pdf'),
+        ('.docx', AFFIRMATIVE_DOCX_PATTERNS, 'affirmative_docx'),
+        ('.pptx', AFFIRMATIVE_PPTX_PATTERNS, 'affirmative_pptx'),
+        ('.xlsx', AFFIRMATIVE_XLSX_PATTERNS, 'affirmative_xlsx'),
+    )
+    for ext, patterns, reason_prefix in formats:
+        for pat in patterns:
+            # Must match in unquoted text so quoted phrases from documents do not trigger export
+            if re.search(pat, unquoted, re.I):
+                if (is_coding_info or is_doc_reference) and not _AFFIRMATIVE_START.match(low):
+                    continue  # asking about coding/parsing/info or a retrieved document: only a request that starts as one
+                return (ext, f'{reason_prefix}: {pat}') if with_reason else ext
+    return ('', '') if with_reason else ''
+
+
 def resolve_output_mode(prompt: str, has_attachment: bool = False) -> tuple[OutputMode, str, str]:
     """Resolve whether the response should be output directly in chat or saved as a document.
 
@@ -2113,31 +2137,15 @@ def resolve_output_mode(prompt: str, has_attachment: bool = False) -> tuple[Outp
         if re.search(pat, low, re.I):
             return OutputMode.CHAT, '', f'negative_override: {pat}'
 
-    # Check if prompt is discussing or querying a retrieved document
-    is_doc_reference = any(re.search(pat, low, re.I) for pat in DOCUMENT_REFERENCE_PATTERNS)
-    is_coding_info = any(re.search(pat, low, re.I) for pat in CODING_OR_INFORMATIONAL_PATTERNS)
-
-    # Strip quoted substrings to prevent quoted mentions (e.g. 'create PDF') from triggering file creation
-    unquoted = re.sub(r"['\"][^'\"]*['\"]", " ", low)
-
-    formats = (
-        ('.pdf', AFFIRMATIVE_PDF_PATTERNS, 'affirmative_pdf', OutputMode.PDF_EXPORT),
-        ('.docx', AFFIRMATIVE_DOCX_PATTERNS, 'affirmative_docx', OutputMode.FILE_EXPORT),
-        ('.pptx', AFFIRMATIVE_PPTX_PATTERNS, 'affirmative_pptx', OutputMode.FILE_EXPORT),
-        ('.xlsx', AFFIRMATIVE_XLSX_PATTERNS, 'affirmative_xlsx', OutputMode.FILE_EXPORT),
-    )
-
-    for ext, patterns, reason_prefix, mode_enum in formats:
-        for pat in patterns:
-            # Must match in unquoted text so quoted phrases from documents do not trigger export
-            m = re.search(pat, unquoted, re.I)
-            if m:
-                if is_coding_info or is_doc_reference:
-                    # If prompt is asking about coding/parsing/info or retrieved document, only trigger if command begins affirmatively
-                    if not _AFFIRMATIVE_START.match(low):
-                        continue
-                return mode_enum, ext, f'{reason_prefix}: {pat}'
-
+    ext, reason = _rule_format(low, with_reason=True)
+    if not ext:
+        # Any other wording of a file request: typos ("exel"), Hinglish ("PPT bana do"), Hindi ("PDF बनाओ"), a noun phrase
+        # that ends by naming the file ("Monthly revenue with MoM change in Excel"). intelligence eval 2026-12-14.
+        from intent_router import grammar_format
+        ext = grammar_format(prompt)
+        reason = 'grammar'
+    if ext:
+        return (OutputMode.PDF_EXPORT if ext == '.pdf' else OutputMode.FILE_EXPORT), ext, reason
     return OutputMode.CHAT, '', 'default_chat'
 
 

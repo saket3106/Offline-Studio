@@ -327,8 +327,27 @@ def form_command(prompt: str, path: str | Path) -> dict | None:
     Raises FormAnswer for a field list or for a request that names nothing fillable."""
     text = str(prompt or "")
     wants_list, wants_fill = bool(LIST_REQUEST.search(text)), bool(FORM_REQUEST.search(text))
-    if not (wants_list or wants_fill) or Path(path).suffix.lower() != ".pdf":
+    # "Name Priya Sharma, mobile 9876543210, DOB 15/08/1995" sent with a form: the values alone are the fill request
+    # (intelligence eval 2026-12-14), when two or more of them name this form's own fields.
+    values_only = bool(not (wants_list or wants_fill) and len(text) <= 600 and "?" not in text
+                       and len(re.findall(r"[,;\n]|\band\b", text)) >= 1
+                       and not re.match(r"\s*(?:how|why|what|when|where|which|who|is|are|does|do|can|could|would|should|explain|tell|summari[sz]e|translate)\b", text, re.I))
+    if not (wants_list or wants_fill or values_only) or Path(path).suffix.lower() != ".pdf":
         return None
+    if values_only:
+        try:
+            fields = list_fields(path)
+        except Exception:  # not a readable form (missing, damaged, encrypted): the message is a plain document request
+            return None
+        if not fields:
+            return None
+        pairs = parse_fill_values(text, [f["printed"] or f["label"] or f["name"] for f in fields])
+        if len(pairs) < 2:
+            return None
+        try:
+            return {"command": "fill_form", "values": match_values(fields, pairs)}
+        except FormAnswer:
+            return None
     # "complete the summary of this PDF" is not about a form: only a request that says form/field gets a form reply.
     explicit = wants_list or bool(re.search(r"\bforms?\b|\bfields?\b|\bcheck\s?box", text, re.I) or _STARTS_AS_FILL.search(text))
     fields = list_fields(path)
