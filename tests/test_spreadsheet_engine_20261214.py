@@ -176,17 +176,48 @@ class FoundByFuzzing(unittest.TestCase):
         sheet = engine.plan_sheet(engine.markdown_to_workbook(md)["sheets"][0])
         self.assertIsNone(sheet["total"])
         values = {r[0]["text"]: (r[1].get("formula"), round(r[1].get("result", 0))) for r in sheet["grid"][1:]}
-        self.assertEqual(values["Monthly EMI"], ("ROUND(PMT(B3/12,B4,-B2),0)", 43726))
-        self.assertEqual(values["Total Interest"], ("B5*B4-B2", 24712))
-        self.assertEqual(values["Total Payment"], ("B5*B4", 524712))
+        self.assertEqual(values["Monthly EMI"], ("ROUND(PMT(B3/12,B4,-B2),2)", 43726))
+        self.assertEqual(values["Total Interest"], ("B5*B4-B2", 24709))
+        self.assertEqual(values["Total Payment"], ("B5*B4", 524709))
+        self.assertIsNone(sheet["chart"])  # amount, rate and months on one chart would mean nothing
         years = ("## Loan\n| Item | Value |\n|---|---|\n| Principal | 1000000 |\n| Annual interest rate | 8.5 |\n| Loan tenure (years) | 20 |\n| EMI | 8000 |\n")
         sheet = engine.plan_sheet(engine.markdown_to_workbook(years)["sheets"][0])
-        self.assertEqual(sheet["grid"][4][1]["formula"], "ROUND(PMT(B3/100/12,B4*12,-B2),0)")
+        self.assertEqual(sheet["grid"][4][1]["formula"], "ROUND(PMT(B3/100/12,B4*12,-B2),2)")
         self.assertEqual(round(sheet["grid"][4][1]["result"]), 8678)
         with tempfile.TemporaryDirectory() as folder:
             engine.create_workbook(md, Path(folder) / "loan.xlsx", "Loan")  # saved, read back and checked
             with zipfile.ZipFile(Path(folder) / "loan.xlsx") as book:
                 self.assertIn("PMT(B3/12,B4,-B2)", book.read("xl/worksheets/sheet1.xml").decode())
+
+    def test_an_emi_schedule_is_built_with_formulas_not_by_the_model(self):
+        # Found by the installed battery: the model's schedule paid ₹26,562 of principal a month and never cleared the loan.
+        self.assertEqual(engine.loan_request("make an excel EMI calculator for a 25 lakh home loan at 8.5% for 20 years"),
+                         {"principal": 2500000.0, "rate": 0.085, "months": 240, "currency": "₹"})
+        self.assertEqual(engine.loan_request("Loan amortization table for $20,000 at 6.5 percent over 36 months")["currency"], "$")
+        for text in ("Create an Excel sheet to track my monthly budget.", "excel sheet of loan applications by month",
+                     "EMI schedule for a 5 lakh loan for 12 months", "loan at 1.5% per month for 12 months on 50000"):
+            self.assertIsNone(engine.loan_schedule_markdown(text), text)
+        md = engine.loan_schedule_markdown("Create an Excel workbook with the EMI schedule of a 500000 rupee loan at 9% yearly interest for 12 months.")
+        plan = engine.markdown_to_workbook(md)
+        self.assertEqual([s["name"] for s in plan["sheets"]], ["Loan Summary", "Schedule"])
+        schedule = engine.plan_sheet(plan["sheets"][1])
+        grid = schedule["grid"]
+        self.assertEqual(round(grid[1][2]["result"], 2), 43725.74)  # EMI
+        self.assertEqual(round(grid[12][5]["result"], 2), 0.0)  # the last closing balance clears the loan
+        total = grid[schedule["total"]]
+        self.assertEqual([c.get("formula") for c in total], [None, None, "SUM(C2:C13)", "SUM(D2:D13)", "SUM(E2:E13)", None])  # balances not summed
+        self.assertEqual(round(total[4]["result"], 2), 500000.0)
+        self.assertEqual(schedule["chart"]["kind"], "line")
+        with tempfile.TemporaryDirectory() as folder:
+            report = engine.create_workbook(md, Path(folder) / "emi.xlsx", "EMI")  # saved, read back and checked
+            self.assertEqual(len(report["sheets"]), 2)
+
+    def test_a_sentence_inside_a_table_becomes_a_note(self):
+        md = ("## Schedule\n| Month | Interest |\n|---|---|\n| 1 | 3750 |\n| 2 | 3450 |\n"
+              "| Total interest paid over the 12-month period is approximately ₹32,717. | |\n")
+        sheet = engine.markdown_to_workbook(md)["sheets"][0]
+        self.assertEqual([r[0] for r in sheet["rows"]], ["1", "2"])
+        self.assertEqual(sheet["notes"], ["Total interest paid over the 12-month period is approximately ₹32,717."])
 
     def test_budgets_and_periods_are_still_summed(self):
         for md in ("## Budget\n| Particulars | Amount |\n|---|---|\n| Rent | ₹15000 |\n| Loan EMI | ₹5000 |\n| Credit card interest | ₹800 |\n| Food | ₹6000 |\n",

@@ -229,7 +229,7 @@ from document_tools import (apply_document_operations, create_document_from_mark
                             extract_document_cached, literal_document_request,
                             is_document, is_table, read_table, table_prompt, table_question, parse_direct_edit, requested_document_format, resolve_output_mode,
                             OutputMode, CHAT_OVERRIDE_PATTERNS, format_debug_trace,
-                            assistant_document_attachment_allowed, refers_to_previous_answer, has_markdown_table)
+                            assistant_document_attachment_allowed, refers_to_previous_answer, has_markdown_table, title_from_request)
 
 
 from image_pipeline import ImageValidationError, validate_image_file, write_normalized_image
@@ -4672,6 +4672,16 @@ class CreateDocumentWorker(CancelableWorker):
                 path,summary=create_document_from_markdown(previous,self.extension,DATA_DIR/'generated'/'documents',output_mode=mode,request=self.text,min_chars=1)
                 self.done.emit(json.dumps({'kind':'created','path':path,'content':summary,'raw_content':previous,'summary':summary},ensure_ascii=False))
                 return
+            import spreadsheet_engine
+            loan=spreadsheet_engine.loan_schedule_markdown(self.text) if self.extension=='.xlsx' else None
+            if loan:
+                # An EMI schedule is arithmetic: written as formulas here, never left to the model (it got the EMI wrong).
+                if self.cancel_event.is_set():raise RuntimeError('Cancelled')
+                self.progress.emit('Working out the loan schedule…')
+                mode,_,_=resolve_output_mode(self.text)
+                path,summary=create_document_from_markdown(loan,'.xlsx',DATA_DIR/'generated'/'documents',output_mode=mode,request=self.text)
+                self.done.emit(json.dumps({'kind':'created','path':path,'content':summary,'raw_content':loan,'summary':summary},ensure_ascii=False))
+                return
             self.model_display=self.engine.ensure_chat(self.progress.emit,self.model,self.cancel_event);self.modelReady.emit(self.model_display)
             if self.cancel_event.is_set():raise RuntimeError('Cancelled')
             format_name={'.pdf':'PDF document','.docx':'Word document','.pptx':'PowerPoint presentation','.xlsx':'Excel workbook'}[self.extension]
@@ -7602,8 +7612,15 @@ class App(QMainWindow):
         try:rows=self.store.messages(self.current)
         except Exception:return ''
         if rows and rows[-1][0]=='user':rows=rows[:-1]
-        for row in reversed(rows):
-            if row[0]=='assistant' and str(row[1] or '').strip():return str(row[1])
+        for n in range(len(rows)-1,-1,-1):
+            row=rows[n]
+            if row[0]=='assistant' and str(row[1] or '').strip():
+                answer=str(row[1])
+                if not re.search(r'^\s*#{1,3}\s+\S',answer,re.M):  # a bare table: named after the question that asked for it
+                    asked=next((str(r[1] or '') for r in reversed(rows[:n]) if r[0]=='user'),'')
+                    title=title_from_request(asked)
+                    if title:answer='# '+title+'\n\n'+answer
+                return answer
             if row[0]=='user':return ''
         return ''
     def create_document(self,text,extension):

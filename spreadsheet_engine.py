@@ -25,7 +25,7 @@ _NUMBER = re.compile(r"^\(?([-+])?\s*([$€£₹¥]|Rs\.?|INR)?\s*(\d{1,3}(?:,\d
 # Sheets of marks or scores get an Average row: adding up students' marks means nothing.
 _AVERAGED = re.compile(r"\b(?:marks?|scores?|grades?|exams?|tests?|results?|ratings?|gpa|cgpa|attendance|temperatures?)\b", re.I)
 _NOT_SUMMED = re.compile(r"%|\b(?:rate|ratio|avg|average|mean|median|price|margin|share|score|growth|percent(?:age)?|"
-                         r"per|unit\s+cost|cost\s+per|rank|rating|age|index)\b", re.I)
+                         r"per|unit\s+cost|cost\s+per|rank|rating|age|index|balance|outstanding|opening|closing|remaining)\b", re.I)
 # Columns of numbers that name things (IDs, codes, years): never added up or charted.
 _LABEL_COLUMN = re.compile(r"\b(?:id|code|zip|postcode|phone|sku|year|serial)\b|^\s*(?:#|no\.?|(?:order|invoice|item|account|row)\s*(?:no\.?|number|#))\s*$", re.I)
 _TOTAL_LABEL = re.compile(r"^\s*(?:grand\s+)?(?:totals?|sum|overall)\b", re.I)
@@ -90,7 +90,7 @@ def sheet_name(text: str, used: set) -> str:
 def markdown_to_workbook(markdown: str, title: str = "") -> dict:
     """{'title', 'intro', 'sheets': [{'name', 'header', 'rows', 'notes'}]} from the model's Markdown."""
     lines = str(markdown or "").replace("\r\n", "\n").split("\n")
-    doc_title, intro, sheets = clean_cell(title), [], []
+    doc_title, intro, sheets = ("" if str(title or "").lstrip().startswith("|") else clean_cell(title)), [], []
     heading, pending_rows, notes_target, label_values, in_code = "", [], None, [], False
 
     def flush_table():
@@ -105,7 +105,10 @@ def markdown_to_workbook(markdown: str, title: str = "") -> dict:
                 name = name or f"Column {index + 1}"
                 seen[name.casefold()] = seen.get(name.casefold(), 0) + 1
                 rows[0][index] = name if seen[name.casefold()] == 1 else f"{name} {seen[name.casefold()]}"
-            sheets.append({"heading": heading, "header": rows[0], "rows": rows[1:MAX_ROWS + 1], "notes": []})
+            # A sentence the model wrote inside the table ("Total interest paid ... is about ₹32,717.") is a note, not a row.
+            prose = [r for r in rows[1:] if len(r[0].split()) >= 6 and len(r[0]) > 40 and not any(c.strip() for c in r[1:])]
+            body = [r for r in rows[1:] if not any(r is p for p in prose)]
+            sheets.append({"heading": heading, "header": rows[0], "rows": body[:MAX_ROWS], "notes": [r[0] for r in prose]})
             notes_target = sheets[-1]
 
     for line in lines:
@@ -301,7 +304,7 @@ def _loan_payment(grid: list[list]) -> None:
     ref = lambda role: f"B{found[role] + 1}"  # noqa: E731
     rate = ref("rate") if rate_cell["percent"] or rate_cell["value"] < 1 else f"{ref('rate')}/100"
     periods = f"{ref('tenure')}*12" if re.search(r"\byears?\b", tenure_label, re.I) else ref("tenure")
-    payment = f"ROUND(PMT({rate}/12,{periods},-{ref('principal')}),0)"
+    payment = f"ROUND(PMT({rate}/12,{periods},-{ref('principal')}),2)"
     grid[found["payment"]][1] = {"kind": "formula", "formula": payment}
     if "total_paid" in found:
         grid[found["total_paid"]][1] = {"kind": "formula", "formula": f"{ref('payment')}*{periods}"}
@@ -352,13 +355,14 @@ def plan_sheet(sheet: dict) -> dict:
         summed = [c for c in range(1, width) if numeric[c] and c not in labels]
     else:
         summed = [c for c in range(width) if numeric[c] and c not in labels and not formats[c]["percent"] and not _NOT_SUMMED.search(header[c] or "")]
+    settings = False
     unit_rows = [r for r in data if _UNIT_LABEL.search(r[0].get("text", "")) and  # "Year 1", "Month 3" are periods, still summed
                  not re.fullmatch(r"\s*(?:year|month|week|day|quarter|period|term)\s*\d+\s*", r[0].get("text", ""), re.I)]
     mixed = any(any(r[c]["kind"] == "number" and r[c].get("currency") for r in data) and
                 any(r[c]["kind"] == "number" and not r[c].get("currency") for r in unit_rows) for c in summed)
     if width > 1 and not averaged and (_KEY_VALUE.match(header[0] or "") or mixed or
                                       len(unit_rows) >= 2 and len(unit_rows) >= len(data) * 0.4):
-        summed = []  # a list of settings (loan amount, rate, tenure): its values are not one quantity, so no total
+        summed, settings = [], True  # a list of settings (loan amount, rate, tenure): not one quantity, so no total or chart
     total = None
     if len(data) >= 2 and summed:
         total_row = [{"kind": "text", "text": ""} for _ in range(width)]
@@ -392,8 +396,11 @@ def plan_sheet(sheet: dict) -> dict:
     series = (plain or candidates)[:4]
     chart = None
     categories = [r[0].get("text", "") for r in grid[1:data_end]]
-    if series and 2 <= len(categories) <= 50 and width > 1:
+    if series and 2 <= len(categories) <= 50 and width > 1 and not settings:
         time_like = sum(bool(_TIME_LIKE.match(c or "")) for c in categories)
+        if re.match(r"^\s*(?:months?|years?|weeks?|days?|quarters?|periods?|instal+ments?)\b", header[0] or "", re.I) and \
+                all(re.fullmatch(r"\d{1,3}", c or "") for c in categories):
+            time_like = len(categories)  # "Month 1, 2, 3 ...": a line over time
         kind = "line" if time_like >= max(3, len(categories) * 0.6) else "column"
         if len(series) == 1 and 2 <= len(categories) <= 8 and (formats[series[0]]["percent"] or
                                                                re.search(r"%|share|split|mix|breakdown", header[series[0]] or "", re.I)) \
@@ -555,6 +562,77 @@ def verify_workbook(target: str | Path, report: list[dict]) -> None:
         for name, value in sheet["total_values"].items():
             if not math.isfinite(value):
                 raise ValueError(f"The total of {name} is not a number.")
+
+
+_LOAN_WORDS = re.compile(r"\b(?:emi|loan|amorti[sz]ation|repayment\s+(?:schedule|plan|table)|mortgage)\b", re.I)
+
+
+def loan_request(text: str) -> dict | None:
+    """{'principal', 'rate' (yearly, a fraction), 'months', 'currency'} when the request names all three; else None."""
+    text = str(text or "")
+    if not _LOAN_WORDS.search(text):
+        return None
+    rate = re.search(r"(\d{1,2}(?:\.\d{1,3})?)\s*(?:%|percent\b|per\s*cent\b)", text, re.I)
+    tenure = re.search(r"(\d{1,3}(?:\.\d)?)\s*[- ]?(months?|mos?|years?|yrs?)\b", text, re.I)
+    if not rate or not tenure or re.match(r"\s*(?:interest\s+|rate\s+)?(?:per\s+month|a\s+month|monthly|p\.?\s?m\b)", text[rate.end():], re.I) \
+            or re.search(r"\bmonthly\s+(?:interest|rate)\b", text, re.I):
+        return None  # a monthly rate is unusual enough to leave to the model
+    rest = text[:min(rate.start(), tenure.start())] + " " + text[max(rate.end(), tenure.end()):] if rate.end() <= tenure.start() or tenure.end() <= rate.start() else text
+    rest = rest.replace(rate.group(0), " ").replace(tenure.group(0), " ")
+    amount = None
+    for match in re.finditer(r"(₹|rs\.?|inr|\$|usd|€|£)?\s*(\d[\d,]*(?:\.\d+)?)\s*(lakhs?|lacs?|crores?|cr|k|thousand|million|m)?\b(?:\s*(rupees?|dollars?))?", rest, re.I):
+        unit = (match.group(3) or "").lower()
+        try:
+            value = float(match.group(2).replace(",", "")) * {"lakh": 1e5, "lakhs": 1e5, "lac": 1e5, "lacs": 1e5, "crore": 1e7, "crores": 1e7, "cr": 1e7,
+                                                              "k": 1e3, "thousand": 1e3, "million": 1e6, "m": 1e6}.get(unit, 1)
+        except ValueError:
+            continue
+        if value >= 1000 and (amount is None or value > amount[0]):
+            symbol = (match.group(1) or match.group(4) or "").lower()
+            currency = "$" if symbol in ("$", "usd") or symbol.startswith("dollar") else "€" if symbol == "€" else "£" if symbol == "£" else "₹"
+            amount = (value, currency)
+    if not amount:
+        return None
+    months = float(tenure.group(1)) * (12 if tenure.group(2).lower().startswith(("y",)) else 1)
+    if not (1 <= months <= 480) or not months.is_integer() or not (0 < float(rate.group(1)) < 60):
+        return None
+    return {"principal": amount[0], "rate": float(rate.group(1)) / 100, "months": int(months), "currency": amount[1]}
+
+
+def loan_schedule_markdown(text: str) -> str | None:
+    """A loan summary and a month-by-month schedule written as formulas (the engine works out their values), so the
+    EMI is never the model's arithmetic. None when the request is not a loan with an amount, a yearly rate and a tenure."""
+    loan = loan_request(text)
+    if not loan:
+        return None
+    p, r, n, cur = loan["principal"], loan["rate"], loan["months"], loan["currency"]
+    money = (lambda v: f"{cur}{v:,.0f}") if cur != "₹" else (lambda v: "₹" + _indian(v))
+    emi = round(p * (r / 12) / (1 - (1 + r / 12) ** -n), 2)
+    rate_text = f"{r * 100:g}%"
+    lines = [f"# Loan EMI schedule: {money(p)} at {rate_text} for {n} months", "",
+             "The monthly instalment (EMI) and how each payment splits into interest and principal. Every figure is a formula.", "",
+             "## Loan Summary", "", "| Parameter | Value |", "|---|---|", f"| Loan Amount | {money(p)} |", f"| Interest Rate (yearly) | {rate_text} |",
+             f"| Tenure (Months) | {n} |", f"| Monthly EMI | {money(emi)} |", f"| Total Interest | {money(emi * n - p)} |", f"| Total Payment | {money(emi * n)} |", "",
+             "## Schedule", "", f"| Month | Opening Balance ({cur}) | EMI ({cur}) | Interest ({cur}) | Principal ({cur}) | Closing Balance ({cur}) |",
+             "|---|---|---|---|---|---|"]
+    for month in range(1, n + 1):
+        row = month + 1  # sheet row: the header is row 1
+        opening = f"{p:.2f}" if month == 1 else f"=F{row - 1}"
+        payment = f"=ROUND(PMT({r}/12,{n},-{p:.2f}),2)" if month == 1 else (f"=C{row - 1}" if month < n else f"=B{row}+D{row}")
+        lines.append(f"| {month} | {opening} | {payment} | =ROUND(B{row}*{r}/12,2) | =C{row}-D{row} | =B{row}-E{row} |")
+    return "\n".join(lines) + "\n"
+
+
+def _indian(value: float) -> str:
+    whole = f"{round(value):d}"
+    if len(whole) <= 3:
+        return whole
+    head, tail = whole[:-3], whole[-3:]
+    groups = []
+    while len(head) > 2:
+        groups.insert(0, head[-2:])
+        head = head[:-2]
+    return ",".join(([head] if head else []) + groups + [tail])
 
 
 def create_workbook(markdown: str, target: str | Path, title: str = "") -> dict:
