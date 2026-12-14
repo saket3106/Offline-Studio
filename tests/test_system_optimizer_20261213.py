@@ -3,6 +3,7 @@
 Every test builds its own test profile in a temporary folder; nothing reads or writes the real UserData."""
 import json
 import sqlite3
+import sys
 import tempfile
 import threading
 import time
@@ -117,6 +118,28 @@ class BenchmarkTests(unittest.TestCase):
             self.assertGreater(found['readMBs'], 0)
             self.assertEqual(found['readSource'], 'model')
             self.assertEqual(list((Path(tmp) / 'cache').iterdir()), [])
+
+    def test_timing_threads_step_back_for_the_window(self):
+        # 2026-12-14: the timing threads, never the caller's thread, drop to the lowest priority before they work.
+        seen = []
+        with patch.object(so, '_background_thread', lambda: seen.append(threading.current_thread()) or True):
+            so._hash_rate(0.01, 3, b'x' * 4096)
+        self.assertEqual(len(seen), 3)
+        self.assertNotIn(threading.current_thread(), seen)
+
+    @unittest.skipUnless(sys.platform == 'win32', 'Windows thread priority')
+    def test_background_thread_runs_at_the_lowest_priority(self):
+        kernel32 = so._kernel32()
+        got = []
+
+        def run():
+            got.append(so._background_thread())
+            got.append(kernel32.GetThreadPriority(kernel32.GetCurrentThread()))
+        worker = threading.Thread(target=run)
+        worker.start()
+        worker.join()
+        self.assertEqual(got, [True, so.THREAD_PRIORITY_LOWEST])
+        self.assertEqual(kernel32.GetThreadPriority(kernel32.GetCurrentThread()), 0)
 
     def test_real_cpu_timing_is_short(self):
         start = time.perf_counter()

@@ -571,6 +571,7 @@ export function highlightMatch(text, query) {
   return <>{value.slice(0, at)}<mark>{value.slice(at, at + needle.length)}</mark>{value.slice(at + needle.length)}</>;
 }
 
+const NO_RESULTS = [];
 export function CommandPalette({ open, onOpenChange, actions, searchMessages = null, onOpenMessage = null }) {
   const [query, setQuery] = useState('');
   const [messageHits, setMessageHits] = useState([]);
@@ -588,9 +589,14 @@ export function CommandPalette({ open, onOpenChange, actions, searchMessages = n
   const input = useRef(null);
   const list = useRef(null);
   useEffect(()=>{list.current?.querySelector('[data-highlighted="true"]')?.scrollIntoView({block:'nearest'});},[index,query]);
-  const results = [...actions.filter(a => commandMatches(a,query)),
+  // Filtered and drawn only while open: it keeps the last list while it closes, then drops it. With an entry per chat,
+  // the closed palette filtering and building every row on each app update took most of a 100-160 ms re-render
+  // (Settings ▸ This PC long tasks, diagnostics 2026-12-14).
+  const shown = useRef(NO_RESULTS);
+  if (open) shown.current = [...actions.filter(a => commandMatches(a,query)),
     ...messageHits.map(hit => ({ id: `msg-${hit.chatId}-${hit.messageId}`, label: hit.title || 'New chat', snippet: hit.snippet, role: hit.role, messageHit: true,
       run: () => onOpenMessage?.(hit) }))];
+  const results = shown.current;
   const sectionOf = a => a.messageHit ? 'In your messages' : (isChatCommand(a) ? 'Chats' : 'Go to');
   useEffect(()=>setIndex(i=>Math.max(0,Math.min(i,results.length-1))),[results.length]);
   // Reset before paint/focus so the first real keystroke cannot be erased.
@@ -598,7 +604,7 @@ export function CommandPalette({ open, onOpenChange, actions, searchMessages = n
   useEffect(() => setIndex(0), [query]);
   const choose = a => { if (!a) return; onOpenChange(false); a.run(); };
   return (
-    <Dialog.Root open={open} onOpenChange={onOpenChange}>
+    <Dialog.Root open={open} onOpenChange={onOpenChange} onOpenChangeComplete={isOpen => { if (!isOpen) shown.current = NO_RESULTS; }}>
       <Dialog.Portal>
         <Dialog.Backdrop className="dialog-overlay"/>
         <Dialog.Popup className="command-dialog" initialFocus={input} onKeyDown={e => {

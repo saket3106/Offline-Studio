@@ -7,6 +7,7 @@ the official page instead.
 """
 from __future__ import annotations
 
+import functools
 import hashlib
 import json
 import os
@@ -88,11 +89,44 @@ def driver_ok(driver):
     return bool(found) and found >= MIN_NVIDIA_DRIVER
 
 
+THREAD_PRIORITY_LOWEST = -2
+
+
+def _background_thread():
+    """Lowest priority for the calling thread (Windows), so the window and the page keep the processor while it works.
+
+    The processor timing runs on every logical processor; at normal priority it left the page no time, so a small
+    re-render in Settings > This PC took 108-158 ms (diagnostics run 2026-12-14). The timing only fills idle time now.
+    """
+    kernel32 = _kernel32()
+    return bool(kernel32 and kernel32.SetThreadPriority(kernel32.GetCurrentThread(), THREAD_PRIORITY_LOWEST))
+
+
+@functools.lru_cache(maxsize=1)
+def _kernel32():
+    """A private kernel32 with typed thread calls (a HANDLE is 64-bit; ctypes' default int would cut it), or None."""
+    if sys.platform != 'win32':
+        return None
+    try:
+        import ctypes
+        kernel32 = ctypes.WinDLL('kernel32', use_last_error=True)
+        kernel32.GetCurrentThread.restype = ctypes.c_void_p
+        kernel32.GetCurrentThread.argtypes = ()
+        kernel32.SetThreadPriority.argtypes = (ctypes.c_void_p, ctypes.c_int)
+        kernel32.SetThreadPriority.restype = ctypes.c_int
+        kernel32.GetThreadPriority.argtypes = (ctypes.c_void_p,)
+        kernel32.GetThreadPriority.restype = ctypes.c_int
+        return kernel32
+    except (OSError, AttributeError):
+        return None
+
+
 def _hash_rate(seconds, threads, block):
     """MB/s of SHA-256 over `block` on `threads` threads (hashlib releases the GIL for large buffers)."""
     stop = time.perf_counter() + seconds
 
     def work(_):
+        _background_thread()
         n = 0
         while time.perf_counter() < stop:
             hashlib.sha256(block).digest()
