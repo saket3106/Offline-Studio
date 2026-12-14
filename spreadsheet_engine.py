@@ -444,24 +444,32 @@ def _derive_columns(grid: list[list], header: list[str], data_end: int) -> dict:
                     (lambda R, a=a: f"({L(a)}{R}-{L(a)}{R - 1})/{L(a)}{R - 1}", lambda r, a=a: (values[r][a] - values[r - 1][a]) / values[r - 1][a], (a,), None),
                     (lambda R, a=a: f"{L(a)}{R}-{L(a)}{R - 1}", lambda r, a=a: values[r][a] - values[r - 1][a], (a,), None),
                 ]
+        # "Growth (%)" over 14.0, 12.24, -7.14: a ratio the model wrote times 100 without the % sign (installed eval 2026-12-14).
+        per_hundred = not percent and bool(re.search(r"%|percent|pct", header[t] or "", re.I))
         for template, compute, used, divides in candidates:
             previous = divides is None
             span = [r for r in rows if not (previous and r == rows[0])]
             if previous and rows[0] in targets:
                 continue  # growth over the row before needs the first row empty
+            scale = 1
             try:
                 if any(values[r][c] is None for r in span for c in used) or (previous and any(values[r - 1][c] in (None, 0) for r in span for c in used)):
                     continue
                 if divides and any(values[r][c] == 0 for r in span for c in used):
                     continue
                 if not all(close(r, compute(r), targets[r]) for r in span if r in targets):
-                    continue
+                    if not (per_hundred and divides is not False and "/" in template(2)
+                            and all(close(r, compute(r) * 100, targets[r]) for r in span if r in targets)):
+                        continue
+                    scale = 100
             except (TypeError, ZeroDivisionError):
                 continue
             if sum(r in targets for r in span) < 2:
                 continue
             decimals = max((c["decimals"] for c in targets.values()), default=0)
             currency = max((c["currency"] for c in targets.values()), key=[c["currency"] for c in targets.values()].count, default="")
+            if scale == 100:
+                percent, currency = True, ""  # the true ratio, shown as a percent: 0.14 reads 14.00%
             for r in rows:
                 if r in span:
                     grid[r][t] = {"kind": "formula", "formula": template(r + 1), "percent": percent, "decimals": decimals, "currency": currency}

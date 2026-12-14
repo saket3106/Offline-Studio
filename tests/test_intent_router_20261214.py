@@ -108,6 +108,17 @@ class Files(unittest.TestCase):
         self.assertEqual(grid[1][3]["formula"].replace("=", ""), "(C2-B2)/B2")
         self.assertEqual(e._number_format({"percent": True, "decimals": 1, "currency": ""}), "0.0%")
 
+    def test_growth_written_per_hundred_becomes_a_percent_formula(self):
+        import spreadsheet_engine as e
+        sheet = {"name": "Sales", "header": ["Region", "2023 Sales ($)", "2024 Sales ($)", "Growth (%)"],
+                 "rows": [["North", "1250000", "1425000", "14.0"], ["Europe", "980000", "1100000", "12.24"],
+                          ["LatAm", "420000", "390000", "-7.14"]]}
+        cell = e.plan_sheet(sheet)["grid"][2][3]
+        self.assertEqual((cell["kind"], cell["formula"].replace("=", ""), cell["percent"]), ("formula", "(C3-B3)/B3", True))
+        self.assertEqual(e._number_format({"percent": True, "decimals": 2, "currency": ""}), "0.00%")
+        plain = {"name": "S", "header": ["Item", "Qty", "Price", "Score (%)"], "rows": [["a", "2", "5", "71"], ["b", "3", "4", "64"]]}
+        self.assertNotEqual(e.plan_sheet(plain)["grid"][1][3]["kind"], "formula")
+
     def test_lakh_shorthand(self):
         import spreadsheet_engine as e
         self.assertEqual(e.loan_request("EMI for a 1.5L loan at 10% for 2 years")["principal"], 150000)
