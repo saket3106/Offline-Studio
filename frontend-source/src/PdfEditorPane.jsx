@@ -3,10 +3,12 @@
 // itself: the text boxes drawn here are the PDF's own text (or the OCR of a scanned page), in page points.
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, FileOutput, FilePlus2, ImagePlus, Redo2, RotateCw, Save, Trash2, Type, Undo2, X } from "lucide-react";
+import { SelectField } from "./controls.jsx";
 import { showToast } from "./product.jsx";
 import "./pdf-editor.css";
+import { PDF_EDITOR_EVENT } from "./pdfEditorCore.js";
 
-export const PDF_EDITOR_EVENT = "studio:pdf-editor-event";
+export { PDF_EDITOR_EVENT };
 let sequence = 0;
 
 const fileUrl = (path = "") => (/^(file|data|blob|https?):/i.test(path) ? path
@@ -148,10 +150,10 @@ export function PdfEditorPane({ bridge, path, onClose }) {
       </div>
       <button type="button" className="artifact-icon" disabled={!doc || !doc.at || !!busy} onClick={() => step("undo", "Undoing…")} title="Undo (Ctrl+Z)" aria-label="Undo"><Undo2 size={15} /></button>
       <button type="button" className="artifact-icon" disabled={!doc || doc.at >= versions.length - 1 || !!busy} onClick={() => step("redo", "Redoing…")} title="Redo" aria-label="Redo"><Redo2 size={15} /></button>
-      <select className="pdf-history" aria-label="Version history" value={doc?.at ?? 0} disabled={!doc || versions.length < 2 || !!busy}
+      <SelectField className="pdf-history" aria-label="Version history" value={doc?.at ?? 0} disabled={!doc || versions.length < 2 || !!busy}
         onChange={(e) => step("restore", "Restoring…", { version: Number(e.target.value) })}>
-        {versions.map((v) => <option key={v.n} value={v.n}>{v.n ? `${v.n}. ${v.label}` : "Original"}</option>)}
-      </select>
+        {(versions.length ? versions : [{ n: 0 }]).map((v) => <option key={v.n} value={v.n}>{v.n ? `${v.n}. ${v.label}` : "Original"}</option>)}
+      </SelectField>
       <button type="button" className="text-action pdf-save" disabled={!doc || !!busy} onClick={() => saveCopy(null)} title="Save this version as a new PDF"><Save size={14} />Save copy</button>
       <button type="button" className="artifact-icon" onClick={onClose} title="Close the PDF (Esc)" aria-label="Close the PDF editor"><X size={16} /></button>
     </header>

@@ -2,7 +2,8 @@
 // For the listed files it finds the `!important` flags that change no computed value on any covered screen,
 // as one set: every candidate is switched off together, the ones whose elements change are put back, until
 // stable on every screen; the final set is then checked again on all screens. Result: ../docs/css-audit.json.
-// A flag is kept when its rule only applies on hover/focus/other states, never matched an element on any
+// Settings is opened at every section (closed disclosures expanded); flags in styles.css cannot be audited (its
+// Tailwind @import adds rules the source does not have). A flag is kept when its rule only applies on hover/focus/other states, never matched an element on any
 // screen, sits in a container query, or is a transition/animation property: the audit cannot see those.
 import { expect, test } from "@playwright/test";
 import { readFileSync, writeFileSync } from "node:fs";
@@ -10,7 +11,7 @@ import { parseCss } from "./cssSource.js";
 
 const FILES = (process.env.CSS_AUDIT || "").split(",").map((f) => f.trim()).filter(Boolean);
 const FIXED = new Date("2026-12-12T10:00:00+05:30");
-const VIEWS = ["chat", "home", "Images", "Library", "Projects", "Knowledge", "Assistant", "settings", "voice", "menu"];
+const VIEWS = ["chat", "home", "Images", "Library", "Projects", "Knowledge", "settings", "voice", "menu"];
 const SIZES = [{ width: 1280, height: 800 }, { width: 640, height: 400 }, { width: 1600, height: 1000 }];
 const THEMES = ["dark", "light"];
 
@@ -23,7 +24,17 @@ async function open(context, view, theme, size) {
   await expect(page.locator(".composer-shell")).toBeVisible();
   const rail = page.getByRole("navigation", { name: "Primary destinations" });
   if (view === "home") await page.keyboard.press("Control+n").catch(() => {});
-  else if (view === "settings") await page.keyboard.press("Control+,");
+  else if (view.startsWith("settings")) {
+    // "settings:N" opens section N with its closed disclosures expanded (the rules there are checked too).
+    await page.keyboard.press("Control+,");
+    const dialog = page.getByRole("dialog", { name: "Settings" });
+    await expect(dialog).toBeVisible();
+    await page.waitForFunction((el) => el.getAnimations({ subtree: true }).every((a) => a.playState !== "running"), await dialog.elementHandle());
+    const n = Number(view.split(":")[1] || 0);
+    await dialog.getByRole("navigation", { name: "Settings sections" }).getByRole("button").nth(n).click({ timeout: 3000 }).catch(() => {});
+    await page.waitForTimeout(250);
+    for (const d of await dialog.locator("details:not([open]) > summary, [aria-expanded='false']:not([aria-haspopup])").all()) await d.click({ timeout: 1000 }).catch(() => {});
+  }
   else if (view === "menu") await page.locator(".rail-profile").first().click().catch(() => {});
   else if (/^[A-Z]/.test(view)) await rail.getByRole("button", { name: view, exact: true }).click().catch(() => {});
   await page.waitForTimeout(500);
@@ -113,8 +124,14 @@ test("important audit", async ({ context }) => {
     sources[file] = parseCss(text);
     sourceSelectors[file] = sources[file].map((r) => r.selector);
   }
+  // Every Settings section is its own screen: before, only the first was seen and flags whose rules touch the
+  // other sections had to be put back wholesale (restore-scan).
+  page = await open(context, "settings", "dark", SIZES[0]);
+  const sectionCount = await page.getByRole("navigation", { name: "Settings sections" }).getByRole("button").count();
+  await page.close();
+  const views = VIEWS.flatMap((v) => (v === "settings" ? Array.from({ length: sectionCount }, (_, i) => `settings:${i}`) : [v]));
   const screens = [];
-  for (const theme of THEMES) for (const size of SIZES) for (const view of VIEWS) screens.push({ view, theme, size });
+  for (const theme of THEMES) for (const size of SIZES) for (const view of views) screens.push({ view, theme, size });
   const verdict = new Map(); // key -> "diff" | "same" (seen same at least once, never diff)
   let candidates = null, alignment = null;
   const all = new Set();

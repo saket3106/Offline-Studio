@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, CodeXml, Columns2, ExternalLink, Eye, FilePen, FileText, Globe, RotateCw, X } from "lucide-react";
-import { PdfEditorPane } from "./PdfEditorPane.jsx";
+import { PdfEditorPane } from "./lazyParts.jsx";
 import { PanelResizeHandle } from "./upgrade.jsx";
 import { tabListKeyDown } from "./controls.jsx";
 

@@ -39,4 +39,24 @@ describe("Ctrl+K message search", () => {
     expect(document.body.textContent).toContain("Images");
     cleanup();
   });
+  // Settings ▸ This PC long tasks (diagnostics 2026-12-14): every app update re-filtered one entry per chat while closed.
+  it("does no work while closed and keeps its list while closing", async () => {
+    let reads = 0;
+    const actions = Array.from({ length: 300 }, (_, i) => ({ id: `chat-${i}`, get label() { reads++; return `Open chat: Notes ${i}`; }, run() {} }));
+    const props = { onOpenChange() {}, actions };
+    const { rerender } = render(<CommandPalette open={false} {...props} />);
+    rerender(<CommandPalette open={false} {...props} actions={[...actions]} />);
+    expect(reads).toBe(0);
+    rerender(<CommandPalette open {...props} />);
+    expect(reads).toBeGreaterThanOrEqual(300);
+    expect(document.querySelectorAll(".command-results button").length).toBe(300);
+    rerender(<CommandPalette open={false} {...props} actions={[...actions]} />);
+    expect(document.querySelectorAll(".command-results button").length).toBeLessThan(2 * 300); // no empty flash, no refilter
+    await wait(50);
+    reads = 0;
+    rerender(<CommandPalette open={false} {...props} actions={[...actions]} />);
+    rerender(<CommandPalette open={false} {...props} actions={[...actions]} />);
+    expect(reads).toBe(0);
+    cleanup();
+  });
 });

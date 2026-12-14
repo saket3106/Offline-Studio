@@ -52,7 +52,6 @@ for (const theme of ["dark", "light"]) {
       "Library",
       "Projects",
       "Knowledge",
-      "Assistant",
     ]) {
       test(`${view.toLowerCase()} ${theme}`, async ({ page }) => {
         await open(page, theme);
@@ -76,6 +75,30 @@ for (const theme of ["dark", "light"]) {
       await open(page, theme, "/?mock&voice=listening");
       await page.waitForTimeout(400);
       await shot(page, `voice-${theme}`);
+    });
+    // Side panel: a code artifact, the index of the chat's code and files, and the PDF editor.
+    test(`side code ${theme}`, async ({ page }) => {
+      await open(page, theme);
+      await page.evaluate(() => window.dispatchEvent(new CustomEvent("studio:artifact", { detail: { lang: "python", source: "def area(r):\n    return 3.14159 * r * r\n\nprint(area(2))\n", title: "area.py" } })));
+      await expect(page.locator(".artifact-pane")).toBeVisible();
+      await page.waitForTimeout(400);
+      await shot(page, `side-code-${theme}`);
+    });
+    test(`side index ${theme}`, async ({ page }) => {
+      await open(page, theme);
+      await page.evaluate(() => window.dispatchEvent(new CustomEvent("studio:side-panel")));
+      await expect(page.locator(".artifact-pane")).toBeVisible();
+      await page.waitForTimeout(300);
+      await shot(page, `side-index-${theme}`);
+    });
+    test(`pdf editor ${theme}`, async ({ page }) => {
+      await open(page, theme);
+      await page.evaluate(() => window.dispatchEvent(new CustomEvent("studio:pdf-editor", { detail: { path: "C:\\Mock\\Application form.pdf" } })));
+      await expect(page.locator(".pdf-span").first()).toBeVisible();
+      await page.locator(".pdf-span").nth(1).click();
+      await expect(page.locator(".pdf-inline input")).toBeVisible();
+      await page.waitForTimeout(300);
+      await shot(page, `pdf-editor-${theme}`);
     });
     test(`compact ${theme}`, async ({ page }) => {
       await open(page, theme, "/?mock", { width: 640, height: 400 });

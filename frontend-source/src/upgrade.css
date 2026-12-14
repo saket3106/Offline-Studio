@@ -55,8 +55,8 @@ textarea,
   scroll-margin: 12px;
 }
 :where(button, input, textarea, [tabindex]):focus-visible {
-  outline: 2px solid rgb(var(--accent));
-  outline-offset: 3px;
+  outline: 2px solid var(--border-focus);
+  outline-offset: 2px;
 }
 button {
   min-height: 28px;
@@ -119,7 +119,6 @@ input[type="radio"]:checked:before {
 .select-field .themed-select-trigger {
   width: 100%;
 }
-.studio-canvas-label .select-field,
 .setting-field .select-field {
   display: flex;
   width: 100%;
@@ -206,20 +205,6 @@ input[type="radio"]:checked:before {
 .panel-resize:hover,
 .panel-resize:focus-visible {
   background: rgb(var(--accent) / 0.25);
-}
-.inspector-tabs {
-  display: flex;
-  gap: 4px;
-  overflow-x: auto;
-  flex-shrink: 0;
-  padding: 8px;
-  scrollbar-width: thin;
-}
-.inspector-tabs button {
-  white-space: nowrap;
-  flex: 1 0 auto;
-  min-height: 36px;
-  padding: 6px 9px;
 }
 .agent-scope {
   display: flex;
@@ -373,7 +358,6 @@ input[type="radio"]:checked:before {
   flex: none;
 }
 .workspace-heading h1,
-.workspace-title-large,
 .library-title,
 .project-workspace h1,
 .creation-workspace h1 {
@@ -429,11 +413,8 @@ input[type="radio"]:checked:before {
   .user-bubble {
     max-width: 85%;
   }
-  .studio-workspace,
   .creation-workspace {
     grid-template-columns: minmax(0, 1fr);
-  }
-  .creation-workspace {
     display: flex;
     flex-direction: column;
     overflow-y: auto;

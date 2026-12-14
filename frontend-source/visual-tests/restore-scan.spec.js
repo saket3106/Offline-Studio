@@ -1,19 +1,27 @@
 // Finds `!important` flags removed since HEAD (git) whose rule applies to an element inside the Settings dialog in any
 // section and either theme, and writes them to ../docs/css-restore.json for apply-css-restore.mjs.
 // Run: npx playwright test --config playwright.visual.config.js restore-scan
+// CSS_BASE=<folder> compares against copies of src/*.css saved in that folder instead of HEAD (for a second pass after
+// rules were merged or removed, when the rule counts no longer match HEAD).
 import { expect, test } from "@playwright/test";
 import { execFileSync } from "node:child_process";
-import { readFileSync, writeFileSync } from "node:fs";
+import { readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { parseCss } from "./cssSource.js";
 
-const FILES = execFileSync("git", ["diff", "--name-only", "--", "src/"], { cwd: new URL("..", import.meta.url), encoding: "utf8" })
-  .split(/\r?\n/).filter((f) => f.endsWith(".css")).map((f) => f.replace(/^frontend-source\//, "").replace(/^src\//, ""));
+const BASE = process.env.CSS_BASE;
+const current = (file) => readFileSync(new URL(`../src/${file}`, import.meta.url), "utf8").replace(/\r\n/g, "\n");
+const baseText = (file) => (BASE ? readFileSync(join(BASE, file), "utf8")
+  : execFileSync("git", ["show", `HEAD:frontend-source/src/${file}`], { cwd: new URL("..", import.meta.url), encoding: "utf8", maxBuffer: 64 << 20 })).replace(/\r\n/g, "\n");
+const FILES = BASE ? readdirSync(BASE).filter((f) => f.endsWith(".css") && baseText(f) !== current(f))
+  : execFileSync("git", ["diff", "--name-only", "--", "src/"], { cwd: new URL("..", import.meta.url), encoding: "utf8" })
+    .split(/\r?\n/).filter((f) => f.endsWith(".css")).map((f) => f.replace(/^frontend-source\//, "").replace(/^src\//, ""));
 
 function removedFlags() {
   const out = [];
   for (const file of FILES) {
-    const before = parseCss(execFileSync("git", ["show", `HEAD:frontend-source/src/${file}`], { cwd: new URL("..", import.meta.url), encoding: "utf8", maxBuffer: 64 << 20 }).replace(/\r\n/g, "\n"));
-    const after = parseCss(readFileSync(new URL(`../src/${file}`, import.meta.url), "utf8").replace(/\r\n/g, "\n"));
+    const before = parseCss(baseText(file));
+    const after = parseCss(current(file));
     if (before.length !== after.length) throw new Error(`${file}: rule count changed`);
     before.forEach((rule, ordinal) => {
       if (rule.selector !== after[ordinal].selector) throw new Error(`${file}: rule ${ordinal} changed`);

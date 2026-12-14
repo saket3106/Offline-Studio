@@ -2,11 +2,13 @@
    Each block names the audit item it addresses. */
 
 /* Typography: UI text uses the UI font; numbers stay aligned with tabular figures (audit #9, #12). */
-.runtime-statusbar, .runtime-statusbar *, .library-card-meta, .meta-chip, .model-chip, .assistant-model-pill, .details-meta-item strong {
+.library-card-meta,
+.meta-chip,
+.model-chip,
+.details-meta-item strong {
   font-family: var(--font-sans);
   font-variant-numeric: tabular-nums;
 }
-.runtime-statusbar { letter-spacing: 0; }
 
 /* Chats sidebar: a comfortable filter field (audit #7). */
 .history-search-wrap { height: 32px; padding: 0 10px; }
@@ -28,7 +30,7 @@
 .templates-grid { align-items: stretch; }
 .templates-grid .template-card { height: 100%; box-sizing: border-box; }
 /* One border on the project search field, not two (audit #4). */
-.project-search-bar .project-search-input { border: 0 !important; box-shadow: none !important; background: transparent !important; outline: none; }
+.project-search-bar .project-search-input { border: 0 !important; box-shadow: none; background: transparent !important; outline: none; }
 .project-search-bar:focus-within { border-color: var(--border-focus); }
 
 /* Knowledge: standard field style and breathing room (audit #6). */
@@ -49,7 +51,7 @@
 .model-compatibility-note[open] > summary::before { transform: rotate(45deg); }
 
 /* Settings: last rail item is not clipped at the scroll edge (audit #11). */
-.settings-nav, .settings-rail, .settings-sidebar { padding-bottom: 24px; }
+.settings-nav { padding-bottom: 24px; }
 
 @media (prefers-reduced-motion: reduce) { .model-compatibility-note > summary::before { transition: none; } }
 
@@ -69,7 +71,6 @@
 /* Composer: "Offline / Web" already chooses where answers come from; knowledge settings live on the Knowledge page. */
 .composer-chip[title="Knowledge and research settings"] { display: none; }
 /* Status bar: model + state only; memory readings live in Settings → Runtime status. */
-.runtime-statusbar .gpu-status, .runtime-statusbar button[title^="Available system RAM"], .runtime-statusbar .status-private { display: none; }
 /* Sidebar: group counts add noise. */
 .history-group-toggle > span:last-child:not(:first-child) { display: none; }
 
