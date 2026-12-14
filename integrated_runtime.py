@@ -162,7 +162,7 @@ def default_data_dir() -> Path:
 CONFIG_PATH = default_data_dir() / "offline_gpt_config.json"
 # The released version. release-windows.yml refuses to build a version tag that differs from it, so the installer,
 # the zip and the app's own update check always agree.
-APP_VERSION = "1.3.0"
+APP_VERSION = "1.4.0"
 RELEASES_API = "https://api.github.com/repos/saket3106/Offline-Studio/releases/latest"
 RELEASES_PAGE = "https://github.com/saket3106/Offline-Studio/releases/"
 

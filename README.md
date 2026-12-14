@@ -1,8 +1,8 @@
 # Offline Studio
 
-**A private AI studio for Windows that runs entirely on your own PC.** Chat, live voice conversation, image
-understanding, image generation and a hands-free assistant, with no account, no subscription and nothing leaving the
-machine. The web is used only when you ask for it.
+**A private AI studio for Windows that runs entirely on your own PC.** It does chat, live voice conversation, image
+understanding and generation, PowerPoint, Excel, Word and PDF files, and PDF editing, scans included. There is no
+account and no subscription, and nothing leaves the machine; the web is used only when you ask for it.
 
 [**Download the latest release**](https://github.com/saket3106/Offline-Studio/releases/latest) · Windows 10 / 11, 64-bit ·
 NVIDIA, AMD, Intel or no graphics card
@@ -10,6 +10,128 @@ NVIDIA, AMD, Intel or no graphics card
 ![Offline Studio chat: a local model answers with a formatted comparison table](docs/screenshots/chat.png)
 
 ---
+
+## What's new in 1.4
+
+1.4 is the biggest update since the first release. Offline Studio now makes real PowerPoint, Excel, Word and PDF
+files and edits PDFs, including scanned ones. It understands requests the way people actually type them, answers up to
+3x faster on code and quoted text, and uses far less memory. All of it still runs on your own PC.
+
+### At a glance
+
+Measured on the development PC (RTX 4060 Laptop GPU 8 GB, 16 GB RAM), before and after the 1.4 work:
+
+| | Before | 1.4 |
+|---|---|---|
+| Editing code, tokens per second (Qwen3.5 9B / Gemma 4 E4B / Qwen3 4B) | 41 / 62 / 75 | **98 / 190 / 236** |
+| Qwen3 8B with a 32k window on an 8 GB card | 16.6 tokens/s | **31.4 tokens/s** |
+| Free RAM while a chat model loads (from about 7.6 GB) | 1.0–2.3 GB | **6.1–6.7 GB** |
+| Next answer after you press Stop | model reloads (2.5–10 s) | **first word in 0.33 s** |
+| Chat model reloads in one session of making pictures | 16 | **0** while you stay on Images |
+| Request-understanding test, 200 everyday prompts | 108 / 200 | **200 / 200**, and 109 unseen prompts at 100% |
+| Page code loaded at start | 1,270 KiB | **1,096 KiB** |
+| Page stylesheet | 637 KiB | **583 KiB** |
+
+### Make real files, not just text
+
+The model writes plain text; code does the layout, the maths and the checks.
+
+- **Slides (.pptx).** "Make a 10-slide pitch deck about …" builds a PowerPoint deck. Each slide's layout is chosen
+  from its content: title, summary, two columns, KPI cards, native charts, timelines, tables or code. There are five
+  themes, text is sized to fit, and long tables, timelines and code continue on more slides. You can make slides from
+  an attached PDF or from the previous answer.
+- **Spreadsheets (.xlsx).** You get real formulas, not typed-in numbers. Totals, growth %, GST, qty × price and loan
+  EMI schedules (PMT; the last payment clears the loan) are formulas Excel recalculates. Each workbook is re-opened and
+  its totals checked before you get it, with a native chart beside the table. Lakh, crore, ₹/Rs and Indian digit
+  grouping are read as numbers.
+- **Word and PDF.** Tables become real tables, code is monospaced, and bold and italic are formatting instead of
+  stars. PDFs draw Hindi, Tamil, Japanese and emoji with built-in fonts instead of dropping them.
+- **Export what you already have.** "Export this table to Excel" or "save it as a PDF" saves the previous answer
+  exactly as written. There is no new model call, so no invented data.
+
+### Edit PDFs, including scans
+
+- **Change text on scanned pages.** Offline OCR (bundled; nothing is downloaded) finds the words. The new text copies
+  the size, weight, baseline and ink colour of the old, and the patch matches the paper, so cream stays cream.
+- **Put a photo, signature or stamp in its box.** "Put my photo in the photo box" finds the empty box that fits.
+  Signatures on white paper are cut out, and nothing is stretched.
+- **Fill any form.**
+  - Fillable PDFs get their own fields filled: "fill in date of birth 12/03/1990, country India, tick the terms".
+  - On flat and scanned forms, values go on the line, in the box or after the printed label, and ticks are drawn in
+    the squares.
+  - A name that could mean two fields is asked back, not guessed.
+- **A PDF editor pane.** "Edit" on a PDF card or in Files opens it beside the chat. Every change is a new version,
+  with undo, redo and a history list. Your original file is never written to; "Save copy" makes a new PDF.
+
+### Understands what you mean
+
+- **Typos and mixed languages.** A new request reader (no model, about 1 ms) handles typos ("exel", "powerpiont"),
+  Hinglish ("PPT bana do", "Excel mein") and Hindi ("प्रेजेंटेशन बनाओ").
+- **Files versus questions.** It tells a file request ("resignation letter, Word format") from a question about a
+  program ("how do I lock cells in Excel?"). It makes each file when you ask for several.
+- **Pictures only when you ask for one.** "A car loan EMI table in Excel" makes a spreadsheet, not a picture of a car,
+  and "paint a picture of our budget" stays text.
+- **Vague or forged requests.** Vague requests ("make excel", "I need slides") get a quick question about the topic
+  instead of a guess. Forged papers (fake doctor's notes, degrees, ID cards) are refused.
+- **Exact sums, no looping.** Sums asked for "number only" come straight from the calculator. A reply that starts
+  repeating itself is stopped and trimmed.
+
+### Faster and lighter
+
+- **Much lighter on memory.** Chat models now load straight onto the graphics card instead of passing through RAM.
+  On a 16 GB laptop, free memory stays around 6 GB while a model loads instead of falling to 1-2 GB, and loading is as
+  fast or faster. Making several pictures in a row no longer reloads the chat model between them.
+- **Up to 3x faster on code and quoted text.** Speculative decoding drafts words already in the conversation and checks
+  them in one pass. It needs no extra model and no extra memory, and the answers are the same. Free writing is as fast
+  as before.
+- **Bigger windows on smaller cards.** When a model's attention cache would not fit in video memory, it is stored at 8
+  bits instead of spilling layers onto the processor.
+- **Stop keeps the model loaded.** Stop takes about 70 ms, and the next message starts at once instead of reloading
+  the model.
+- **Faster Live Voice.** Spoken turns reuse the model's prompt cache, so after the first turn it re-reads 6x less text
+  and replies start in less than half the time.
+- **A lighter page.**
+  - Rarely used parts (Intelligence, This PC, the PDF editor, Welcome and the workspaces) load when you first open
+    them.
+  - The stylesheet is 8.5% smaller.
+  - The command palette no longer works in the background: with 5,000 chats, each round of background updates costs
+    0–2 ms instead of about 300 ms.
+- **Quieter when idle.** The graphics-card monitor runs only while a model runs, so a laptop's GPU can sleep. The app
+  no longer raises Windows' timer precision. The picture and voice engines now close with the app, even after a
+  crash.
+
+### Your PC, your control
+
+- **Optimize for this PC.** Settings ▸ This PC measures your processor, memory, graphics card and drives, then tunes
+  threads, memory use and image settings in one click, with Undo. A quick self-check runs at every start (models,
+  engines, graphics driver, disk space, database, runtimes, log size) and says only when something needs a look.
+- **Offline really means offline.** In the Offline mode, every connection to anything other than this PC is refused,
+  from any part of the app, and each attempt is counted so you can see it.
+- **Use the models you already have.** Settings ▸ Model library ▸ From Ollama & LM Studio lists the models those apps downloaded and
+  uses them in place. Nothing is copied, and nothing in their folders is changed.
+- **Local API for coding tools** (off by default; Settings ▸ Desktop & startup). Editors and coding tools on this PC
+  can use your local model through a chat-completions or Ollama-style address on 127.0.0.1. Tool calls are checked
+  against each tool's schema. It never listens on your network and refuses requests from web pages.
+- **See how full the context is.** A meter beside Send shows how much of the model's window the chat uses. When older
+  messages had to be left out, the answer says so.
+
+### Simpler, and more you can do with an answer
+
+- **A simpler app.** Settings went from 15 sections to 12. The menu bar, status bar, Workspace context panel and
+  duplicate menu entries are gone. The Assistant page is now part of chat and Live Voice ("Hey Studio" starts Live
+  Voice), and Agent mode and Live Screen sit in the + menu. Phone access was removed, so nothing in the app listens on
+  your network.
+- **More you can do with an answer.** Branch from here, copy as plain text, save as PDF, quote a selection with "Ask
+  about this", and find words inside your past messages with Ctrl+K.
+- **Fixes.**
+  - The first-run welcome now appears on a fresh install.
+  - Dialogs no longer close when you switch windows.
+  - Emptying the Library Trash removes items for good.
+  - Edit whole image works again.
+  - The app closes faster.
+
+**Good to know.** Updating from 1.3 keeps your chats, settings and models. The OCR reads English letters, digits and
+punctuation: on a scanned page you can write Hindi, but you can't search for Hindi text.
 
 ## What's new in 1.3
 
@@ -21,8 +143,7 @@ NVIDIA, AMD, Intel or no graphics card
   what was sent.
 - **Spreadsheet analysis.** Ask about a CSV or Excel file ("total sales by region", "top 5 customers") and the answer is
   calculated from every row, not guessed from an excerpt.
-- **Chat from your phone on home Wi-Fi** (off until you turn it on in Settings ▸ Desktop & startup). Pair once with a
-  six-digit code; answers run on your PC's model.
+- **Chat from your phone on home Wi-Fi** (removed in 1.4).
 - **Long chats remember their beginning.** Older turns are condensed instead of dropped, and very long chats open fast.
 - **Type while it answers.** A message you send during an answer waits and goes as soon as the answer finishes.
 - **Tray icon** with New chat, Voice conversation and Quit, and an optional check for new versions (off by default).
@@ -62,15 +183,19 @@ The full list is in the [release notes](https://github.com/saket3106/Offline-Stu
 
 | Area | What it does |
 |---|---|
-| **Chat** | Streaming answers from local models (Qwen3.5, Gemma 4, GPT-OSS 20B and any GGUF file), projects, conversation history and file attachments |
+| **Chat** | Streaming answers from local models (Qwen3.5, Gemma 4, GPT-OSS 20B and any GGUF file, or the models Ollama and LM Studio already downloaded, used in place), projects, conversation history and file attachments |
 | **Documents** | Reads PDF, Word and text files and answers with page-level citations; analyses CSV and Excel sheets with exact calculations |
+| **Office files** | Makes PowerPoint decks, Excel workbooks with live formulas and charts, Word documents and PDFs from one sentence, and exports any answer as a file |
+| **PDF editor** | Changes text on normal and scanned pages, places photos and signatures in their boxes, and fills fillable, flat and scanned forms; every edit is a version you can undo, and the original is never changed |
 | **Recordings** | Transcribes meetings, lectures, voice notes and videos with timestamps, then summarizes or answers questions about them |
 | **Web, when needed** | Searches only when a question needs current facts (it asks first unless you allow it), and cites the pages it used; set it to Never in Settings |
 | **Vision** | Describes, reads and answers questions about images with the chat model itself |
 | **Image Studio** | Text-to-image, photo editing and restyling with FLUX.2 Klein, plus 4x upscaling |
 | **Live Voice** | Talk naturally: speech recognition with Whisper, spoken replies with Kokoro, interruptions, live transcripts, English / Hindi / Marathi |
-| **Assistant** | "Email my father at 7:30 tomorrow saying …", "send this on WhatsApp", "open Spotify": it drafts, shows you a card and acts once you confirm |
-| **Agent mode** | Carries out multi-step tasks in a folder you choose; it asks before anything risky, or you can grant full access |
+| **PC actions** | In chat or Live Voice: "Email my father at 7:30 tomorrow saying …", "send this on WhatsApp", "open Spotify": it drafts, shows you a card and acts once you confirm |
+| **Agent mode** | Carries out multi-step tasks in a folder you choose (from the + menu); it asks before anything risky, or you can grant full access |
+| **This PC** | One-click tuning for your hardware, a self-check at every start, and advice from your last session, all with Undo |
+| **Local API** | An optional chat-completions and Ollama-style API on 127.0.0.1 for editors and coding tools (off by default) |
 | **Run diagnostics** | Records slow operations, freezes and errors on your PC only, with a one-click copy for bug reports |
 
 ## Requirements
@@ -99,14 +224,14 @@ Either way you get the same layout:
 ```
 OfflineStudio\
 ├── Application\   the program, replaced on every upgrade
-├── Models\        your downloaded models and the bundled engines; never deleted by an upgrade or uninstall
+├── Models\        your downloaded models, the bundled engines and OCR models; never deleted by an upgrade or uninstall
 └── UserData\      chats, settings, images, logs and diagnostics; never touched by setup
 ```
 
 To check a download, compare its SHA-256 with `SHA256SUMS.txt` on the release page:
 
 ```powershell
-Get-FileHash .\OfflineStudio-1.2.0-Setup-x64.exe -Algorithm SHA256
+Get-FileHash .\OfflineStudio-1.4.0-Setup-x64.exe -Algorithm SHA256
 ```
 
 ## First run
@@ -121,7 +246,8 @@ Get-FileHash .\OfflineStudio-1.2.0-Setup-x64.exe -Algorithm SHA256
 
 Everything runs locally. Nothing is sent anywhere unless a web search runs (it asks first by default), you send an email
 or message, download a model, or turn on the update check. Settings ▸ Internet & privacy ▸ Network activity lists every
-time the app or one of its helpers reached outside your PC and home network. Chats, settings, the email password (encrypted with Windows DPAPI), generated images and diagnostics stay in
+time the app or one of its helpers reached outside your PC and home network. In the **Offline** mode nothing can reach
+the internet at all: every attempt is refused and counted. Chats, settings, the email password (encrypted with Windows DPAPI), generated images and diagnostics stay in
 `UserData\` on your PC.
 
 ## How it works
@@ -133,6 +259,7 @@ flowchart LR
     ROUTER --> CHAT["model_runtime.py<br/>llama-server (CUDA / Vulkan / CPU)"]
     ROUTER --> AGENT["agent_runtime.py<br/>workspace + permissions + MCP"]
     ROUTER --> DOCS["document_tools / rag_engine<br/>PDF + file retrieval"]
+    ROUTER --> FILES["intent_router / slide_deck / spreadsheet_engine<br/>pdf_editor / pdf_forms / pdf_ocr"]
     ROUTER --> WEB["research_network.py<br/>web search on request"]
     ROUTER --> ACT["assistant_host / assistant_actions<br/>email, apps, WhatsApp, power"]
     APP --> IMG["image_pipeline.py<br/>stable-diffusion.cpp (FLUX.2)"]
@@ -145,6 +272,9 @@ flowchart LR
 - **Native engines** run as local child processes: `llama-server` (llama.cpp) for chat and vision, whisper.cpp for
   speech and `sd-cli` (stable-diffusion.cpp) for images. `model_library.py` reads the hardware and recommends models;
   `integrated_runtime.py` starts the chat engine on CUDA, Vulkan or the processor and falls back when one fails.
+- **Files and PDFs:** `intent_router.py` reads what a request asks for without a model. `slide_deck.py`,
+  `spreadsheet_engine.py` and the Word/PDF writers lay out what the model wrote, then re-open and check the file.
+  `pdf_editor.py`, `pdf_forms.py` and `pdf_ocr.py` (PP-OCRv4 on onnxruntime) edit and fill PDFs on a copy.
 - **Models** are found by file name under `Models\`; the in-app catalog checks each download against the publisher's
   checksum.
 
@@ -177,12 +307,12 @@ The source checkout does not include the native engines. For a complete working 
 
 Every push runs the unit suite on GitHub Actions ([`ci.yml`](.github/workflows/ci.yml)). Pushing a version tag such as
 `v1.2.0` runs [`release-windows.yml`](.github/workflows/release-windows.yml): it builds the app with PyInstaller, adds
-the pinned engine bundle (`build/runtime.lock.json`), builds the installer with Inno Setup
+the pinned engine bundle (`build/runtime.lock.json`) and the OCR models (`tools/ocr_models.py`, hash-checked), builds the installer with Inno Setup
 ([`build/installer.iss`](build/installer.iss)) and the portable zip, and uploads both with `SHA256SUMS.txt` to a draft
 release for review before publishing.
 
 ## License and third-party components
 
 Offline Studio bundles llama.cpp, whisper.cpp and stable-diffusion.cpp (MIT), Qt / PySide6 (LGPL v3), Kokoro, the
-NVIDIA CUDA runtime (redistributable under NVIDIA's EULA) and the Inter font (OFL). Models are not included; each has
-its own license; check it before use.
+NVIDIA CUDA runtime (redistributable under NVIDIA's EULA), the Inter font (OFL) and the PP-OCRv4 OCR models from RapidOCR
+(Apache-2.0). Chat, voice and picture models are not included; each has its own license, so check it before use.
