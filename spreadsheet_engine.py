@@ -325,6 +325,115 @@ def _loan_payment(grid: list[list]) -> None:
         grid[found["total_interest"]][1] = {"kind": "formula", "formula": f"{ref('payment')}*{periods}-{ref('principal')}"}
 
 
+# Columns a person works out from others: written as formulas when a formula gives the model's numbers in every row.
+_DERIVED = re.compile(r"%|\b(?:totals?|sum|sub-?total|average|avg|mean|profit|margin|markup|growth|change|chg|mom|yoy|qoq|wow|increase|"
+                      r"decrease|diff(?:erence)?|variance|value|amount|gst|tax|vat|cgst|sgst|igst|net|gross|savings?|gain|loss|"
+                      r"revenue|sales|cost|payable|due|balance|score|percent(?:age)?)\b", re.I)
+
+
+def _derive_columns(grid: list[list], header: list[str], data_end: int) -> dict:
+    """Profit, margin, growth (also month on month / year on year), totals and averages across a row, tax at a stated rate,
+    quantity x price: the model's typed numbers become formulas when a formula reproduces every one of them
+    (intelligence eval 2026-12-14). Only columns to the left are used, so no formula ever refers to itself.
+    Returns {column: (template(row) -> formula, sources, row_wise)} for the total row."""
+    rows = range(1, data_end)
+    width = len(header)
+    if len(rows) < 2 or width < 3:
+        return {}
+
+    def number(r, c):
+        cell = grid[r][c]
+        if cell["kind"] == "number":
+            return cell
+        parsed = parse_number(cell.get("text", "")) if cell["kind"] == "text" else None
+        return dict(parsed, kind="number", text=cell.get("text", "")) if parsed else None
+
+    def blank(r, c):
+        return grid[r][c]["kind"] == "text" and re.fullmatch(r"\s*(?:[-\u2013\u2014]|n/?a|na|nil|--)?\s*", grid[r][c].get("text", ""), re.I)
+
+    values = [[(number(r, c) or {}).get("value") if r else None for c in range(width)] for r in range(len(grid))]
+    numeric = [c for c in range(1, width) if not _LABEL_COLUMN.search(header[c] or "")
+               and sum(values[r][c] is not None for r in rows) >= max(2, len(rows) - 1)
+               and all(values[r][c] is not None or blank(r, c) for r in rows)]
+    derived = {}
+    for t in numeric:
+        if not _DERIVED.search(header[t] or ""):
+            continue
+        cells = {r: number(r, t) for r in rows}
+        targets = {r: cells[r] for r in rows if cells[r]}
+        if len(targets) < 2:
+            continue
+        percent = sum(c["percent"] for c in targets.values()) > len(targets) / 2
+
+        def close(r, x, cell):
+            v, step = cell["value"], 10 ** -cell["decimals"] / (100 if cell["percent"] else 1)
+            return x is not None and abs(x - v) <= max(step * 0.55, abs(v) * 0.005)
+
+        sources = [c for c in numeric if c < t and c not in derived] + [c for c in derived if c < t]
+        L = _column_letter
+        candidates = []
+        for a in sources:
+            for b in sources:
+                if a == b:
+                    continue
+                if a < b:
+                    candidates += [
+                        (lambda R, a=a, b=b: f"{L(b)}{R}-{L(a)}{R}", lambda r, a=a, b=b: values[r][b] - values[r][a], (a, b), False),
+                        (lambda R, a=a, b=b: f"{L(a)}{R}-{L(b)}{R}", lambda r, a=a, b=b: values[r][a] - values[r][b], (a, b), False),
+                        (lambda R, a=a, b=b: f"{L(a)}{R}+{L(b)}{R}", lambda r, a=a, b=b: values[r][a] + values[r][b], (a, b), False),
+                        (lambda R, a=a, b=b: f"{L(a)}{R}*{L(b)}{R}", lambda r, a=a, b=b: values[r][a] * values[r][b], (a, b), False),
+                        (lambda R, a=a, b=b: f"({L(b)}{R}-{L(a)}{R})/{L(a)}{R}", lambda r, a=a, b=b: (values[r][b] - values[r][a]) / values[r][a], (a, b), True),
+                        (lambda R, a=a, b=b: f"({L(b)}{R}-{L(a)}{R})/{L(b)}{R}", lambda r, a=a, b=b: (values[r][b] - values[r][a]) / values[r][b], (a, b), True),
+                    ]
+                candidates.append((lambda R, a=a, b=b: f"{L(a)}{R}/{L(b)}{R}", lambda r, a=a, b=b: values[r][a] / values[r][b], (a, b), True))
+        run = [c for c in range(1, t) if c in sources]
+        for i in range(len(run)):
+            for j in range(i + 1, len(run)):
+                if run[j] - run[i] != j - i:
+                    break  # a range is a block of neighbouring columns
+                span = run[i:j + 1]
+                candidates += [
+                    (lambda R, s=span: f"SUM({L(s[0])}{R}:{L(s[-1])}{R})", lambda r, s=span: sum(values[r][c] for c in s), tuple(span), False),
+                    (lambda R, s=span: f"AVERAGE({L(s[0])}{R}:{L(s[-1])}{R})", lambda r, s=span: sum(values[r][c] for c in s) / len(s), tuple(span), False),
+                ]
+        rate = re.search(r"(\d{1,2}(?:\.\d{1,2})?)\s*%", header[t] or "")
+        if rate:
+            k = float(rate.group(1)) / 100
+            candidates += [(lambda R, a=a, k=k: f"{L(a)}{R}*{k:g}", lambda r, a=a, k=k: values[r][a] * k, (a,), False) for a in sources]
+        if re.search(r"growth|change|chg|mom|yoy|qoq|wow|increase|decrease|diff|variance", header[t] or "", re.I):
+            for a in sorted(sources, key=lambda c: (c != t - 1, -c)):  # the column just before, first
+                candidates += [
+                    (lambda R, a=a: f"({L(a)}{R}-{L(a)}{R - 1})/{L(a)}{R - 1}", lambda r, a=a: (values[r][a] - values[r - 1][a]) / values[r - 1][a], (a,), None),
+                    (lambda R, a=a: f"{L(a)}{R}-{L(a)}{R - 1}", lambda r, a=a: values[r][a] - values[r - 1][a], (a,), None),
+                ]
+        for template, compute, used, divides in candidates:
+            previous = divides is None
+            span = [r for r in rows if not (previous and r == rows[0])]
+            if previous and rows[0] in targets:
+                continue  # growth over the row before needs the first row empty
+            try:
+                if any(values[r][c] is None for r in span for c in used) or (previous and any(values[r - 1][c] in (None, 0) for r in span for c in used)):
+                    continue
+                if divides and any(values[r][c] == 0 for r in span for c in used):
+                    continue
+                if not all(close(r, compute(r), targets[r]) for r in span if r in targets):
+                    continue
+            except (TypeError, ZeroDivisionError):
+                continue
+            if sum(r in targets for r in span) < 2:
+                continue
+            decimals = max((c["decimals"] for c in targets.values()), default=0)
+            currency = max((c["currency"] for c in targets.values()), key=[c["currency"] for c in targets.values()].count, default="")
+            for r in rows:
+                if r in span:
+                    grid[r][t] = {"kind": "formula", "formula": template(r + 1), "percent": percent, "decimals": decimals, "currency": currency}
+                else:
+                    grid[r][t] = {"kind": "text", "text": ""}
+            derived[t] = (template, used, not previous)
+            break
+    return derived
+
+
 def plan_sheet(sheet: dict) -> dict:
     """Cells typed, number formats chosen per column, a total row of SUM formulas, and a chart choice."""
     header, rows = sheet["header"], sheet["rows"]
@@ -342,16 +451,17 @@ def plan_sheet(sheet: dict) -> dict:
     model_total = len(grid) > 2 and (_TOTAL_LABEL.match(grid[-1][0].get("text", "")) or
                                      (averaged and re.match(r"^\s*(?:class\s+)?(?:average|mean)\b", grid[-1][0].get("text", ""), re.I)))
     data_end = len(grid) - 1 if model_total else len(grid)  # exclusive grid row index of the data rows
+    derived = _derive_columns(grid, header, data_end)
     data = grid[1:data_end]
     formats, numeric = [], []
     for column in range(width):
         cells = [r[column] for r in data if r[column]["kind"] != "text" or r[column]["text"]]
-        numbers = [c for c in cells if c["kind"] == "number"]
-        is_numeric = bool(cells) and (len(numbers) + sum(c["kind"] == "formula" for c in cells)) >= max(1, math.ceil(len(cells) * 0.8)) \
-            and len(numbers) + sum(c["kind"] == "formula" for c in cells) >= 1
+        numbers = [c for c in cells if c["kind"] == "number" or (c["kind"] == "formula" and "percent" in c)]
+        counted = sum(c["kind"] in ("number", "formula") for c in cells)
+        is_numeric = bool(cells) and counted >= max(1, math.ceil(len(cells) * 0.8)) and counted >= 1
         if column == 0 and width > 1:
             is_numeric = False  # the first column names the rows, even when the names are years
-        if is_numeric and numbers and all(c["kind"] == "number" and not c["percent"] and float(c["value"]).is_integer()
+        if is_numeric and numbers and column not in derived and all(c["kind"] == "number" and not c["percent"] and float(c["value"]).is_integer()
                                           and 1900 <= c["value"] <= 2100 for c in cells):
             is_numeric = False  # a column of years labels, it is not summed or charted
         currency = max((c["currency"] for c in numbers), key=[c["currency"] for c in numbers].count, default="")
@@ -386,12 +496,16 @@ def plan_sheet(sheet: dict) -> dict:
         if model_total:
             # The model's own total row: its other cells stay, its sums are replaced by formulas worked out here.
             for column in range(1, width):
-                if column not in summed and grid[-1][column].get("text"):
+                if column not in summed and column not in derived and grid[-1][column].get("text"):
                     total_row[column] = {"kind": "text", "text": grid[-1][column]["text"]}
             grid[-1] = total_row
         else:
             grid.append(total_row)
         total = len(grid) - 1
+        for column, (template, used, row_wise) in derived.items():
+            # A growth or margin column's total is the same formula over the totals (never a sum of percentages).
+            if column not in summed and row_wise and all(c in summed for c in used):
+                total_row[column] = {"kind": "formula", "formula": template(total + 1), "total": True}
     elif model_total:
         pass  # nothing to sum: the model's row is kept as written
     _loan_payment(grid)
@@ -430,7 +544,7 @@ def plan_sheet(sheet: dict) -> dict:
 def _number_format(fmt: dict, total: bool = False) -> str:
     places = "0" if not fmt["decimals"] else "0." + "0" * fmt["decimals"]
     if fmt["percent"]:
-        return ("0" if fmt["decimals"] <= 2 else "0." + "0" * (fmt["decimals"] - 2)) + "%"
+        return ("0" if not fmt["decimals"] else "0." + "0" * fmt["decimals"]) + "%"  # "12.5%" keeps its decimal (it showed 13%)
     base = "#,##" + places
     if fmt["currency"]:
         return f'"{fmt["currency"]}"{base};-"{fmt["currency"]}"{base}'
@@ -598,11 +712,11 @@ def loan_request(text: str) -> dict | None:
     rest = text[:min(rate.start(), tenure.start())] + " " + text[max(rate.end(), tenure.end()):] if rate.end() <= tenure.start() or tenure.end() <= rate.start() else text
     rest = rest.replace(rate.group(0), " ").replace(tenure.group(0), " ")
     amount = None
-    for match in re.finditer(r"(₹|rs\.?|inr|\$|usd|€|£)?\s*(\d[\d,]*(?:\.\d+)?)\s*(lakhs?|lacs?|crores?|cr|k|thousand|million|m)?\b(?:\s*(rupees?|dollars?))?", rest, re.I):
+    for match in re.finditer(r"(₹|rs\.?|inr|\$|usd|€|£)?\s*(\d[\d,]*(?:\.\d+)?)\s*(lakhs?|lacs?|crores?|cr|l|k|thousand|million|mn|m)?\b(?:\s*(rupees?|dollars?))?", rest, re.I):
         unit = (match.group(3) or "").lower()
         try:
             value = float(match.group(2).replace(",", "")) * {"lakh": 1e5, "lakhs": 1e5, "lac": 1e5, "lacs": 1e5, "crore": 1e7, "crores": 1e7, "cr": 1e7,
-                                                              "k": 1e3, "thousand": 1e3, "million": 1e6, "m": 1e6}.get(unit, 1)
+                                                              "l": 1e5, "k": 1e3, "thousand": 1e3, "million": 1e6, "mn": 1e6, "m": 1e6}.get(unit, 1)
         except ValueError:
             continue
         if value >= 1000 and (amount is None or value > amount[0]):
