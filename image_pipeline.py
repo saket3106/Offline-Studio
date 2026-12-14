@@ -209,6 +209,14 @@ def select_image_operation(prompt: str, has_image: bool = False) -> tuple[ImageO
                  r'(?:of|for|about|on|comparing|showing|listing|that|which|from|between|in|to|with(?!\s+an?\b))\b', operative) and not re.search(
             r'\b(?:image|picture|photo|photograph|illustration|artwork|painting|poster|wallpaper|realistic|3d|render|wooden|furniture)\b', operative):
         return None, {}
+    # A file or a piece of writing is text whatever it is about: "Create a 2 lakh car loan EMI table ... in Excel" drew a 4K picture
+    # because it names a car (battery 2026-12-14). Only an explicit picture word keeps such a request on the image model.
+    if re.search(r'\b(?:tables?|spread\s?sheets?|excel|xlsx|workbooks?|word\s+(?:document|file|doc)|docx|pdf|presentations?|power\s?point|pptx?|'
+                 r'slides?|(?:slide|pitch)\s*decks?|reports?|letters?|resumes?|cv|essays?|emails?|invoices?|budgets?|emi|loans?|schedules?|'
+                 r'itinerar(?:y|ies)|checklists?|quiz(?:zes)?|notes)\b', operative) and not re.search(
+            r'\b(?:image|picture|photo|photograph|illustration|artwork|painting|poster|wallpaper|realistic|3d|render|drawing|sketch|logo|icon|banner|wooden|furniture)\b', operative) and not re.match(
+            r'^\W*(?:(?:please|can you|could you|now)\s+)*(?:draw|paint|illustrate|sketch|render)\b', operative):
+        return None, {}
     image_format = r'\b(image|picture|photo|photograph|wallpaper|artwork|illustration|portrait|rendering|scene|visual|logo|poster|icon|banner|painting|sketch|diagram)\b'
     image_subject = r'\b(car|cars|vehicle|vehicles|automobile|automobiles|lamborghini|lamborgini|ferrari|porsche|bugatti|mustang|motorcycle|person|cat|dog|house|city|landscape|mountain|ocean|galaxy|robot)\b'
     is_t2i = (
