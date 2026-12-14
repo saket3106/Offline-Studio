@@ -40,8 +40,12 @@ import { ArrowLeft,
   Keyboard, Upload, SquarePen, HardDrive, Archive, Monitor, RefreshCw, Gauge } from "lucide-react";
 
 import {AskAboutSelection,quoteForComposer} from "./askSelection.jsx";
-import {ThisPcSettings,OPTIMIZER_EVENT,THIS_PC_SECTION,selfCheckNotice} from "./thisPc.jsx";
-import {PDF_EDITOR_EVENT} from "./PdfEditorPane.jsx";
+// Stylesheets of the parts that load on first use (lazyParts.jsx), first in the cascade as before the split.
+import "./intelligence.css";
+import "./this-pc.css";
+import "./pdf-editor.css";
+import {OPTIMIZER_EVENT,THIS_PC_SECTION,selfCheckNotice} from "./thisPcCore.js";
+import {PDF_EDITOR_EVENT} from "./pdfEditorCore.js";
 import "./styles.css";
 import "./product.css";
 import "./refinement.css";
@@ -61,7 +65,6 @@ import {ErrorCard} from "./errorCard.jsx";
 import {WorkspaceMenu,PresentationContext,usePresentation,preferenceRequest,AppearancePreferences,DesktopPreferences,DiagnosticsPreferences,readNotifyDone,ContextInspector,CommandPalette,ImageStudio,HeaderTelemetry,ToastHost,showToast,ShortcutsDialog,timeGreeting,homeGreeting} from "./product.jsx";
 import { SpeechEndpoint, acceptsSession, voiceDeadline, endpointOptions } from "./voiceCapture.js";
 import {VoiceBar,VoiceInputMeter,VoiceOrb,voiceLevels,useVoiceSessionCues} from "./VoiceSession.jsx";
-import {DataControls} from "./dataControls.jsx";
 import {ArtifactPane,openArtifact,openPdfEditor,canPreview,toggleSidePanel} from "./ArtifactPane.jsx";
 import {startBargeInMonitor,smoothLiveState,PcmCarry,resampleInt16} from "./bargeIn.js";
 import {startWakeListener,chunkPcm,pcmToBase64,playChime,queueWakeBurst,wakeRetryDelay,WAKE_WATCHDOG_MS,WAKE_FOLLOW_UP_MS,WAKE_ERROR_END_MS,LIVE_START_WAIT_MS} from "./wakeWord.js";
@@ -71,7 +74,6 @@ import {RunCard,mergeRun} from "./assistantWorkspace.jsx";
 import {ChatBulkBar,ChatRenameInput} from "./sidebarControls.jsx";
 import {Rail,ProfileMenu,StatusChip,ToolChip,COMPOSER_TOOLS,applyComposerTool,PlusMenuList,PLUS_ICONS,EffortMenu,ProjectsSection,HoverTooltips,useFeedback,initFeedback,writeFeedback,MessageCircleDashed} from "./shell.jsx";
 import {ThumbsUp,ThumbsDown} from "lucide-react";
-import { DiagramBlock } from "./diagramView.jsx";
 import "./diagram.css";
 import "./parity.css";
 import "./home.css";
@@ -83,7 +85,7 @@ import "./redesign.css";
 import "./workbench.css";
 import "./welcome.css";
 import "./polish-final.css";
-import {WelcomeDialog,shouldWelcome} from "./welcome.jsx";
+import {shouldWelcome} from "./welcomeCore.js";
 import {AppDialogHost,confirmDialog,promptDialog} from "./appDialogs.jsx";
 
 // E1: the first home of a session shows the time-of-day greeting; each later new chat rotates to the next variant.
@@ -95,14 +97,14 @@ const PRODUCT_NAME = "Offline Studio";
 const chatScrollPositions = new Map();
 
 import { SettingsDisclosure, ThemedSelect, SelectField, MenuButton } from "./controls.jsx";
-import {InternetSettings,useImageDetail,ResearchPanel,KnowledgeWorkspace} from "./Intelligence.jsx";
+import {useImageDetail,ResearchPanel} from "./research.jsx";
 import { keepLoadedOptions, keepLoadedValue } from "./settingsLogic.js";
 
-import { AgentWorkspacePanel, MCPServersManagerPanel, AgentExecutionTraceView, AgentLiveSteps } from "./agent.jsx";
 
-import { ModelManager } from "./models.jsx";
 
-import {DocumentWorkspace,RecoverySettings,LocalImageTools,workspaceCall,MemoryControls,ProjectWorkspace,useSlow} from "./workspace.jsx";
+import {workspaceCall,useSlow} from "./workspaceCore.jsx";
+// Loaded on first use; their stylesheets are imported above.
+import {ThisPcSettings,DataControls,ModelManager,WelcomeDialog,DiagramBlock,KnowledgeWorkspace,InternetSettings,DocumentWorkspace,ProjectWorkspace,RecoverySettings,MemoryControls,LocalImageTools,AgentWorkspacePanel,MCPServersManagerPanel,AgentExecutionTraceView,AgentLiveSteps,preloadParts} from "./lazyParts.jsx";
 
 
 
@@ -362,6 +364,8 @@ function useDesktopBridge() {
     return () => { mounted = false; };
   }, []);
   useEffect(() => { if (bridge) installDiagnostics(bridge); }, [bridge]);
+  // The parts that load on first use, fetched while the app is idle once it is up.
+  useEffect(() => (bridge ? preloadParts() : undefined), [bridge]);
 
   return bridge;
 }
@@ -5877,6 +5881,8 @@ function App() {
   const [aboutOpen,setAboutOpen]=useState(false);
   // First-run welcome: opens once by itself on a fresh install (no conversations yet); Help > Welcome tour reopens it.
   const [welcomeOpen,setWelcomeOpen]=useState(false);const welcomeShown=useRef(false);
+  // The welcome (and its code) is mounted the first time it opens, and kept for its closing animation.
+  const [welcomeMounted,setWelcomeMounted]=useState(false);useEffect(()=>{if(welcomeOpen)setWelcomeMounted(true)},[welcomeOpen]);
   useEffect(()=>{if(!welcomeShown.current&&shouldWelcome(presentation,chats,chatsLoaded)){welcomeShown.current=true;setWelcomeOpen(true);}},[presentation,chats,chatsLoaded]);
   const [temporary,setTemporary]=useState(false);
   const temporaryRef=useRef(false), tempChatRef=useRef("");
@@ -7986,7 +7992,7 @@ function App() {
     <AboutDialog open={aboutOpen} onClose={()=>setAboutOpen(false)}/>
     <ShortcutsDialog open={shortcutsOpen} onClose={()=>setShortcutsOpen(false)}/>
     <AppDialogHost/>
-    <WelcomeDialog open={welcomeOpen} onClose={()=>setWelcomeOpen(false)} bridge={bridge} modelHealth={modelHealth} theme={theme} onTheme={setThemeTo} name={userName||""}/>
+    {welcomeMounted&&<WelcomeDialog open={welcomeOpen} onClose={()=>setWelcomeOpen(false)} bridge={bridge} modelHealth={modelHealth} theme={theme} onTheme={setThemeTo} name={userName||""}/>}
     <SettingsDialog bridge={bridge} open={settingsOpen} setOpen={setSettingsOpen} theme={theme} setTheme={setTheme} busy={busy} modelHealth={modelHealth} setModelHealth={setModelHealth} initialSection={settingsSection} onOpenChat={openChatFromSettings} />
 
     {lightboxData && (

@@ -6,7 +6,8 @@ import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, FileOutput, FilePlus2, I
 import { showToast } from "./product.jsx";
 import "./pdf-editor.css";
 
-export const PDF_EDITOR_EVENT = "studio:pdf-editor-event";
+import { PDF_EDITOR_EVENT } from "./pdfEditorCore.js";
+export { PDF_EDITOR_EVENT };
 let sequence = 0;
 
 const fileUrl = (path = "") => (/^(file|data|blob|https?):/i.test(path) ? path

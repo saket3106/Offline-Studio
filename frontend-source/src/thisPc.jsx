@@ -4,9 +4,9 @@ import React, { useEffect, useRef, useState } from "react";
 import { CircleCheck, CircleX, ExternalLink, Gauge, RefreshCw, TriangleAlert, Undo2 } from "lucide-react";
 import { PrefRow, showToast } from "./product.jsx";
 import "./this-pc.css";
+import { OPTIMIZER_EVENT, THIS_PC_SECTION, selfCheckNotice } from "./thisPcCore.js";
 
-export const OPTIMIZER_EVENT = "studio:optimizer";
-export const THIS_PC_SECTION = "This PC";
+export { OPTIMIZER_EVENT, THIS_PC_SECTION, selfCheckNotice };
 
 export function optimizerRequest(bridge, payload) {
   return new Promise((resolve, reject) => {
@@ -20,12 +20,6 @@ export function optimizerRequest(bridge, payload) {
       });
     } catch (e) { clearTimeout(timer); reject(e); }
   });
-}
-
-/** The launch toast: only when a check failed or a suggestion waits (fixes done automatically do not count). */
-export function selfCheckNotice(value) {
-  const n = Number(value?.attention || 0);
-  return n > 0 ? `Self-check found ${n} thing${n === 1 ? "" : "s"} to look at.` : "";
 }
 
 const STATE_ICON = { ok: CircleCheck, warn: TriangleAlert, fail: CircleX };

@@ -5,17 +5,15 @@ import React, { useEffect, useRef, useState } from "react";
 import { onDismiss } from "./dialogDismiss.js";
 import { Dialog } from "@base-ui/react/dialog";
 import { ArrowLeft, ArrowRight, AudioLines, Bot, Check, Cpu, Image as ImageIcon, MessageSquare, ShieldCheck } from "lucide-react";
-import { workspaceCall } from "./workspace.jsx";
+import { workspaceCall } from "./workspaceCore.jsx";
 import { downloadPercent } from "./models.jsx";
 import { measuredGiB } from "./presentation.js";
 import { formatModelName } from "./uiLogic.js";
 import { preferenceRequest } from "./product.jsx";
+import { shouldWelcome } from "./welcomeCore.js";
 
 /** The welcome opens by itself only on a fresh install: preferences read back "pending" and no chat has a message. */
-export function shouldWelcome(preferences, chats, chatsLoaded) {
-  if (!chatsLoaded || preferences?.ui_welcome !== "pending") return false;
-  return (chats || []).every(chat => chat?.empty);
-}
+export { shouldWelcome };
 
 // "This PC" needs the workspace bridge (hardware read and downloads); without it the welcome keeps three steps.
 const STEPS = ["Welcome", "Look", "This PC", "Ready"];
