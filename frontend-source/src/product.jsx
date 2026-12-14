@@ -319,6 +319,35 @@ export function AppearancePreferences({ bridge, onSaved, themeControl = null }) 
 // Desktop (2026-11-29): the summon shortcut, starting at sign-in, and the long-reply notification.
 export const NOTIFY_KEY = 'offline-gpt-notify';
 export const readNotifyDone = () => { try { return localStorage.getItem(NOTIFY_KEY) === 'true'; } catch { return false; } };
+// Settings > Desktop & startup > Updates (owner 2026-12-15): the app downloads only the files that changed, checks
+// each one, and on "Install and restart" closes while the small updater swaps them in and reopens it (app_update.py).
+const megabytes = bytes => `${(bytes / 1e6).toFixed(bytes < 1e7 ? 1 : 0)} MB`;
+export function updateRequest(bridge, op) {
+  return new Promise((resolve, reject) => {
+    if (!bridge?.updateRequest) return reject(new Error('Updates need the desktop app.'));
+    const timer = setTimeout(() => reject(new Error('Offline Studio did not answer.')), 8000);
+    try {
+      bridge.updateRequest(JSON.stringify({ op }), raw => {
+        clearTimeout(timer);
+        try { const r = JSON.parse(raw); r?.ok ? resolve(r.status) : reject(new Error(r?.error || 'The update could not start.')); }
+        catch { reject(new Error('Offline Studio answered in an unexpected way.')); }
+      });
+    } catch (e) { clearTimeout(timer); reject(e); }
+  });
+}
+export function updateStatusText(u, latest) {
+  if (!u) return '';
+  const version = u.version || latest || '';
+  if (u.state === 'checking') return u.total ? `Checking which files changed… ${Math.floor(100 * (u.done || 0) / u.total)}%` : 'Looking for the new version…';
+  if (u.state === 'downloading') return `Downloading ${u.files ? `${u.files} changed files` : 'the installer'}: ${megabytes(u.done || 0)} of ${megabytes(u.total || 0)}`;
+  if (u.state === 'ready') return `Offline Studio ${version} is ready: ${u.files ? `${u.files} changed files, ` : ''}${megabytes(u.total || 0)}. The app closes, updates and opens again.`;
+  if (u.state === 'verifying') return 'Checking the downloaded files…';
+  if (u.state === 'installing') return `Installing ${version}. Offline Studio opens again in a moment.`;
+  if (u.state === 'updated') return `Updated to ${version}.`;
+  if (u.state === 'cancelled') return 'The download was stopped. Files already downloaded are kept for next time.';
+  return '';
+}
+
 // Settings > Desktop & startup > Local API (owner 2026-12-14): what the switch says, off by default, this PC only.
 export function localApiHint(p) {
   if (!p?.local_api) return 'Off. When on, coding tools on this PC can use the chosen chat model. Other devices and web pages cannot.';
@@ -357,6 +386,18 @@ export function DesktopPreferences({ bridge }) {
     try { const r = JSON.parse(await bridge.checkForUpdates()); if (!r.ok) throw new Error(r.error || 'The update check could not start.'); }
     catch (e) { if (alive.current) { setChecking(false); setError(e.message); } }
   };
+  const [upd, setUpd] = useState(null);
+  useEffect(() => {
+    const changed = e => { if (alive.current && e.detail) setUpd(e.detail); };
+    window.addEventListener('studio:update-progress', changed);
+    if (bridge?.updateRequest) updateRequest(bridge, 'status').then(status => alive.current && setUpd(status)).catch(() => {});
+    return () => window.removeEventListener('studio:update-progress', changed);
+  }, [bridge]);
+  const updateAction = async op => {
+    setError('');
+    try { const status = await updateRequest(bridge, op); if (alive.current) setUpd(status); }
+    catch (e) { if (alive.current) setError(e.message); }
+  };
   const shown = update || prefs?.update_last;
   const updateHint = checking ? 'Checking…'
     : prefs?.internet_never ? 'Internet access is set to Never in Internet & privacy, so update checks are off.'
@@ -391,11 +432,26 @@ export function DesktopPreferences({ bridge }) {
           <PrefSwitch label="Local API for coding tools" checked={!!prefs?.local_api} onChange={on => save({ local_api: on })} />
         </PrefRow>
         <h3 className="pref-group">Updates</h3>
-        <PrefRow label={`Version ${prefs?.app_version || ''}`.trim()} hint={updateHint}>
-          {shown?.ok && shown.newer && shown.url
+        <PrefRow label={`Version ${prefs?.app_version || ''}`.trim()} hint={updateStatusText(upd, shown?.latest) || updateHint}>
+          {upd?.installable && ['checking', 'downloading'].includes(upd.state)
+            ? <button type="button" className="secondary-button" onClick={() => updateAction('cancel')}>Cancel</button>
+            : upd?.installable && ['verifying', 'installing'].includes(upd.state)
+            ? <button type="button" className="primary-button" disabled>Installing…</button>
+            : upd?.installable && upd.state === 'ready'
+            ? <button type="button" className="primary-button" onClick={() => updateAction('install')}>Install and restart</button>
+            : shown?.ok && shown.newer && upd?.installable && !prefs?.internet_never
+            ? <button type="button" className="primary-button" onClick={() => updateAction('download')}>Update to {shown.latest}</button>
+            : shown?.ok && shown.newer && shown.url
             ? <a className="primary-button" href={shown.url} target="_blank" rel="noreferrer">Download {shown.latest}</a>
             : <button type="button" className="secondary-button" disabled={checking || prefs?.internet_never || !bridge?.checkForUpdates} onClick={checkNow}>{checking ? 'Checking…' : 'Check now'}</button>}
         </PrefRow>
+        {upd?.installable && ['checking', 'downloading'].includes(upd.state) && upd.total > 0 && <div className="this-pc-progress update-progress">
+          <div className="this-pc-bar" role="progressbar" aria-label={upd.state === 'checking' ? 'Checking files' : 'Downloading the update'} aria-valuemin={0} aria-valuemax={100}
+            aria-valuenow={Math.floor(100 * (upd.done || 0) / upd.total)}><span style={{ width: `${Math.min(100, 100 * (upd.done || 0) / upd.total)}%` }} /></div>
+        </div>}
+        {upd?.state === 'failed' && upd.error && <p role="alert" className="settings-feedback is-error">{upd.error}</p>}
+        {upd?.state === 'ready' && upd.error && <p role="alert" className="settings-feedback is-error">{upd.error}</p>}
+        {shown?.ok && shown.newer && upd && !upd.installable && upd.reason && <p className="settings-feedback">{upd.reason}</p>}
         <PrefRow label="Check automatically" hint="Once a day at most, while Offline Studio is open. Off by default: the app stays fully offline unless you turn this on.">
           <PrefSwitch label="Check automatically" checked={!!prefs?.update_check} onChange={on => save({ update_check: on })} />
         </PrefRow>

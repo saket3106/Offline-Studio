@@ -33,7 +33,7 @@ Detailed notes per area live in `docs/` (MAIN_APPLICATION.md, MODEL_RUNTIME.md, 
   disagree, or when a method or event is missing here.
 
 <!-- BEGIN GENERATED BRIDGE CONTRACT -->
-### Methods (162)
+### Methods (163)
 
 | Method | Arguments | Returns | Notes |
 |---|---|---|---|
@@ -197,10 +197,11 @@ Detailed notes per area live in `docs/` (MAIN_APPLICATION.md, MODEL_RUNTIME.md, 
 | `toggleMCPTool` | tool: str, enabled: bool | json |  |
 | `unloadModel` | kind: str | json | A5: per-model Unload in the status popover (chat, vision or speech) |
 | `unloadModels` | - | json |  |
+| `updateRequest` | raw: str (JSON) | json | Settings > Desktop > Updates: op status, download (only the files that changed), cancel or install (closes the app; the updater reopens it). Progress arrives as updateProgress events. |
 | `windowCommand` | command: str | json | Window menu commands: full screen (F11) and page zoom (Ctrl =, Ctrl -, Ctrl 0). Zoom lasts for this session. |
 | `workspaceRequest` | action: str, raw: str (JSON) | json |  |
 
-### Events (44)
+### Events (45)
 
 | Event | Fields | Notes |
 |---|---|---|
@@ -240,6 +241,7 @@ send raised the "internal mismatch" toast (recording 2026-11-18, frames 03 and 0
 | `summon` | - | The summon shortcut brought the window forward: show the chat and focus the message box. |
 | `trayCommand` | command: str | A tray menu item: run that app command (newChat or voiceConversation) with the window in front. |
 | `updateCheck` | manual: bool, result: object | An update check finished: result has ok, current, latest, newer, url or error. |
+| `updateProgress` | status: object | In-app update: status has state (checking, downloading, ready, verifying, installing, updated, failed, cancelled), version, done, total, files, error; notice marks the start-up report of the last update. |
 | `voiceError` | message: str, chatId: id? |  |
 | `voiceLiveState` | value: str |  |
 | `voicePartial` | text: str, turnId: any?, chatId: id? |  |

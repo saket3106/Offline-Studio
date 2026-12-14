@@ -6860,7 +6860,15 @@ function App() {
         // Settings ▸ Desktop shows the answer; the automatic daily check speaks up only when there is something new.
         window.dispatchEvent(new CustomEvent("studio:update-check", { detail: event }));
         const found = event.result;
-        if (!event.manual && found?.ok && found.newer && found.url) showToast(`Offline Studio ${found.latest} is available.`, { label: "Download", run: () => window.open(found.url, "_blank", "noopener") });
+        if (!event.manual && found?.ok && found.newer && found.url) showToast(`Offline Studio ${found.latest} is available.`, { label: "Update", run: () => appCommandsRef.current.checkUpdates?.() });
+        return;
+      }
+      if (event.type === "updateProgress") {
+        // Settings ▸ Desktop ▸ Updates follows the download; after an update the app says once how it went.
+        window.dispatchEvent(new CustomEvent("studio:update-progress", { detail: event.status }));
+        const s = event.status || {};
+        if (s.notice && s.state === "updated") showToast(`Offline Studio was updated to ${s.version}.`);
+        if (s.notice && s.state === "failed") showToast(`The update could not be installed. ${s.error || ""}`.trim(), { label: "Details", run: () => appCommandsRef.current.checkUpdates?.() });
         return;
       }
 

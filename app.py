@@ -8183,6 +8183,7 @@ class DesktopBridge(QObject):
     historyChanged=Signal();event=Signal(str);statusChanged=Signal(str);filesDropped=Signal(str);fileDragState=Signal(bool)
     workspaceThreadFinished=Signal(str)
     optimizerApplied=Signal()
+    updateQuit=Signal()
     speechPrepared=Signal(str,str)
     assistantMainCall=Signal(object)
     def __init__(self,backend,window):
@@ -8199,6 +8200,7 @@ class DesktopBridge(QObject):
         QTimer.singleShot(4000,lambda:self._assistant_host())  # warm the installed-app index before the first request
         QTimer.singleShot(2500,self._warm_chat_model)  # PARITY A1: the first answer should not wait for the model load
         QTimer.singleShot(60000,self._automatic_update_check)  # opt-in, at most once a day; after start-up has settled
+        self.updateQuit.connect(self._update_quit);QTimer.singleShot(8000,self._update_startup)
         self.optimizer_job=None;self.optimizer_cancel=None;self.optimizerApplied.connect(self._optimizer_applied)
         import voice_runtime as _voice_runtime
         _voice_runtime.WEB_AUDIO_SINK=(lambda payload:self.event.emit(json.dumps(payload))) if str(load_config().get('speech_output','web')).lower()!='qt' else None
@@ -9925,6 +9927,45 @@ class DesktopBridge(QObject):
         """Settings ▸ Desktop ▸ Check now: the answer arrives as an updateCheck event (the request is off the UI thread)."""
         DesktopBridge._start_update_check(self,manual=True)
         return json.dumps({'ok':True,'pending':True})
+    @Slot(str,result=str)
+    @checked
+    def updateRequest(self,raw):
+        """Settings ▸ Desktop ▸ Updates: status, download (only the files that changed), cancel, or install and restart."""
+        try:
+            if len(raw or '')>256:raise ValueError('Update request too large')
+            from app_update import BUSY_TEXT
+            op=str(json.loads(raw or '{}').get('op') or 'status');updater=DesktopBridge._updater(self)
+            if op=='status':return json.dumps({'ok':True,'status':updater.status()})
+            if op=='download':return json.dumps({'ok':True,'status':updater.start()})
+            if op=='cancel':updater.cancel();return json.dumps({'ok':True,'status':updater.status()})
+            if op=='install':
+                agent=getattr(getattr(self,'agent',None),'worker',None)
+                busy=getattr(self.backend,'busy',False) or workspace_task_running(self) or getattr(self.backend,'voice_mode_active',False) or agent is not None
+                return json.dumps({'ok':True,'status':updater.install(self.updateQuit.emit,BUSY_TEXT if busy else None)})
+            raise ValueError('Unknown request.')
+        except Exception as exc:return json.dumps({'ok':False,'error':str(exc)})
+    def _updater(self):
+        updater=app_updater()
+        updater.emit=lambda status:self.event.emit(json.dumps({'type':'updateProgress','status':status}))
+        return updater
+    def _update_quit(self):
+        """The updater is running and waits for this process to exit: close the window the normal way (saves drafts,
+        stops the model servers), then the app quits."""
+        window=getattr(self.backend,'desktop_window',None)
+        if window is not None:window.close()
+        else:
+            app=QApplication.instance()
+            if app:app.quit()
+    def _update_startup(self):
+        """After an in-app update: say once how it went, then remove the download and the old files' backup."""
+        def run():
+            try:
+                updater=DesktopBridge._updater(self);status=updater.status()
+                if status.get('state') in ('updated','failed'):
+                    self.event.emit(json.dumps({'type':'updateProgress','status':{**status,'notice':True}}))
+                updater.clean()
+            except Exception:swallowed()
+        threading.Thread(target=run,name='update-startup',daemon=True).start()
     def _start_update_check(self,manual=False):
         def run():
             result=check_for_update()
@@ -11077,10 +11118,7 @@ def set_start_at_login(enabled):
         except FileNotFoundError:pass
 
 
-def version_key(text):
-    """'v1.2.0' / '1.2.0-beta' -> (1, 2, 0). None when it is not a version."""
-    match=re.match(r'^v?(\d+)\.(\d+)\.(\d+)',str(text or '').strip())
-    return tuple(int(part) for part in match.groups()) if match else None
+from app_update import version_key  # noqa: E402  ('v1.2.0' / '1.2.0-beta' -> (1, 2, 0); in-app updates share it)
 
 
 UPDATE_CHECK_INTERVAL_S=24*3600
@@ -11122,6 +11160,20 @@ def check_for_update(timeout=10,opener=None):
         update_config(update_last_result={k:result[k] for k in ('ok','current','latest','url','newer','checked') if k in result})
     except Exception:swallowed()
     return result
+
+
+# Settings ▸ Desktop ▸ Updates (owner 2026-12-15): download only the files that changed and install them (app_update.py).
+_app_updater=None
+
+
+def app_updater():
+    global _app_updater
+    if _app_updater is None:
+        from app_update import Updater
+        from integrated_runtime import APP_VERSION,RELEASES_API,RELEASES_PAGE
+        _app_updater=Updater(DATA_DIR,APP_DIR,APP_VERSION,RELEASES_API,RELEASES_PAGE,
+                             blocked=lambda:INTERNET_NEVER_TEXT if internet_blocked(load_config()) else None)
+    return _app_updater
 
 
 def update_check_due(config,now=None):

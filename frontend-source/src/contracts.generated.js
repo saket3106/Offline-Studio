@@ -1728,6 +1728,17 @@ export const METHODS = {
   "required": 0,
   "returns": "json"
  },
+ "updateRequest": {
+  "params": [
+   [
+    "raw",
+    "str",
+    true
+   ]
+  ],
+  "required": 1,
+  "returns": "json"
+ },
  "windowCommand": {
   "params": [
    [
@@ -1893,6 +1904,9 @@ export const EVENTS = {
  "updateCheck": {
   "manual": "bool",
   "result": "object"
+ },
+ "updateProgress": {
+  "status": "object"
  },
  "voiceError": {
   "chatId": "id?",

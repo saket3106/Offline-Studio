@@ -87,12 +87,45 @@ Name: "{autodesktop}\Offline Studio"; Filename: "{app}\{#AppExe}"; WorkingDir: "
 
 [Run]
 Filename: "{app}\{#AppExe}"; Description: "Open Offline Studio"; WorkingDir: "{app}\Application"; Flags: nowait postinstall skipifsilent
+; In-app update with the full installer (app_update.py): /SILENT /WAITPID=<app pid> /RELAUNCH=1 reopens the app afterwards.
+Filename: "{app}\{#AppExe}"; WorkingDir: "{app}\Application"; Flags: nowait; Check: RelaunchAfterUpdate
 
 [UninstallDelete]
 ; Spoken replies cached by the app inside Application (not user data).
 Type: filesandordirs; Name: "{app}\Application\kokoro\cache"
 
 [Code]
+const
+  SYNCHRONIZE = $00100000;
+  WAIT_TIMEOUT = $00000102;
+
+function OpenProcess(Access: DWORD; Inherit: BOOL; Pid: DWORD): THandle; external 'OpenProcess@kernel32.dll stdcall';
+function WaitForSingleObject(Handle: THandle; Milliseconds: DWORD): DWORD; external 'WaitForSingleObject@kernel32.dll stdcall';
+function CloseHandle(Handle: THandle): BOOL; external 'CloseHandle@kernel32.dll stdcall';
+
+{ /WAITPID=<id>: the app started this installer and is closing; wait up to 5 minutes for it to exit (it saves and
+  stops its model servers first). Setup stops, changing nothing, if it is still running then. }
+function InitializeSetup: Boolean;
+var
+  Pid: Integer;
+  Handle: THandle;
+begin
+  Result := True;
+  Pid := StrToIntDef(ExpandConstant('{param:waitpid|0}'), 0);
+  if Pid <= 0 then
+    Exit;
+  Handle := OpenProcess(SYNCHRONIZE, False, Pid);
+  if Handle = 0 then
+    Exit;
+  Result := WaitForSingleObject(Handle, 300000) <> WAIT_TIMEOUT;
+  CloseHandle(Handle);
+end;
+
+function RelaunchAfterUpdate: Boolean;
+begin
+  Result := WizardSilent and (ExpandConstant('{param:relaunch|0}') = '1');
+end;
+
 { An older portable copy unzipped here kept chats inside Application. Creating UserData would make the app open an
   empty data folder, so leave the old layout alone in that case. }
 function LegacyDataInApplication: Boolean;
@@ -106,10 +139,16 @@ procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 var
   Folder: String;
 begin
-  { Keep data by default: a silent uninstall never asks and never deletes, and the question defaults to No. }
-  if (CurUninstallStep <> usPostUninstall) or UninstallSilent then
+  if CurUninstallStep <> usPostUninstall then
     Exit;
   Folder := ExpandConstant('{app}');
+  { In-app updates add program files this uninstaller did not record; Application holds only program files, unless an
+    older portable copy kept chats there (then it is left alone). }
+  if not FileExists(Folder + '\Application\offline_gpt_config.json') and not FileExists(Folder + '\Application\offline_gpt.sqlite3') then
+    DelTree(Folder + '\Application', True, True, True);
+  { Keep data by default: a silent uninstall never asks and never deletes, and the question defaults to No. }
+  if UninstallSilent then
+    Exit;
   if not DirExists(Folder + '\UserData') then
     Exit;
   if MsgBox('Offline Studio was removed.' + #13#10#13#10 +

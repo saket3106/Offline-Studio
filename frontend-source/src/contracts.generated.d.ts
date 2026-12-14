@@ -200,6 +200,8 @@ export interface BridgeMethods {
   /** A5: per-model Unload in the status popover (chat, vision or speech) */
   unloadModel(kind: string, done?: (result: string) => void): void;
   unloadModels(done?: (result: string) => void): void;
+  /** Settings > Desktop > Updates: op status, download (only the files that changed), cancel or install (closes the app; the updater reopens it). Progress arrives as updateProgress events. */
+  updateRequest(raw: string, done?: (result: string) => void): void;
   /** Window menu commands: full screen (F11) and page zoom (Ctrl =, Ctrl -, Ctrl 0). Zoom lasts for this session. */
   windowCommand(command: string, done?: (result: string) => void): void;
   workspaceRequest(action: string, raw: string, done?: (result: string) => void): void;
@@ -239,6 +241,7 @@ export interface Event_status { type: "status"; id: string | number; status: unk
 export interface Event_summon { type: "summon"; }
 export interface Event_trayCommand { type: "trayCommand"; command: string; }
 export interface Event_updateCheck { type: "updateCheck"; manual: boolean; result: Record<string, unknown>; }
+export interface Event_updateProgress { type: "updateProgress"; status: Record<string, unknown>; }
 export interface Event_voiceError { type: "voiceError"; message: string; chatId?: string | number; }
 export interface Event_voiceLiveState { type: "voiceLiveState"; value: string; }
 export interface Event_voicePartial { type: "voicePartial"; text: string; turnId?: unknown; chatId?: string | number; }
@@ -248,7 +251,7 @@ export interface Event_wakeResult { type: "wakeResult"; id: string; wake: boolea
 export interface Event_wakeWord { type: "wakeWord"; enabled: boolean; }
 export interface Event_workspaceProgress { type: "workspaceProgress"; requestId: string | number; message: string; }
 export interface Event_workspaceResult { type: "workspaceResult"; requestId: string | number; action: string; ok: boolean; value?: unknown; cancelled?: boolean; error?: unknown; }
-export type BridgeEvent = Event_activity | Event_agentStatus | Event_appearancePreferences | Event_append | Event_assistantAction | Event_assistantNotice | Event_assistantRun | Event_busy | Event_chat | Event_chatChanged | Event_intelligenceNotice | Event_intelligenceProgress | Event_intelligenceResult | Event_intelligenceSettings | Event_job | Event_libraryUpdated | Event_liveScreen | Event_liveVoiceMode | Event_liveVoiceSession | Event_localReminder | Event_messageUpdate | Event_messages | Event_modelHealth | Event_navigateChat | Event_notice | Event_optimizer | Event_pdfEditor | Event_recolorRequested | Event_reminderDismissed | Event_speechAudio | Event_speechPlayback | Event_status | Event_summon | Event_trayCommand | Event_updateCheck | Event_voiceError | Event_voiceLiveState | Event_voicePartial | Event_voiceState | Event_voiceText | Event_wakeResult | Event_wakeWord | Event_workspaceProgress | Event_workspaceResult;
+export type BridgeEvent = Event_activity | Event_agentStatus | Event_appearancePreferences | Event_append | Event_assistantAction | Event_assistantNotice | Event_assistantRun | Event_busy | Event_chat | Event_chatChanged | Event_intelligenceNotice | Event_intelligenceProgress | Event_intelligenceResult | Event_intelligenceSettings | Event_job | Event_libraryUpdated | Event_liveScreen | Event_liveVoiceMode | Event_liveVoiceSession | Event_localReminder | Event_messageUpdate | Event_messages | Event_modelHealth | Event_navigateChat | Event_notice | Event_optimizer | Event_pdfEditor | Event_recolorRequested | Event_reminderDismissed | Event_speechAudio | Event_speechPlayback | Event_status | Event_summon | Event_trayCommand | Event_updateCheck | Event_updateProgress | Event_voiceError | Event_voiceLiveState | Event_voicePartial | Event_voiceState | Event_voiceText | Event_wakeResult | Event_wakeWord | Event_workspaceProgress | Event_workspaceResult;
 export declare const METHODS: Record<keyof BridgeMethods, { params: [string, string, boolean][]; required: number; returns: "json" | "none" }>;
 export declare const EVENTS: Record<BridgeEvent["type"], Record<string, string>>;
 export declare function checkCall(name: string, args: unknown[]): string | null;

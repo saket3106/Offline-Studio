@@ -4,7 +4,11 @@ Usage:  python tools/build_installer.py 1.2.0 [out_dir] [--root DIR] [--compress
   out_dir        default OfflineGPT/Releases
   --root DIR     read Application and Models from DIR (default OfflineGPT/, the installed copy); see make_release_zip
   --compression  Inno Setup compression (default lzma2/max)
-  --zip          also write the portable OfflineStudio-<version>-win64.zip
+  --zip          also write the portable OfflineStudio-<version>-win64.zip and its file list,
+                 OfflineStudio-<version>-files.json (tools/release_manifest.py), which in-app updates read
+
+Also compiles build/updater.iss into OfflineStudio-<version>-Updater.exe (about 2 MB): the program an in-app update
+starts to swap in the changed files once the app has closed (app_update.py).
 
 Stages the files (hard links where possible) with tools/make_release_zip.py --stage into a new short-named folder inside
 out_dir (or the temp folder when out_dir's path is long: ISCC cannot read paths over 260 characters), compiles build/installer.iss
@@ -19,8 +23,8 @@ GIB2 = 2 ** 31  # GitHub release asset limit
 MAX_BASE = 100  # longest out_dir that still leaves room for the deepest packaged file (~110 characters)
 
 
-def release_tool():
-    spec = importlib.util.spec_from_file_location('make_release_zip', SOURCE / 'tools' / 'make_release_zip.py')
+def release_tool(name='make_release_zip'):
+    spec = importlib.util.spec_from_file_location(name, SOURCE / 'tools' / f'{name}.py')
     module = importlib.util.module_from_spec(spec); spec.loader.exec_module(module)
     return module
 
@@ -73,6 +77,9 @@ def main(argv):
         if result.returncode:
             raise SystemExit(f'ISCC failed with exit code {result.returncode}')
         seconds = time.monotonic() - started
+        updater = [str(iscc), '/Q', f'/DAppVersion={version}', f'/DOutputDir={out_dir}', str(SOURCE / 'build' / 'updater.iss')]
+        if subprocess.run(updater, cwd=SOURCE / 'build').returncode:
+            raise SystemExit('ISCC failed for the updater')
     finally:
         shutil.rmtree(stage, ignore_errors=True)  # only the staging folder made above
     exe = out_dir / f'OfflineStudio-{version}-Setup-x64.exe'
@@ -82,6 +89,8 @@ def main(argv):
     print(f'{size / 1e9:.2f} GB installer ({compression}, compiled in {seconds / 60:.1f} min): {exe}\nsha256 {digest}')
     if size >= GIB2:
         raise SystemExit('The installer is larger than the 2 GiB GitHub release limit.')
+    if '--zip' in argv:
+        release_tool('release_manifest').main([str(out_dir / f'OfflineStudio-{version}-win64.zip'), str(out_dir)])
 
 
 if __name__ == '__main__':
