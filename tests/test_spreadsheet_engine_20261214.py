@@ -169,6 +169,32 @@ class FoundByFuzzing(unittest.TestCase):
             self.assertEqual(report["sheets"][0]["header"], ["Item", "Cost", "Cost 2"])
             self.assertEqual(read_table(Path(folder) / "same.xlsx")["columns"], ["Item", "Cost", "Cost 2"])
 
+    def test_a_loan_summary_gets_a_pmt_emi_and_no_total(self):
+        # Found by the installed battery: the model's EMI was ₹43,155 and the sheet summed amount + rate + months.
+        md = ("## Loan Summary\n| Parameter | Value |\n|---|---|\n| Loan Amount | ₹5,00,000 |\n| Interest Rate | 9% |\n"
+              "| Tenure (Months) | 12 |\n| Monthly EMI | ₹43,155 |\n| Total Interest | ₹17,860 |\n| Total Payment | ₹5,17,860 |\n")
+        sheet = engine.plan_sheet(engine.markdown_to_workbook(md)["sheets"][0])
+        self.assertIsNone(sheet["total"])
+        values = {r[0]["text"]: (r[1].get("formula"), round(r[1].get("result", 0))) for r in sheet["grid"][1:]}
+        self.assertEqual(values["Monthly EMI"], ("ROUND(PMT(B3/12,B4,-B2),0)", 43726))
+        self.assertEqual(values["Total Interest"], ("B5*B4-B2", 24712))
+        self.assertEqual(values["Total Payment"], ("B5*B4", 524712))
+        years = ("## Loan\n| Item | Value |\n|---|---|\n| Principal | 1000000 |\n| Annual interest rate | 8.5 |\n| Loan tenure (years) | 20 |\n| EMI | 8000 |\n")
+        sheet = engine.plan_sheet(engine.markdown_to_workbook(years)["sheets"][0])
+        self.assertEqual(sheet["grid"][4][1]["formula"], "ROUND(PMT(B3/100/12,B4*12,-B2),0)")
+        self.assertEqual(round(sheet["grid"][4][1]["result"]), 8678)
+        with tempfile.TemporaryDirectory() as folder:
+            engine.create_workbook(md, Path(folder) / "loan.xlsx", "Loan")  # saved, read back and checked
+            with zipfile.ZipFile(Path(folder) / "loan.xlsx") as book:
+                self.assertIn("PMT(B3/12,B4,-B2)", book.read("xl/worksheets/sheet1.xml").decode())
+
+    def test_budgets_and_periods_are_still_summed(self):
+        for md in ("## Budget\n| Particulars | Amount |\n|---|---|\n| Rent | ₹15000 |\n| Loan EMI | ₹5000 |\n| Credit card interest | ₹800 |\n| Food | ₹6000 |\n",
+                   "## Plan\n| Year | Revenue |\n|---|---|\n| Year 1 | 100 |\n| Year 2 | 150 |\n| Year 3 | 200 |\n"):
+            sheet = engine.plan_sheet(engine.markdown_to_workbook(md)["sheets"][0])
+            self.assertIsNotNone(sheet["total"], md)
+            self.assertTrue(sheet["grid"][sheet["total"]][1]["formula"].startswith("SUM("))
+
     def test_marks_get_an_average_row_not_a_total(self):
         md = ("## Marks\n| Student | Maths | Science | English | Total |\n|---|---|---|---|---|\n"
               "| A | 90 | 81 | 70 | 241 |\n| B | 60 | 70 | 81 | 211 |\n| Class average | 1 | 1 | 1 | 1 |\n")

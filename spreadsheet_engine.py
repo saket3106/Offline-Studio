@@ -32,7 +32,7 @@ _TOTAL_LABEL = re.compile(r"^\s*(?:grand\s+)?(?:totals?|sum|overall)\b", re.I)
 _TIME_LIKE = re.compile(r"^(?:\d{4}\b|Q[1-4]\b|H[12]\b|FY\s?\d{2,4}|(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\b|"
                         r"(?:week|month|day|wk)\s*\d+|\d{4}-\d{2}(?:-\d{2})?$|\d{1,2}/\d{1,2}(?:/\d{2,4})?$)", re.I)
 _FORMULA_TOKENS = re.compile(r"\s*(?:(?P<range>\$?[A-Z]{1,2}\$?\d{1,5}:\$?[A-Z]{1,2}\$?\d{1,5})|(?P<ref>\$?[A-Z]{1,2}\$?\d{1,5})|"
-                             r"(?P<func>SUM|AVERAGE|MIN|MAX|ROUND|ABS)(?=\s*\()|(?P<num>\d+(?:\.\d+)?)|(?P<op>[-+*/(),]))", re.I)
+                             r"(?P<func>SUM|AVERAGE|MIN|MAX|ROUND|ABS|PMT)(?=\s*\()|(?P<num>\d+(?:\.\d+)?)|(?P<op>[-+*/(),]))", re.I)
 
 
 # ---------------------------------------------------------------- reading what the model wrote
@@ -254,10 +254,59 @@ class _Evaluator:
                 return (min if name == "MIN" else max)(values) if values else 0.0
             if name == "ABS" and len(values) == 1:
                 return abs(values[0])
+            if name == "PMT" and len(values) == 3:  # Excel's PMT(rate, periods, present value): the payment, negative for a loan
+                rate, periods, present = values
+                if periods <= 0:
+                    raise ValueError("no periods")
+                return -present / periods if rate == 0 else -present * rate / (1 - (1 + rate) ** -periods)
             if name == "ROUND" and len(values) in (1, 2):
                 digits = int(values[1]) if len(values) == 2 else 0
                 return float(round(values[0], digits))
         raise ValueError("formula not allowed")
+
+
+_KEY_VALUE = re.compile(r"^\s*(?:parameters?|metrics?|fields?|attributes?|propert(?:y|ies)|keys?|settings?|inputs?|variables?|assumptions?|"
+                        r"details?|specifications?|specs?|loan\s+details?|summary)\s*$", re.I)
+_UNIT_LABEL = re.compile(r"\b(?:rate|interest|%|percent|tenure|term|period|months?|years?|duration|ratio|count|number\s+of|no\.?\s+of)\b", re.I)
+
+
+_LOAN = {"principal": r"\b(?:loan\s+amount|principal|amount\s+borrowed|loan\s+value|loan)\b",
+         "rate": r"\b(?:interest(?:\s+rate)?|rate(?:\s+of\s+interest)?|roi)\b",
+         "tenure": r"\b(?:tenure|term|period|duration|months?|years?)\b",
+         "payment": r"\b(?:emi|monthly\s+(?:payment|instal+ments?|repayment))\b",
+         "total_paid": r"^\s*total\s+(?:amount\s+)?(?:payment|payable|paid|repayment|amount)\b",
+         "total_interest": r"^\s*total\s+interest\b"}
+
+
+def _loan_payment(grid: list[list]) -> None:
+    """A loan summary (amount, yearly rate, tenure, EMI): the EMI and totals become formulas instead of the model's
+    arithmetic (found on 2026-12-14: Qwen wrote ₹43,155 for ₹5,00,000 at 9% over 12 months; the EMI is ₹43,725)."""
+    if len(grid[0]) < 2:
+        return
+    found = {}
+    for r in range(1, len(grid)):  # "Total payment" may be the last row, kept as the model's total
+        if grid[r][1].get("total"):
+            return  # a summed table, not a loan summary
+        label, cell = grid[r][0].get("text", ""), grid[r][1]
+        for role in ("total_interest", "total_paid", "payment", "principal", "rate", "tenure"):
+            if role not in found and re.search(_LOAN[role], label, re.I):
+                if role in ("total_interest", "total_paid", "payment") or cell["kind"] == "number":
+                    found[role] = r
+                break
+    if not all(k in found for k in ("principal", "rate", "tenure", "payment")):
+        return
+    rate_cell, tenure_label = grid[found["rate"]][1], grid[found["tenure"]][0]["text"]
+    if re.search(r"\bmonth(?:ly)?\b", grid[found["rate"]][0]["text"], re.I) or not 0 < rate_cell["value"] < 100:
+        return  # a monthly or odd rate is left as written
+    ref = lambda role: f"B{found[role] + 1}"  # noqa: E731
+    rate = ref("rate") if rate_cell["percent"] or rate_cell["value"] < 1 else f"{ref('rate')}/100"
+    periods = f"{ref('tenure')}*12" if re.search(r"\byears?\b", tenure_label, re.I) else ref("tenure")
+    payment = f"ROUND(PMT({rate}/12,{periods},-{ref('principal')}),0)"
+    grid[found["payment"]][1] = {"kind": "formula", "formula": payment}
+    if "total_paid" in found:
+        grid[found["total_paid"]][1] = {"kind": "formula", "formula": f"{ref('payment')}*{periods}"}
+    if "total_interest" in found:
+        grid[found["total_interest"]][1] = {"kind": "formula", "formula": f"{ref('payment')}*{periods}-{ref('principal')}"}
 
 
 def plan_sheet(sheet: dict) -> dict:
@@ -303,6 +352,13 @@ def plan_sheet(sheet: dict) -> dict:
         summed = [c for c in range(1, width) if numeric[c] and c not in labels]
     else:
         summed = [c for c in range(width) if numeric[c] and c not in labels and not formats[c]["percent"] and not _NOT_SUMMED.search(header[c] or "")]
+    unit_rows = [r for r in data if _UNIT_LABEL.search(r[0].get("text", "")) and  # "Year 1", "Month 3" are periods, still summed
+                 not re.fullmatch(r"\s*(?:year|month|week|day|quarter|period|term)\s*\d+\s*", r[0].get("text", ""), re.I)]
+    mixed = any(any(r[c]["kind"] == "number" and r[c].get("currency") for r in data) and
+                any(r[c]["kind"] == "number" and not r[c].get("currency") for r in unit_rows) for c in summed)
+    if width > 1 and not averaged and (_KEY_VALUE.match(header[0] or "") or mixed or
+                                      len(unit_rows) >= 2 and len(unit_rows) >= len(data) * 0.4):
+        summed = []  # a list of settings (loan amount, rate, tenure): its values are not one quantity, so no total
     total = None
     if len(data) >= 2 and summed:
         total_row = [{"kind": "text", "text": ""} for _ in range(width)]
@@ -321,6 +377,7 @@ def plan_sheet(sheet: dict) -> dict:
         total = len(grid) - 1
     elif model_total:
         pass  # nothing to sum: the model's row is kept as written
+    _loan_payment(grid)
     evaluator = _Evaluator(grid)
     for r, row in enumerate(grid):
         for c, cell in enumerate(row):
