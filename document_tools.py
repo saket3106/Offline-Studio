@@ -2173,14 +2173,60 @@ def assistant_document_attachment_allowed(prompt: str, source_attachment: str = 
     return edit_intent and not any(re.search(pattern, prompt or "", re.I) for pattern in CHAT_OVERRIDE_PATTERNS)
 
 
+# Markdown a Word or PDF file must not show as written (intelligence eval 2026-12-14: "Regards,<br>Arjun",
+# "[My portfolio](https://...)", "> Note", "#### The Ganga", "__Yamuna__", "***Exam tip:***" were printed with their marks).
+def _tidy_markdown(markdown: str) -> str:
+    out, in_code = [], False
+    for line in str(markdown or "").replace("\r\n", "\n").split("\n"):
+        if line.strip().startswith("```"):
+            in_code = not in_code
+            out.append(line)
+            continue
+        if in_code:
+            out.append(line)
+            continue
+        table = line.lstrip().startswith("|")
+        line = re.sub(r"<br\s*/?>", "; " if table else "\n", line, flags=re.I)
+        line = re.sub(r"</?(?:b|strong)>", "**", line, flags=re.I)
+        line = re.sub(r"</?(?:i|em)>", "*", line, flags=re.I)
+        line = re.sub(r"</?(?:u|span|div|p|small|sup|sub|mark|font|center)\b[^>]*>", "", line, flags=re.I)
+        line = re.sub(r"!\[([^\]]*)\]\([^)]*\)", r"\1", line)
+        line = re.sub(r"\[([^\]]+)\]\(((?:https?://|mailto:|www\.)[^)\s]+)\)",
+                      lambda m: m.group(2) if m.group(1).strip() in (m.group(2), m.group(2).split(":", 1)[-1].lstrip("/")) else f"{m.group(1)} ({m.group(2)})", line)
+        line = re.sub(r"^(\s*)(?:>\s?)+", r"\1", line)
+        line = re.sub(r"^(\s*)#{4,6}\s+", r"\1### ", line)
+        line = re.sub(r"^(\s*(?:[-*+]|\d+[.)])\s+)\[([ xX])\]\s+", lambda m: m.group(1) + ("\u2611 " if m.group(2).strip() else "\u2610 "), line)
+        line = re.sub(r"\*\*\*(?=\S)(.+?)(?<=\S)\*\*\*", r"**\1**", line)
+        # "__Yamuna__" is bold; "__init__" is a name in code and stays.
+        line = re.sub(r"(?<![\w_])__(?=[^\s_])(.+?)(?<=[^\s_])__(?![\w_])",
+                      lambda m: m.group(0) if re.fullmatch(r"[a-z0-9_]+", m.group(1)) else f"**{m.group(1)}**", line)
+        line = re.sub(r"~~(?=\S)(.+?)(?<=\S)~~", r"\1", line)
+        out.extend(line.split("\n"))
+    return "\n".join(out)
+
+
+def _table_cells(line: str) -> list[str]:
+    return [cell.strip() for cell in line.strip().strip("|").split("|")]
+
+
 def _document_blocks(markdown: str) -> list[tuple[str, str]]:
-    """Parse model-authored Markdown into a small, predictable layout vocabulary."""
+    """Parse model-authored Markdown into a small, predictable layout vocabulary.
+    A Markdown table is one ("table", rows) block and each code line a ("code", line) block, so neither is printed with its marks."""
     result = []
     in_code = False
     for raw in markdown.replace("\r\n", "\n").split("\n"):
         line = raw.strip()
         if line.startswith("```"):
             in_code = not in_code
+            continue
+        if in_code:
+            result.append(("code", raw.rstrip()))
+            continue
+        if line.startswith("|") and line.count("|") >= 2:
+            if result and result[-1][0] == "table":
+                result[-1] = ("table", result[-1][1] + "\n" + line)
+            else:
+                result.append(("table", line))
             continue
         if not line:
             if result and result[-1] != ("space", ""):
@@ -2252,7 +2298,7 @@ def create_document_from_markdown(markdown: str, extension: str, output_dir: str
             raise ValueError('Literal document content requires a nonempty title and body.')
         blocks = [('title',literal_content['title']),('body',literal_content['body'])]
     else:
-        blocks = _document_blocks(markdown)
+        blocks = _document_blocks(_tidy_markdown(markdown) if extension in (".pdf", ".docx") else markdown)
     meaningful = [(kind, value) for kind, value in blocks if kind != "space" and value]
     # min_chars guards documents the model writes; an answer the user chose to save passes min_chars=1.
     if not meaningful or (literal_content is None and sum(len(value) for _, value in meaningful) < min_chars):
@@ -2336,6 +2382,25 @@ def _create_docx(target: Path, blocks: list[tuple[str, str]], inline: bool = Fal
         if kind in ("title", "heading"):
             document.add_heading(_plain_inline(value) if inline else value,
                                  level=2 if kind == "heading" else 0 if not document.paragraphs else 1)
+        elif kind == "table":
+            rows = [_table_cells(line) for line in value.split("\n") if not re.fullmatch(r"[\s|:\-]+", line)]
+            width = max((len(r) for r in rows), default=0)
+            if not rows or not width:
+                continue
+            table = document.add_table(rows=len(rows), cols=width)
+            table.style = "Table Grid"
+            for r, cells in enumerate(rows):
+                for c in range(width):
+                    paragraph = table.cell(r, c).paragraphs[0]
+                    for part, bold, italic in _inline_runs(cells[c] if c < len(cells) else "") if (c < len(cells) and cells[c]) else []:
+                        run = paragraph.add_run(part)
+                        run.bold, run.italic = (bold or r == 0) or None, italic or None
+            document.add_paragraph()
+        elif kind == "code":
+            paragraph = document.add_paragraph()
+            paragraph.paragraph_format.space_after = Pt(0)
+            run = paragraph.add_run(value or " ")
+            run.font.name, run.font.size = "Consolas", Pt(9.5)
         elif not inline:
             document.add_paragraph(value, style="List Bullet" if kind == "bullet" else None)
         else:
@@ -2404,10 +2469,68 @@ def _create_pdf_into(doc, target: Path, blocks: list[tuple[str, str]]) -> None:
         return lines or [""]
 
     new_page()
+
+    def put_table(value: str) -> None:
+        # A table drawn as a table: HTML box rows, the header repeated on every page it runs onto.
+        nonlocal y
+        rows = [[html.escape(_plain_inline(c), quote=False).replace("&amp;", "&amp;<span></span>") for c in _table_cells(line)]
+                for line in value.split("\n") if not re.fullmatch(r"[\s|:\-]+", line)]
+        if not rows:
+            return
+        head, body = rows[0], rows[1:] or []
+        css = ("table{border-collapse:collapse;width:100%}td,th{border:0.6pt solid #9aa3b2;padding:2pt 4pt;"
+               "font-family:sans-serif;font-size:9.5pt;color:#29303d;text-align:left;vertical-align:top}th{background-color:#e8ecf3}")
+
+        def markup(part):
+            return "<table><tr>" + "".join(f"<th>{c}</th>" for c in head) + "</tr>" + "".join(
+                "<tr>" + "".join(f"<td>{c}</td>" for c in r) + "</tr>" for r in part) + "</table>"
+
+        def fits(part, rect):
+            more, _ = pymupdf.Story(html=markup(part), user_css=css).place(rect)
+            return not more
+
+        start = 0
+        while True:
+            if y > page_height - margin - 40:
+                new_page()
+            box = pymupdf.Rect(margin, y, page_width - margin, page_height - margin)
+            low, high = 0, len(body) - start  # the most rows that fit below (binary search on a measured layout)
+            while low < high:
+                middle = (low + high + 1) // 2
+                if fits(body[start:start + middle], box):
+                    low = middle
+                else:
+                    high = middle - 1
+            if low == 0 and y > margin + 1:
+                new_page()
+                continue
+            count = max(1, low)
+            spare, _ = page.insert_htmlbox(box, markup(body[start:start + count]), css=css, scale_low=1 if low else 0)
+            y = box.y0 + (box.height - max(spare, 0)) + 10
+            start += count
+            if start >= len(body):
+                return
+            new_page()
+
     for kind, value in blocks:
         if kind == "space":
             y += 7
             continue
+        if kind == "table":
+            put_table(value)
+            continue
+        if kind == "code":
+            if y + 13 > page_height - margin:
+                new_page()
+            text = value.expandtabs(4) or " "
+            size = 9.5
+            while size > 6 and pymupdf.get_text_length(text, fontname="cour", fontsize=size) > page_width - 2 * margin - 8:
+                size -= 0.5
+            if all(ord(c) < 256 for c in text):
+                page.insert_text(pymupdf.Point(margin + 8, y), text, fontsize=size, fontname="cour", color=(0.16, 0.19, 0.24))
+                y += 13
+                continue
+            kind = "body"  # code with letters beyond Latin-1 is written by the shaped-text path below
         size = 21 if kind == "title" else 15 if kind == "heading" else 11
         advance = size * 1.38
         font = font_bold if kind in {"title", "heading"} else font_regular
@@ -2468,6 +2591,8 @@ def _create_pptx(target: Path, blocks: list[tuple[str, str]]) -> None:
             title, body = value, []
         elif slide_heading:
             title = value
+        elif kind == "table":
+            body.extend(line for line in value.split("\n") if not re.fullmatch(r"[\s|:\-]+", line))
         elif kind != "space":
             body.append(value)
     if title or body:
