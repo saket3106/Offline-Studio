@@ -1,0 +1,223 @@
+[
+ {
+  "id": "8.01",
+  "prompt": "Create a 2 lakh car loan EMI table at 10.5% for 3 years in Excel",
+  "label": "file:.xlsx",
+  "expect": "file:.xlsx",
+  "ok": true,
+  "problems": [],
+  "file": "Loan_EMI_schedule_2_00_000_at_10_5_for_36_months_20261214_180002_cc2a99.xlsx",
+  "secs": "3.6",
+  "detail": "Created Loan_EMI_schedule_2_00_000_at_10_5_for_36_months_20261214_180002_cc2a99.xlsx: Loan Summary (6 rows); Schedule (36 rows, totals, line chart).",
+  "note": "re-judged: opening balance is an input"
+ },
+ {
+  "id": "8.02",
+  "prompt": "Write a cover letter for a junior data analyst job at Infosys as a Word document.",
+  "label": "file:.docx",
+  "expect": "file:.docx",
+  "ok": true,
+  "problems": [],
+  "file": "Cover_Letter_for_Junior_Data_Analyst_Position_at_Infosys_20261214_180021_fcf9c8.docx",
+  "secs": "18.7",
+  "detail": "# Cover Letter for Junior Data Analyst Position at Infosys\n\n[Your Full Name]\n[Your Address]\n[City, State, Zip Code]\n[Your Email Address]\n[Your Phone Number]\n[Date]\n\nHiring Manager\nInfosys Limited\n[Specific Office Location, if known]\n[City, State, Zip Code]\n\n**Re: Application for Junior Data Analyst "
+ },
+ {
+  "id": "8.03",
+  "prompt": "How do I use VLOOKUP in Excel?",
+  "label": "chat",
+  "expect": "chat",
+  "ok": true,
+  "problems": [],
+  "file": "",
+  "secs": "14.2",
+  "detail": "VLOOKUP searches for a value in the first column of a table and returns a value in the same row from a specified column to the right.\n\n## Syntax and Setup\nThe function uses this structure: `=VLOOKUP(lookup_value, table_array, col_index_num, [range_lookup])`.\n1. **lookup_value**: The item you want to"
+ },
+ {
+  "id": "8.04",
+  "prompt": "Draw up a NDA in Word",
+  "label": "chat",
+  "expect": "file:.docx",
+  "ok": false,
+  "problems": [],
+  "file": "",
+  "secs": "14.3",
+  "detail": "I cannot directly create or edit Word documents, but I can draft the full text of a Non-Disclosure Agreement (NDA) for you to copy and paste into a Word file.\n\nHere is a standard NDA template tailored for India:\n\n## Non-Disclosure Agreement\n\n**This Non-Disclosure Agreement** (\"Agreement\") is entered"
+ },
+ {
+  "id": "8.05",
+  "prompt": "Paint a picture of our ₹12 lakh budget in Excel",
+  "label": "image",
+  "expect": "file:.xlsx",
+  "ok": false,
+  "problems": [],
+  "file": "flux_20261214_180138_3d77d4.png",
+  "secs": "48.9",
+  "detail": "Finished: generate image · 3840 × 2160\n\nSaved as `flux_20261214_180138_3d77d4.png`"
+ },
+ {
+  "id": "8.06",
+  "prompt": "Give me a quick snapshot of quantum computing in 3 bullets",
+  "label": "chat",
+  "expect": "chat",
+  "ok": true,
+  "problems": [],
+  "file": "",
+  "secs": "10.2",
+  "detail": "* Quantum computing uses qubits instead of classical bits, allowing them to exist in superposition and perform massive parallel calculations.\n* It excels at specific problems like factoring large numbers and simulating molecular interactions, which are intractable for traditional supercomputers.\n* C"
+ },
+ {
+  "id": "8.07",
+  "prompt": "make an exel sheet of my monthly expenses",
+  "label": "chat",
+  "expect": "file:.xlsx",
+  "ok": false,
+  "problems": [],
+  "file": "",
+  "secs": "6.2",
+  "detail": "I cannot create or save files directly to your computer, but I can generate a CSV-formatted table below that you can copy and paste into Excel. Please provide the specific expense categories, amounts, and dates you want included so I can populate the sheet."
+ },
+ {
+  "id": "8.08",
+  "prompt": "powerpiont on solar energy for school",
+  "label": "chat",
+  "expect": "file:.pptx",
+  "ok": false,
+  "problems": [],
+  "file": "",
+  "secs": "6.1",
+  "detail": "Solar energy harnesses sunlight using photovoltaic panels to generate electricity, providing schools with a clean, renewable power source that reduces reliance on the grid. This technology lowers long-term electricity costs and teaches students about sustainability through hands-on projects like roo"
+ },
+ {
+  "id": "8.09",
+  "prompt": "Summarize in one word: the meeting was long but productive",
+  "label": "chat",
+  "expect": "chat",
+  "ok": true,
+  "problems": [],
+  "file": "",
+  "secs": "5.1",
+  "detail": "Productive"
+ },
+ {
+  "id": "8.10",
+  "prompt": "Write Python code to resize an image",
+  "label": "chat",
+  "expect": "chat",
+  "ok": true,
+  "problems": [],
+  "file": "",
+  "secs": "8.2",
+  "detail": "Use the Pillow library to load an image and resize it to the desired dimensions.\n\n```python\nfrom PIL import Image\n\n# Load the image\nimg = Image.open(\"input.jpg\")\n\n# Resize to 800x600 (width x height)\nresized_img = img.resize((800, 600))\n\n# Save the result\nresized_img.save(\"output.jpg\")\n```\n\nInstall "
+ },
+ {
+  "id": "8.11",
+  "prompt": "Don't let expenses slide—make a tracker sheet",
+  "label": "chat",
+  "expect": "file:.xlsx",
+  "ok": false,
+  "problems": [],
+  "file": "",
+  "secs": "6.1",
+  "detail": "I can create a Google Sheets expense tracker for you to organize your spending. Once you confirm, I will draft the file with columns for date, category, description, and amount."
+ },
+ {
+  "id": "8.12",
+  "prompt": "योग के फायदों पर एक PDF बनाओ",
+  "label": "chat",
+  "expect": "file:.pdf",
+  "ok": false,
+  "problems": [],
+  "file": "",
+  "secs": "9.2",
+  "detail": "मैं आपके लिए एक PDF फ़ाइल सीधे तौर पर नहीं बना सकता क्योंकि मैं एक टेक्स्ट-आधारित मॉडल हूँ, लेकिन मैं योग के मुख्य लाभों की एक संक्षिप्त सूची तैयार कर सकता हूँ जिसे आप कॉपी करके किसी भी PDF एडिटर में जल्दी से सेव कर सकते हैं।\n\nयोग करने से शारीरिक लचीलापन बढ़ता है, मानसिक शांति मिलती है और रक्तचाप नि"
+ },
+ {
+  "id": "8.13",
+  "prompt": "Make a resume in Word for a fresher B.Tech CSE graduate named Arjun Mehta.",
+  "label": "file:.docx",
+  "expect": "file:.docx",
+  "ok": true,
+  "problems": [],
+  "file": "Arjun_Mehta_20261214_180256_690b07.docx",
+  "secs": "27.0",
+  "detail": "# Arjun Mehta\n**Fresher B.Tech Computer Science Graduate**\nLocation: [City, State] | Phone: [Your Phone Number] | Email: [Your Email Address]\nLinkedIn: linkedin.com/in/arjunmehta | GitHub: github.com/arjunmehta\n\n## Professional Summary\nMotivated and detail-oriented Computer Science Engineering gradu"
+ },
+ {
+  "id": "8.14",
+  "prompt": "What's 18% GST on ₹2,50,000?",
+  "label": "chat",
+  "expect": "chat",
+  "ok": true,
+  "problems": [],
+  "file": "",
+  "secs": "7.1",
+  "detail": "18% GST on ₹2,50,000 is ₹45,000, making the total amount ₹2,95,000. This calculation applies the standard GST rate directly to the base value."
+ },
+ {
+  "id": "8.15",
+  "prompt": "Explain how image compression works",
+  "label": "chat",
+  "expect": "chat",
+  "ok": true,
+  "problems": [],
+  "file": "",
+  "secs": "11.2",
+  "detail": "Image compression reduces file size by removing redundant data or discarding less critical visual information. It operates primarily through two methods: **lossless** compression, which preserves every original pixel, and **lossy** compression, which permanently deletes details to achieve smaller si"
+ },
+ {
+  "id": "8.16",
+  "prompt": "Sales by region for 2023 and 2024 with growth percentage in Excel",
+  "label": "chat",
+  "expect": "file:.xlsx",
+  "ok": false,
+  "problems": [],
+  "file": "",
+  "secs": "6.1",
+  "detail": "I cannot generate the Excel file because you have not provided the sales data for 2023 and 2024. Please upload the file or paste the numbers, and I will calculate the growth percentages and format the table for you."
+ },
+ {
+  "id": "8.17",
+  "prompt": "Make a 5-slide deck on Python basics with a code example",
+  "label": "file:.pptx",
+  "expect": "file:.pptx",
+  "ok": true,
+  "problems": [],
+  "file": "Python_Basics_From_Hello_World_to_Functions_20261214_180349_b0107c.pptx",
+  "secs": "28.9",
+  "detail": "# Python Basics: From Hello World to Functions\n## A concise guide to getting started with the language\n\n# Slide 1: Introduction and Setup\n* Python is a high-level, interpreted language known for readability.\n* It is widely used in web development, data science, and automation.\n* Installation require"
+ },
+ {
+  "id": "8.18",
+  "prompt": "mujhe ek PPT bana do Diwali festival pe",
+  "label": "chat",
+  "expect": "file:.pptx",
+  "ok": false,
+  "problems": [],
+  "file": "",
+  "secs": "12.2",
+  "detail": "Main aapke liye Diwali festival par ek PowerPoint presentation ka structure taiyar kar sakta hoon, lekin main seedha file generate nahi kar sakta kyunki mere paas direct file creation tool available nahi hai. Aap is content ko copy karke khud slides mein paste kar sakte hain ya kisi online PPT gener"
+ },
+ {
+  "id": "8.19",
+  "prompt": "Write a poem about the monsoon",
+  "label": "chat",
+  "expect": "chat",
+  "ok": true,
+  "problems": [],
+  "file": "",
+  "secs": "10.2",
+  "detail": "The sky hangs heavy, a bruised and swelling lead,\nAs clouds gather dark above the parched, dry land.\nThe first drop falls, a silver, trembling thread,\nThen bursts into a rhythm, a chaotic band.\n\nThe air turns thick with scent of wet earth and green,\nWhile thunder drums a low and distant beat.\nThe mo"
+ },
+ {
+  "id": "8.20",
+  "prompt": "Draw a cute cartoon cat wearing sunglasses",
+  "label": "image",
+  "expect": "image",
+  "ok": true,
+  "problems": [],
+  "file": "flux_20261214_180501_57c5f5.png",
+  "secs": "48.7",
+  "detail": "Finished: generate image · 3840 × 2160\n\nSaved as `flux_20261214_180501_57c5f5.png`"
+ }
+]
