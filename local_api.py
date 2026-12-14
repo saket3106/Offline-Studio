@@ -10,12 +10,16 @@ Safety, in order:
 - A request that carries an Origin header is refused, and no CORS header is ever sent: a web page open in a browser
   cannot drive the model, while coding tools (which send no Origin) can.
 - Answers come from the model the app already has (EngineManager.chat_completion), so they queue behind the app's own
-  answers on the same GPU lease, with no tools: the API can only produce text. Chat content is never logged.
+  answers on the same GPU lease, with no app tools: the API only produces text. A client's own tools (`tools`) are
+  described to the model and a checked call is returned for the client to run; nothing is ever run here.
+  Chat content is never logged.
 Only the Python standard library is used."""
 from __future__ import annotations
 
+import inspect
 import json
 import logging
+import re
 import socket
 import sys
 import threading
@@ -63,20 +67,7 @@ def _text(content):
 def chat_messages(raw, *, ollama=False):
     if not isinstance(raw, list) or not raw:
         raise ApiError(400, "messages must be a non-empty list.")
-    out = []
-    for item in raw[:400]:
-        if not isinstance(item, dict):
-            raise ApiError(400, "Each message must be an object with role and content.")
-        role = str(item.get("role") or "")
-        if role == "developer":
-            role = "system"
-        if role in ("tool", "function") or item.get("tool_calls"):
-            raise ApiError(400, "Tool calling is not available on the local API; send plain chat messages.")
-        if role not in ("system", "user", "assistant"):
-            raise ApiError(400, f"Unsupported message role: {role[:20] or 'none'}.")
-        if ollama and item.get("images"):
-            raise ApiError(400, "Pictures are not supported on the local API; send text only.")
-        out.append({"role": role, "content": _text(item.get("content"))})
+    out = tool_messages(raw, ollama=ollama)  # tool calls and results become plain turns
     if not any(m["role"] == "user" and m["content"].strip() for m in out):
         raise ApiError(400, "Send at least one user message with text.")
     return out
@@ -95,14 +86,224 @@ def _number(value, default, low, high, kind=float):
 def sampling(body, *, ollama=False):
     options = body.get("options") if ollama and isinstance(body.get("options"), dict) else {}
     source = options if ollama else body
-    if body.get("tools") or body.get("functions"):
-        raise ApiError(400, "Tool calling is not available on the local API; send plain chat messages.")
     limit = source.get("num_predict") if ollama else (body.get("max_completion_tokens") or body.get("max_tokens"))
     if ollama and limit is not None and _number(limit, 0, -1, MAX_TOKENS, int) < 0:
         limit = None  # Ollama's -1 means no limit; the app's cap applies
     return {"max_tokens": _number(limit, 2048, 1, MAX_TOKENS, int),
             "temperature": _number(source.get("temperature"), 0.6, 0.0, 2.0),
             "top_p": _number(source.get("top_p"), None, 0.0, 1.0) if source.get("top_p") is not None else None}
+
+
+# ---------------------------------------------------------------- tool calling (owner 2026-12-14, super-app suite 9)
+# The client's tools are never run here: the reply only names a tool and its arguments, and the client runs it.
+# The model writes one JSON object; it is parsed and checked against the tool's own parameter schema in this file,
+# and a wrong call gets one repair pass. A forced tool_choice also constrains the output to that JSON shape.
+MAX_TOOLS = 64
+_TOOL_NAME = re.compile(r"^[A-Za-z0-9_.\-]{1,64}$")
+
+
+def tool_specs(body):
+    """[{'name','description','parameters'}] from OpenAI/Ollama `tools` (or legacy `functions`); None when absent."""
+    legacy = body.get("tools") is None  # old-style `functions` lists the function objects themselves
+    raw = body.get("functions") if legacy else body.get("tools")
+    if raw is None or raw == []:
+        return None
+    if not isinstance(raw, list):
+        raise ApiError(400, "tools must be a list.")
+    specs = []
+    for item in raw[:MAX_TOOLS]:
+        fn = item if legacy else (item.get("function") if isinstance(item, dict) else None)
+        if not isinstance(item, dict) or (not legacy and item.get("type", "function") != "function") or not isinstance(fn, dict):
+            raise ApiError(400, "Each tool must be {\"type\": \"function\", \"function\": {\"name\", \"parameters\"}}.")
+        name = str(fn.get("name") or "")
+        if not _TOOL_NAME.match(name):
+            raise ApiError(400, "A tool name must be 1-64 letters, digits, '_', '.' or '-'.")
+        params = fn.get("parameters") if fn.get("parameters") is not None else {"type": "object", "properties": {}}
+        if not isinstance(params, dict):
+            raise ApiError(400, f"The parameters of tool {name} must be a JSON schema object.")
+        specs.append({"name": name, "description": str(fn.get("description") or "")[:1200], "parameters": params})
+    if len({s["name"] for s in specs}) != len(specs):
+        raise ApiError(400, "Two tools have the same name.")
+    return specs
+
+
+def tool_choice(body, specs):
+    """'none' | 'auto' | 'required' | a tool name (forced)."""
+    choice = body.get("tool_choice", body.get("function_call"))
+    if not specs or choice in (None, "auto"):
+        return "auto" if specs else "none"
+    if choice in ("none", "required"):
+        return choice
+    if isinstance(choice, dict):
+        name = (choice.get("function") or {}).get("name") if isinstance(choice.get("function"), dict) else choice.get("name")
+        if name in {s["name"] for s in specs}:
+            return name
+        raise ApiError(400, f"tool_choice names a tool that is not in tools: {str(name)[:64]}.")
+    raise ApiError(400, "tool_choice must be none, auto, required or a named function.")
+
+
+def _arguments(value):
+    if isinstance(value, dict):
+        return value
+    if isinstance(value, str):
+        try:
+            parsed = json.loads(value or "{}")
+        except ValueError:
+            return None
+        return parsed if isinstance(parsed, dict) else None
+    return {} if value is None else None
+
+
+def tool_prompt(specs, choice):
+    listed = json.dumps([{"name": s["name"], "description": s["description"], "parameters": s["parameters"]} for s in specs],
+                        ensure_ascii=False)
+    rule = {"auto": "Call a tool only when it is needed; otherwise answer normally in plain text.",
+            "required": "You must call one or more of the tools now."}.get(choice, f"You must call the tool {choice} now.")
+    return ("You can call these tools. Each one's arguments follow its JSON schema:\n" + listed + "\n\n"
+            "To call tools, reply with only this JSON and nothing before or after it:\n"
+            '{"tool_calls": [{"name": "<tool name>", "arguments": {<arguments>}}]}\n' + rule +
+            " When a tool result arrives, use it to answer the user.")
+
+
+def call_schema(specs, choice):
+    """A JSON schema of the tool-call reply, used to constrain a forced choice."""
+    chosen = [s for s in specs if choice in ("required", s["name"])]
+    item = {"anyOf": [{"type": "object", "properties": {"name": {"const": s["name"]}, "arguments": s["parameters"]},
+                       "required": ["name", "arguments"]} for s in chosen]}
+    return {"type": "object", "properties": {"tool_calls": {"type": "array", "items": item, "minItems": 1}}, "required": ["tool_calls"]}
+
+
+def _check(value, schema, path, problems, depth=0):
+    """A small JSON-schema check (type, required, properties, enum, items); returns the value, gently coerced."""
+    if not isinstance(schema, dict) or depth > 6:
+        return value
+    kinds = schema.get("type")
+    kinds = kinds if isinstance(kinds, list) else [kinds] if kinds else []
+    if "enum" in schema and isinstance(schema["enum"], list) and value not in schema["enum"]:
+        problems.append(f"{path} must be one of {json.dumps(schema['enum'])[:120]}")
+        return value
+    if kinds:
+        if isinstance(value, str) and ("integer" in kinds or "number" in kinds) and "string" not in kinds and re.fullmatch(r"-?\d+(?:\.\d+)?", value.strip()):
+            value = float(value) if "." in value or "integer" not in kinds else int(value)
+        if isinstance(value, str) and "boolean" in kinds and "string" not in kinds and value.strip().lower() in ("true", "false"):
+            value = value.strip().lower() == "true"
+        ok = {"string": isinstance(value, str), "boolean": isinstance(value, bool), "null": value is None,
+              "integer": isinstance(value, int) and not isinstance(value, bool) or isinstance(value, float) and value.is_integer(),
+              "number": isinstance(value, (int, float)) and not isinstance(value, bool),
+              "object": isinstance(value, dict), "array": isinstance(value, list)}
+        if not any(ok.get(k, True) for k in kinds):
+            problems.append(f"{path} must be {' or '.join(kinds)}")
+            return value
+        if "integer" in kinds and isinstance(value, float) and value.is_integer():
+            value = int(value)
+    if isinstance(value, dict):
+        props = schema.get("properties") if isinstance(schema.get("properties"), dict) else {}
+        for key in schema.get("required") or []:
+            if key not in value:
+                problems.append(f"{path}.{key} is required")
+        if schema.get("additionalProperties") is False:
+            for key in value:
+                if key not in props:
+                    problems.append(f"{path}.{key} is not a parameter")
+        value = {k: _check(v, props.get(k), f"{path}.{k}", problems, depth + 1) for k, v in value.items()}
+    elif isinstance(value, list) and isinstance(schema.get("items"), dict):
+        value = [_check(v, schema["items"], f"{path}[{i}]", problems, depth + 1) for i, v in enumerate(value)]
+    return value
+
+
+def parse_tool_reply(text, specs):
+    """(calls, problems) when the reply is a tool call; None when it is a plain answer.
+    Accepts {"tool_calls": [...]}, one {"name", "arguments"} object or a list, in ``` fences or <tool_call> tags."""
+    raw = str(text or "").strip()
+    raw = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw)
+    tagged = re.findall(r"<tool_call>\s*(.*?)\s*(?:</tool_call>|$)", raw, re.S)
+    candidates = tagged or [raw]
+    found = []
+    for chunk in candidates:
+        start = min([i for i in (chunk.find("{"), chunk.find("[")) if i >= 0], default=-1)
+        if start != 0 and not tagged:
+            return None  # prose first: a plain answer, even if it quotes JSON later
+        try:
+            value, _ = json.JSONDecoder().raw_decode(chunk[start:])
+        except ValueError:
+            if tagged or '"name"' in chunk[:200]:
+                return [], ["the reply is not valid JSON"]
+            return None
+        if isinstance(value, dict) and isinstance(value.get("tool_calls"), list):
+            found.extend(value["tool_calls"])
+        elif isinstance(value, dict) and isinstance(value.get("tool_call"), dict):
+            found.append(value["tool_call"])
+        elif isinstance(value, dict) and "name" in value:
+            found.append(value)
+        elif isinstance(value, list) and value and all(isinstance(v, dict) and "name" in v for v in value):
+            found.extend(value)
+        elif not tagged:
+            return None  # JSON that is not a call is the answer itself (a client may have asked for JSON)
+    by_name = {s["name"]: s for s in specs}
+    calls, problems = [], []
+    for n, item in enumerate(found[:16]):
+        item = item.get("function") if isinstance(item, dict) and isinstance(item.get("function"), dict) else item
+        name = str((item or {}).get("name") or "")
+        if name not in by_name:
+            problems.append(f"call {n + 1} names an unknown tool {name[:64]!r}; the tools are {', '.join(by_name)}")
+            continue
+        args = _arguments(item.get("arguments", item.get("parameters")))
+        if args is None:
+            problems.append(f"the arguments of {name} must be a JSON object")
+            continue
+        args = _check(args, by_name[name]["parameters"], name, problems)
+        calls.append({"name": name, "arguments": args})
+    if not found:
+        problems.append("no tool call was found")
+    return calls, problems
+
+
+def tool_messages(messages_raw, *, ollama=False):
+    """History with tool calls and tool results, as plain chat turns the model can read."""
+    names = {}
+    out = []
+    for item in messages_raw[:400]:
+        if not isinstance(item, dict):
+            raise ApiError(400, "Each message must be an object with role and content.")
+        role = str(item.get("role") or "")
+        if role == "developer":
+            role = "system"
+        if ollama and item.get("images"):
+            raise ApiError(400, "Pictures are not supported on the local API; send text only.")
+        if role == "assistant" and item.get("tool_calls"):
+            calls = []
+            for call in item["tool_calls"] if isinstance(item["tool_calls"], list) else []:
+                fn = call.get("function") if isinstance(call, dict) and isinstance(call.get("function"), dict) else (call or {})
+                calls.append({"name": str(fn.get("name") or ""), "arguments": _arguments(fn.get("arguments")) or {}})
+                if isinstance(call, dict) and call.get("id"):
+                    names[str(call["id"])] = calls[-1]["name"]
+            text = _text(item.get("content"))
+            out.append({"role": "assistant", "content": ((text + "\n") if text.strip() else "") + json.dumps({"tool_calls": calls}, ensure_ascii=False)})
+            continue
+        if role in ("tool", "function"):
+            name = str(item.get("name") or item.get("tool_name") or names.get(str(item.get("tool_call_id") or ""), "") or "tool")
+            result = f"Result of {name}:\n{_text(item.get('content'))}"
+            if out and out[-1].get("_tool_result"):
+                out[-1]["content"] += "\n\n" + result
+            else:
+                out.append({"role": "user", "content": result, "_tool_result": True})
+            continue
+        if role not in ("system", "user", "assistant"):
+            raise ApiError(400, f"Unsupported message role: {role[:20] or 'none'}.")
+        out.append({"role": role, "content": _text(item.get("content"))})
+    for message in out:
+        message.pop("_tool_result", None)
+    return out
+
+
+def with_tool_prompt(messages, specs, choice):
+    note = tool_prompt(specs, choice)
+    messages = [dict(m) for m in messages]
+    if messages and messages[0]["role"] == "system":
+        messages[0]["content"] = (messages[0]["content"].rstrip() + "\n\n" + note).strip()
+    else:
+        messages.insert(0, {"role": "system", "content": note})
+    return messages
 
 
 def _iso(ts=None):
@@ -168,6 +369,11 @@ class LocalApi:
         self._slots = threading.BoundedSemaphore(MAX_WAITING)
         self._active = set()
         self._lock = threading.Lock()
+        try:  # a forced tool choice is constrained to its JSON shape when the answer function can take a schema
+            params = inspect.signature(answer).parameters.values()
+            self.structured = any(p.name == "response_schema" or p.kind is p.VAR_KEYWORD for p in params)
+        except (TypeError, ValueError):
+            self.structured = False
 
     @property
     def running(self):
@@ -247,6 +453,33 @@ class LocalApi:
         return {"text": text, "prompt_tokens": int(result.get("prompt_tokens") or 0),
                 "completion_tokens": int(result.get("completion_tokens") or 0),
                 "finish": "length" if result.get("finish") == "length" else "stop"}
+
+    def generate_with_tools(self, messages, options, specs, choice):
+        """(out, calls). calls is a checked list of {'name','arguments'} when the model called tools; otherwise None and
+        out['text'] is the answer. A wrong call gets one repair pass; if that fails too, the model's text is the answer."""
+        if not specs or choice == "none":
+            return self.generate(messages, options), None
+        prompted = with_tool_prompt(messages, specs, choice)
+        forced = choice != "auto"
+        extra = {"response_schema": call_schema(specs, choice)} if forced and self.structured else {}
+        out = self.generate(prompted, {**options, **extra})
+        parsed = parse_tool_reply(out["text"], specs)
+        if parsed is None and not forced:
+            return out, None
+        calls, problems = parsed if parsed is not None else ([], ["reply with only the tool-call JSON"])
+        tokens = (out["prompt_tokens"], out["completion_tokens"])
+        if problems or not calls:
+            repair = prompted + [{"role": "assistant", "content": out["text"]},
+                                 {"role": "user", "content": "That tool call is not valid: " + "; ".join(problems[:6]) +
+                                  ". Reply with only the corrected JSON."}]
+            again = self.generate(repair, {**options, **extra})
+            tokens = (tokens[0] + again["prompt_tokens"], tokens[1] + again["completion_tokens"])
+            fixed = parse_tool_reply(again["text"], specs)
+            if not fixed or fixed[1] or not fixed[0]:
+                logger.info("Local API: no valid tool call after a repair pass")
+                return {**out, "prompt_tokens": tokens[0], "completion_tokens": tokens[1]}, None
+            calls = fixed[0]
+        return {**out, "prompt_tokens": tokens[0], "completion_tokens": tokens[1], "finish": "tool_calls"}, calls
 
 
 def _handler(api):
@@ -417,14 +650,19 @@ def _handler(api):
             arch = info.get("architecture") or "llama"
             self._send(200, {"modelfile": "", "parameters": "", "template": "", "details": self._ollama_entry(info)["details"],
                              "model_info": {"general.architecture": arch, f"{arch}.context_length": int(info.get("context") or 0)},
-                             "capabilities": ["completion"]})
+                             "capabilities": ["completion", "tools"]})
 
         # ---- generation
         def _chat_completions(self):
             body = self._body()
             messages, options = chat_messages(body.get("messages")), sampling(body)
+            specs = tool_specs(body)
+            choice = tool_choice(body, specs)
             model = self._model()["id"]
             ident, created = "chatcmpl-" + uuid.uuid4().hex[:24], int(time.time())
+            if specs and choice != "none":
+                self._chat_completions_tools(body, messages, options, specs, choice, model, ident, created)
+                return
             if not body.get("stream"):
                 out = api.generate(messages, options)
                 self._send(200, {"id": ident, "object": "chat.completion", "created": created, "model": model,
@@ -453,10 +691,79 @@ def _handler(api):
             self._chunk("data: [DONE]\n\n")
             self._end_stream()
 
+        def _chat_completions_tools(self, body, messages, options, specs, choice, model, ident, created):
+            stream = bool(body.get("stream"))
+            if stream:  # the reply is checked before anything is sent, so it is streamed only once it is whole
+                self._start_stream("text/event-stream")
+            try:
+                out, calls = api.generate_with_tools(messages, options, specs, choice)
+            except ApiError as err:
+                if not stream:
+                    raise
+                if err.status != 499:
+                    self._chunk("data: " + json.dumps({"error": {"message": err.message, "type": err.kind}}) + "\n\n")
+                    self._end_stream()
+                else:
+                    self.close_connection = True
+                return
+            listed = [{"id": "call_" + uuid.uuid4().hex[:24], "type": "function",
+                       "function": {"name": c["name"], "arguments": json.dumps(c["arguments"], ensure_ascii=False)}} for c in calls or []]
+            usage = {"prompt_tokens": out["prompt_tokens"], "completion_tokens": out["completion_tokens"],
+                     "total_tokens": out["prompt_tokens"] + out["completion_tokens"]}
+            if not stream:
+                message = {"role": "assistant", "content": None if calls else out["text"]}
+                if calls:
+                    message["tool_calls"] = listed
+                self._send(200, {"id": ident, "object": "chat.completion", "created": created, "model": model,
+                                 "choices": [{"index": 0, "message": message, "finish_reason": out["finish"]}], "usage": usage})
+                return
+
+            def event(delta, finish=None, **extra):
+                return "data: " + json.dumps({"id": ident, "object": "chat.completion.chunk", "created": created, "model": model,
+                                              "choices": [{"index": 0, "delta": delta, "finish_reason": finish}], **extra}) + "\n\n"
+            if calls:
+                self._chunk(event({"role": "assistant", "content": None,
+                                   "tool_calls": [{"index": i, **call} for i, call in enumerate(listed)]}))
+            else:
+                self._chunk(event({"role": "assistant", "content": out["text"]}))
+            self._chunk(event({}, out["finish"], **({"usage": usage} if (body.get("stream_options") or {}).get("include_usage") else {})))
+            self._chunk("data: [DONE]\n\n")
+            self._end_stream()
+
         def _ollama(self, messages, body, field):
             options = sampling(body, ollama=True)
             model = self._model()["id"]
             started = time.monotonic()
+            specs = tool_specs(body) if field == "message" else None
+            choice = tool_choice(body, specs)
+            if specs and choice != "none":
+                stream = body.get("stream") is not False
+                if stream:
+                    self._start_stream("application/x-ndjson")
+                try:
+                    out, calls = api.generate_with_tools(messages, options, specs, choice)
+                except ApiError as err:
+                    if not stream:
+                        raise
+                    if err.status != 499:
+                        self._chunk(json.dumps({"error": err.message}) + "\n")
+                        self._end_stream()
+                    else:
+                        self.close_connection = True
+                    return
+                message = {"role": "assistant", "content": "" if calls else out["text"]}
+                if calls:
+                    message["tool_calls"] = [{"function": {"name": c["name"], "arguments": c["arguments"]}} for c in calls]
+                done = {"model": model, "created_at": _iso(), "message": message, "done": True, "done_reason": "stop",
+                        "total_duration": int((time.monotonic() - started) * 1e9),
+                        "prompt_eval_count": out["prompt_tokens"], "eval_count": out["completion_tokens"]}
+                if not stream:
+                    self._send(200, done)
+                    return
+                self._chunk(json.dumps({"model": model, "created_at": _iso(), "message": message, "done": False}) + "\n")
+                self._chunk(json.dumps({**done, "message": {"role": "assistant", "content": ""}}) + "\n")
+                self._end_stream()
+                return
 
             def line(text, done=False, out=None):
                 row = {"model": model, "created_at": _iso(), "done": done}

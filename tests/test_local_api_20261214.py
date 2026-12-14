@@ -148,9 +148,13 @@ class LocalApiServes(unittest.TestCase):
         self.assertEqual(self.engine.calls, [])
 
     def test_tools_pictures_and_bad_input_get_clear_errors(self):
-        cases = [({'messages': [{'role': 'user', 'content': 'Hi'}], 'tools': [{'type': 'function'}]}, 'Tool calling'),
+        # Tool calling is supported since 2026-12-14 (test_local_api_tools_20261214); a malformed tool is still refused.
+        cases = [({'messages': [{'role': 'user', 'content': 'Hi'}], 'tools': [{'type': 'function'}]}, 'Each tool must be'),
+                 ({'messages': [{'role': 'user', 'content': 'Hi'}], 'tools': [{'type': 'function', 'function': {'name': 'bad name!'}}]}, 'tool name'),
+                 ({'messages': [{'role': 'user', 'content': 'Hi'}], 'tools': [{'type': 'function', 'function': {'name': 'a'}}],
+                   'tool_choice': {'type': 'function', 'function': {'name': 'b'}}}, 'not in tools'),
                  ({'messages': [{'role': 'user', 'content': [{'type': 'image_url', 'image_url': {'url': 'data:'}}]}]}, 'Pictures'),
-                 ({'messages': []}, 'non-empty'), ({'messages': [{'role': 'tool', 'content': 'x'}]}, 'Tool calling'),
+                 ({'messages': []}, 'non-empty'),
                  ({'messages': [{'role': 'system', 'content': 'x'}]}, 'user message')]
         for body, words in cases:
             r, text = self.request('POST', '/v1/chat/completions', body)

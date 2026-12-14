@@ -10999,10 +10999,15 @@ def local_api_model(engines):
 
 
 def local_api_answer(engines):
-    """One API reply on the app's chat model: it waits behind the app's own answers (engine lease) and has no tools."""
-    def answer(messages,on_token,cancel_event,max_tokens=2048,temperature=0.6,top_p=None):
-        result=engines.chat_completion(list(messages),on_token=on_token,cancel_event=cancel_event,max_tokens=max_tokens,
-                                       temperature=temperature,top_p=top_p,allowed_tools=[])
+    """One API reply on the app's chat model: it waits behind the app's own answers (engine lease) and has no app tools.
+    response_schema constrains a forced client tool call to its JSON shape; a model that cannot (Harmony) answers unconstrained."""
+    def answer(messages,on_token,cancel_event,max_tokens=2048,temperature=0.6,top_p=None,response_schema=None):
+        common=dict(on_token=on_token,cancel_event=cancel_event,max_tokens=max_tokens,temperature=temperature,top_p=top_p,allowed_tools=[])
+        try:
+            result=engines.chat_completion(list(messages),**common,**({'response_schema':response_schema} if response_schema else {}))
+        except ValueError as exc:
+            if not response_schema or 'Structured' not in str(exc):raise
+            result=engines.chat_completion(list(messages),**common)
         ident=dict(getattr(engines,'last_completion_identity',None) or {})
         return {'text':result if isinstance(result,str) else '','prompt_tokens':ident.get('promptTokens') or 0,
                 'completion_tokens':ident.get('generatedTokens') or 0,'finish':ident.get('completionReason')}
