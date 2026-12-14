@@ -85,6 +85,9 @@ class FormFilling(unittest.TestCase):
             match_values(fields, [("Passport number", "X123")])
         self.assertIn("no field matches “Passport number”", str(unknown.exception))
         self.assertEqual(match_values(fields, [("name", "Jane")]), {"Text1": "Jane"})  # "Full name", not the emergency contact
+        # Found by the installed battery: "tick the terms box" for the checkbox "I agree to the terms".
+        self.assertEqual(match_values(fields, parse_fill_values("fill in name as Ravi Kumar, email as ravi@example.com and tick the terms box")),
+                         {"Text1": "Ravi Kumar", "Text2": "ravi@example.com", "Check1": True})
         phones = [{"name": n, "printed": p, "label": "", "type": "text", "options": [], "value": ""} for n, p in (("a", "Home phone"), ("b", "Work phone"))]
         with self.assertRaises(FormAnswer) as ambiguous:
             match_values(phones, [("phone", "123")])

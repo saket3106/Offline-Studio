@@ -134,6 +134,9 @@ def parse_fill_values(prompt: str) -> list[tuple[str, object]]:
     return [(k, v) for k, v in pairs if k and (isinstance(v, bool) or v)]
 
 
+_FILLER = {"i", "a", "an", "the", "to", "of", "and", "or", "my", "your", "with", "for", "in", "on", "is", "are", "have", "has", "please"}
+
+
 def _score(key: str, field: dict) -> float:
     wanted = _norm(key)
     best = 0.0
@@ -146,6 +149,11 @@ def _score(key: str, field: dict) -> float:
         a, b = set(wanted.split()), set(have.split())
         if a and b and (a <= b or b <= a):
             best = max(best, 0.85 * min(len(a), len(b)) / max(len(a), len(b)) + 0.1)
+            # "terms" for "I agree to the terms": filler words aside, the key is half the label or more.
+            ca, cb = (a - _FILLER) or a, (b - _FILLER) or b
+            ratio = min(len(ca), len(cb)) / max(len(ca), len(cb))
+            if (ca <= cb or cb <= ca) and ratio >= 0.5:
+                best = max(best, 0.1 + 0.9 * ratio)
         elif a & b:
             best = max(best, len(a & b) / len(a | b))
         elif have.startswith(wanted) or wanted.startswith(have):
