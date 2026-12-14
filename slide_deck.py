@@ -43,6 +43,7 @@ _THEME_WORDS = (
 
 WIDTH_IN, HEIGHT_IN = 13.333, 7.5
 MAX_SLIDES = 40
+CODE_LINES = 18  # lines of code on one slide at a readable size
 MIN_PT = 14
 _NUMBER = re.compile(r"^[-+]?[$€£₹¥]?\s*[-+]?\d[\d,]*(?:\.\d+)?\s*(?:%|[kKmMbB]n?|x|×)?$")
 _KPI = re.compile(r"^(?P<label>[^:–—]{2,48}?)\s*(?::|–|—|-)\s+(?P<value>[-+]?[$€£₹¥]?\s*[-+]?\d[\d,]*(?:\.\d+)?\s*(?:%|[kKmMbB]n?|x|×|pts?)?)"
@@ -314,7 +315,7 @@ def _slide_from_raw(raw: dict, index: int) -> dict:
             lines.pop(0)
         while lines and not lines[-1].strip():
             lines.pop()
-        slide.update(layout="code", bullets=[v for k, v in items if k in ("bullet", "sub_bullet", "body", "sub")][:4], code=lines[:18])
+        slide.update(layout="code", bullets=[v for k, v in items if k in ("bullet", "sub_bullet", "body", "sub")][:4], code=lines)
         return slide
     if raw.get("layout_hint") == "title" or (index == 0 and not rows and len(texts) <= 1 and len(subs) <= 1):
         # The first slide's '## subtitle' line is its subtitle, not a sub-heading.
@@ -401,6 +402,17 @@ BULLET_BOX = (11.6, 4.9)  # width, height in inches for the bullet layouts
 
 def _paginate(slide: dict) -> list[dict]:
     """Long slides continue on another slide instead of shrinking below the smallest readable size."""
+    if slide["layout"] == "code":
+        # Every line of code is kept (a 31-line example lost 13 lines when the panel stopped at 18, eval 2026-12-14):
+        # at most 18 lines a slide, split evenly, the next part on "<title> (cont.)" without the text above the code.
+        code = list(slide.get("code") or [])
+        if len(code) <= CODE_LINES:
+            return [slide]
+        count = math.ceil(len(code) / CODE_LINES)
+        per = math.ceil(len(code) / count)
+        parts = [code[i:i + per] for i in range(0, len(code), per)]
+        return [dict(slide, code=part, **({"title": f"{slide['title']} (cont.)", "bullets": []} if n else {}))
+                for n, part in enumerate(parts)]
     key = {"bullets": "bullets", "summary": "bullets", "timeline": "events", "kpi": "kpis", "table": "rows"}.get(slide["layout"])
     if not key:
         return [slide]
