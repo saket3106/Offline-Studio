@@ -124,10 +124,19 @@ def parse_fill_values(prompt: str) -> list[tuple[str, object]]:
                              r"(?:\s+(?:box|checkbox|option))?(?=\s*(?:,|;|\n|\.\s|\.$|\band\b|$))", body, re.I):
         pairs.append((match.group("key").strip(), match.group(1).lower() not in ("uncheck", "untick", "clear")))
         body = body.replace(match.group(0), "\n", 1)
+    # "email ravi@example.org", "phone 98765 43210": a value whose shape is plain needs no "as" or ":" (taken first,
+    # so it does not run on into the value before it).
+    shaped = r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+|\+?\d[\d -]{6,}\d|\d{1,2}[/.-]\d{1,2}[/.-]\d{2,4}"
+    for match in list(re.finditer(rf"(?:^|[,;\n]|\band\b)\s*(?:(?:set|put|enter)\s+)?(?:the\s+|my\s+)?(?P<key>(?!(?:and|as)\b)[A-Za-z]\w*(?:\s+(?!(?:as|and|to|is)\b)[A-Za-z]\w*){{0,4}}?)\s+"
+                                  rf"(?P<val>{shaped})(?=\s*(?:[,;\n]|\.\s|\.$|\band\b|$))", body, re.I)):
+        key = match.group("key").strip()
+        if not re.search(r"\b(?:as|to|is|and)$", key, re.I):
+            pairs.append((key, match.group("val").strip()))
+            body = body.replace(match.group(0), "\n", 1)
     stop = rf"(?=\s*(?:[;\n]|,\s*{_KEY}\s*[:=]|\s+and\s+{_KEY}\s*[:=]|$))"
     for match in re.finditer(rf"(?P<key>{_KEY})\s*[:=]\s*(?P<val>.+?){stop}", body):
         pairs.append((match.group("key").strip(), _clean_value(match.group("val"))))
-    if not any(not isinstance(v, bool) for _, v in pairs):
+    if not any(not isinstance(v, bool) and not re.fullmatch(shaped, str(v)) for _, v in pairs):
         stop = rf"(?=\s*(?:[;\n]|,|\s+and\s+(?:set\s+|put\s+|enter\s+)?{_KEY}\s+(?:as|to|is)\s)|$)"
         for match in re.finditer(rf"(?:\b(?:set|put|enter|type|write)\s+(?:the\s+)?)?(?P<key>{_KEY})(?:\s+field)?\s+(?:as|to|is)\s+(?P<val>.+?){stop}", body, re.I):
             pairs.append((re.sub(r"^(?:and|then)\s+", "", match.group("key").strip(), flags=re.I), _clean_value(match.group("val"))))
