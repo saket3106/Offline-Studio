@@ -43,7 +43,7 @@ def sheet_xml(path, number):
 class ReadingTheModelsTables(unittest.TestCase):
     def test_numbers_are_read_exactly(self):
         cases = {"$1,250.50": (1250.5, "$", False, 2), "(40)": (-40, "", False, 0), "12%": (0.12, "", True, 0),
-                 "-3": (-3, "", False, 0), "₹2,00,000": None, "00123": None, "12 apples": None, "1,2,3": None, "": None}
+                 "-3": (-3, "", False, 0), "₹2,00,000": (200000, "₹", False, 0), "00123": None, "12 apples": None, "1,2,3": None, "": None}
         for text, expected in cases.items():
             got = engine.parse_number(text)
             if expected is None:
@@ -148,6 +148,44 @@ class TheSavedWorkbook(unittest.TestCase):
         self.assertNotIn("HYPERLINK", xml.split("<sheetData>")[1].split("<f>")[0] if "<f>" in xml else "")
         self.assertEqual(xml.count("<f>"), 1)  # only the total
         self.assertEqual(read_table(path)["rows"][0]["Name"], '=HYPERLINK("http://x")')
+
+
+class FoundByFuzzing(unittest.TestCase):
+    """Inputs found by fuzzing after the 20261214f install."""
+    def test_indian_grouping_and_rupee_words_are_numbers(self):
+        for text, value in (("5,00,000", 500000), ("₹12,34,567", 1234567), ("1,00,00,000", 10000000), ("Rs. 450", 450), ("INR 1,200", 1200)):
+            self.assertEqual(engine.parse_number(text)["value"], value, text)
+        self.assertEqual(engine.parse_number("Rs. 2,50,000")["currency"], "₹")
+        self.assertIsNone(engine.parse_number("5,0,0"))
+        self.assertIsNone(engine.parse_number("1,2345"))
+
+    def test_ragged_rows_and_split_cells_make_a_workbook(self):
+        with tempfile.TemporaryDirectory() as folder:
+            for name, md in (("ragged", "# T\n| A | B | C |\n|---|---|---|\n| x | 1 |\n| y | 2 | 3 | 4 |\n"),
+                             ("split", "## S\n| A | B |\n|---|---|\n| =cmd|' /C calc'!A0 | 1 |\n| +SUM(1) | 2 |\n| @x | 3 |\n"),
+                             ("same", "## D\n| Item | Cost | Cost |\n|---|---|---|\n| a | 1 | 2 |\n| b | 3 | 4 |\n")):
+                report = engine.create_workbook(md, Path(folder) / f"{name}.xlsx", "T")  # the saved file is read back and checked
+                self.assertTrue(report["sheets"], name)
+            self.assertEqual(report["sheets"][0]["header"], ["Item", "Cost", "Cost 2"])
+            self.assertEqual(read_table(Path(folder) / "same.xlsx")["columns"], ["Item", "Cost", "Cost 2"])
+
+    def test_marks_get_an_average_row_not_a_total(self):
+        md = ("## Marks\n| Student | Maths | Science | English | Total |\n|---|---|---|---|---|\n"
+              "| A | 90 | 81 | 70 | 241 |\n| B | 60 | 70 | 81 | 211 |\n| Class average | 1 | 1 | 1 | 1 |\n")
+        plan = engine.markdown_to_workbook(md)
+        sheet = engine.plan_sheet(plan["sheets"][0])
+        row = sheet["grid"][sheet["total"]]
+        self.assertEqual(row[0]["text"], "Average")
+        self.assertEqual((row[1]["formula"], row[1]["result"], row[3]["result"]), ("ROUND(AVERAGE(B2:B3),1)", 75.0, 75.5))
+        self.assertEqual(sheet["total"], 3)  # the model's average row was replaced, not kept beside it
+        budget = engine.plan_sheet(engine.markdown_to_workbook(BUDGET)["sheets"][0])
+        self.assertEqual(budget["grid"][budget["total"]][0]["text"], "Total")  # money still adds up
+        with tempfile.TemporaryDirectory() as folder:
+            target = Path(folder) / "m.xlsx"
+            engine.create_workbook(md, target, "Class test results")
+            with zipfile.ZipFile(target) as z:
+                styles = z.read("xl/styles.xml").decode()
+            self.assertIn('formatCode="#,##0.0"', styles)  # 75.5 is shown, not rounded to 76
 
 
 class TheAppUsesIt(unittest.TestCase):

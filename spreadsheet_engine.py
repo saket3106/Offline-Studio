@@ -20,7 +20,10 @@ MAX_COLUMNS = 50
 SHEET_NAME_MAX = 31
 
 _CURRENCY = "$€£₹¥"
-_NUMBER = re.compile(r"^\(?([-+])?\s*([$€£₹¥])?\s*(\d{1,3}(?:,\d{3})+|\d+)(\.\d+)?\s*(%)?\)?$")
+# 1,234,567 and the Indian 12,34,567 / 5,00,000 groupings; "Rs." / "INR" are rupees.
+_NUMBER = re.compile(r"^\(?([-+])?\s*([$€£₹¥]|Rs\.?|INR)?\s*(\d{1,3}(?:,\d{3})+|\d{1,2}(?:,\d{2})+,\d{3}|\d+)(\.\d+)?\s*(%)?\)?$", re.I)
+# Sheets of marks or scores get an Average row: adding up students' marks means nothing.
+_AVERAGED = re.compile(r"\b(?:marks?|scores?|grades?|exams?|tests?|results?|ratings?|gpa|cgpa|attendance|temperatures?)\b", re.I)
 _NOT_SUMMED = re.compile(r"%|\b(?:rate|ratio|avg|average|mean|median|price|margin|share|score|growth|percent(?:age)?|"
                          r"per|unit\s+cost|cost\s+per|rank|rating|age|index)\b", re.I)
 # Columns of numbers that name things (IDs, codes, years): never added up or charted.
@@ -50,6 +53,8 @@ def parse_number(text: str) -> dict | None:
     if not match:
         return None
     sign, currency, whole, fraction, percent = match.groups()
+    if currency and currency[0] in "RrIi":
+        currency = "₹"
     value = float(whole.replace(",", "") + (fraction or ""))
     if sign == "-" or (raw.startswith("(") and raw.endswith(")")):
         value = -value
@@ -95,6 +100,11 @@ def markdown_to_workbook(markdown: str, title: str = "") -> dict:
         if len(rows) >= 2:
             width = min(MAX_COLUMNS, max(len(r) for r in rows))
             rows = [(r + [""] * width)[:width] for r in rows]
+            seen: dict = {}
+            for index, name in enumerate(rows[0]):  # blank and repeated names, numbered the way read_table names them
+                name = name or f"Column {index + 1}"
+                seen[name.casefold()] = seen.get(name.casefold(), 0) + 1
+                rows[0][index] = name if seen[name.casefold()] == 1 else f"{name} {seen[name.casefold()]}"
             sheets.append({"heading": heading, "header": rows[0], "rows": rows[1:MAX_ROWS + 1], "notes": []})
             notes_target = sheets[-1]
 
@@ -263,7 +273,9 @@ def plan_sheet(sheet: dict) -> dict:
             planned.append({"kind": "formula", "formula": formula} if formula else
                            dict(number, kind="number", text=text) if number else {"kind": "text", "text": text})
         grid.append(planned)
-    model_total = len(grid) > 2 and _TOTAL_LABEL.match(grid[-1][0].get("text", ""))
+    averaged = bool(_AVERAGED.search(" ".join([sheet.get("name") or "", sheet.get("context") or "", *header])))
+    model_total = len(grid) > 2 and (_TOTAL_LABEL.match(grid[-1][0].get("text", "")) or
+                                     (averaged and re.match(r"^\s*(?:class\s+)?(?:average|mean)\b", grid[-1][0].get("text", ""), re.I)))
     data_end = len(grid) - 1 if model_total else len(grid)  # exclusive grid row index of the data rows
     data = grid[1:data_end]
     formats, numeric = [], []
@@ -287,14 +299,17 @@ def plan_sheet(sheet: dict) -> dict:
                 if r[column]["kind"] == "number":
                     r[column] = {"kind": "text", "text": r[column]["text"]}
     labels = {c for c in range(width) if _LABEL_COLUMN.search(header[c] or "")}
-    summed = [c for c in range(width) if numeric[c] and c not in labels and not formats[c]["percent"] and not _NOT_SUMMED.search(header[c] or "")]
+    if averaged:
+        summed = [c for c in range(1, width) if numeric[c] and c not in labels]
+    else:
+        summed = [c for c in range(width) if numeric[c] and c not in labels and not formats[c]["percent"] and not _NOT_SUMMED.search(header[c] or "")]
     total = None
     if len(data) >= 2 and summed:
         total_row = [{"kind": "text", "text": ""} for _ in range(width)]
-        total_row[0] = {"kind": "text", "text": grid[-1][0]["text"] if model_total else "Total"}
+        total_row[0] = {"kind": "text", "text": "Average" if averaged else (grid[-1][0]["text"] if model_total else "Total")}
         for column in summed:
             letter = _column_letter(column)
-            total_row[column] = {"kind": "formula", "formula": f"SUM({letter}2:{letter}{data_end})", "total": True}
+            total_row[column] = {"kind": "formula", "formula": f"{'ROUND(AVERAGE' if averaged else 'SUM'}({letter}2:{letter}{data_end}{'),1)' if averaged else ')'}", "total": True}
         if model_total:
             # The model's own total row: its other cells stay, its sums are replaced by formulas worked out here.
             for column in range(1, width):
@@ -328,6 +343,8 @@ def plan_sheet(sheet: dict) -> dict:
                 and all(evaluator.value(r, series[0]) >= 0 for r in range(1, data_end)):
             kind = "pie"
         chart = {"kind": kind, "series": series, "first": 1, "last": data_end - 1}
+    if averaged and total is not None:
+        formats = [dict(f, total_decimals=max(1, f["decimals"])) if not f["percent"] else f for f in formats]
     return {"name": sheet["name"], "grid": grid, "formats": formats, "numeric": numeric, "total": total,
             "chart": chart, "notes": sheet.get("notes") or [], "evaluator": evaluator}
 
@@ -356,7 +373,7 @@ def write_workbook(plan: dict, target: str | Path) -> list[dict]:
     import xlsxwriter
 
     target = Path(target)
-    sheets = [plan_sheet(s) for s in plan["sheets"]]
+    sheets = [plan_sheet(dict(s, context=plan.get("title") or "")) for s in plan["sheets"]]
     # Strings are never turned into numbers, formulas or links by the writer: only the plan decides.
     book = xlsxwriter.Workbook(str(target), {"strings_to_numbers": False, "strings_to_formulas": False, "strings_to_urls": False})
     book.set_properties({"title": plan["title"], "comments": "Created locally by Offline Studio"})
@@ -368,6 +385,8 @@ def write_workbook(plan: dict, target: str | Path) -> list[dict]:
     cache: dict = {}
 
     def number_fmt(fmt, total):
+        if total and fmt.get("total_decimals"):
+            fmt = dict(fmt, decimals=fmt["total_decimals"])
         key = (_number_format(fmt), total)
         if key not in cache:
             spec = {"num_format": key[0]}
