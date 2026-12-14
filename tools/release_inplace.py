@@ -53,6 +53,8 @@ NEW_FILES = [
     'system_optimizer.py',
     # Ollama / LM Studio models used in place, and the opt-in 127.0.0.1 API (imported by app.py; root modules).
     'external_models.py', 'local_api.py', 'slide_deck.py', 'spreadsheet_engine.py', 'pdf_forms.py',
+    # What a request asks for, read from its grammar before routing (imported by app.py, router.py, document_tools.py; root module).
+    'intent_router.py',
 ]
 
 
