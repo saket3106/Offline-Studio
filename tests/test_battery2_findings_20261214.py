@@ -194,5 +194,33 @@ class SavedFiles(unittest.TestCase):
         self.assertTrue(sheet.is_file())
 
 
+class BoldInWordAndPdf(unittest.TestCase):
+    """The installed cover letter printed "**Re: Application ...**" with its stars (battery 2026-12-14, second run)."""
+    MD = "# **Letter**\n\nHiring Manager\n\n**Re: Application**\n\nDear Sir, I am **very** keen on *this* role and long enough text.\n\n- **Skills:** SQL"
+
+    def test_word_gets_bold_runs_and_no_stars(self):
+        import zipfile
+        path = SavedFiles.save(self, self.MD, ".docx")
+        self.assertNotIn("*", extract_document(path)[0])
+        self.assertGreaterEqual(zipfile.ZipFile(path).read("word/document.xml").decode().count("<w:b/>"), 3)
+
+    def test_pdf_has_no_stars(self):
+        text = extract_document(SavedFiles.save(self, self.MD, ".pdf"))[0]
+        self.assertNotIn("*", text)
+        self.assertIn("I am very keen on this role", " ".join(text.split()))
+
+    def test_code_and_arithmetic_keep_their_characters(self):
+        from document_tools import _inline_runs
+        self.assertEqual(_inline_runs("snake_case and __init__"), [("snake_case and __init__", False, False)])
+        self.assertEqual(_inline_runs("a*b*c and 2*3*4"), [("a*b*c and 2*3*4", False, False)])
+
+    def test_literal_exports_keep_every_character(self):
+        from document_tools import literal_document_request
+        literal = {"title": "Notes", "body": "Keep **these** stars exactly."}
+        folder = tempfile.mkdtemp()
+        path, _ = create_document_from_markdown("", ".docx", folder, output_mode=OutputMode.FILE_EXPORT, literal_content=literal)
+        self.assertIn("**these**", extract_document(path)[0])
+
+
 if __name__ == "__main__":
     unittest.main()

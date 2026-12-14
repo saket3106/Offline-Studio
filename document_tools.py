@@ -2259,7 +2259,7 @@ def create_document_from_markdown(markdown: str, extension: str, output_dir: str
             import spreadsheet_engine
             workbook = spreadsheet_engine.create_workbook(markdown, target, title)  # formulas, chart, read back
         elif extension == ".docx":
-            _create_docx(target, blocks)
+            _create_docx(target, blocks, inline=literal_content is None)
         elif extension == ".pptx":
             try:
                 import slide_deck
@@ -2269,7 +2269,7 @@ def create_document_from_markdown(markdown: str, extension: str, output_dir: str
                 target.unlink(missing_ok=True)
                 _create_pptx(target, blocks)
         else:
-            _create_pdf(target, blocks)
+            _create_pdf(target, blocks if literal_content is not None else [(k, _plain_inline(v)) for k, v in blocks])
         extracted, meta = extract_document(target)
         if not target.is_file() or target.stat().st_size < 500 or (literal_content is None and len(extracted.strip()) < min(35, max(1, min_chars))):
             raise ValueError("The generated document failed its saved-file verification.")
@@ -2277,7 +2277,7 @@ def create_document_from_markdown(markdown: str, extension: str, output_dir: str
             expected = ' '.join((literal_content['title']+' '+literal_content['body']).split())
             if ' '.join(extracted.split()) != expected:
                 raise ValueError('The saved document did not preserve the exact requested title and body.')
-        if not _title_found(title, extracted):
+        if not _title_found(title if literal_content is not None else _plain_inline(title), extracted):
             raise ValueError("The saved document does not contain its requested title.")
         if extension == ".xlsx":
             parts = [f"{s['name']} ({s['rows']} rows{', totals' if s['totals'] else ''}{', ' + s['chart'] + ' chart' if s['chart'] else ''})" for s in workbook["sheets"]]
@@ -2290,7 +2290,29 @@ def create_document_from_markdown(markdown: str, extension: str, output_dir: str
         raise
 
 
-def _create_docx(target: Path, blocks: list[tuple[str, str]]) -> None:
+# **bold**, *italic*, `code` inside a line (battery 2026-12-14: a cover letter printed "**Re: Application ...**" with its stars).
+_INLINE = re.compile(r"\*\*(?=\S)(.+?)(?<=\S)\*\*|(?<![\w*])\*(?=[^\s*])(.+?)(?<=[^\s*])\*(?![\w*])|`([^`\n]+)`")
+
+
+def _inline_runs(text: str) -> list[tuple[str, bool, bool]]:
+    """'I am **very** keen' -> [('I am ', False, False), ('very', True, False), (' keen', False, False)]."""
+    runs, last = [], 0
+    for match in _INLINE.finditer(str(text)):
+        if match.start() > last:
+            runs.append((text[last:match.start()], False, False))
+        bold, italic, code = match.groups()  # "__x__" is left alone: __init__ is code, not bold
+        runs.append((bold or italic or code, bool(bold), bool(italic)))
+        last = match.end()
+    if last < len(text):
+        runs.append((text[last:], False, False))
+    return [r for r in runs if r[0]] or [(str(text), False, False)]
+
+
+def _plain_inline(text: str) -> str:
+    return "".join(part for part, _, _ in _inline_runs(text))
+
+
+def _create_docx(target: Path, blocks: list[tuple[str, str]], inline: bool = False) -> None:
     from docx import Document
     from docx.shared import Inches, Pt
     document = Document()
@@ -2303,14 +2325,16 @@ def _create_docx(target: Path, blocks: list[tuple[str, str]]) -> None:
     for kind, value in blocks:
         if kind == "space":
             continue
-        if kind == "title":
-            document.add_heading(value, level=0 if not document.paragraphs else 1)
-        elif kind == "heading":
-            document.add_heading(value, level=2)
-        elif kind == "bullet":
-            document.add_paragraph(value, style="List Bullet")
+        if kind in ("title", "heading"):
+            document.add_heading(_plain_inline(value) if inline else value,
+                                 level=2 if kind == "heading" else 0 if not document.paragraphs else 1)
+        elif not inline:
+            document.add_paragraph(value, style="List Bullet" if kind == "bullet" else None)
         else:
-            document.add_paragraph(value)
+            paragraph = document.add_paragraph(style="List Bullet" if kind == "bullet" else None)
+            for part, bold, italic in _inline_runs(value):
+                run = paragraph.add_run(part)
+                run.bold, run.italic = bold or None, italic or None
     document.save(target)
 
 
@@ -3209,7 +3233,7 @@ def convert_document(path: str | Path, target_suffix: str, output_dir: str | Pat
                 notes.append("headings and paragraphs are rebuilt from the PDF text, so complex layouts and tables come across as plain paragraphs")
             elif suffix in {".md", ".txt"}:
                 text = source.read_text(encoding="utf-8", errors="replace")
-                _create_docx(target, _document_blocks(text))
+                _create_docx(target, _document_blocks(text), inline=suffix == ".md")
                 summary = f"Converted {source.name} to a Word document"
             else:
                 raise ValueError(f"I can convert PDF, text and Markdown files to Word, not {suffix} files.")
