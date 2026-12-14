@@ -369,7 +369,8 @@ def _slide_from_raw(raw: dict, index: int) -> dict:
 
 
 def markdown_to_deck(markdown: str, request: str = "") -> dict:
-    deck_title, raw = _raw_slides(markdown)
+    from spreadsheet_engine import pipe_tables  # "Name | Value" tables without the outer pipes are tables too
+    deck_title, raw = _raw_slides(pipe_tables(markdown))
     slides = [_slide_from_raw(r, i) for i, r in enumerate(raw)]
     title = deck_title or (slides[0]["title"] if slides else "Presentation")
     return {"title": title, "theme": choose_theme(request), "slides": slides}

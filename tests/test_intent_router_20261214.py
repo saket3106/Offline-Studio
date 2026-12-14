@@ -114,5 +114,33 @@ class Files(unittest.TestCase):
         self.assertEqual(e.loan_request("Home loan of 35 lakh at 8.6% for 20 years")["principal"], 3500000)
 
 
+class PipeTables(unittest.TestCase):
+    """The local model writes tables without the outer pipes, or with the header in a heading (installed eval 2026-12-14)."""
+
+    def test_tables_without_outer_pipes_are_tables(self):
+        import spreadsheet_engine as e
+        bare = "# Monthly Expense Tracker\nExample figures to replace.\n\n## Budget\nCategory | Budget | Actual\n--- | --- | ---\nRent | 1200 | 1150\nFood | 600 | 580\n"
+        sheet = e.markdown_to_workbook(bare)["sheets"][0]
+        self.assertEqual((sheet["header"], len(sheet["rows"])), (["Category", "Budget", "Actual"], 2))
+        heading = "# Expenses\n\n## Category | Amount ($)\nFood | 650\nRent | 1,450\nOther | 45\n"
+        sheet = e.markdown_to_workbook(heading)["sheets"][0]
+        self.assertEqual((sheet["header"], len(sheet["rows"])), (["Category", "Amount ($)"], 3))
+
+    def test_prose_and_code_with_pipes_stay(self):
+        import spreadsheet_engine as e
+        for text in ("Use a | b to pipe output in bash", "a | b\nc | d", "```\nls | grep x\nps | grep y\ncat | wc\n```"):
+            self.assertEqual(e.pipe_tables(text), text)
+
+    def test_word_and_slides_read_them_too(self):
+        import docx
+        import document_tools as d
+        import slide_deck as s
+        md = "# Costs\n\nSome words about the costs here.\n\nItem | Cost\n--- | ---\nTea | 10\nBun | 15\n"
+        path, _ = d.create_document_from_markdown(md, ".docx", tempfile.mkdtemp(), d.OutputMode.FILE_EXPORT)
+        self.assertEqual(len(docx.Document(path).tables), 1)
+        deck = s.markdown_to_deck("# Deck\n\n## Costs\n\nItem | Cost\n--- | ---\nTea | 10\nBun | 15\nJam | 20\n")
+        self.assertTrue(any(slide["layout"] in ("chart", "table") for slide in deck["slides"]), deck["slides"])
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -2176,8 +2176,9 @@ def assistant_document_attachment_allowed(prompt: str, source_attachment: str = 
 # Markdown a Word or PDF file must not show as written (intelligence eval 2026-12-14: "Regards,<br>Arjun",
 # "[My portfolio](https://...)", "> Note", "#### The Ganga", "__Yamuna__", "***Exam tip:***" were printed with their marks).
 def _tidy_markdown(markdown: str) -> str:
+    from spreadsheet_engine import pipe_tables
     out, in_code = [], False
-    for line in str(markdown or "").replace("\r\n", "\n").split("\n"):
+    for line in pipe_tables(markdown).split("\n"):
         if line.strip().startswith("```"):
             in_code = not in_code
             out.append(line)

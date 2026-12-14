@@ -64,6 +64,44 @@ def parse_number(text: str) -> dict | None:
     return {"value": value, "currency": currency or "", "percent": bool(percent), "decimals": decimals}
 
 
+_DIVIDER_ROW = re.compile(r"^\s*\|?\s*:?-{2,}:?\s*(?:\|\s*:?-{2,}:?\s*)+\|?\s*$")
+
+
+def pipe_tables(markdown: str) -> str:
+    """Tables written without the outer pipes ("Category | Amount" over "--- | ---"), or with the header row put in a
+    heading ("## Category | Amount ($)" over "Food | 650"), get them: Markdown allows both and the local model writes
+    both (installed eval 2026-12-14: 3 of 8 expense sheets were refused as "no table"). Code is left alone."""
+    lines = str(markdown or "").replace("\r\n", "\n").split("\n")
+    out, in_code, i = [], False, 0
+    bare = lambda s: "|" in s and not s.lstrip().startswith(("|", "#", ">", "-", "*", "+", "`")) and s.strip()
+    while i < len(lines):
+        line = lines[i]
+        if line.strip().startswith("```"):
+            in_code = not in_code
+        if in_code or not bare(line) and not (_DIVIDER_ROW.match(line) and not line.lstrip().startswith("|")):
+            out.append(line)
+            i += 1
+            continue
+        j = i
+        while j < len(lines) and (bare(lines[j]) or (_DIVIDER_ROW.match(lines[j]) and not lines[j].lstrip().startswith("|"))):
+            j += 1
+        run = lines[i:j]
+        counts = {r.strip().strip("|").count("|") for r in run if not _DIVIDER_ROW.match(r)}
+        divided = any(_DIVIDER_ROW.match(r) for r in run)
+        heading = re.match(r"^\s*#{1,6}\s+(.+\|.+?)\s*#*\s*$", out[-1]) if out else None
+        if heading and heading.group(1).count("|") in counts and len(counts) == 1:
+            out[-1] = "| " + heading.group(1).strip().strip("|").strip() + " |"
+            if not divided:
+                out.append("|" + "---|" * (heading.group(1).count("|") + 1))
+            divided = True
+        if (divided and len(run) >= 2) or (len(run) >= 3 and len(counts) == 1):
+            out.extend("| " + r.strip().strip("|").strip() + " |" for r in run)
+        else:
+            out.extend(run)
+        i = j
+    return "\n".join(out)
+
+
 def _table_row(line: str) -> list[str] | None:
     line = line.strip()
     if not (line.startswith("|") and line.endswith("|") and line.count("|") >= 3):
@@ -98,7 +136,7 @@ def has_sheet_table(markdown: str) -> bool:
 
 def markdown_to_workbook(markdown: str, title: str = "") -> dict:
     """{'title', 'intro', 'sheets': [{'name', 'header', 'rows', 'notes'}]} from the model's Markdown."""
-    lines = str(markdown or "").replace("\r\n", "\n").split("\n")
+    lines = pipe_tables(markdown).split("\n")
     doc_title, intro, sheets = ("" if str(title or "").lstrip().startswith("|") else clean_cell(title)), [], []
     heading, pending_rows, notes_target, label_values, in_code = "", [], None, [], False
 
