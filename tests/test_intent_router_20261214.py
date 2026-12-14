@@ -142,5 +142,13 @@ class PipeTables(unittest.TestCase):
         self.assertTrue(any(slide["layout"] in ("chart", "table") for slide in deck["slides"]), deck["slides"])
 
 
+class SlideSubheadings(unittest.TestCase):
+    def test_a_heading_written_as_a_bullet_is_a_subheading(self):
+        import slide_deck as s
+        deck = s.markdown_to_deck("# Python\n\n# Control flow\n*   ### Conditional Logic\n*   if, elif and else pick a branch.\n*   ### Iteration Logic\n*   for and while repeat.\n")
+        self.assertNotIn("#", str(deck["slides"]))
+        self.assertEqual(deck["slides"][1]["left"]["heading"], "Conditional Logic")
+
+
 if __name__ == "__main__":
     unittest.main()

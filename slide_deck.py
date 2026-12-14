@@ -172,6 +172,10 @@ def _raw_slides(markdown: str) -> tuple[str, list[dict]]:
             current["items"].append(("note", clean_inline(notes.group(1))))
             continue
         bullet = re.match(r"^(?:[-*•+]|\d+[.)])\s+(.+)$", line)
+        if bullet and re.match(r"#{1,6}\s+\S", bullet.group(1)):
+            # "*   ### Conditional Logic": a sub-heading the model wrote as a bullet (installed eval 2026-12-14 showed "### ").
+            current["items"].append(("sub", clean_inline(re.sub(r"^#{1,6}\s+|\s+#+$", "", bullet.group(1)))))
+            continue
         if bullet:
             depth = (len(raw) - len(raw.lstrip(" \t"))) // 2
             current["items"].append(("bullet" if depth == 0 else "sub_bullet", clean_inline(bullet.group(1))))

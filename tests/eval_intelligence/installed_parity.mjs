@@ -64,7 +64,7 @@ const lastBusyAt = () => ev(`(window.__ev.filter(x => x.type === 'busy').pop() |
 const newFiles = (root, exts, since) => {
   const out = [];
   const walk = (d) => { let list = []; try { list = readdirSync(d, { withFileTypes: true }); } catch { return; }
-    for (const e of list) { const p = path.join(d, e.name); if (e.isDirectory()) walk(p); else if (exts.some((x) => p.toLowerCase().endsWith(x)) && statSync(p).mtimeMs > since) out.push(p); } };
+    for (const e of list) { const p = path.join(d, e.name); if (e.isDirectory()) walk(p); else if (!e.name.startsWith("~$") && exts.some((x) => p.toLowerCase().endsWith(x)) && statSync(p).mtimeMs > since) out.push(p); } };  // ~$ = an Office lock file
   walk(root); return out;
 };
 const py = (args) => new Promise((resolve) => {
