@@ -186,7 +186,8 @@ def _stub_class():
             self._rec.set("chat", document_unavailable=document_unavailable)
         def recording(self, text, att): self._rec.set("audio")
         def document(self, text, path, replacement="", event_id=""): self._rec.set("document", path=path, replacement=replacement)
-        def create_document(self, text, ext): self._rec.set("create", ext=ext)
+        def create_document(self, text, ext, extra=(), source=""): self._rec.set("create", ext=ext, extra=list(extra or ()), source=source)
+        def quick_reply(self, text, message, why=""): self._rec.set("chat", detail="asked or refused: " + why)
         def image(self, action, text, att, **kw):
             self._rec.set({"generate_image": "image", "edit_image": "image:edit", "enhance_image": "image:upscale",
                            "resize_image": "image:resize"}.get(action, "image:" + action))
@@ -267,25 +268,27 @@ def run_case(case, out_dir: Path, fixtures: dict) -> dict:
         rec = s._rec.outcome or {"label": "none"}
         result["unsure"] = s.unsure
         if rec["label"] == "create":
-            return _create(case, s, rec["ext"], out_dir, result)
+            return _create(case, s, rec["ext"], out_dir, result, rec.get("extra") or [], rec.get("source") or "")
         if rec["label"] == "document":
             return _document(case, s, rec["path"], rec.get("replacement", ""), out_dir, result)
         result["label"] = rec["label"]
         return result
 
 
-def _create(case, s, ext, out_dir, result):
+def _create(case, s, ext, out_dir, result, extra=(), source=""):
     import app
     from document_tools import assistant_document_attachment_allowed, title_from_request
     text = case["prompt"]
     replies = case.get("model")
     if replies is None:
-        replies = [DEFAULT_REPLY.get(ext, DEFAULT_REPLY[".docx"]).format(t=title_from_request(text) or "Document")]
+        replies = [DEFAULT_REPLY.get(e, DEFAULT_REPLY[".docx"]).format(t=title_from_request(text) or "Document") for e in [ext, *extra]]
     elif isinstance(replies, str):
         replies = [replies]
     engine, out = ScriptedEngine(replies), []
     worker = app.CreateDocumentWorker("", text, ext, engine)
-    worker.previous_answer = s.previous_answer_for(text)
+    worker.previous_answer = "" if source else s.previous_answer_for(text)
+    worker.extra_extensions = list(extra)
+    worker.source_path = source
     worker.done.connect(out.append)
     worker.failed.connect(lambda e: out.append("FAILED " + e))
     try:
@@ -300,7 +303,11 @@ def _create(case, s, ext, out_dir, result):
     source = (s.store.rows[-1][2] if s.store.rows and s.store.rows[-1][0] == "user" else "") or ""
     allowed = assistant_document_attachment_allowed(text, source)
     if obj.get("kind") == "created" and allowed:
-        result.update(label="file:" + Path(obj["path"]).suffix.lower(), path=obj["path"])
+        paths = obj.get("paths") or [obj["path"]]
+        if len(paths) > 1:
+            result.update(label="files:" + "+".join(Path(p).suffix.lower() for p in paths), path=paths[0], paths=paths)
+        else:
+            result.update(label="file:" + Path(obj["path"]).suffix.lower(), path=obj["path"])
     elif obj.get("kind") == "created":
         result.update(label="chat", detail="file made but blocked by the permission check")
     else:

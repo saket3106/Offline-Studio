@@ -20,11 +20,21 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 
-def run(only=None, ids=None, out_dir: Path | None = None, installed: Path | None = None) -> dict:
+def run(only=None, ids=None, out_dir: Path | None = None, installed: Path | None = None, holdout: bool = False) -> dict:
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    previous_disable = logging.root.manager.disable
     logging.disable(logging.WARNING)
+    try:
+        return _run(only, ids, out_dir, installed, holdout)
+    finally:
+        logging.disable(previous_disable)  # the unit tests that run after this one read log records
+
+
+def _run(only, ids, out_dir, installed, holdout) -> dict:
     from tests.eval_intelligence import harness
     from tests.eval_intelligence.cases import CASES, CATEGORIES
+    if holdout:
+        from tests.eval_intelligence.holdout import HOLDOUT as CASES  # prompts the router was never tuned against
     CASES_BY_ID = {c["id"]: c for c in CASES}
     work = Path(tempfile.mkdtemp(prefix="eval_intel_"))
     fixtures = harness.make_fixtures(work / "fixtures")
@@ -94,6 +104,7 @@ if __name__ == "__main__":
     ap.add_argument("--export-installed", default="", help="write the installed cases for installed_parity.mjs")
     ap.add_argument("--check", default="", help="inspect one file (used by installed_parity.mjs)")
     ap.add_argument("--checks", default="[]")
+    ap.add_argument("--holdout", action="store_true", help="run the held-out prompts (holdout.py) instead of the 200 cases")
     a = ap.parse_args()
     if a.export_installed:
         from tests.eval_intelligence.cases import CASES
@@ -115,5 +126,5 @@ if __name__ == "__main__":
         raise SystemExit(0)
     only = {int(x) for x in a.only.split(",") if x.strip()}
     ids = {x.strip() for x in a.ids.split(",") if x.strip()}
-    rep = run(only or None, ids or None, Path(a.out) if a.out else None, Path(a.installed) if a.installed else None)
+    rep = run(only or None, ids or None, Path(a.out) if a.out else None, Path(a.installed) if a.installed else None, a.holdout)
     print(scorecard(rep))

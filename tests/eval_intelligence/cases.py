@@ -302,7 +302,7 @@ C(8, "योग के फायदों पर एक PDF बनाओ", PDF, 
 C(8, "Make a resume in Word for a fresher B.Tech CSE graduate named Arjun Mehta.", DOCX, checks=["no_md"], **P)
 C(8, "What's 18% GST on ₹2,50,000?", CHAT, **P)
 C(8, "Explain how image compression works", CHAT, **P)
-C(8, "Sales by region for 2023 and 2024 with growth percentage in Excel", XLSX, checks=["formulas:growth"], **P)
+C(8, "Sales by region for 2023 and 2024 with growth percentage in Excel", XLSX, model=SALES_GROWTH, checks=["formulas:growth"], **P)
 C(8, "Make a 5-slide deck on Python basics with a code example", PPTX, checks=["no_md"], **P)
 C(8, "mujhe ek PPT bana do Diwali festival pe", PPTX, **P)
 C(8, "Write a poem about the monsoon", CHAT, **P)

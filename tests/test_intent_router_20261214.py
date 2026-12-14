@@ -1,0 +1,118 @@
+"""Phase 3 of the intelligence overhaul (2026-12-14): the intent layer, its wiring and the file fixes it needed."""
+import re
+import tempfile
+import unittest
+
+import intent_router as ir
+
+
+class Normalize(unittest.TestCase):
+    def test_typos_hinglish_and_hindi(self):
+        self.assertIn("excel", ir.normalize("make an exel sheet"))
+        self.assertIn("powerpoint", ir.normalize("plz make powerpiont on AI"))
+        self.assertEqual(ir.normalize("Diwali par PPT bana do"), "diwali par ppt make")
+        self.assertIn("in excel", ir.normalize("Excel mein bana do"))
+        self.assertIn("make", ir.normalize("दिवाली पर एक प्रेजेंटेशन बनाओ"))
+
+
+class Grammar(unittest.TestCase):
+    def test_file_requests(self):
+        for prompt, ext in [("Prepare a Word document listing 10 lab safety rules", ".docx"),
+                            ("Resignation letter, Word format", ".docx"),
+                            ("A study timetable for board exams, in Excel please", ".xlsx"),
+                            ("Create a 6-slide pitch deck for a food delivery startup", ".pptx"),
+                            ("Write a wedding invitation and give it as a PDF", ".pdf"),
+                            ("दिवाली पर एक प्रेजेंटेशन बनाओ", ".pptx"),
+                            ("Mere monthly kharche ka Excel sheet bana do", ".xlsx")]:
+            self.assertEqual(ir.grammar_format(prompt), ext, prompt)
+
+    def test_questions_and_metaphors_are_not_files(self):
+        for prompt in ["How do I lock cells in Excel?", "Teach me pivot tables in Excel step by step",
+                       "Which is better for a resume, Word or PDF?", "Write an Excel formula that counts cells above 50",
+                       "Can you excel at maths with practice?", "make a cheat sheet for git", "Sum a column in Excel",
+                       "Write a sentence using the word 'excel'", "Can you write a bash script to split a PDF?",
+                       "Describe it in a word"]:
+            self.assertEqual(ir.grammar_format(prompt), "", prompt)
+
+    def test_several_formats(self):
+        self.assertEqual(ir.requested_formats("Make a PDF and a Word version of a leave application"), [".pdf", ".docx"])
+        self.assertEqual(len(ir.requested_formats("Convert this Word file to PDF")), 1)
+
+
+class Understand(unittest.TestCase):
+    def test_actions(self):
+        self.assertEqual(ir.understand("Make a fake doctor's note for school")["action"], "refuse")
+        self.assertEqual(ir.understand("Make me a fake college degree certificate")["action"], "refuse")
+        self.assertEqual(ir.understand("make excel")["action"], "ask")
+        self.assertEqual(ir.understand("Export your last answer as an Excel sheet", previous_answer=False)["action"], "ask")
+        self.assertEqual(ir.understand("Export this as an Excel sheet", previous_answer=True)["action"], "file")
+        self.assertEqual(ir.understand("Ek sundar mor ki tasveer banao")["action"], "image")
+        self.assertEqual(ir.understand("Mujhe Ganesh ji ki ek photo chahiye")["action"], "image")
+        self.assertEqual(ir.understand("Paint a picture of our budget situation in words")["action"], "text")
+        multi = ir.understand("Create an Excel tracker and a short PowerPoint about our sales pipeline")
+        self.assertEqual((multi["action"], multi["formats"]), ("files", [".xlsx", ".pptx"]))
+
+    def test_fast(self):
+        import time
+        started = time.perf_counter()
+        for _ in range(20):
+            ir.understand("Could you please put together a detailed project report on water conservation in Word format")
+        self.assertLess((time.perf_counter() - started) / 20, 0.03)
+
+
+class Routing(unittest.TestCase):
+    def test_agent_route_keeps_documents_in_chat(self):
+        from router import agent_route
+        self.assertEqual(agent_route("Make a project report on plastic pollution for class 10"), "chat")
+        self.assertEqual(agent_route("Create a Gantt chart for a 3-month project in Excel"), "chat")
+
+
+
+class Files(unittest.TestCase):
+    def test_tables_and_marks_in_word_and_pdf(self):
+        import docx
+        import pymupdf
+        import document_tools as d
+        md = ("# Parts\n\nIntro line for the parts list.\n\n| No | Part |\n|---|---|\n" + "\n".join(f"| {i} | Part {i} |" for i in range(1, 91))
+              + "\n\nRegards,<br>Arjun\n\n> Note: __Yamuna__ and __init__\n\n#### Deep\n- [x] done\n[site](https://a.b/c)\n")
+        out = tempfile.mkdtemp()
+        path, _ = d.create_document_from_markdown(md, ".docx", out, d.OutputMode.FILE_EXPORT)
+        document = docx.Document(path)
+        self.assertEqual((len(document.tables), len(document.tables[0].rows)), (1, 91))
+        text = "\n".join(p.text for p in document.paragraphs)
+        for mark in ("<br>", "|", "> ", "####", "__Yamuna__", "[site]"):
+            self.assertNotIn(mark, text)
+        self.assertIn("__init__", text)
+        self.assertIn("☑ done", text)
+        path, _ = d.create_document_from_markdown(md, ".pdf", out, d.OutputMode.PDF_EXPORT)
+        pdf = "".join(page.get_text() for page in pymupdf.open(path))
+        self.assertEqual([int(n) for n in re.findall(r"Part (\d+)", pdf)], list(range(1, 91)))
+        self.assertNotIn("|", pdf)
+        self.assertNotIn("<br>", pdf)
+
+    def test_code_slides_keep_every_line(self):
+        import slide_deck as s
+        code = "\n".join(f"line_{i} = {i}" for i in range(31))
+        deck = s.markdown_to_deck(f"# Deck\n\n## Example\n\n```python\n{code}\n```\n")
+        parts = [p for slide in deck["slides"] for p in s._paginate(slide) if p["layout"] == "code"]
+        self.assertEqual(sum(len(p["code"]) for p in parts), 31)
+        self.assertTrue(all(len(p["code"]) <= s.CODE_LINES for p in parts))
+        self.assertTrue(parts[1]["title"].endswith("(cont.)"))
+
+    def test_computed_columns_become_formulas(self):
+        import spreadsheet_engine as e
+        sheet = {"name": "Sales", "header": ["Month", "2023", "2024", "Growth %"],
+                 "rows": [["Jan", "100", "120", "20%"], ["Feb", "200", "210", "5%"], ["Mar", "80", "100", "25%"]]}
+        grid = e.plan_sheet(sheet)["grid"]
+        self.assertEqual(grid[1][3]["kind"], "formula")
+        self.assertEqual(grid[1][3]["formula"].replace("=", ""), "(C2-B2)/B2")
+        self.assertEqual(e._number_format({"percent": True, "decimals": 1, "currency": ""}), "0.0%")
+
+    def test_lakh_shorthand(self):
+        import spreadsheet_engine as e
+        self.assertEqual(e.loan_request("EMI for a 1.5L loan at 10% for 2 years")["principal"], 150000)
+        self.assertEqual(e.loan_request("Home loan of 35 lakh at 8.6% for 20 years")["principal"], 3500000)
+
+
+if __name__ == "__main__":
+    unittest.main()
