@@ -172,6 +172,47 @@ class ThemesAndDrawing(unittest.TestCase):
             render_deck(bad, Path(folder) / "x.pptx")
 
 
+class WhatTheRealModelWrote(unittest.TestCase):
+    """Shapes from the 2026-12-14 installed battery (Qwen3.5-9B): no slide may say it has no details."""
+    def layouts(self, md):
+        return [(s["layout"], s["title"], s.get("subtitle", ""), s.get("left", {}).get("heading", "")) for s in markdown_to_deck(md)["slides"]]
+
+    def test_a_subtitle_written_as_a_heading_stays_on_the_title_slide(self):
+        md = "# The Water Cycle\n## An Interactive Guide for 8th Grade Science\n\n# What is it?\n* Water moves\n* States change\n"
+        self.assertEqual(self.layouts(md)[0], ("title", "The Water Cycle", "An Interactive Guide for 8th Grade Science", ""))
+
+    def test_sections_written_as_top_headings_become_columns_or_section_slides(self):
+        md = ("# Python vs JavaScript\nChoose wisely\n\n# Syntax\n# Python\n* Indentation\n* Dynamic\n\n# JavaScript\n* Braces\n* let/const\n\n"
+              "# Jobs\n# Python Roles\n* Data\n# JavaScript Roles\n* Frontend\n# Salary\n* Good\n")
+        got = self.layouts(md)
+        self.assertEqual(got[1], ("two_column", "Syntax", "", "Python"))
+        self.assertEqual(got[2][:2], ("title", "Jobs"))  # three sections follow: a section title slide
+        self.assertEqual(len(got), 6)
+        with tempfile.TemporaryDirectory() as folder:
+            render_deck(markdown_to_deck(md), Path(folder) / "d.pptx")
+            text = " ".join(sh.text_frame.text for sl in Presentation(Path(folder) / "d.pptx").slides for sh in sl.shapes if sh.has_text_frame)
+        self.assertNotIn("no details", text)
+
+    def test_a_title_slide_of_label_lines_is_named_after_the_startup(self):
+        md = ("## Slide 1: Title Slide\n**Startup Name:** SuryaPure\n**Tagline:** Clean Water, Powered by the Sun.\n**Presenter:** [Your Name]\n"
+              "**Date:** December 14, 2026\n\n## Slide 2: The Problem\nRural India lacks safe water.\n")
+        self.assertEqual(self.layouts(md)[0], ("title", "SuryaPure", "Clean Water, Powered by the Sun.", ""))
+
+
+    def test_a_table_of_words_is_a_real_table_continued_when_long(self):
+        md = ("# L\n\n## Python vs JavaScript\n| Aspect | Python | JavaScript |\n|---|---|---|\n| Syntax | Indentation | Braces |\n| Speed | Slower | Faster |\n"
+              "- Both are free\n\n## Long\n| A | B |\n|---|---|\n" + "".join(f"| r{i} | v{i} |\n" for i in range(12)) +
+              "\n## Wide\n| " + " | ".join(f"H{i}" for i in range(8)) + " |\n|" + "---|" * 8 + "\n" + "".join("| " + " | ".join("x" for _ in range(8)) + " |\n" for _ in range(3)))
+        slides = markdown_to_deck(md)["slides"]
+        self.assertEqual([s["layout"] for s in slides], ["title", "table", "table", "bullets"])  # 8 columns do not fit a slide
+        self.assertEqual((slides[1]["header"], slides[1]["insights"]), (["Aspect", "Python", "JavaScript"], ["Both are free"]))
+        with tempfile.TemporaryDirectory() as folder:
+            self.assertEqual(render_deck(markdown_to_deck(md), Path(folder) / "t.pptx"), 5)  # 12 rows: 6 + 6 on two slides
+            tables = [sh.table for sl in Presentation(Path(folder) / "t.pptx").slides for sh in sl.shapes if sh.has_table]
+        self.assertEqual([len(t.rows) for t in tables], [3, 7, 7])
+        self.assertEqual(tables[0].cell(0, 1).text, "Python")
+
+
 class TheAppUsesIt(unittest.TestCase):
     def test_new_decks_use_the_layouts_and_keep_a_plain_fallback(self):
         from document_tools import create_document_from_markdown

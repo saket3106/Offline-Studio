@@ -17,7 +17,8 @@ from __future__ import annotations
 import math
 import re
 
-LAYOUTS = ("title", "summary", "bullets", "two_column", "kpi", "chart", "timeline")
+LAYOUTS = ("title", "summary", "bullets", "two_column", "kpi", "chart", "timeline", "table")
+TABLE_MAX_COLUMNS = 6
 
 # (r, g, b) per role. Dark themes follow the app's own black-and-navy look; paper/sunset are light for print.
 THEMES = {
@@ -164,7 +165,65 @@ def _raw_slides(markdown: str) -> tuple[str, list[dict]]:
             slides.pop(0)
         else:
             first["layout_hint"] = "title"
-    return deck_title, [s for s in slides if s["title"] or s["items"]]
+    slides = [s for s in slides if s["title"] or s["items"]]
+    return deck_title, _merge_empty_sections(_cover_slide(slides))
+
+
+_COVER_TITLE = re.compile(r"^(?:title|cover|opening|intro(?:duction)?)(?:\s+slide)?$", re.I)
+_COVER_NAME = re.compile(r"^(?:(?:startup|company|product|project|brand|deck|presentation)\s+)?(?:name|title)$|^(?:startup|company|product|project|brand)$", re.I)
+_COVER_LINE = re.compile(r"^(?:tag\s?line|subtitle|slogan|theme|mission|one[-\s]liner)$", re.I)
+
+
+def _cover_slide(slides: list[dict]) -> list[dict]:
+    """'## Slide 1: Title Slide' with 'Startup Name: X' / 'Tagline: Y' lines becomes a real title slide called X."""
+    if not slides or not _COVER_TITLE.match(slides[0]["title"] or ""):
+        return slides
+    first, name, line, rest = slides[0], "", "", []
+    for kind, value in first["items"]:
+        pair = re.match(r"^([^:]{2,30}):\s*(.+)$", value) if kind in ("bullet", "body") else None
+        if pair and re.search(r"\[[^\]]*\]", pair.group(2)):
+            continue  # "[Your Name]" placeholders are left out
+        if pair and _COVER_NAME.match(pair.group(1).strip()) and not name:
+            name = pair.group(2).strip()
+        elif pair and _COVER_LINE.match(pair.group(1).strip()) and not line:
+            line = pair.group(2).strip()
+        elif kind in ("bullet", "body", "sub") and not re.match(r"^(?:presenter|presented\s+by|date|author)\b", value, re.I):
+            rest.append(value)
+    first.update(title=name or (rest.pop(0) if rest else first["title"]), items=[("body", line or " ".join(rest[:1]))] if (line or rest) else [],
+                 layout_hint="title")
+    return slides
+
+
+def _merge_empty_sections(slides: list[dict]) -> list[dict]:
+    """A heading with nothing under it, followed by headings that do have text (the model wrote '# Speed', '# Python',
+    '# JavaScript' where '### Python' was asked for): two such sections become one two-column slide under the empty
+    heading; one becomes that slide's text; more keep the empty heading as a section title slide."""
+    out, i = [], 0
+    while i < len(slides):
+        slide = slides[i]
+        if i == 0 or slide["items"] or slide.get("layout_hint"):
+            out.append(slide)
+            i += 1
+            continue
+        j = i + 1
+        while j < len(slides) and slides[j]["items"] and not slides[j].get("layout_hint"):
+            j += 1
+        group = slides[i + 1:j]
+        simple = all(len([k for k, _ in g["items"] if k in ("bullet", "sub_bullet", "body")]) <= 6 and
+                     not any(k in ("row", "sub") for k, _ in g["items"]) for g in group)
+        if len(group) == 2 and simple:
+            items = []
+            for g in group:
+                items += [("sub", g["title"])] + [(k, v) for k, v in g["items"]]
+            out.append({"title": slide["title"], "items": items})
+            i = j
+        elif len(group) == 1 and simple:
+            out.append({"title": slide["title"], "items": group[0]["items"]})
+            i = j
+        else:
+            out.append(dict(slide, layout_hint="title"))
+            i += 1
+    return out
 
 
 def _table(rows: list[list[str]]) -> dict | None:
@@ -199,8 +258,9 @@ def _slide_from_raw(raw: dict, index: int) -> dict:
     if raw.get("kicker"):
         slide["kicker"] = raw["kicker"]
     table = _table(rows) if rows else None
-    if raw.get("layout_hint") == "title" or (index == 0 and not rows and len(texts) <= 1 and not subs):
-        slide.update(layout="title", subtitle=" ".join(v for _, v in texts)[:240])
+    if raw.get("layout_hint") == "title" or (index == 0 and not rows and len(texts) <= 1 and len(subs) <= 1):
+        # The first slide's '## subtitle' line is its subtitle, not a sub-heading.
+        slide.update(layout="title", subtitle=" ".join(v for k, v in items if k in ("bullet", "sub_bullet", "body", "sub"))[:240])
         return slide
     if table and table["chart"]:
         slide.update(layout="chart", chart=table["chart"], insights=[v for _, v in texts][:5])
@@ -213,8 +273,12 @@ def _slide_from_raw(raw: dict, index: int) -> dict:
         if all(c["bullets"] for c in columns):
             slide.update(layout="two_column", left=columns[0], right=columns[1])
             return slide
+    if table and 2 <= len(table["header"]) <= TABLE_MAX_COLUMNS:
+        # A table of words (a comparison, a plan): a real table, its rows continued on the next slide when long.
+        slide.update(layout="table", header=table["header"], rows=table["rows"], insights=[v for _, v in texts][:2])
+        return slide
     bullets = [v for _, v in texts]
-    if table:  # a table without numbers: each row reads as one line
+    if table:  # a table too wide for a slide: each row reads as one line
         bullets += [" — ".join(c for c in r if c) for r in table["rows"]]
     kpis = [m for m in (_KPI.match(b) for b in bullets) if m and len(m.group("value")) <= 18]
     if 2 <= len(kpis) <= 8 and len(kpis) >= math.ceil(len(bullets) * 0.6):
@@ -237,7 +301,10 @@ def _slide_from_raw(raw: dict, index: int) -> dict:
     if _SUMMARY.search(title) and 1 <= len(bullets) <= 6:
         slide.update(layout="summary", bullets=bullets)
         return slide
-    slide.update(layout="bullets", bullets=bullets or ["(This slide has no details yet.)"],
+    if not bullets:  # a heading with nothing under it reads as a section title, never as an empty list
+        slide.update(layout="title", subtitle=" ".join(v for k, v in items if k == "sub")[:240])
+        return slide
+    slide.update(layout="bullets", bullets=bullets,
                  levels=[1 if k == "sub_bullet" else 0 for k, _ in texts] + [0] * (len(bullets) - len(texts)))
     return slide
 
@@ -276,15 +343,15 @@ BULLET_BOX = (11.6, 4.9)  # width, height in inches for the bullet layouts
 
 def _paginate(slide: dict) -> list[dict]:
     """Long slides continue on another slide instead of shrinking below the smallest readable size."""
-    key = {"bullets": "bullets", "summary": "bullets", "timeline": "events", "kpi": "kpis"}.get(slide["layout"])
+    key = {"bullets": "bullets", "summary": "bullets", "timeline": "events", "kpi": "kpis", "table": "rows"}.get(slide["layout"])
     if not key:
         return [slide]
     items = slide.get(key) or []
-    limit = {"bullets": 7, "summary": 5, "timeline": 6, "kpi": 6}[slide["layout"]]
+    limit = {"bullets": 7, "summary": 5, "timeline": 6, "kpi": 6, "table": 7}[slide["layout"]]
     pages, chunk = [], []
     for item in items:
         trial = chunk + [item]
-        texts = [i if isinstance(i, str) else " ".join(map(str, i.values())) for i in trial]
+        texts = [i if isinstance(i, str) else " ".join(map(str, i.values() if isinstance(i, dict) else i)) for i in trial]
         if chunk and (len(trial) > limit or (key == "bullets" and fit_size(texts, *BULLET_BOX, largest=24) is None)):
             pages.append(chunk)
             chunk = [item]
@@ -335,6 +402,10 @@ def validate_deck(deck) -> list[str]:
             problems.append(f"Slide {n}: KPI cards need 1 to 8 values.")
         if layout == "timeline" and not (2 <= len(s.get("events") or []) <= 8):
             problems.append(f"Slide {n}: a timeline needs 2 to 8 events.")
+        if layout == "table":
+            header, rows = s.get("header") or [], s.get("rows") or []
+            if not (2 <= len(header) <= TABLE_MAX_COLUMNS) or not rows or any(len(r) != len(header) for r in rows):
+                problems.append(f"Slide {n}: a table needs a header of 2 to {TABLE_MAX_COLUMNS} columns and rows of the same width.")
         if layout == "chart":
             chart = s.get("chart") or {}
             cats, series = chart.get("categories") or [], chart.get("series") or []
@@ -495,6 +566,41 @@ def render_deck(deck: dict, target) -> int:
                 text_room = HEIGHT_IN - 0.65 - (line_y + 0.4)
                 size = fit_size([e["text"]], w, text_room, 18, 11) or 11
                 box(slide, cx - w / 2, line_y + 0.4, w, text_room, [e["text"]], size, align=PP_ALIGN.CENTER)
+        elif layout == "table":
+            header, rows = s["header"], s["rows"]
+            insights = s.get("insights") or []
+            table_room = room - (0.6 if insights else 0)
+            weights = [max(4, min(40, max(len(str(r[c])) for r in [header] + rows))) for c in range(len(header))]
+            widths = [max(1.3, 11.7 * w / sum(weights)) for w in weights]
+            widths = [w * 11.7 / sum(widths) for w in widths]
+            row_h = min(0.62, table_room / (len(rows) + 1))
+            size = min([fit_size([str(text)], widths[c] - 0.2, row_h * 1.9 - 0.08, 18, MIN_PT) or MIN_PT
+                        for row in [header] + rows for c, text in enumerate(row)])
+            lines = max(1, max(math.ceil(text_height_in([str(text)], widths[c] - 0.2, size, gap_pt=0) / (size * 1.22 / 72))
+                               for row in [header] + rows for c, text in enumerate(row)))
+            row_h = min(table_room / (len(rows) + 1), max(row_h, lines * size * 1.3 / 72 + 0.16))
+            shape = slide.shapes.add_table(len(rows) + 1, len(header), Inches(0.8), Inches(top), Inches(11.7), Inches(row_h * (len(rows) + 1)))
+            grid = shape.table
+            grid.first_row, grid.horz_banding = True, False
+            for c, w in enumerate(widths):
+                grid.columns[c].width = Inches(w)
+            for r, row in enumerate([header] + rows):
+                grid.rows[r].height = Inches(row_h)
+                for c, text in enumerate(row):
+                    cell = grid.cell(r, c)
+                    cell.fill.solid()
+                    cell.fill.fore_color.rgb = rgb("accent" if r == 0 else ("surface" if r % 2 else "bg"))
+                    cell.margin_left = cell.margin_right = Inches(0.1)
+                    cell.margin_top = cell.margin_bottom = Inches(0.04)
+                    cell.vertical_anchor = MSO_ANCHOR.MIDDLE
+                    frame = cell.text_frame
+                    frame.word_wrap = True
+                    frame.paragraphs[0].text = str(text)
+                    frame.paragraphs[0].font.size = Pt(size)
+                    frame.paragraphs[0].font.bold = r == 0 or c == 0
+                    frame.paragraphs[0].font.color.rgb = rgb("bg" if r == 0 else "text")
+            if insights:
+                box(slide, 0.8, top + row_h * (len(rows) + 1) + 0.2, 11.7, 0.5, ["  ·  ".join(insights)], 14, "muted")
         elif layout == "chart":
             chart = s["chart"]
             data = CategoryChartData()
