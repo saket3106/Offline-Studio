@@ -983,6 +983,17 @@ export const METHODS = {
   "required": 1,
   "returns": "json"
  },
+ "pdfEditor": {
+  "params": [
+   [
+    "raw",
+    "str",
+    true
+   ]
+  ],
+  "required": 1,
+  "returns": "json"
+ },
  "pickAgentWorkspace": {
   "params": [],
   "required": 0,
@@ -1849,6 +1860,12 @@ export const EVENTS = {
   "op": "str",
   "state": "str",
   "status": "object?",
+  "value": "any?"
+ },
+ "pdfEditor": {
+  "error": "str?",
+  "ok": "bool",
+  "req": "str",
   "value": "any?"
  },
  "recolorRequested": {

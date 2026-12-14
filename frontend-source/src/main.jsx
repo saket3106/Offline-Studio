@@ -41,6 +41,7 @@ import { ArrowLeft,
 
 import {AskAboutSelection,quoteForComposer} from "./askSelection.jsx";
 import {ThisPcSettings,OPTIMIZER_EVENT,THIS_PC_SECTION,selfCheckNotice} from "./thisPc.jsx";
+import {PDF_EDITOR_EVENT} from "./PdfEditorPane.jsx";
 import "./styles.css";
 import "./product.css";
 import "./refinement.css";
@@ -61,7 +62,7 @@ import {WorkspaceMenu,PresentationContext,usePresentation,preferenceRequest,Appe
 import { SpeechEndpoint, acceptsSession, voiceDeadline, endpointOptions } from "./voiceCapture.js";
 import {VoiceBar,VoiceInputMeter,VoiceOrb,voiceLevels,useVoiceSessionCues} from "./VoiceSession.jsx";
 import {DataControls} from "./dataControls.jsx";
-import {ArtifactPane,openArtifact,canPreview,toggleSidePanel} from "./ArtifactPane.jsx";
+import {ArtifactPane,openArtifact,openPdfEditor,canPreview,toggleSidePanel} from "./ArtifactPane.jsx";
 import {startBargeInMonitor,smoothLiveState,PcmCarry,resampleInt16} from "./bargeIn.js";
 import {startWakeListener,chunkPcm,pcmToBase64,playChime,queueWakeBurst,wakeRetryDelay,WAKE_WATCHDOG_MS,WAKE_FOLLOW_UP_MS,WAKE_ERROR_END_MS,LIVE_START_WAIT_MS} from "./wakeWord.js";
 import {createSpeechOutput} from "./speechOutput.js";
@@ -3783,7 +3784,7 @@ const Message = React.memo(function Message({ message: sourceMessage, bridge, vo
       {assistant && !message.streaming && !message.status && message.metrics?.validation_status==="partial" && !message.metrics?.response_truncated_by_length && !message.metrics?.memory_plain_answer && <p className="response-footnote" role="status" title="Open the ⋯ menu for response details">Some requested details may not be fully met.</p>}
       {assistant && isImage && <ImageResultCard message={message} bridge={bridge} onOpenLightbox={onOpenLightbox} canRegenerate={canRegenerate} onPrefillPrompt={onPrefillPrompt} />}
 
-      {documentAttachment && <div className="document-result"><FileText size={18} /><div><strong>{documentAttachment.split(/[\\/]/).pop()}</strong><small>Saved locally · original attachments stay unchanged</small></div><button className="text-action" onClick={() => bridge?.openFile?.(documentAttachment)}>Open <ArrowUpRight size={14} /></button></div>}
+      {documentAttachment && <div className="document-result"><FileText size={18} /><div><strong>{documentAttachment.split(/[\\/]/).pop()}</strong><small>Saved locally · original attachments stay unchanged</small></div>{/\.pdf$/i.test(documentAttachment) && <button className="text-action" onClick={() => openPdfEditor(documentAttachment)} title="Edit this PDF beside the chat: click text to change it, add pictures, manage pages">Edit</button>}<button className="text-action" onClick={() => bridge?.openFile?.(documentAttachment)}>Open <ArrowUpRight size={14} /></button></div>}
 
       {assistant && !isImage && responseText && !message.streaming && <div className="message-actions">
 
@@ -6938,6 +6939,8 @@ function App() {
 
       if (event.type === "notice" && event.text) showToast(event.text);
 
+      if (event.type === "pdfEditor") window.dispatchEvent(new CustomEvent(PDF_EDITOR_EVENT, { detail: event }));
+
       if (event.type === "optimizer") {
         // Settings ▸ This PC listens for these; the launch review also says so once when something needs a look.
         window.dispatchEvent(new CustomEvent(OPTIMIZER_EVENT, { detail: event }));
@@ -7957,7 +7960,7 @@ function App() {
       </section>}</ViewBoundary>
 
     </main>
-    <ViewBoundary><ArtifactPane chatId={chatId} onOpen={closeInspectorForArtifact} items={sideItems} onOpenSource={async item=>{const r=parse(await call(bridge,"openIntelligenceSource",item.packetId,item.sourceId),{});if(!r.ok)showToast(r.error||"That source could not be opened.");}} onOpenFile={item=>bridge?.openFile?.(item.path)}/></ViewBoundary>
+    <ViewBoundary><ArtifactPane chatId={chatId} bridge={bridge} onOpen={closeInspectorForArtifact} items={sideItems} onOpenSource={async item=>{const r=parse(await call(bridge,"openIntelligenceSource",item.packetId,item.sourceId),{});if(!r.ok)showToast(r.error||"That source could not be opened.");}} onOpenFile={item=>bridge?.openFile?.(item.path)}/></ViewBoundary>
     {inspectorOpen&&agentMode&&<button type="button" className="inspector-dismiss" aria-label="Close Agent desk" onClick={()=>setInspectorOpen(false)}/>}
     <ContextInspector open={inspectorOpen} autonomy={agentInfo?.autonomy} onClose={()=>setInspectorOpen(false)} agentMode={agentMode} agentPanel={<AgentWorkspacePanel inlineApprovals={!!bridge?.approveAgent} bridge={bridge} chatId={chatId} info={agentInfo} onInfo={setAgentInfo} request={agentRequest} error={agentError} onAttach={file=>setAttachment(items=>[...items.filter(item=>item.path!==file.path),file].slice(-4))} onOpenMcpManager={() => setMcpManagerOpen(true)} onDisable={() => {setAgentMode(false);setInspectorOpen(false)}}/>} messages={messages}/>
     <ToastHost />

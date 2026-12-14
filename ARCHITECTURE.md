@@ -33,7 +33,7 @@ Detailed notes per area live in `docs/` (MAIN_APPLICATION.md, MODEL_RUNTIME.md, 
   disagree, or when a method or event is missing here.
 
 <!-- BEGIN GENERATED BRIDGE CONTRACT -->
-### Methods (161)
+### Methods (162)
 
 | Method | Arguments | Returns | Notes |
 |---|---|---|---|
@@ -135,6 +135,7 @@ Detailed notes per area live in `docs/` (MAIN_APPLICATION.md, MODEL_RUNTIME.md, 
 | `openIntelligenceSource` | run_id: str, source_id: str | json |  |
 | `openRecycleBin` | - | json |  |
 | `optimizerRequest` | raw: str (JSON) | json | Settings > This PC: status, optimize, check, repair or dismiss a card or check (by id), undo, cancel. Long work answers with optimizer events. |
+| `pdfEditor` | raw: str (JSON) | json | PDF editor pane: open, page, apply, undo, redo, restore, save, extract, pickImage, pickPdfs. Work on a PDF answers with pdfEditor events. |
 | `pickAgentWorkspace` | - | json |  |
 | `pickAttachment` | kind: str | json |  |
 | `pickKnowledgeSources` | folder: bool | json |  |
@@ -199,7 +200,7 @@ Detailed notes per area live in `docs/` (MAIN_APPLICATION.md, MODEL_RUNTIME.md, 
 | `windowCommand` | command: str | json | Window menu commands: full screen (F11) and page zoom (Ctrl =, Ctrl -, Ctrl 0). Zoom lasts for this session. |
 | `workspaceRequest` | action: str, raw: str (JSON) | json |  |
 
-### Events (43)
+### Events (44)
 
 | Event | Fields | Notes |
 |---|---|---|
@@ -230,6 +231,7 @@ send raised the "internal mismatch" toast (recording 2026-11-18, frames 03 and 0
 | `navigateChat` | targetChatId: id, messageId: id? |  |
 | `notice` | text: str | One sentence shown as a toast: a due reminder or timer, a damaged settings file. |
 | `optimizer` | op: str, state: str, message: str?, fraction: number?, value: any?, status: object?, error: str? | Settings > This PC: progress and result of optimize, check, the launch review, a repair or undo (system_optimizer.py). |
+| `pdfEditor` | req: str, ok: bool, value: any?, error: str? | PDF editor pane: the answer to a pdfEditor request with that req id (pdf_editor.py). |
 | `recolorRequested` | image: any |  |
 | `reminderDismissed` | id: id? |  |
 | `speechAudio` | op: str, seq: int | Web audio sink for Read aloud (op: start/chunk/end/stop). |

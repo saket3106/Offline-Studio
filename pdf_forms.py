@@ -322,6 +322,20 @@ def fill_form(path: str | Path, values: dict, output_dir: str | Path = "") -> tu
     return str(target), summary
 
 
+def _flat(text: str, path, minimum: int) -> dict | None:
+    """A form printed without fields (flat or scanned): values go beside its printed labels (pdf_editor).
+    Values sent alone must not be an instruction: "redact the email and phone numbers" names labels, not values."""
+    if minimum > 1 and re.search(r"\b(?:redact|remove|delete|hide|black\s*out|replace|change|highlight|translate|summari[sz]e|convert|extract|"
+                                 r"merge|split|rotate|find|search|show|list|count|explain|check|read|copy|compress|watermark)\b", text, re.I):
+        return None
+    try:
+        import pdf_editor
+        command = pdf_editor.flat_form_command(text, path)
+    except Exception:
+        return None
+    return command if command and len(command["pairs"]) >= minimum else None
+
+
 def form_command(prompt: str, path: str | Path) -> dict | None:
     """The document-command hook: {'command': 'fill_form', 'values': {...}} for a fill request on a form PDF.
     Raises FormAnswer for a field list or for a request that names nothing fillable."""
@@ -340,7 +354,7 @@ def form_command(prompt: str, path: str | Path) -> dict | None:
         except Exception:  # not a readable form (missing, damaged, encrypted): the message is a plain document request
             return None
         if not fields:
-            return None
+            return _flat(text, path, minimum=2)
         pairs = parse_fill_values(text, [f["printed"] or f["label"] or f["name"] for f in fields])
         if len(pairs) < 2:
             return None
@@ -352,6 +366,9 @@ def form_command(prompt: str, path: str | Path) -> dict | None:
     explicit = wants_list or bool(re.search(r"\bforms?\b|\bfields?\b|\bcheck\s?box", text, re.I) or _STARTS_AS_FILL.search(text))
     fields = list_fields(path)
     if not fields:
+        flat = _flat(text, path, minimum=1) if wants_fill else None
+        if flat:
+            return flat
         if explicit:
             raise FormAnswer(describe_fields(fields))
         return None
