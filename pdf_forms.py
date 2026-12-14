@@ -20,7 +20,11 @@ _TRUE = {"yes", "y", "true", "checked", "check", "ticked", "tick", "x", "on", "�
 _FALSE = {"no", "n", "false", "unchecked", "uncheck", "unticked", "off", "0", "clear", "none"}
 _KEY = r"[A-Za-z][\w /&().'#-]{0,48}?"
 FORM_REQUEST = re.compile(r"\b(?:fill(?:\s+(?:in|out))?|complete|populate)\b[^.?!]{0,60}\b(?:form|fields?|pdf|application|this|it)\b|"
-                          r"\bform\s+fields?\b|\b(?:check|tick|uncheck|untick)\s+(?:the\s+)?[\"“']?[\w ]{1,40}[\"”']?\s+(?:box|checkbox)\b", re.I)
+                          r"\bform\s+fields?\b|\b(?:check|tick|uncheck|untick)\s+(?:the\s+)?[\"“']?[\w ]{1,40}[\"”']?\s+(?:box|checkbox)\b|"
+                          # "Fill in date of birth 12/03/1990, country India", "untick the terms": with a form attached these
+                          # are fills too (battery 2026-12-14). Only used when the PDF has fields and the values match them.
+                          r"^\W*(?:please\s+)?(?:(?:can|could|would)\s+you\s+)?(?:fill(?:\s+(?:in|out))?|populate)\b|\b(?:untick|uncheck|tick)\s+the\s+\w", re.I)
+_STARTS_AS_FILL = re.compile(r"^\W*(?:please\s+)?(?:(?:can|could|would)\s+you\s+)?(?:fill(?:\s+(?:in|out))?|populate)\b", re.I)
 LIST_REQUEST = re.compile(r"\b(?:what|which|list|show)\b[^.?!]{0,40}\b(?:form\s+)?fields\b|\bfields?\s+(?:in|on)\s+(?:this|the)\s+(?:form|pdf)\b", re.I)
 
 
@@ -113,8 +117,9 @@ def _clean_value(value: str) -> str:
     return value.strip().strip("\"“”'‘’").strip()
 
 
-def parse_fill_values(prompt: str) -> list[tuple[str, object]]:
-    """[(label, value)] from the request; value is True/False for check/uncheck."""
+def parse_fill_values(prompt: str, labels: list[str] | None = None) -> list[tuple[str, object]]:
+    """[(label, value)] from the request; value is True/False for check/uncheck.
+    labels: the form's own field labels, so "country India and postcode 560001" is read without "as" or ":"."""
     text = str(prompt or "").replace("\r", "")
     body = re.sub(r"^\s*(?:please\s+)?(?:(?:can|could|would)\s+you\s+)?(?:fill(?:\s+(?:in|out))?|complete|populate)\b"
                   r"(?:\s+(?:the|this|my|attached|pdf|form|fields?|it|in|out|with|using|values?|details?|following|as\s+follows|for\s+me))*\s*[:\-]?\s*",
@@ -140,7 +145,29 @@ def parse_fill_values(prompt: str) -> list[tuple[str, object]]:
         stop = rf"(?=\s*(?:[;\n]|,|\s+and\s+(?:set\s+|put\s+|enter\s+)?{_KEY}\s+(?:as|to|is)\s)|$)"
         for match in re.finditer(rf"(?:\b(?:set|put|enter|type|write)\s+(?:the\s+)?)?(?P<key>{_KEY})(?:\s+field)?\s+(?:as|to|is)\s+(?P<val>.+?){stop}", body, re.I):
             pairs.append((re.sub(r"^(?:and|then)\s+", "", match.group("key").strip(), flags=re.I), _clean_value(match.group("val"))))
+    if labels and not any(not isinstance(v, bool) and not re.fullmatch(shaped, str(v)) for _, v in pairs):
+        pairs += _values_after_labels(body, labels, [k for k, _ in pairs])
     return [(k, v) for k, v in pairs if k and (isinstance(v, bool) or v)]
+
+
+def _values_after_labels(body: str, labels: list[str], taken: list[str]) -> list[tuple[str, object]]:
+    """'country India and postcode 560001': each value runs from its field's name to the next field's name or a comma."""
+    names = sorted({" ".join(_words(label)) for label in labels if len(_words(label)) <= 5} - {""}, key=len, reverse=True)
+    taken_words = [set(_words(k)) for k in taken]
+    names = [n for n in names if not any(set(n.split()) <= t or t <= set(n.split()) for t in taken_words if t)]
+    if not names:
+        return []
+    spots = [(m.start(), m.end(), m.group(0)) for m in re.finditer(
+        r"\b(?:" + "|".join(r"\s+".join(map(re.escape, n.split())) for n in names) + r")\b", body, re.I)]
+    found = []
+    for i, (start, end, key) in enumerate(spots):
+        stop = spots[i + 1][0] if i + 1 < len(spots) else len(body)
+        value = re.split(r"[,;\n]", body[end:stop], maxsplit=1)[0]
+        value = re.sub(r"^\s*(?:field\s+)?(?:as|to|is|=|:)?\s*", "", value)
+        value = _clean_value(value)
+        if value and len(value) <= 80:
+            found.append((key, value))
+    return found
 
 
 _FILLER = {"i", "a", "an", "the", "to", "of", "and", "or", "my", "your", "with", "for", "in", "on", "is", "are", "have", "has", "please"}
@@ -303,15 +330,22 @@ def form_command(prompt: str, path: str | Path) -> dict | None:
     if not (wants_list or wants_fill) or Path(path).suffix.lower() != ".pdf":
         return None
     # "complete the summary of this PDF" is not about a form: only a request that says form/field gets a form reply.
-    explicit = wants_list or bool(re.search(r"\bforms?\b|\bfields?\b|\bcheck\s?box", text, re.I))
+    explicit = wants_list or bool(re.search(r"\bforms?\b|\bfields?\b|\bcheck\s?box", text, re.I) or _STARTS_AS_FILL.search(text))
     fields = list_fields(path)
     if not fields:
         if explicit:
             raise FormAnswer(describe_fields(fields))
         return None
-    pairs = parse_fill_values(text) if wants_fill else []
+    labels = [f["printed"] or f["label"] or f["name"] for f in fields]
+    pairs = parse_fill_values(text, labels) if wants_fill else []
     if not pairs:
         if explicit:
             raise FormAnswer(describe_fields(fields))
         return None
-    return {"command": "fill_form", "values": match_values(fields, pairs)}
+    try:
+        values = match_values(fields, pairs)
+    except FormAnswer:
+        if explicit:
+            raise
+        return None  # "tick the right answers in this quiz pdf": not about these fields, so not a form reply
+    return {"command": "fill_form", "values": values}
