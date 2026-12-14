@@ -4720,7 +4720,7 @@ class CreateDocumentWorker(CancelableWorker):
             raw_content = str(content or ''.join(out))
             content=strip_meta_labels(engine_visible_text(self.engine,raw_content).strip() or raw_content)
             if self.cancel_event.is_set():raise RuntimeError('Cancelled')
-            if self.extension=='.xlsx' and not has_markdown_table(content):
+            if self.extension=='.xlsx' and not spreadsheet_engine.has_sheet_table(content):
                 # "Create an Excel inventory sheet for a small grocery shop" came back as prose (battery 2026-12-14): asked once more.
                 self.progress.emit('The model wrote no table; asking for the table again…')
                 retry=self.engine.chat_completion(
@@ -4731,7 +4731,7 @@ class CreateDocumentWorker(CancelableWorker):
                     connection_callback=self._set_connection,allowed_tools=[])
                 retry=strip_meta_labels(engine_visible_text(self.engine,str(retry or '')).strip() or str(retry or ''))
                 if self.cancel_event.is_set():raise RuntimeError('Cancelled')
-                if has_markdown_table(retry):content=raw_content=retry
+                if spreadsheet_engine.has_sheet_table(retry):content=raw_content=retry
             # The user's routed request owns output mode. Model prose cannot
             # promote a chat reply into a file or veto an explicit export.
             mode, _, reason = resolve_output_mode(self.text)

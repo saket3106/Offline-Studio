@@ -87,6 +87,15 @@ def sheet_name(text: str, used: set) -> str:
     return name
 
 
+def has_sheet_table(markdown: str) -> bool:
+    """The Markdown holds something a workbook can be made from (the same reading create_workbook uses)."""
+    try:
+        markdown_to_workbook(markdown)
+        return True
+    except ValueError:
+        return False
+
+
 def markdown_to_workbook(markdown: str, title: str = "") -> dict:
     """{'title', 'intro', 'sheets': [{'name', 'header', 'rows', 'notes'}]} from the model's Markdown."""
     lines = str(markdown or "").replace("\r\n", "\n").split("\n")
@@ -114,7 +123,10 @@ def markdown_to_workbook(markdown: str, title: str = "") -> dict:
 
     for line in lines:
         if line.strip().startswith("```"):
-            in_code = not in_code
+            # A table the model fenced as ```markdown (or a bare ```) is still the table (battery 2026-12-14): only a fence
+            # in another language is code to leave out.
+            if in_code or not re.fullmatch(r"```\s*(?:markdown|md|table|text)?\s*", line.strip(), re.I):
+                in_code = not in_code
             continue
         if in_code:
             continue

@@ -117,6 +117,17 @@ class ASheetWithoutATable(unittest.TestCase):
         self.assertIn("no Markdown table", engine.calls[1][-1]["content"])
         self.assertTrue(json.loads(out[0])["path"].endswith(".xlsx"), out)
 
+    def test_a_fenced_table_is_the_table_and_a_header_alone_is_not(self):
+        import spreadsheet_engine as se
+        fenced = "# Sales\nBy region\n\n```markdown\n| Region | 2023 | 2024 |\n|---|---|---|\n| North | 10 | 12 |\n| South | 8 | 9 |\n```\n"
+        self.assertTrue(se.has_sheet_table(fenced))
+        self.assertEqual(se.markdown_to_workbook(fenced)["sheets"][0]["rows"], [["North", "10", "12"], ["South", "8", "9"]])
+        self.assertFalse(se.has_sheet_table("# Sales\n\n```python\n| a | b |\n|---|---|\n| 1 | 2 |\n```\n"))
+        self.assertFalse(se.has_sheet_table("| Region | 2023 |\n|---|---|\n"))
+        engine, out = self.run_worker(["| Region | 2023 |\n|---|---|\n", fenced])
+        self.assertEqual(len(engine.calls), 2)
+        self.assertTrue(json.loads(out[0])["path"].endswith(".xlsx"), out)
+
     def test_a_table_the_first_time_needs_no_second_call(self):
         engine, out = self.run_worker(["# Stock\nList\n\n## Items\n| Item | Qty |\n|---|---|\n| Rice | 4 |\n| Dal | 2 |\n"])
         self.assertEqual(len(engine.calls), 1)
