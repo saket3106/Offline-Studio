@@ -69,6 +69,8 @@ class ReleasePackageTests(unittest.TestCase):
         for name in ('llama-server.exe', 'llama-server-impl.dll', 'ggml-vulkan.dll', 'ggml-cpu-sse42.dll', 'mtmd.dll'):
             self.assertIn(engine + name, names)
         self.assertNotIn(engine + 'llama-bench.exe', names)  # demo tools stay out
+        for name in ('ch_pp-ocrv4_det_infer.onnx', 'ch_pp-ocrv4_rec_infer.onnx'):  # scanned PDF pages (1.4)
+            self.assertIn('models/ocr/' + name, names)
         self.assertNotIn('nvidia-pack.zip', (SOURCE / 'tools' / 'make_release_zip.py').read_text(encoding='utf-8'))
 
     def test_unused_qt_parts_are_left_out_and_what_the_app_needs_stays(self):

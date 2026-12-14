@@ -16,6 +16,8 @@ ROOT = Path(__file__).resolve().parents[2]  # OfflineGPT/ (this file is OfflineG
 APP = ROOT / 'Application'
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this repository (CI checks it out without OfflineGPT/)
 from model_library import NVIDIA_PACK  # noqa: E402  the app checks the same list
+sys.path.insert(1, str(Path(__file__).resolve().parent))  # tools/, however this file is loaded
+from ocr_models import MODELS as OCR_MODELS, missing as ocr_missing  # noqa: E402
 
 TOP = 'OfflineStudio'
 MODEL_GROUPS = ('Chat', 'Vision', 'Image', 'Whisper', 'Engines')
@@ -119,6 +121,12 @@ def files(root=ROOT):
     if not any(p.name.lower() == 'llama-server.exe' for p in engine):
         raise SystemExit(f'The Vulkan chat engine is missing: {vulkan}')
     rows += [(p, f'Models/Engines/{vulkan.name}/{p.name}') for p in engine]
+    # The OCR models for scanned PDF pages (pdf_ocr.py) ship too: without them a fresh install cannot edit a scan.
+    # The release workflow puts them in its build root with tools/ocr_models.py install (pinned and hash-checked).
+    ocr = root / 'Models' / 'OCR'
+    if ocr_missing(root):
+        raise SystemExit(f'The OCR models are missing or changed in {ocr}: run python tools/ocr_models.py install {root}')
+    rows += [(ocr / name, f'Models/OCR/{name}') for name in (*OCR_MODELS, 'README.txt') if (ocr / name).is_file()]
     return rows, trim
 
 

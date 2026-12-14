@@ -77,6 +77,7 @@ Type: filesandordirs; Name: "{app}\Application\ui"
 [Files]
 Source: "{#SourceDir}\Application\*"; DestDir: "{app}\Application"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "{#SourceDir}\Models\Engines\*"; DestDir: "{app}\Models\Engines"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "{#SourceDir}\Models\OCR\*"; DestDir: "{app}\Models\OCR"; Flags: ignoreversion
 Source: "{#SourceDir}\Models\README.txt"; DestDir: "{app}\Models"; Flags: ignoreversion
 Source: "{#SourceDir}\START HERE.txt"; DestDir: "{app}"; Flags: ignoreversion
 

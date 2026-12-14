@@ -117,6 +117,34 @@ class RuntimeBundleTests(unittest.TestCase):
 
 
 class WorkflowTests(unittest.TestCase):
+    def test_the_ocr_models_ship_pinned_and_checked(self):
+        # 1.4: a fresh install must read scanned PDF pages, so the build adds the models from the pinned wheel.
+        ocr = tool('ocr_models')
+        iss = (SOURCE / 'build' / 'installer.iss').read_text(encoding='utf-8')
+        self.assertIn('Source: "{#SourceDir}\\Models\\OCR\\*"; DestDir: "{app}\\Models\\OCR"', iss)
+        flow = (SOURCE / '.github' / 'workflows' / 'release-windows.yml').read_text(encoding='utf-8')
+        self.assertLess(flow.index('tools/runtime_bundle.py install'), flow.index('python tools/ocr_models.py install $env:ROOT'))
+        self.assertLess(flow.index('python tools/ocr_models.py check $env:ROOT'), flow.index('tools/build_installer.py'))
+        import pdf_ocr
+        self.assertEqual(set(ocr.MODELS), {pdf_ocr.DET, pdf_ocr.REC})
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder) / 'root'
+            self.assertEqual(sorted(ocr.missing(root)), sorted(ocr.MODELS))
+            wheel = Path(folder) / ocr.WHEEL
+            with zipfile.ZipFile(wheel, 'w') as z:
+                for name in ocr.MODELS:
+                    z.writestr(f'rapidocr_onnxruntime/models/{name}', b'not the model')
+            with self.assertRaises(SystemExit):  # a wheel that is not the pinned one is refused
+                ocr.extract(wheel, root)
+            self.assertFalse((root / 'Models' / 'OCR').exists())
+            ocr.WHEEL_SHA256, saved = ocr.digest(wheel.read_bytes()), ocr.WHEEL_SHA256
+            try:
+                with self.assertRaises(SystemExit):  # so is a model that differs from its pinned hash
+                    ocr.extract(wheel, root)
+            finally:
+                ocr.WHEEL_SHA256 = saved
+            self.assertEqual(sorted(ocr.missing(root)), sorted(ocr.MODELS))
+
     def test_release_only_from_tags_or_by_hand_and_only_as_a_draft(self):
         text = (SOURCE / '.github' / 'workflows' / 'release-windows.yml').read_text(encoding='utf-8')
         self.assertIn("tags: ['v*']", text); self.assertIn('workflow_dispatch:', text)

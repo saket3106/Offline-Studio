@@ -129,6 +129,12 @@ jobs:
           Write-Host 'Disk at the peak (bundle zip + build + installed runtime):'
           Get-PSDrive -PSProvider FileSystem | Format-Table Name, @{n='UsedGB';e={[math]::Round($_.Used/1GB,1)}}, @{n='FreeGB';e={[math]::Round($_.Free/1GB,1)}}
 
+      - name: OCR models for scanned PDF pages (pinned wheel, hash-checked)
+        run: |
+          python tools/ocr_models.py install $env:ROOT
+          python tools/ocr_models.py check $env:ROOT
+          if ($LASTEXITCODE) { throw 'OCR models missing' }
+
       - name: Free disk space before packaging
         run: |
           Remove-Item -Recurse -Force "$env:RUNNER_TEMP\bundle", "$env:RUNNER_TEMP\pyi", "$env:RUNNER_TEMP\dist" -ErrorAction SilentlyContinue
