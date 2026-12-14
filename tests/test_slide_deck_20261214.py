@@ -213,6 +213,20 @@ class WhatTheRealModelWrote(unittest.TestCase):
         self.assertEqual(tables[0].cell(0, 1).text, "Python")
 
 
+    def test_code_is_drawn_as_code_and_one_section_is_its_own_slide(self):
+        md = '# Python basics\n\n## Hello world\nPrint a line:\n```python\nfor i in range(3):\n    print(i)\n```\n- Runs anywhere\n'
+        slides = markdown_to_deck(md)["slides"]
+        self.assertEqual([(s["layout"], s["title"]) for s in slides], [("title", "Python basics"), ("code", "Hello world")])
+        self.assertEqual(slides[1]["code"], ["for i in range(3):", "    print(i)"])
+        self.assertEqual(slides[1]["bullets"], ["Print a line", "Runs anywhere"])
+        with tempfile.TemporaryDirectory() as folder:
+            render_deck(markdown_to_deck(md), Path(folder) / "c.pptx")
+            fonts = {p.font.name for sl in Presentation(Path(folder) / "c.pptx").slides for sh in sl.shapes if sh.has_text_frame
+                     for p in sh.text_frame.paragraphs if p.text.strip().startswith("print")}
+        self.assertEqual(fonts, {"Consolas"})
+        self.assertEqual([(s["title"], s.get("subtitle")) for s in markdown_to_deck("# Title\n## A guide\n")["slides"]], [("Title", "A guide")])
+
+
 class TheAppUsesIt(unittest.TestCase):
     def test_new_decks_use_the_layouts_and_keep_a_plain_fallback(self):
         from document_tools import create_document_from_markdown

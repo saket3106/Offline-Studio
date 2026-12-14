@@ -17,7 +17,7 @@ from __future__ import annotations
 import math
 import re
 
-LAYOUTS = ("title", "summary", "bullets", "two_column", "kpi", "chart", "timeline", "table")
+LAYOUTS = ("title", "summary", "bullets", "two_column", "kpi", "chart", "timeline", "table", "code")
 TABLE_MAX_COLUMNS = 6
 
 # (r, g, b) per role. Dark themes follow the app's own black-and-navy look; paper/sunset are light for print.
@@ -106,12 +106,19 @@ def _raw_slides(markdown: str) -> tuple[str, list[dict]]:
     h2 = sum(1 for level, _ in headings if level == 2)
     explicit = any(re.match(r"^slide\s+\d+\b", text, re.I) for level, text in headings if level == 2)
     # A slide starts at '#'. One '#' over several '##' is a deck title over its slides; '## Slide N' is always a slide.
-    slide_level = 2 if (h1 <= 1 and h2 >= 2) or explicit else 1
+    # One '#' over a single '##' is a title slide and one slide, not one slide with a sub-heading.
+    slide_level = 2 if (h1 <= 1 and h2 >= 2) or (h1 == 1 and h2 == 1 and headings[0][0] == 1) or explicit else 1
     deck_title, slides, current, in_code = "", [], None, False
     for raw in lines:
         line = raw.strip()
         if line.startswith("```"):
             in_code = not in_code
+            continue
+        if in_code:  # code keeps its lines and indentation; it is drawn as code, never as bullets
+            if current is None:
+                current = {"title": "", "items": []}
+                slides.append(current)
+            current["items"].append(("code", raw.rstrip()))
             continue
         heading = re.match(r"^(#{1,3})\s+(.+?)\s*#*$", line)
         level = len(heading.group(1)) if heading else 0
@@ -165,6 +172,8 @@ def _raw_slides(markdown: str) -> tuple[str, list[dict]]:
             slides.pop(0)
         else:
             first["layout_hint"] = "title"
+            if not first["items"] and len(slides) > 1 and not slides[1]["items"] and not explicit:
+                first["items"].append(("body", slides.pop(1)["title"]))  # '# Title' then '## subtitle' alone
     slides = [s for s in slides if s["title"] or s["items"]]
     return deck_title, _merge_empty_sections(_cover_slide(slides))
 
@@ -189,6 +198,8 @@ def _cover_slide(slides: list[dict]) -> list[dict]:
             line = pair.group(2).strip()
         elif kind in ("bullet", "body", "sub") and not re.match(r"^(?:presenter|presented\s+by|date|author)\b", value, re.I):
             rest.append(value)
+    if not name and not line and not re.search(r"\bslide\b", first["title"], re.I):
+        return slides  # a deck simply called "Introduction" keeps its own text
     first.update(title=name or (rest.pop(0) if rest else first["title"]), items=[("body", line or " ".join(rest[:1]))] if (line or rest) else [],
                  layout_hint="title")
     return slides
@@ -253,11 +264,18 @@ def _slide_from_raw(raw: dict, index: int) -> dict:
     notes = " ".join(v for k, v in items if k == "note")
     rows = [v for k, v in items if k == "row"]
     texts = [(k, v) for k, v in items if k in ("bullet", "sub_bullet", "body")]
+    code = [v for k, v in items if k == "code"]
     subs = [i for i, (k, _) in enumerate(items) if k == "sub"]
     slide = {"title": title, "notes": notes}
     if raw.get("kicker"):
         slide["kicker"] = raw["kicker"]
     table = _table(rows) if rows else None
+    if code:  # a slide with code: its text above, the code in a panel below
+        lines = list(code)
+        while lines and not lines[-1].strip():
+            lines.pop()
+        slide.update(layout="code", bullets=[v for k, v in items if k in ("bullet", "sub_bullet", "body", "sub")][:4], code=lines[:18])
+        return slide
     if raw.get("layout_hint") == "title" or (index == 0 and not rows and len(texts) <= 1 and len(subs) <= 1):
         # The first slide's '## subtitle' line is its subtitle, not a sub-heading.
         slide.update(layout="title", subtitle=" ".join(v for k, v in items if k in ("bullet", "sub_bullet", "body", "sub"))[:240])
@@ -402,6 +420,8 @@ def validate_deck(deck) -> list[str]:
             problems.append(f"Slide {n}: KPI cards need 1 to 8 values.")
         if layout == "timeline" and not (2 <= len(s.get("events") or []) <= 8):
             problems.append(f"Slide {n}: a timeline needs 2 to 8 events.")
+        if layout == "code" and not [l for l in s.get("code") or [] if str(l).strip()]:
+            problems.append(f"Slide {n}: a code slide needs code.")
         if layout == "table":
             header, rows = s.get("header") or [], s.get("rows") or []
             if not (2 <= len(header) <= TABLE_MAX_COLUMNS) or not rows or any(len(r) != len(header) for r in rows):
@@ -566,6 +586,22 @@ def render_deck(deck: dict, target) -> int:
                 text_room = HEIGHT_IN - 0.65 - (line_y + 0.4)
                 size = fit_size([e["text"]], w, text_room, 18, 11) or 11
                 box(slide, cx - w / 2, line_y + 0.4, w, text_room, [e["text"]], size, align=PP_ALIGN.CENTER)
+        elif layout == "code":
+            bullets, code = s.get("bullets") or [], s["code"]
+            used = 0.0
+            if bullets:
+                size = fit_size(bullets, 11.6, 1.6, 22) or MIN_PT
+                used = min(1.6, text_height_in(bullets, 11.6, size, gap_pt=size * 0.45) + 0.15)
+                box(slide, 0.95, top, 11.6, used, bullets, size, bullet=True)
+            panel_h = room - used - 0.1
+            mono = 18
+            while mono > 10 and (len(code) * mono * 1.25 / 72 > panel_h - 0.4 or max(len(l) for l in code) * mono * 0.6 / 72 > 11.1):
+                mono -= 1  # monospace: 0.6 em per character
+            panel_h = min(panel_h, len(code) * mono * 1.25 / 72 + 0.5)
+            panel(slide, 0.8, top + used + 0.1, 11.7, panel_h, "surface")
+            frame = box(slide, 1.1, top + used + 0.35, 11.1, panel_h - 0.5, code, mono, gap=0)
+            for para in frame.paragraphs:
+                para.font.name = "Consolas"
         elif layout == "table":
             header, rows = s["header"], s["rows"]
             insights = s.get("insights") or []
