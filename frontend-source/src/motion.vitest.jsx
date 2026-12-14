@@ -93,7 +93,8 @@ describe('sidebar rows and skeletons',()=>{
 });
 
 describe('POLISH 1.2 route and overlay motion',()=>{
-  const css2=readFileSync('src/parity.css','utf8');
+  // The overlay token and the panel's opening scale were merged into the base rules in styles.css (2026-12-14).
+  const css2=readFileSync('src/styles.css','utf8')+readFileSync('src/parity.css','utf8');
   it('views cross-fade over 120 ms on switch',()=>{
     expect(main).toMatch(/\}, \[activeView\]\);/);
     expect(main).toMatch(/el\.animate\?\.\(\[\{ opacity: 0 \}, \{ opacity: 1 \}\], \{ duration: 120/);
@@ -101,7 +102,7 @@ describe('POLISH 1.2 route and overlay motion',()=>{
   it('settings scrim fades and the panel scales from .98',()=>{
     expect(css2).toMatch(/--motion-overlay: 180ms/);
     expect(css2).toMatch(/\.dialog-overlay \{ transition: opacity var\(--motion-overlay\)/);
-    expect(css2).toMatch(/\.settings-dialog\[data-starting-style\], \.settings-dialog\[data-ending-style\] \{ opacity: 0; scale: \.98/);
+    expect(css2).toMatch(/\.settings-dialog\[data-starting-style\],\s*\.settings-dialog\[data-ending-style\] \{ opacity: 0; scale: \.98/);
   });
 });
 

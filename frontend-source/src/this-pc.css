@@ -1,10 +1,10 @@
 /* Settings ▸ This PC (2026-12-13). Pure black in dark: rows sit on the canvas with hairlines, nothing grey is filled.
    Control heights follow the ladder (32 px buttons, 44 px rows); 8 px radii like the other Settings controls. */
 .settings-dialog .this-pc .primary-button,
-.settings-dialog .this-pc .secondary-button { height: 32px; min-height: 32px !important; padding: 0 12px !important; border-radius: 8px !important; gap: 6px; font-size: 12px; white-space: nowrap; text-decoration: none; }
-.settings-dialog .this-pc .secondary-button { background: transparent !important; border: 1px solid var(--border-subtle) !important; color: var(--text-primary) !important; }
+.settings-dialog .this-pc .secondary-button { height: 32px; min-height: 32px; padding: 0 12px; border-radius: 8px; gap: 6px; font-size: 12px; white-space: nowrap; text-decoration: none; }
+.settings-dialog .this-pc .secondary-button { background: transparent; border: 1px solid var(--border-subtle) !important; color: var(--text-primary); }
 .settings-dialog .this-pc .secondary-button:hover:not(:disabled) { background: var(--surface-hover, rgba(127,127,127,.08)) !important; }
-.settings-dialog .this-pc .secondary-button.is-quiet { border-color: transparent !important; color: var(--text-muted) !important; }
+.settings-dialog .this-pc .secondary-button.is-quiet { border-color: transparent !important; color: var(--text-muted); }
 .settings-dialog .this-pc :is(.primary-button, .secondary-button):disabled { opacity: .45; cursor: default; }
 
 .this-pc-progress { display: grid; gap: 6px; padding: 10px 0 12px; border-bottom: 1px solid var(--border-hairline); }

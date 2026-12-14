@@ -4,13 +4,14 @@
 .chat-workspace.is-empty { position: relative; }
 /* No transform here or on the composer: it would trap the fixed-position add and effort menus inside. */
 .chat-workspace.is-empty .chat-composer-slot {
-  position: absolute; top: calc(38% - 40px); left: 0; right: 0; bottom: auto !important;
-  transform: none !important; width: min(720px, calc(100% - 32px)) !important; max-width: 720px;
-  margin: 0 auto !important; padding: 0 !important;
+  position: absolute; top: calc(38% - 40px); left: 0; right: 0; bottom: auto;
+  transform: none; width: min(720px, calc(100% - 32px)); max-width: 720px;
+  margin: 0 auto; padding: 0;
 }
 .chat-workspace.is-empty .chat-greeting {
-  margin: 0 0 24px !important; font-size: 28px !important; font-weight: 600 !important; line-height: 36px !important;
-  letter-spacing: -0.02em !important; text-align: center; color: var(--text-primary);
+  margin: 0 0 24px; font-size: 28px; font-weight: 600; line-height: 36px;
+  letter-spacing: -0.02em; text-align: center; color: var(--text-primary);
+  animation: home-rise 140ms cubic-bezier(.2, .8, .2, 1) backwards !important;
 }
 /* The note sits under the composer (flex order), so it needs space above, never a pull-up. */
 .chat-workspace.is-empty .chat-greeting + .chat-editorial-subtitle { margin: 12px 0 0 !important; }
@@ -18,7 +19,7 @@
 /* Composer: same shape in the home and in a chat. */
 .composer-wrap > .composer-shell, .composer-wrap > .composer-shell.is-compact,
 .composer-wrap > .composer-shell.is-expanded, .composer-wrap > .composer-shell.has-attachments {
-  min-height: 56px !important; border-radius: 28px !important; padding: 10px 10px 10px 18px !important;
+  min-height: 56px; border-radius: 28px; padding: 10px 10px 10px 18px;
 }
 :root:not([data-theme="light"]) .composer-wrap > .composer-shell {
   background: var(--bg-surface-2); border: 1px solid var(--border-subtle); box-shadow: none;
@@ -27,34 +28,33 @@
   background: #FFFFFF; border: 1px solid var(--border-subtle); box-shadow: var(--shadow-composer) !important;
 }
 .composer-wrap > .composer-shell .icon-button, .composer-wrap > .composer-shell .send-button, .composer-wrap > .composer-shell .voice-entry {
-  height: 32px !important; min-height: 32px;
+  height: 32px; min-height: 32px;
 }
 .composer-wrap > .composer-shell .icon-button, .composer-wrap > .composer-shell .send-button {
-  width: 32px !important; min-width: 32px; border-radius: 50% !important; padding: 0;
+  width: 32px; min-width: 32px; border-radius: 50%; padding: 0;
 }
 .composer-wrap > .composer-shell .send-button:not(:disabled) { background: var(--send-bg) !important; color: var(--send-fg) !important; }
 .composer-wrap > .composer-shell textarea::placeholder { color: var(--text-3, var(--text-muted)) !important; }
 
 /* Entrance: greeting, then composer; 40 ms apart. */
 @keyframes home-rise { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
-.chat-workspace.is-empty .chat-greeting { animation: home-rise 140ms cubic-bezier(.2, .8, .2, 1) backwards !important; }
 .chat-workspace.is-empty .composer-wrap { animation: home-rise 140ms cubic-bezier(.2, .8, .2, 1) 40ms backwards; }
 @media (prefers-reduced-motion: reduce) {
   .chat-workspace.is-empty .chat-greeting, .chat-workspace.is-empty .composer-wrap { animation: none !important; }
 }
 @media (max-width: 640px) {
-  .chat-workspace.is-empty .chat-greeting { font-size: 26px !important; line-height: 32px !important; }
+  .chat-workspace.is-empty .chat-greeting { font-size: 26px; line-height: 32px; }
 }
 
 /* Short desktop windows: keep the home content in document flow so wrapped suggestions cannot cover the privacy line. */
 @media (max-height: 420px) {
   .chat-workspace.is-empty { overflow-y: auto; }
   .chat-workspace.is-empty .chat-composer-slot {
-    position: relative; inset: auto; transform: none !important;
-    width: min(720px, calc(100% - 32px)) !important; max-width: 720px;
-    margin: auto 0 !important; padding: 10px 16px !important;
+    position: relative; inset: auto; transform: none;
+    width: min(720px, calc(100% - 32px)); max-width: 720px;
+    margin: auto 0; padding: 10px 16px;
   }
   .chat-workspace.is-empty .chat-greeting {
-    margin-bottom: 14px !important; font-size: 26px !important; line-height: 32px !important;
+    margin-bottom: 14px; font-size: 26px; line-height: 32px;
   }
 }

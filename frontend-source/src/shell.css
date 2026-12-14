@@ -2,7 +2,6 @@
 
 /* Sidebar top row: no second "Offline Studio" heading (the title bar has it); search and collapse instead. */
 .sidebar .brand-row { display: flex; align-items: center; justify-content: flex-end; gap: 4px; height: 52px !important; min-height: 52px; }
-.sidebar .brand-spacer { flex: 1; }
 .sidebar .brand-row .icon-button { width: 32px; height: 32px; min-width: 32px; border-radius: 8px; }
 
 /* The filter opens only from the search icon (or Ctrl K's chat results), animating in. */
@@ -35,7 +34,8 @@
 
 /* Header: [Temporary] [status] [Search] [⋯], 18 px icons at stroke 1.75 in 32 × 32 hit areas, 4 px apart. */
 .topbar-right { display: flex; align-items: center; gap: 4px; }
-.topbar-right > .icon-button, .topbar-right > .workspace-menu-trigger, .topbar-right > button.icon-button {
+.topbar-right > .icon-button,
+.topbar-right > button.icon-button {
   width: 32px; height: 32px; min-width: 32px; padding: 0; margin: 0; border-radius: 8px;
   display: inline-grid; place-items: center;
 }
@@ -50,7 +50,7 @@
 .composer-wrap > .composer-shell .voice-entry:not(:disabled) + .send-button:disabled,
 .composer-wrap > .composer-shell .voice-entry:has(+ .send-button:not(:disabled)) { display: none; }
 .composer-wrap > .composer-shell .voice-entry {
-  width: 32px; min-width: 32px; padding: 0; justify-content: center; border: 0; border-radius: 50% !important;
+  width: 32px; min-width: 32px; padding: 0; justify-content: center; border: 0; border-radius: 50%;
   background: var(--send-bg) !important; color: var(--send-fg);
 }
 

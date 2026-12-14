@@ -11,7 +11,6 @@
 .message-edit textarea:focus-visible { outline: 0 !important; box-shadow: none !important; }
 .composer-wrap > .composer-shell { transition: border-color var(--motion-fast) var(--ease-out), background-color var(--motion-fast) var(--ease-out); }
 .composer-wrap > .composer-shell:focus-within { border-color: var(--border-focus) !important; }
-.composer-wrap > .composer-shell > textarea { caret-color: var(--text-primary); }
 .composer-wrap > .composer-shell > textarea::placeholder { color: var(--text-muted); opacity: 1; }
 .message-edit:focus-within { border-color: var(--border-focus); }
 
@@ -90,7 +89,8 @@
   .thinking-orb, .assistant-markdown.streaming-active > :last-child::after, .conversation-inner .thinking, .conversation-inner .assistant-activity { animation: none !important; }
   .conversation-inner .activity-details > summary, .conversation-inner .user-message:not(:last-child) .user-message-actions, .composer-wrap > .composer-shell { transition: none; }
 }
-:root[data-reduce-motion="true"] .shimmer-text, :root[data-motion="reduced"] .shimmer-text, :root.reduce-motion .shimmer-text { background: none; color: var(--text-secondary); -webkit-text-fill-color: currentColor; }
+:root[data-reduce-motion="true"] .shimmer-text,
+:root[data-motion="reduced"] .shimmer-text { background: none; color: var(--text-secondary); -webkit-text-fill-color: currentColor; }
 :root[data-theme="high-contrast"] .shimmer-text { animation: none; background: none; color: var(--text-primary); -webkit-text-fill-color: currentColor; }
 
 /* ======================= Workspaces (2026-11-17, second pass) ======================= */
@@ -99,8 +99,9 @@
 :where(div, label, form):has(> :is(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), textarea):focus-visible) { border-color: var(--border-focus) !important; }
 
 /* ---------- One label style: sentence case, never small capitals */
-.studio-aspect-label, .settings-dialog .settings-nav-group, .workspace-section-label {
-  text-transform: none !important; letter-spacing: 0 !important; font-size: 12.5px !important; font-weight: 500 !important; color: var(--text-muted) !important;
+.studio-aspect-label,
+.settings-dialog .settings-nav-group {
+  text-transform: none; letter-spacing: 0; font-size: 12.5px; font-weight: 500; color: var(--text-muted);
 }
 
 /* ---------- Library: the toolbar sits on the canvas; Images / Documents is a segmented switch */
@@ -117,9 +118,7 @@
 .studio-brief textarea::placeholder { color: var(--text-muted); }
 
 /* ---------- Assistant: the command bar reads like the chat composer */
-.assistant-command { border-radius: 14px; border-color: var(--border-subtle); box-shadow: var(--shadow-composer); transition: border-color var(--motion-fast) var(--ease-out); }
-.assistant-command:focus-within { border-color: var(--border-focus) !important; }
-.settings-nav-group-label { text-transform: none !important; letter-spacing: 0 !important; font-size: 12.5px !important; font-weight: 500 !important; color: var(--text-muted) !important; }
+.settings-nav-group-label { text-transform: none; letter-spacing: 0; font-size: 12.5px; font-weight: 500; color: var(--text-muted); }
 
 /* ======================= Redesign 2026-11-17: a quieter, larger, more deliberate app ======================= */
 /* Principles: one focal point per screen; type carries the hierarchy (few sizes, clear weights); no decorative
@@ -165,7 +164,6 @@
 
 /* ---------- Sidebar: larger rows, softer selection, labels that recede */
 .sidebar { padding-inline: 10px; }
-.sidebar .brand-title-clean { font-size: 16px; font-weight: 600; letter-spacing: -.02em; }
 .sidebar .new-chat-button, .side-primary .nav-item { height: 36px; font-size: 14px; font-weight: 500; gap: 12px; border-radius: 12px; }
 .sidebar .new-chat-button { font-weight: 600; }
 .side-primary .nav-item > svg, .sidebar .new-chat-button > svg:first-child { width: 18px; height: 18px; color: var(--text-muted); }
@@ -175,13 +173,12 @@
 .sidebar .history-item { font-size: 14px; padding: 8px 10px; line-height: 20px; }
 .sidebar .history-row { border-radius: 12px; }
 .sidebar .history-row.active > .history-item { font-weight: 500; }
-.sidebar .sidebar-bottom { border-top: 1px solid var(--border-hairline); }
 
 /* ---------- Conversation: larger reading type, more air between turns */
 .conversation-inner .assistant-markdown { font-size: calc(var(--reading-size, 15px) + 1px); line-height: 1.75; letter-spacing: -.003em; }
 .conversation-inner .user-message .user-bubble { font-size: calc(var(--reading-size, 15px) + 1px); line-height: 1.6; padding: 11px 18px; border-radius: 20px; }
-.conversation-inner > .message-row { margin-bottom: 44px !important; }
-.conversation-inner > .message-row:last-child { margin-bottom: 14px !important; }
+.conversation-inner > .message-row { margin-bottom: 44px; }
+.conversation-inner > .message-row:last-child { margin-bottom: 14px; }
 .assistant-markdown p { margin: 0 0 1em; }
 .assistant-markdown :is(h1, h2, h3, h4) { letter-spacing: -.02em; margin: 1.7em 0 .6em; }
 .assistant-markdown h1 { font-size: 1.5em; }
@@ -195,16 +192,17 @@
    is its own container; a surface appears on hover or selection only. */
 
 /* ---------- Shared: page titles and their one-line descriptions */
-.workspace-heading h1, .assistant-hero h1, .studio-controls > h1 {
-  font-size: 30px; font-weight: 600; line-height: 1.15 !important; letter-spacing: -.03em; color: var(--text-primary);
+.workspace-heading h1,
+.studio-controls > h1 {
+  font-size: 30px; font-weight: 600; line-height: 1.15; letter-spacing: -.03em; color: var(--text-primary);
 }
-.workspace-heading p, .assistant-hero p { font-size: 15px !important; line-height: 1.5 !important; color: var(--text-muted) !important; margin-top: 6px !important; }
+.workspace-heading p { font-size: 15px !important; line-height: 1.5 !important; color: var(--text-muted) !important; margin-top: 6px !important; }
 
 /* ---------- Shared: buttons and fields */
 .main-panel :is(.secondary-button, .primary-button, .details-btn, .browse-button),
 .main-panel :is(.knowledge-actions, .knowledge-search, .workspace-toolbar, .workspace-query) > button,
 .settings-dialog :is(.secondary-button, .primary-button, .browse-button) {
-  min-height: 36px; padding-inline: 14px; border-radius: 12px !important; font-size: 13.5px !important; font-weight: 500 !important; letter-spacing: -.005em;
+  min-height: 36px; padding-inline: 14px; border-radius: 12px !important; font-size: 13.5px !important; font-weight: 500; letter-spacing: -.005em;
   transition: background-color var(--motion-fast) var(--ease-out), border-color var(--motion-fast) var(--ease-out), color var(--motion-fast) var(--ease-out);
 }
 .main-panel :is(.workspace-view, .library-view, .assistant-workspace) :is(input:not([type="checkbox"], [type="radio"], [type="range"]), .themed-select-trigger),
@@ -212,36 +210,6 @@
 .main-panel :is(.workspace-view, .library-view) .workspace-note { font-size: 13px; line-height: 1.55; color: var(--text-muted); }
 
 /* ---------- Assistant: a title, one command line, quiet shortcuts */
-.assistant-workspace { padding-top: clamp(28px, 7vh, 72px) !important; }
-.assistant-hero { margin-bottom: 0; }
-.assistant-hero .assistant-orb { width: 40px !important; height: 40px !important; }
-.assistant-workspace .assistant-command {
-  min-height: 54px; padding: 6px 6px 6px 20px !important; border-radius: 20px; gap: 6px;
-  background: var(--bg-surface-1); border: 1px solid var(--border-subtle); box-shadow: var(--shadow-composer);
-}
-.assistant-workspace .assistant-command input { font-size: 16px; height: 44px; letter-spacing: -.005em; }
-.assistant-workspace .assistant-command .assistant-mic { width: 36px; height: 36px; border: 0; border-radius: 20px !important; background: transparent; color: var(--text-muted); }
-.assistant-workspace .assistant-command .assistant-mic:hover { background: var(--bg-surface-2) !important; color: var(--text-primary); }
-.assistant-workspace .assistant-command .assistant-primary {
-  height: 36px; min-width: 60px; padding: 0 16px; border: 0; border-radius: 20px;
-  background: var(--send-bg) !important; color: var(--send-fg); font-size: 14px; font-weight: 600;
-}
-.assistant-workspace .assistant-command .assistant-primary:disabled { background: var(--send-off-bg) !important; color: var(--send-off-fg); opacity: 1; }
-.assistant-workspace .assistant-quick { gap: 2px 4px !important; margin-top: 16px !important; }
-.assistant-workspace .assistant-tile {
-  height: 34px !important; padding: 0 12px !important; border: 0 !important; border-radius: 12px !important; background: transparent !important;
-  color: var(--text-muted) !important; font-size: 13.5px !important; font-weight: 500;
-}
-.assistant-workspace .assistant-tile svg { color: currentColor !important; opacity: .85; }
-.assistant-workspace .assistant-tile:hover { background: var(--bg-surface-1) !important; color: var(--text-primary) !important; }
-.assistant-workspace .assistant-setting { font-size: 13px !important; color: var(--text-muted) !important; margin-top: 18px !important; }
-.assistant-workspace .assistant-suggestions { margin-top: 0; padding-top: 0; }
-.assistant-workspace .assistant-suggestions > p { font-size: 13px !important; color: var(--text-muted) !important; width: 100%; margin: 0 0 4px 12px !important; }
-.assistant-workspace .assistant-chip {
-  height: 36px !important; padding: 0 12px !important; border: 0 !important; border-radius: 12px !important; background: transparent !important;
-  color: var(--text-secondary) !important; font-size: 13.5px !important;
-}
-.assistant-workspace .assistant-chip:hover { background: var(--bg-surface-1) !important; color: var(--text-primary) !important; }
 
 /* ---------- Projects: a plain list on the left, one clear start on the right */
 .project-workspace .project-rail-title { font-size: 15px; font-weight: 600; letter-spacing: -.01em; }
@@ -290,7 +258,6 @@
 .library-view .library-card .library-thumb-wrap { border-radius: 14px; overflow: hidden; outline: 1px solid var(--border-hairline); outline-offset: -1px; transition: outline-color var(--motion-fast) var(--ease-out); }
 .library-view .library-card:hover .library-thumb-wrap { outline-color: var(--border-focus); }
 .library-view .library-card .library-card-info { padding: 10px 2px 4px; background: transparent; border: 0; }
-.library-view .library-card .library-card-title { font-size: 14px !important; font-weight: 500 !important; letter-spacing: -.005em; }
 .library-view .library-search-input { height: 36px; font-size: 13.5px; background: var(--bg-surface-1) !important; border-color: transparent !important; }
 .library-view .library-controls .icon-button { border-color: transparent; border-radius: 12px; width: 34px; height: 36px; }
 
@@ -308,21 +275,21 @@
 .creation-workspace .studio-recent button { border-radius: 12px !important; overflow: hidden; }
 
 /* ---------- Settings: bigger section titles, readable labels, calmer chrome */
-.settings-dialog { border-radius: 20px !important; }
-.settings-dialog .dialog-top { border-bottom-color: var(--border-hairline) !important; }
-.settings-dialog .dialog-title { font-size: 18px !important; font-weight: 600 !important; letter-spacing: -.02em !important; }
-.settings-dialog .settings-nav button { border-color: transparent !important; border-radius: 12px !important; min-height: 36px; font-size: 14px !important; }
-.settings-dialog .settings-nav button > span { font-size: 14px !important; font-weight: 500 !important; }
+.settings-dialog { border-radius: 20px; }
+.settings-dialog .dialog-top { border-bottom-color: var(--border-hairline); }
+.settings-dialog .dialog-title { font-size: 18px; font-weight: 600; letter-spacing: -.02em; }
+.settings-dialog .settings-nav button { border-color: transparent; border-radius: 12px; min-height: 36px; font-size: 14px; }
+.settings-dialog .settings-nav button > span { font-size: 14px; font-weight: 500; }
 .settings-dialog .settings-nav button.active { background: var(--bg-surface-2) !important; }
-.settings-dialog .settings-nav button.active > span { font-weight: 600 !important; }
-.settings-dialog .settings-nav .settings-search { border-color: transparent !important; background: var(--bg-surface-1) !important; border-radius: 12px !important; }
-.settings-dialog .settings-page-heading h2 { font-size: 28px !important; font-weight: 600 !important; letter-spacing: -.03em !important; line-height: 1.15 !important; }
-.settings-dialog .settings-page-heading p { font-size: 14.5px !important; line-height: 1.5 !important; color: var(--text-muted) !important; margin-top: 6px !important; }
-.settings-dialog .setting-field .field-label { font-size: 14px !important; font-weight: 600 !important; letter-spacing: -.005em; }
-.settings-dialog .setting-field > small { font-size: 12.5px !important; line-height: 1.55 !important; color: var(--text-muted) !important; }
-.settings-dialog .setting-field :is(input:not([type="checkbox"], [type="radio"], [type="range"]), .themed-select-trigger) { min-height: 44px; font-size: 14px !important; }
-.settings-dialog .model-placement-note { border: 0 !important; border-radius: 12px !important; background: var(--bg-surface-1) !important; }
-.settings-dialog .dialog-footer { background: transparent !important; border-top-color: var(--border-hairline) !important; }
+.settings-dialog .settings-nav button.active > span { font-weight: 600; }
+.settings-dialog .settings-nav .settings-search { border-color: transparent; background: var(--bg-surface-1) !important; border-radius: 12px; }
+.settings-dialog .settings-page-heading h2 { font-size: 28px; font-weight: 600; letter-spacing: -.03em; line-height: 1.15; }
+.settings-dialog .settings-page-heading p { font-size: 14.5px; line-height: 1.5; color: var(--text-muted); margin-top: 6px; }
+.settings-dialog .setting-field .field-label { font-size: 14px; font-weight: 600; letter-spacing: -.005em; }
+.settings-dialog .setting-field > small { font-size: 12.5px; line-height: 1.55; color: var(--text-muted); }
+.settings-dialog .setting-field :is(input:not([type="checkbox"], [type="radio"], [type="range"]), .themed-select-trigger) { min-height: 44px; font-size: 14px; }
+.settings-dialog .model-placement-note { border: 0; border-radius: 12px; background: var(--bg-surface-1) !important; }
+.settings-dialog .dialog-footer { background: transparent; border-top-color: var(--border-hairline); }
 
 /* ======================= Conversation conveniences 2026-11-17 ======================= */
 /* ---------- The title in the top bar is the conversation's menu */

@@ -21,9 +21,9 @@
 
 /* Tables: rounded scroll container, sticky header, hairline rows, 12 px cells, toolbar on hover. */
 .table-block { position: relative; }
-.table-scroll { max-height: min(70vh, 640px); overflow: auto !important; border: 1px solid var(--border-hairline); border-radius: 12px !important; }
-.table-scroll table { border-collapse: separate !important; border-spacing: 0; width: 100%; margin: 0 !important; border: 0 !important; }
-.table-scroll th, .table-scroll td { padding: 12px !important; border: 0 !important; border-bottom: 1px solid var(--border-hairline) !important; text-align: left; vertical-align: top; }
+.table-scroll { max-height: min(70vh, 640px); overflow: auto; border: 1px solid var(--border-hairline); border-radius: 12px; }
+.table-scroll table { border-collapse: separate; border-spacing: 0; width: 100%; margin: 0; border: 0; }
+.table-scroll th, .table-scroll td { padding: 12px; border: 0 !important; border-bottom: 1px solid var(--border-hairline) !important; text-align: left; vertical-align: top; }
 .table-scroll tr:last-child td { border-bottom: 0 !important; }
 .table-scroll th { position: sticky; top: 0; z-index: 1; background: var(--bg-surface-1) !important; font-weight: 600; }
 :root:not([data-theme="light"]) .table-scroll th { background: var(--bg-surface-2) !important; }

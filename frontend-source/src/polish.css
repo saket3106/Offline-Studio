@@ -3,32 +3,8 @@
    (see Documentation/CLAUDE_CODE_PROJECT_MASTER_CONTEXT.md, "UI defects"). */
 
 /* ---- Right inspector tabs: equal columns, never clipped behind a scrollbar ---- */
-.context-inspector .inspector-tabs {
-  display: grid;
-  grid-auto-flow: column;
-  grid-auto-columns: minmax(0, 1fr);
-  gap: 4px;
-  overflow: hidden;
-  padding: 8px 10px;
-  scrollbar-width: none;
-}
-.context-inspector .inspector-tabs::-webkit-scrollbar { display: none; }
-.context-inspector .inspector-tabs button {
-  flex: none;
-  min-width: 0;
-  min-height: 32px;
-  padding: 6px 4px;
-  gap: 5px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: 12px;
-}
-.context-inspector .inspector-tabs button svg { flex-shrink: 0; }
-.context-inspector { container-type: inline-size; container-name: inspector; }
 @container inspector (max-width: 340px) {
-  .inspector-tabs:has(> button:nth-child(4)) button svg { display: none; }
-}
+  }
 .context-inspector .inspector-body { overflow-x: hidden; }
 
 /* ---- Agent desk run status: readable sentence, metrics + cancel on one row ---- */
@@ -173,7 +149,7 @@ a.citation-chip:focus-visible{box-shadow:0 0 0 2px rgb(var(--accent-hover))}
 a.citation-chip.unverified{background:transparent;border:1px dashed rgb(var(--muted))}
 
 /* Header telemetry (2026-11-08 spec): the bottom status strip moved into the header as compact pills. */
-.app-shell{grid-template-rows:minmax(0,1fr)!important}
+.app-shell{grid-template-rows:minmax(0,1fr)}
 .header-telemetry{display:flex;align-items:center;gap:6px;min-width:0;margin-right:6px}
 .telemetry-pill{display:inline-flex;align-items:center;gap:6px;height:26px;padding:0 9px;border-radius:999px;border:1px solid rgb(var(--line-strong));background:transparent;color:rgb(var(--muted));font:500 11.5px/1 var(--font-sans,inherit);font-variant-numeric:tabular-nums;white-space:nowrap;max-width:240px;overflow:hidden;text-overflow:ellipsis}
 button.telemetry-pill{cursor:pointer}

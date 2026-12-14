@@ -42,7 +42,7 @@ describe('thought row, tables, actions, jump',()=>{
   });
   it('tables have a sticky header, 12 px cells and a hover toolbar',()=>{
     expect(css).toMatch(/\.table-scroll th \{ position: sticky; top: 0/);
-    expect(css).toMatch(/padding: 12px !important/);
+    expect(css).toMatch(/padding: 12px(?: !important)?/);
     expect(css).toMatch(/\.table-block:hover \.table-toolbar/);
   });
   it('action row fades in over 120 ms',()=>{ expect(css).toMatch(/msg-actions-in 120ms/); });
