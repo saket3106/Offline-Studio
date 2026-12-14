@@ -98,6 +98,23 @@ def number_value(text: str):
         return None
 
 
+_WORD_UNIT = re.compile(r"^(?:rs\.?|inr|usd)?\s*[$€£₹¥]?\s*([-+]?\d[\d,]*(?:\.\d+)?)\s*"
+                        r"(lakhs?|lacs?|crores?|cr|thousand|million|mn|billion|bn|trillion)\.?(?:\s*(?:rs|inr|usd|rupees|dollars))?$", re.I)
+_UNIT_NAME = {"lakh": "lakh", "lac": "lakh", "crore": "crore", "cr": "crore", "thousand": "thousand", "million": "million", "mn": "million",
+              "billion": "billion", "bn": "billion", "trillion": "trillion"}
+
+
+def _unit_number(text: str):
+    """'12 lakh', '₹3.5 crore', '$1.2 million' -> (12.0, 'lakh'); the value stays as written and the unit goes in the label."""
+    match = _WORD_UNIT.match(str(text or "").strip())
+    if not match:
+        return None
+    try:
+        return float(match.group(1).replace(",", "")), _UNIT_NAME[re.sub(r"s$", "", match.group(2).lower())]
+    except (ValueError, KeyError):
+        return None
+
+
 # ---------------------------------------------------------------- Markdown -> raw slides
 def _raw_slides(markdown: str) -> tuple[str, list[dict]]:
     lines = str(markdown or "").replace("\r\n", "\n").split("\n")
@@ -244,10 +261,31 @@ def _table(rows: list[list[str]]) -> dict | None:
     header, body = rows[0], rows[1:]
     width = len(header)
     body = [(r + [""] * width)[:width] for r in body]
-    numeric = [c for c in range(1, width) if sum(number_value(r[c]) is not None for r in body) >= max(2, math.ceil(len(body) * 0.8))]
+    need = max(2, math.ceil(len(body) * 0.8))
+    numeric, units = [], {}
+    for c in range(1, width):
+        if sum(number_value(r[c]) is not None for r in body) >= need:
+            numeric.append(c)
+            continue
+        # "12 lakh", "15 lakh" (battery 2026-12-14: a revenue table in lakh made no chart): one shared word unit.
+        found = [_unit_number(r[c]) for r in body]
+        if sum(f is not None for f in found) >= need and len({f[1] for f in found if f}) == 1:
+            numeric.append(c)
+            units[c] = next(f[1] for f in found if f)
     if not numeric:
         return {"header": header, "rows": body, "chart": None}
-    series = [{"name": header[c] or f"Series {i + 1}", "values": [number_value(r[c]) or 0.0 for r in body]} for i, c in enumerate(numeric[:4])]
+
+    def value(c, cell):
+        if c in units:
+            found = _unit_number(cell)
+            return found[0] if found else 0.0
+        return number_value(cell) or 0.0
+
+    def name(i, c):
+        label = header[c] or f"Series {i + 1}"
+        return f"{label} ({units[c]})" if c in units and units[c] not in label.lower() else label
+
+    series = [{"name": name(i, c), "values": [value(c, r[c]) for r in body]} for i, c in enumerate(numeric[:4])]
     categories = [r[0] or f"Item {i + 1}" for i, r in enumerate(body)][:12]
     for s in series:
         s["values"] = s["values"][:12]
@@ -270,8 +308,10 @@ def _slide_from_raw(raw: dict, index: int) -> dict:
     if raw.get("kicker"):
         slide["kicker"] = raw["kicker"]
     table = _table(rows) if rows else None
-    if code:  # a slide with code: its text above, the code in a panel below
+    if code and any(str(l).strip() for l in code):  # a slide with code: its text above, the code in a panel below (an empty fence is ignored)
         lines = list(code)
+        while lines and not lines[0].strip():
+            lines.pop(0)
         while lines and not lines[-1].strip():
             lines.pop()
         slide.update(layout="code", bullets=[v for k, v in items if k in ("bullet", "sub_bullet", "body", "sub")][:4], code=lines[:18])
@@ -418,8 +458,10 @@ def validate_deck(deck) -> list[str]:
             problems.append(f"Slide {n}: a comparison needs two filled columns.")
         if layout == "kpi" and not (1 <= len(s.get("kpis") or []) <= 8):
             problems.append(f"Slide {n}: KPI cards need 1 to 8 values.")
-        if layout == "timeline" and not (2 <= len(s.get("events") or []) <= 8):
-            problems.append(f"Slide {n}: a timeline needs 2 to 8 events.")
+        # A long timeline continues on further slides (_paginate), so only too few events is a problem: 17 ISRO milestones
+        # made the whole deck fall back to the plain layout (battery 2026-12-14).
+        if layout == "timeline" and len(s.get("events") or []) < 2:
+            problems.append(f"Slide {n}: a timeline needs at least 2 events.")
         if layout == "code" and not [l for l in s.get("code") or [] if str(l).strip()]:
             problems.append(f"Slide {n}: a code slide needs code.")
         if layout == "table":
@@ -453,7 +495,7 @@ def render_deck(deck: dict, target) -> int:
     rgb = lambda role: RGBColor(*theme[role])  # noqa: E731
     pres = Presentation()
     pres.slide_width, pres.slide_height = Inches(WIDTH_IN), Inches(HEIGHT_IN)
-    pres.core_properties.title = deck.get("title") or "Presentation"
+    pres.core_properties.title = (str(deck.get("title") or "").strip() or "Presentation")[:250]  # the file format allows 255
     blank = pres.slide_layouts[6]
     slides = [page for s in deck["slides"] for page in _paginate(s)][:MAX_SLIDES]
 
