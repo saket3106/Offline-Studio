@@ -442,6 +442,29 @@ def artifact_text(path: str) -> list[str]:
     return p.read_text(encoding="utf-8", errors="replace").splitlines()
 
 
+MONO = ("consolas", "courier", "cascadia", "lucida console", "menlo")
+
+
+def artifact_code_lines(path: str) -> set[str]:
+    """Lines the file itself sets in a monospace font: code panels, where '# comment' is code, not a heading."""
+    p = Path(path); ext = p.suffix.lower(); out = set()
+    is_mono = lambda name: bool(name) and name.lower().startswith(MONO)
+    if ext == ".pptx":
+        from pptx import Presentation
+        for slide in Presentation(p).slides:
+            for sh in slide.shapes:
+                if sh.has_text_frame:
+                    for para in sh.text_frame.paragraphs:
+                        if is_mono(para.font.name) or (para.runs and all(is_mono(r.font.name) for r in para.runs)):
+                            out.add(para.text.strip())
+    elif ext == ".docx":
+        from docx import Document
+        for para in Document(p).paragraphs:
+            if para.runs and all(is_mono(r.font.name) for r in para.runs):
+                out.add(para.text.strip())
+    return out
+
+
 def check_artifact(path: str, check: str, case: dict) -> str | None:
     """None when the check passes, else what is wrong."""
     p = Path(path); ext = p.suffix.lower()
@@ -449,6 +472,7 @@ def check_artifact(path: str, check: str, case: dict) -> str | None:
     if name == "no_md":
         source = "\n".join(case.get("model") if isinstance(case.get("model"), list) else [case.get("model") or ""])
         code = {l.strip() for block in re.findall(r"```[^\n]*\n(.*?)```", source, re.S) for l in block.splitlines()}
+        code |= artifact_code_lines(path)
         bad = [line for line in artifact_text(path) if MD_LEAK.search(line) and line.strip() not in code]
         return f"Markdown left in the file: {bad[:3]}" if bad else None
     if name == "contains":
