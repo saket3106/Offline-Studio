@@ -2033,6 +2033,19 @@ def refers_to_previous_answer(prompt: str) -> bool:
     return bool(_BACK_REFERENCE.search(stripped))
 
 
+def title_from_request(text: str) -> str:
+    """'Give me a table of the 5 largest Indian states by area with their capital.' -> '5 largest Indian states by area'."""
+    text = re.sub(r"\s+", " ", str(text or "")).strip()
+    text = re.sub(r"^(?:please\s+)?(?:(?:can|could|would)\s+you\s+)?(?:give\s+me|show\s+me|tell\s+me|make(?:\s+me)?|create|list|"
+                  r"what\s+(?:are|is|were)|which\s+are|i\s+(?:need|want))\s+", "", text, flags=re.I)
+    text = re.sub(r"^(?:a|an|the)?\s*(?:short\s+|quick\s+|simple\s+)?(?:table|list|comparison|chart|summary|breakdown)\s+(?:of|for|on|about|comparing)\s+", "", text, flags=re.I)
+    text = re.sub(r"^(?:of\s+)?(?:the|a|an)\s+|^of\s+", "", text, flags=re.I)
+    text = re.split(r"\s+(?:with|including|along\s+with|and\s+their|showing|in\s+a\s+table)\b|[?.!:;,]", text, maxsplit=1, flags=re.I)[0].strip()
+    if len(text) > 60:
+        text = text[:60].rsplit(" ", 1)[0]
+    return (text[:1].upper() + text[1:]) if len(text) >= 3 else ""
+
+
 def has_markdown_table(text: str) -> bool:
     return bool(re.search(r"^\s*\|.+\|\s*\n\s*\|\s*:?-{2,}", str(text or ""), re.M))
 
@@ -2213,7 +2226,8 @@ def create_document_from_markdown(markdown: str, extension: str, output_dir: str
     # min_chars guards documents the model writes; an answer the user chose to save passes min_chars=1.
     if not meaningful or (literal_content is None and sum(len(value) for _, value in meaningful) < min_chars):
         raise ValueError("The local chat model did not produce enough document content to save safely.")
-    title = next((value for kind, value in meaningful if kind == "title"), meaningful[0][1])
+    title = next((value for kind, value in meaningful if kind == "title"),
+                 next((value for kind, value in meaningful if not value.lstrip().startswith("|")), "Table"))  # never a table row
     target = _created_file_path(title, extension, output_dir)
     try:
         if extension == ".xlsx":

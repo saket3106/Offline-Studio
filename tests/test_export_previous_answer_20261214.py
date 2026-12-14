@@ -72,6 +72,22 @@ class TheWorker(unittest.TestCase):
         self.assertEqual(app.App.previous_answer_for(fake, "Export this table to Excel."), STATES)
         self.assertEqual(app.App.previous_answer_for(fake, "make a powerpoint about dogs"), "")
 
+    def test_a_bare_table_is_named_after_the_question(self):
+        import app
+        from document_tools import title_from_request
+        bare = STATES.split("\n\n", 1)[1]
+
+        class Store:
+            def messages(self, cid):
+                return [("user", "Give me a table of the 5 largest Indian states by area with their capital.", ""), ("assistant", bare, ""),
+                        ("user", "Export this table to Excel.", "")]
+        fake = type("A", (), {"current": "c1", "store": Store()})()
+        self.assertTrue(app.App.previous_answer_for(fake, "Export this table to Excel.").startswith("# 5 largest Indian states by area\n\n| Rank"))
+        self.assertEqual(title_from_request("list of top 10 rivers in India, with length"), "Top 10 rivers in India")
+        engine, result, table = self.run_worker("Export this table to Excel.", ".xlsx", bare)  # no heading at all: never a table row as the name
+        self.assertNotIn("|", Path(result["path"]).name)
+        self.assertEqual(table["rows"][0]["State"], "Rajasthan")
+
 
 if __name__ == "__main__":
     unittest.main()
