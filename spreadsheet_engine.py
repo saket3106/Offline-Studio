@@ -95,7 +95,8 @@ def markdown_to_workbook(markdown: str, title: str = "") -> dict:
 
     def flush_table():
         nonlocal pending_rows, notes_target
-        rows = [r for r in pending_rows if not _is_divider(r)]
+        # Blank rows carry nothing (and a reader skips them, which put the saved total one row off).
+        rows = [r for r in pending_rows if not _is_divider(r) and any(c.strip() for c in r)]
         pending_rows = []
         if len(rows) >= 2:
             width = min(MAX_COLUMNS, max(len(r) for r in rows))
@@ -556,6 +557,11 @@ def verify_workbook(target: str | Path, report: list[dict]) -> None:
         saved = first["rows"][expected["rows"]] if len(first["rows"]) > expected["rows"] else {}
         for name, value in expected["total_values"].items():
             got = saved.get(name.strip())
+            if isinstance(got, str):  # a column that also holds words is read back as text: "4189136" is still the number
+                try:
+                    got = float(got.replace(",", ""))
+                except ValueError:
+                    pass
             if not isinstance(got, (int, float)) or not math.isclose(float(got), value, rel_tol=1e-9, abs_tol=1e-9):
                 raise ValueError(f"The saved total of {name} does not match its rows.")
     for sheet in report:
