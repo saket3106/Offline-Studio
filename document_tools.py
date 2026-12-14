@@ -1969,7 +1969,24 @@ CODING_OR_INFORMATIONAL_PATTERNS: tuple[str, ...] = (
 )
 
 # Affirmative requests to create a document file
+# "Write a cover letter for a junior data analyst job at Infosys as a Word document", "Create a 2 lakh car loan EMI table at
+# 10.5% for 3 years in Excel" (battery 2026-12-14): a request of any length that starts as one and says which file it wants.
+# Anchored at the start, so "how do I make a table in Word?" stays an answer.
+_REQUEST_OPENING = (r"^\s*(?:(?:hey|ok|okay|please|kindly|now|also|can\s+you|could\s+you|would\s+you|will\s+you)[\s,]+)*"
+                    r"(?:(?:create|make|write|draft|generate|build|produce|prepare|design|type\s+up|put\s+together|set\s+up)\s+|"
+                    r"(?:i\s+(?:need|want|would\s+like)|i'd\s+like|give\s+me)\s+)")
+
+
+def _ends_in_file(file_word: str, guard: str = "") -> str:
+    # A decimal point ("10.5%", "B.Tech") is not the end of the sentence.
+    return _REQUEST_OPENING + guard + r"(?:[^.?!\n]|(?<=\w)\.(?=\w)){0,180}?\b(?:in|as|into)\s+(?:an?\s+)?" + file_word
+
+
+_WORD_FILE = (r"(?:(?:ms\s+|microsoft\s+)?word\s+(?:document|file|doc|format)|docx|(?:ms|microsoft)\s+word|"
+              r"word(?=\s+(?:for|with|about|on|that|please|file)\b|\s*[.!]?\s*$))")
+
 AFFIRMATIVE_PDF_PATTERNS: tuple[str, ...] = (
+    _ends_in_file(r"pdf\b"),
     r"\b(?:create|make|generate|export|save|download|draft|build|produce)\s+(?:(?:me|us)\s+)?(?:a\s+)?(?:new\s+)?pdf\s+(?:file|document|report|presentation)\b",
     r"\b(?:create|make|generate|export|save|download|draft|build|produce)\s+(?:(?:me|us)\s+)?(?:a\s+)?(?:new\s+)?pdf\b",
     r"\b(?:export|save|download|render)(?:\s+(?:this|the\s+response|it))?\s+(?:to|as|into)\s+(?:a\s+)?pdf\b",
@@ -1980,6 +1997,7 @@ AFFIRMATIVE_PDF_PATTERNS: tuple[str, ...] = (
 AFFIRMATIVE_DOCX_PATTERNS: tuple[str, ...] = (
     r"\b(?:create|make|generate|export|save|download|draft|build|produce)\s+(?:(?:me|us)\s+)?(?:a\s+)?(?:new\s+)?(?:word\s+(?:document|file|doc)|docx|doc\s+file)\b",
     r"\b(?:export|save|download|render)(?:\s+(?:this|the\s+response|it))?\s+(?:to|as|into)\s+(?:a\s+)?(?:word|docx)\b",
+    _ends_in_file(_WORD_FILE),
 )
 
 # Decks and spreadsheets (owner 2026-12-14): up to three describing words may sit between the verb and the noun
@@ -1996,6 +2014,7 @@ AFFIRMATIVE_PPTX_PATTERNS: tuple[str, ...] = (
     r"\b" + _CREATE_VERB + r"\s+(?:(?:me|us)\s+)?(?:an?\s+)?(?:new\s+)?" + _DESCRIBING + _DECK_WORD + r"\b" + _NOT_DECK,
     r"\b" + _ASK_FOR + r"\s+(?:an?\s+)?(?:new\s+)?" + _DESCRIBING + _DECK_WORD + r"\b" + _NOT_DECK,
     r"\b(?:export|save|download|render|turn|put|convert)" + _WHAT_IT_IS + r"\s+(?:to|as|into|in)\s+(?:an?\s+)?(?:powerpoint|presentation|pptx|slides)\b",
+    _ends_in_file(r"(?:power\s?point(?:\s+(?:presentation|deck|file|slides?))?|pptx|(?:slide|presentation)\s+deck)\b"),
 )
 
 # A spreadsheet the model fills with Markdown tables; spreadsheet_engine adds formulas and a chart (owner 2026-12-14).
@@ -2006,6 +2025,7 @@ AFFIRMATIVE_XLSX_PATTERNS: tuple[str, ...] = (
     r"\b" + _ASK_FOR + r"\s+" + _EXCEL_HOW_TO + r"(?:an?\s+)?(?:new\s+)?" + _DESCRIBING + _SHEET_WORD + r"\b",
     r"\b" + _CREATE_VERB + r"\s+" + _EXCEL_HOW_TO + r"(?:(?:me|us)\s+)?(?:an?\s+)?" + _DESCRIBING + r"(?:[\w&'-]+\s+)?(?:in|as)\s+(?:an?\s+)?" + _SHEET_WORD + r"\b",
     r"\b(?:export|save|download|render|put|turn|convert)" + _WHAT_IT_IS + r"\s+(?:to|as|into|in)\s+(?:an?\s+)?" + _SHEET_WORD + r"\b",
+    _ends_in_file(_SHEET_WORD + r"\b", _EXCEL_HOW_TO),
 )
 # A request that starts as a request: used when the words also look like a coding or "how to" question.
 _AFFIRMATIVE_START = re.compile(
@@ -2176,7 +2196,10 @@ def _document_blocks(markdown: str) -> list[tuple[str, str]]:
 def _created_file_path(title: str, extension: str, output_dir: str | Path) -> Path:
     folder = Path(output_dir)
     folder.mkdir(parents=True, exist_ok=True)
-    stem = re.sub(r"[^\w-]+", "_", title, flags=re.UNICODE).strip("_")[:60] or "document"
+    # Vowel signs of Hindi, Tamil, ... are marks, not letters: kept, or "योग" would be saved as "य_ग".
+    import unicodedata
+    kept = "".join(c if c.isalnum() or c in "_-" or unicodedata.category(c) in ("Mn", "Mc") else "_" for c in unicodedata.normalize("NFC", title))
+    stem = re.sub(r"_+", "_", kept).strip("_")[:60] or "document"
     return folder / f"{stem}_{time.strftime('%Y%m%d_%H%M%S')}_{uuid.uuid4().hex[:6]}{extension}"
 
 
@@ -2228,6 +2251,8 @@ def create_document_from_markdown(markdown: str, extension: str, output_dir: str
         raise ValueError("The local chat model did not produce enough document content to save safely.")
     title = next((value for kind, value in meaningful if kind == "title"),
                  next((value for kind, value in meaningful if not value.lstrip().startswith("|")), "Table"))  # never a table row
+    if title == "Table" and not any(value == "Table" for _, value in meaningful) and extension in (".pdf", ".docx"):
+        blocks = [("title", title)] + blocks  # a bare table gets the heading its file is named after
     target = _created_file_path(title, extension, output_dir)
     try:
         if extension == ".xlsx":
@@ -2252,7 +2277,7 @@ def create_document_from_markdown(markdown: str, extension: str, output_dir: str
             expected = ' '.join((literal_content['title']+' '+literal_content['body']).split())
             if ' '.join(extracted.split()) != expected:
                 raise ValueError('The saved document did not preserve the exact requested title and body.')
-        if " ".join(title[:40].split()).casefold() not in " ".join(extracted.split()).casefold():
+        if not _title_found(title, extracted):
             raise ValueError("The saved document does not contain its requested title.")
         if extension == ".xlsx":
             parts = [f"{s['name']} ({s['rows']} rows{', totals' if s['totals'] else ''}{', ' + s['chart'] + ' chart' if s['chart'] else ''})" for s in workbook["sheets"]]
@@ -2299,6 +2324,20 @@ def _create_pdf(target: Path, blocks: list[tuple[str, str]]) -> None:
             doc.close()
 
 
+def _title_found(title: str, extracted: str) -> bool:
+    """The title is in the saved text. Shaped scripts (Hindi, Tamil, ...) and emoji do not read back letter for letter
+    from a PDF, so for such titles their Latin words and digits are what is checked."""
+    # A PDF reads "-5" back with a soft hyphen (U+00AD), dashes as other dash characters and ";" as the look-alike U+037E.
+    import unicodedata
+    norm = lambda text: " ".join(re.sub("[\u00ad\u2010\u2011\u2212]", "-", unicodedata.normalize("NFKC", str(text))).split()).casefold()  # noqa: E731
+    wanted, have = norm(title[:40]), norm(extracted)
+    if wanted in have:
+        return True
+    if all(ord(c) < 0x250 or 0x2000 <= ord(c) <= 0x20CF for c in wanted):
+        return False
+    return bool(have.strip()) and all(word in have for word in re.findall(r"[a-z0-9]{2,}", wanted))
+
+
 def _create_pdf_into(doc, target: Path, blocks: list[tuple[str, str]]) -> None:
     import pymupdf
     page = None
@@ -2342,6 +2381,27 @@ def _create_pdf_into(doc, target: Path, blocks: list[tuple[str, str]]) -> None:
         font = font_bold if kind in {"title", "heading"} else font_regular
         font_name = ("DocBold" if bold_path.is_file() else "hebo") if kind in {"title", "heading"} else ("DocRegular" if font_path.is_file() else "helv")
         indent = 15 if kind == "bullet" else 0
+        if any(not c.isspace() and not font.has_glyph(ord(c)) for c in value):
+            # Hindi, Tamil, Japanese, emoji...: Arial has no such letters (they were dropped and the file refused).
+            # PyMuPDF's HTML box shapes the text and takes the letters from the Noto fonts built into it (offline).
+            color = "#17213a" if kind in {"title", "heading"} else "#29303d"
+            # MuPDF's HTML decodes entities twice ("&amp;amp;" came out as "&"): the empty span keeps a written "&amp;" as it is.
+            markup = (f"<p style='margin:0;font-family:sans-serif;font-size:{size}pt;line-height:1.3;color:{color};"
+                    f"font-weight:{'bold' if kind in {'title', 'heading'} else 'normal'}'>{html.escape(value).replace('&amp;', '&amp;<span></span>')}</p>")
+            for attempt in range(3):
+                if y + advance > page_height - margin:
+                    new_page()
+                box = pymupdf.Rect(margin + indent, y - size, page_width - margin, page_height - margin)
+                spare, _ = page.insert_htmlbox(box, markup, scale_low=1 if attempt < 2 else 0)
+                if spare >= 0:
+                    break
+                new_page()  # did not fit below: a fresh page (a whole page too small: shrunk on the last try)
+            if kind == "bullet":
+                page.draw_circle(pymupdf.Point(margin + 4, box.y0 + size - 4), 2.1, color=(0.18, 0.4, 0.75), fill=(0.18, 0.4, 0.75))
+            y = box.y0 + (box.height - max(spare, 0)) + size + 2
+            if kind in {"title", "heading"}:
+                y += 6
+            continue
         lines = wrap(value, font, size, page_width - 2 * margin - indent)
         for number, line in enumerate(lines):
             if y + advance > page_height - margin:
@@ -2386,7 +2446,7 @@ def _create_pptx(target: Path, blocks: list[tuple[str, str]]) -> None:
     for slide_title, items in slides:
         for start in range(0, max(1, len(items)), 6):
             paginated.append((slide_title if start == 0 else f"{slide_title} (cont.)", items[start:start + 6]))
-    presentation.core_properties.title=deck_title or (paginated[0][0] if paginated else 'Presentation')
+    presentation.core_properties.title=(deck_title or (paginated[0][0] if paginated else 'Presentation'))[:250]
     for slide_index,(slide_title, items) in enumerate(paginated[:40]):
         slide = presentation.slides.add_slide(presentation.slide_layouts[6])
         slide.background.fill.solid()
