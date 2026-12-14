@@ -229,7 +229,7 @@ from document_tools import (apply_document_operations, create_document_from_mark
                             extract_document_cached, literal_document_request,
                             is_document, is_table, read_table, table_prompt, table_question, parse_direct_edit, requested_document_format, resolve_output_mode,
                             OutputMode, CHAT_OVERRIDE_PATTERNS, format_debug_trace,
-                            assistant_document_attachment_allowed)
+                            assistant_document_attachment_allowed, refers_to_previous_answer, has_markdown_table)
 
 
 from image_pipeline import ImageValidationError, validate_image_file, write_normalized_image
@@ -4663,6 +4663,15 @@ class CreateDocumentWorker(CancelableWorker):
                 content=literal['title']+'\n\n'+literal['body']
                 self.done.emit(json.dumps({'kind':'created','path':path,'content':content,'raw_content':content,'summary':summary},ensure_ascii=False))
                 return
+            previous=str(getattr(self,'previous_answer','') or '').strip()
+            if previous and (self.extension in ('.pdf','.docx') or (self.extension=='.xlsx' and has_markdown_table(previous))):
+                # "Export this table to Excel" / "save it as a PDF": the earlier answer is saved as written, numbers untouched.
+                if self.cancel_event.is_set():raise RuntimeError('Cancelled')
+                self.progress.emit('Saving the previous answer as a file…')
+                mode,_,_=resolve_output_mode(self.text)
+                path,summary=create_document_from_markdown(previous,self.extension,DATA_DIR/'generated'/'documents',output_mode=mode,request=self.text,min_chars=1)
+                self.done.emit(json.dumps({'kind':'created','path':path,'content':summary,'raw_content':previous,'summary':summary},ensure_ascii=False))
+                return
             self.model_display=self.engine.ensure_chat(self.progress.emit,self.model,self.cancel_event);self.modelReady.emit(self.model_display)
             if self.cancel_event.is_set():raise RuntimeError('Cancelled')
             format_name={'.pdf':'PDF document','.docx':'Word document','.pptx':'PowerPoint presentation','.xlsx':'Excel workbook'}[self.extension]
@@ -4693,7 +4702,8 @@ class CreateDocumentWorker(CancelableWorker):
                 if not self.cancel_event.is_set():
                     self.token.emit(t)
             content=self.engine.chat_completion(
-                [{'role':'system','content':instruction},{'role':'user','content':self.text+((lambda facts:f'\n\n(Offline Studio note, not written by the user: {facts})' if facts else '')(calendar_facts(self.text)))}],
+                [{'role':'system','content':instruction},{'role':'user','content':self.text+((lambda facts:f'\n\n(Offline Studio note, not written by the user: {facts})' if facts else '')(calendar_facts(self.text)))
+                 +(('\n\n(Offline Studio note, not written by the user: the request refers to your previous answer, below. Build the '+format_name+' from it, keeping its facts and numbers.)\n\n'+previous[:12000]) if previous else '')}],
                 progress=self.progress.emit,on_token=on_tok,cancel_event=self.cancel_event,max_tokens=2400,temperature=0.35,
                 connection_callback=self._set_connection,allowed_tools=[],
             )
@@ -7586,11 +7596,21 @@ class App(QMainWindow):
         active_model=(self.store.get_chat_model(self.current) if getattr(self,'current','') else '') or self.model
         thr=QThread();w=DocumentWorker(active_model,text,path,replacement,self.engines);w.extra_paths=[f for f in getattr(self,'request_files',[]) if f and f!=path];w.retry_task_results=getattr(self.store,'retry_task_results',{});w.moveToThread(thr);thr.started.connect(w.run);w.progress.connect(self.on_worker_progress);w.modelReady.connect(self.model_ready);w.token.connect(self.on_chat_token);w.partial.connect(self.on_chat_partial);w.activity.connect(self.on_chat_activity);w.metrics.connect(self.on_chat_metrics)
         self.register_worker('document',thr,w,[(w.done,self.document_done),(w.failed,self.document_failed),(w.cancelled,self.worker_cancelled)]);thr.start()
+    def previous_answer_for(self,text):
+        """The answer before this request when the request points back at it ("export this table to Excel"), else ''."""
+        if not getattr(self,'current','') or not refers_to_previous_answer(text):return ''
+        try:rows=self.store.messages(self.current)
+        except Exception:return ''
+        if rows and rows[-1][0]=='user':rows=rows[:-1]
+        for row in reversed(rows):
+            if row[0]=='assistant' and str(row[1] or '').strip():return str(row[1])
+            if row[0]=='user':return ''
+        return ''
     def create_document(self,text,extension):
         active_model=(self.store.get_chat_model(self.current) if getattr(self,'current','') else '') or self.model
         self.operation_event_id=str(uuid.uuid4());self.emit_frontend({'type':'chat','id':self.operation_event_id,'message':{'id':self.operation_event_id,'role':'assistant','status':'Creating the document locally…'}})
         b=self.bubble('assistant','Creating the document locally…');self.operation_bubble=b;self.response_started=False
-        thr=QThread();w=CreateDocumentWorker(active_model,text,extension,self.engines);w.moveToThread(thr);thr.started.connect(w.run);w.progress.connect(self.on_worker_progress);w.modelReady.connect(self.model_ready);w.token.connect(self.on_chat_token)
+        thr=QThread();w=CreateDocumentWorker(active_model,text,extension,self.engines);w.previous_answer=self.previous_answer_for(text);w.moveToThread(thr);thr.started.connect(w.run);w.progress.connect(self.on_worker_progress);w.modelReady.connect(self.model_ready);w.token.connect(self.on_chat_token)
         self.register_worker('document',thr,w,[(w.done,self.document_done),(w.failed,self.document_failed),(w.cancelled,self.worker_cancelled)]);thr.start()
     def document_done(self,result):
         try:obj=json.loads(result)

@@ -1982,19 +1982,59 @@ AFFIRMATIVE_DOCX_PATTERNS: tuple[str, ...] = (
     r"\b(?:export|save|download|render)(?:\s+(?:this|the\s+response|it))?\s+(?:to|as|into)\s+(?:a\s+)?(?:word|docx)\b",
 )
 
+# Decks and spreadsheets (owner 2026-12-14): up to three describing words may sit between the verb and the noun
+# ("a 10 slide pitch deck", "a simple expense spreadsheet"), but never "my / the / this ...", so "make my presentation
+# better" stays an answer. "I need / give me a ..." count too; Excel how-to words (pivot, macro, VLOOKUP) stay answers.
+_CREATE_VERB = r"(?:create|make|generate|export|save|download|draft|build|produce|prepare|design|put\s+together|set\s+up)"
+_ASK_FOR = r"(?:i\s+(?:need|want|would\s+like)|i'd\s+like|give\s+me|can\s+i\s+(?:get|have)|could\s+i\s+(?:get|have))"
+_DESCRIBING = r"(?:(?!(?:my|our|your|the|this|that|these|those|his|her|their|its)\b)[\w&'-]+\s+){0,3}?"
+_DECK_WORD = (r"(?:power\s?point(?:\s+(?:presentation|deck|file|slides?))?|presentation|(?:pitch|slide|investor|sales|board|keynote)\s*deck|\d+[-\s]?slides?\s+deck|"
+              r"pptx?|slides|slide\s*show)")
+_WHAT_IT_IS = r"(?:\s+(?:it|them|this|that|these|those|the\s+(?:response|answer)|(?:this|that|the|these|those|your)\s+(?:table|tables|data|list|response|answer|results?|numbers|summary|plan|outline|notes)))?"
+_NOT_DECK = r"(?!\s+(?:tips?|skills?|ideas?\s+for\s+improving|template\s+code))"
 AFFIRMATIVE_PPTX_PATTERNS: tuple[str, ...] = (
-    r"\b(?:create|make|generate|export|save|download|draft|build|produce)\s+(?:(?:me|us)\s+)?(?:a\s+)?(?:new\s+)?(?:powerpoint|presentation|slide\s*deck|pptx?|slides)\b",
-    r"\b(?:export|save|download|render)(?:\s+(?:this|the\s+response|it))?\s+(?:to|as|into)\s+(?:a\s+)?(?:powerpoint|presentation|pptx)\b",
+    r"\b" + _CREATE_VERB + r"\s+(?:(?:me|us)\s+)?(?:an?\s+)?(?:new\s+)?" + _DESCRIBING + _DECK_WORD + r"\b" + _NOT_DECK,
+    r"\b" + _ASK_FOR + r"\s+(?:an?\s+)?(?:new\s+)?" + _DESCRIBING + _DECK_WORD + r"\b" + _NOT_DECK,
+    r"\b(?:export|save|download|render|turn|put|convert)" + _WHAT_IT_IS + r"\s+(?:to|as|into|in)\s+(?:an?\s+)?(?:powerpoint|presentation|pptx|slides)\b",
 )
 
 # A spreadsheet the model fills with Markdown tables; spreadsheet_engine adds formulas and a chart (owner 2026-12-14).
 _SHEET_WORD = r"(?:excel\s+(?:file|sheet|spreadsheet|workbook|document)|excel|xlsx(?:\s+file)?|spread\s?sheet|workbook)"
+_EXCEL_HOW_TO = r"(?![^.?!\n]*\b(?:pivot|macro|vba|formulas?|functions?|vlookup|xlookup|shortcuts?|drop-?downs?|conditional\s+formatting|tips?|template\s+code)\b)"
 AFFIRMATIVE_XLSX_PATTERNS: tuple[str, ...] = (
-    r"\b(?:create|make|generate|export|save|download|draft|build|produce|prepare|set\s+up)\s+(?:(?:me|us)\s+)?(?:an?\s+)?(?:new\s+)?"
-    r"(?:[\w&'-]+\s+){0,3}?" + _SHEET_WORD + r"\b(?!\s+(?:formula|function|macro|shortcut|tip|template\s+code))",
-    r"\b(?:export|save|download|render|put|turn)(?:\s+(?:this|the\s+response|it|that|these|them))?\s+(?:to|as|into|in)\s+(?:an?\s+)?" + _SHEET_WORD + r"\b",
+    r"\b" + _CREATE_VERB + r"\s+" + _EXCEL_HOW_TO + r"(?:(?:me|us)\s+)?(?:an?\s+)?(?:new\s+)?" + _DESCRIBING + _SHEET_WORD + r"\b",
+    r"\b" + _ASK_FOR + r"\s+" + _EXCEL_HOW_TO + r"(?:an?\s+)?(?:new\s+)?" + _DESCRIBING + _SHEET_WORD + r"\b",
+    r"\b" + _CREATE_VERB + r"\s+" + _EXCEL_HOW_TO + r"(?:(?:me|us)\s+)?(?:an?\s+)?" + _DESCRIBING + r"(?:[\w&'-]+\s+)?(?:in|as)\s+(?:an?\s+)?" + _SHEET_WORD + r"\b",
+    r"\b(?:export|save|download|render|put|turn|convert)" + _WHAT_IT_IS + r"\s+(?:to|as|into|in)\s+(?:an?\s+)?" + _SHEET_WORD + r"\b",
 )
+# A request that starts as a request: used when the words also look like a coding or "how to" question.
+_AFFIRMATIVE_START = re.compile(
+    r"^\s*(?:(?:hey|ok|okay|please|kindly|can\s+you|could\s+you|would\s+you|will\s+you)[\s,]+)*"
+    r"(?:" + _CREATE_VERB + r"\s+(?:(?:me|us)\s+)?|" + _ASK_FOR + r"\s+)(?:an?\s+)?(?:new\s+)?" + _DESCRIBING +
+    r"(?:pdf|word|docx|" + _DECK_WORD + r"|" + _SHEET_WORD + r")\b", re.I)
 
+
+
+# "Export this table to Excel", "turn it into slides", "save the answer above as a PDF": the file is made from the
+# previous answer, not written anew (found 2026-12-14: an export of a states table came back as invented energy data).
+_BACK_REFERENCE = re.compile(
+    r"\b(?:it|them|(?:this|that|these|those)(?!\s+(?:year|month|week|quarter|morning|evening|afternoon|time|season|term|semester|weekend|summer|winter)\b)|"
+    r"above|previous|earlier|last\s+(?:answer|response|reply|table|message)|(?:the|your)\s+(?:answer|response|reply|table|tables|data|list|results?|numbers|summary|plan|outline))\b", re.I)
+
+
+def refers_to_previous_answer(prompt: str) -> bool:
+    """True when a short file request points back at what was said before rather than naming a new topic."""
+    text = re.sub(r"['\"][^'\"]*['\"]", " ", str(prompt or ""))
+    if len(text.split()) > 30:
+        return False
+    stripped = re.sub(r"\b(?:power\s?point|presentation|slides?|deck|pptx?|excel|xlsx|spread\s?sheet|workbook|sheet|word|docx|pdf|document|file)\b", " ", text, flags=re.I)
+    if re.match(r"^\s*(?:please\s+)?(?:export|save|download|convert)\s+(?:(?:as|to|into)\s+)", text, re.I):
+        return True  # "export to PDF" names no topic: it is the last answer
+    return bool(_BACK_REFERENCE.search(stripped))
+
+
+def has_markdown_table(text: str) -> bool:
+    return bool(re.search(r"^\s*\|.+\|\s*\n\s*\|\s*:?-{2,}", str(text or ""), re.M))
 
 def format_debug_trace(
     model_output_type: str = "text",
@@ -2061,11 +2101,7 @@ def resolve_output_mode(prompt: str, has_attachment: bool = False) -> tuple[Outp
             if m:
                 if is_coding_info or is_doc_reference:
                     # If prompt is asking about coding/parsing/info or retrieved document, only trigger if command begins affirmatively
-                    if not re.match(
-                        r'^\s*(?:please\s+)?(?:create|make|generate|export|save|download|draft|produce)\s+(?:(?:me|us)\s+)?(?:a\s+)?(?:new\s+)?(?:pdf|word|docx|powerpoint|pptx|presentation|slide\s*deck|excel|xlsx|spread\s?sheet|workbook)\b',
-                        low,
-                        re.I
-                    ):
+                    if not _AFFIRMATIVE_START.match(low):
                         continue
                 return mode_enum, ext, f'{reason_prefix}: {pat}'
 
