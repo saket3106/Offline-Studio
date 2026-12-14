@@ -4451,7 +4451,10 @@ class DocumentWorker(CancelableWorker):
                     output,summary=run_document_command(command,self.path,DATA_DIR/'generated'/'documents')
                     self._finish(json.dumps({'kind':'edited','path':output,'content':summary,'meta':meta},ensure_ascii=False));return
             direct = self._direct_edit(content) if not has_chat_override else None
-            if direct and not (scanned_only and any(op.get('type')=='replace' for op in direct)):
+            # A scanned page's words are found by the offline OCR and painted over in place (pdf_editor, 2026-12-14).
+            import pdf_ocr
+            scan_edit_blocked=scanned_only and not pdf_ocr.available()
+            if direct and not (scan_edit_blocked and any(op.get('type')=='replace' for op in direct)):
                 self.progress.emit('Editing a separate copy and verifying the saved result…')
                 output,summary=apply_document_operations(self.path,direct,self.replacement_path,DATA_DIR/'generated'/'documents')
                 self._finish(json.dumps({'kind':'edited','path':output,'content':summary,'meta':meta},ensure_ascii=False));return
@@ -4485,7 +4488,7 @@ class DocumentWorker(CancelableWorker):
             if direct is None and not has_chat_override:
                 direct=self._direct_edit(content)
             if direct:
-                if scanned_only and any(op.get('type')=='replace' for op in direct):
+                if scan_edit_blocked and any(op.get('type')=='replace' for op in direct):
                     raise RuntimeError('OCR can read this scanned PDF, but its page text is stored as an image. Text replacement is available for selectable-text PDFs; convert this scan to a searchable PDF before editing its text.')
                 self.progress.emit('Editing a separate copy and verifying the saved result…')
                 output,summary=apply_document_operations(self.path,direct,self.replacement_path,DATA_DIR/'generated'/'documents')
@@ -9993,6 +9996,53 @@ class DesktopBridge(QObject):
                 raise ValueError('Finish the running task first.')
             DesktopBridge._optimizer_start(self,op,target)
             return json.dumps({'ok':True,'started':op})
+        except Exception as exc:return json.dumps({'ok':False,'error':str(exc)})
+    def _pdf_editor(self):
+        editor=getattr(self,'pdf_editor',None)
+        if editor is None:
+            from pdf_editor import PdfEditor
+            editor=self.pdf_editor=PdfEditor(DATA_DIR/'pdf_editor');self.pdf_editor_lock=threading.Lock();self.pdf_editor_picked=set()
+        return editor
+    @Slot(str,result=str)
+    @checked
+    def pdfEditor(self,raw):
+        """PDF editor pane (pdf_editor.py): open, page, apply, undo, redo, restore, save, extract; pickImage and pickPdfs
+        open a file chooser. Work on a PDF runs off the UI thread, one request at a time, and answers with a pdfEditor
+        event carrying the request's id. Only pictures and PDFs chosen in those choosers can be added."""
+        try:
+            args=json.loads(raw or '{}');op=str(args.get('op') or '');req=str(args.get('req') or '')[:40]
+            editor=DesktopBridge._pdf_editor(self);picked=self.pdf_editor_picked
+            if op=='pickImage':
+                path,_=QFileDialog.getOpenFileName(self.window,'Choose a picture, signature or stamp','','Pictures (*.png *.jpg *.jpeg *.webp *.bmp *.gif *.tif *.tiff)')
+                if path:picked.add(str(Path(path).resolve()))
+                return json.dumps({'ok':True,'path':path or ''},ensure_ascii=False)
+            if op=='pickPdfs':
+                paths,_=QFileDialog.getOpenFileNames(self.window,'Choose PDFs to add at the end','','PDF files (*.pdf)')
+                picked.update(str(Path(p).resolve()) for p in paths)
+                return json.dumps({'ok':True,'paths':paths},ensure_ascii=False)
+            if op not in ('open','state','page','apply','undo','redo','restore','save','extract'):raise ValueError('Unknown request.')
+            edit=dict(args.get('edit') or {}) if op=='apply' else {}
+            if edit.get('image') and str(Path(str(edit['image'])).resolve()) not in picked:raise ValueError('Choose the picture again.')
+            if any(str(Path(str(p)).resolve()) not in picked for p in edit.get('paths') or []):raise ValueError('Choose the PDFs again.')
+            emit=lambda payload:self.event.emit(json.dumps({'type':'pdfEditor','req':req,**payload},ensure_ascii=False))
+            def run():
+                try:
+                    with self.pdf_editor_lock:
+                        sid=str(args.get('id') or '')
+                        if op=='open':value=editor.open(str(args.get('path') or ''))
+                        elif op=='state':value=editor.state(sid)
+                        elif op=='page':value=editor.page(sid,int(args.get('page') or 1),max(72,min(200,int(args.get('dpi') or 110))))
+                        elif op=='apply':value=editor.apply(sid,edit)
+                        elif op=='undo':value=editor.undo(sid)
+                        elif op=='redo':value=editor.redo(sid)
+                        elif op=='restore':value=editor.restore(sid,int(args.get('version') or 0))
+                        else:value={'path':editor.save(sid,DATA_DIR/'generated'/'documents',[int(p) for p in args.get('pages') or []] if op=='extract' else None)}
+                    emit({'ok':True,'value':value})
+                except Exception as exc:
+                    logger.info('PDF editor %s failed: %s',op,exc)
+                    emit({'ok':False,'error':str(exc) or 'That did not work.'})
+            threading.Thread(target=run,name='pdf-editor-'+op,daemon=True).start()
+            return json.dumps({'ok':True,'started':req})
         except Exception as exc:return json.dumps({'ok':False,'error':str(exc)})
     def _automatic_update_check(self):
         try:

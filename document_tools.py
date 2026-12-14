@@ -684,6 +684,11 @@ def _output_copy(source: Path, output_dir: str | Path = "") -> Path:
     return folder / f"{source.stem}_edited_{stamp}_{uuid.uuid4().hex[:6]}{source.suffix.lower()}"
 
 
+def pdf_ocr_ready() -> bool:
+    import pdf_ocr
+    return pdf_ocr.available()
+
+
 def verify_document_output(source: str | Path, output: str | Path, operations: list[dict]) -> tuple[str, dict]:
     """Re-open a generated copy and verify requested edits before it is reported complete."""
     source_path, output_path = Path(source), Path(output)
@@ -719,7 +724,14 @@ def verify_document_output(source: str | Path, output: str | Path, operations: l
                     raise ValueError("Verification failed: the added text is not readable in the saved copy. The original is unchanged.")
         elif kind in {"delete", "redact"}:
             find = _normalized(operation.get("find", ""))
-            if find and _normalized(result_text).count(find) >= _normalized(original_text).count(find):
+            if find and not _normalized(original_text).count(find) and output_path.suffix.lower() == ".pdf" and pdf_ocr_ready():
+                # The words were pixels of a scan (pdf_editor): read the saved copy again with the same OCR.
+                import pdf_editor
+                import pymupdf
+                with pymupdf.open(output_path) as saved:
+                    if any(pdf_editor.find_scanned(page, find) for page in saved if pdf_editor.scan_like(page)):
+                        raise ValueError(f"Verification failed: “{find[:80]}” is still readable in the saved copy. The original is unchanged.")
+            elif find and _normalized(result_text).count(find) >= _normalized(original_text).count(find):
                 raise ValueError(f"Verification failed: “{find[:80]}” is still readable in the saved copy. The original is unchanged.")
         elif kind == "remove_image":
             if int(result_meta.get("images", 0)) >= int(original_meta.get("images", 0)):
@@ -813,7 +825,7 @@ _PDF_TOO_LONG = (
 )
 
 
-def _replace_pdf(source: Path, find: str, replace: str, level: int = 0) -> int:
+def _replace_pdf(source: Path, find: str, replace: str, level: int = 0, only=None) -> int:
     """Replace a one-line phrase everywhere in a PDF in the original's style, on pages shown at any rotation.
 
     Real use 2026-11-17: a landscape certificate (/Rotate 90, so every line runs along the page's y axis; Roboto
@@ -823,7 +835,8 @@ def _replace_pdf(source: Path, find: str, replace: str, level: int = 0) -> int:
     uses the free room on its line, words after it on that line move along, and only a full line makes it narrower
     (down to 85%) and then smaller (down to 70%). The page is checked after writing; when the text does not read
     back (or a font cannot be written), the whole edit is redone at the next font level: 0 may use the PDF's own
-    embedded font, 1 installed look-alike fonts, 2 only the built-in PDF fonts."""
+    embedded font, 1 installed look-alike fonts, 2 only the built-in PDF fonts.
+    only: (page index, pymupdf.Rect) changes just the occurrence there (a click in the PDF editor pane)."""
     import pymupdf
     wanted = " ".join(str(find).split())
     if not wanted:
@@ -835,7 +848,11 @@ def _replace_pdf(source: Path, find: str, replace: str, level: int = 0) -> int:
     try:
         plans = []
         for page in doc:
+            if only is not None and page.number != only[0]:
+                continue
             rects = page.search_for(wanted)
+            if only is not None and only[1] is not None:
+                rects = [r for r in rects if r.intersects(only[1])][:1]
             if not rects:
                 continue
             items = _pdf_row_items(page)
@@ -874,7 +891,7 @@ def _replace_pdf(source: Path, find: str, replace: str, level: int = 0) -> int:
         if retry:
             doc.close()
             doc = None
-            return _replace_pdf(source, find, replace, level + 1)
+            return _replace_pdf(source, find, replace, level + 1, only)
         count = sum(len(page_plans) for _, page_plans, _ in plans)
         if any(run["fontfile"] or run.get("fontbuffer") for _, page_plans, _ in plans for plan in page_plans for run in plan["runs"]):
             doc = _pdf_subset_fonts(doc, [page.number for page, _, _ in plans])
@@ -1674,6 +1691,8 @@ def apply_document_operations(path: str | Path, operations: list[dict], replacem
                         changed = 0
                     if not changed:
                         changed = _pdf_rewrite_span(out, find, replace)
+                    if not changed:
+                        changed = _pdf_scanned_edit(out, find, replace, "replace")
                 elif out.suffix.lower() in {".pptx", ".xlsx"}:
                     changed = _replace_ooxml_text(out, find, replace)
                 elif out.suffix.lower() == ".csv":
@@ -2759,7 +2778,11 @@ def parse_document_command(prompt: str, path: str | Path, page_count: int = 0, e
     low = text.lower()
     suffix = Path(path).suffix.lower()
     if suffix == ".pdf":
-        import pdf_forms  # fill a PDF's own form fields, or list them (owner 2026-12-14)
+        import pdf_editor  # a photo, signature, stamp or logo attached beside the PDF goes onto a page
+        placed = pdf_editor.place_command(str(prompt or ""), extra_paths, page_count)
+        if placed:
+            return placed
+        import pdf_forms  # fill a PDF's own form fields, or list them (owner 2026-12-14); flat forms by their labels
         form = pdf_forms.form_command(str(prompt or ""), path)
         if form:
             return form
@@ -2860,6 +2883,27 @@ def run_document_command(command: dict, path: str | Path, output_dir: str | Path
     if kind == "fill_form":
         import pdf_forms
         return pdf_forms.fill_form(source, command["values"], output_dir)
+    if kind in ("fill_flat", "place_image"):
+        import pdf_editor
+        target = _command_output(source, output_dir, "filled" if kind == "fill_flat" else "edited")
+        shutil.copy2(source, target)
+        try:
+            if kind == "fill_flat":
+                count, filled, missing = pdf_editor.fill_flat(target, command["pairs"])
+                if not count:
+                    raise ValueError("I couldn't match these values to labels printed on this form: "
+                                     + ", ".join(k for k, _ in command["pairs"]) + ". No copy was made.")
+                summary = "Filled the form on a new copy (it has no fillable fields, so the values are written beside the printed labels):\n" \
+                    + "\n".join(f"- {item}" for item in filled)
+                if missing:
+                    summary += "\nNot found on the form: " + ", ".join(missing)
+                return str(target), summary
+            _, summary, _ = pdf_editor.place_image(target, Path(command["image"]), command.get("page"), command.get("where", ""),
+                                                   command.get("kind", ""), scale=float(command.get("scale", 1.0) or 1.0))
+            return str(target), summary + " on a new copy."
+        except Exception:
+            target.unlink(missing_ok=True)
+            raise
     if kind == "merge":
         target = _command_output(source, output_dir, "merged")
         merged = pymupdf.open()
@@ -3936,6 +3980,15 @@ def _pdf_rewrite_span_open(doc, source: Path, find: str, replace: str) -> int:
     return 0
 
 
+def _pdf_scanned_edit(path: Path, find: str, replace, mode: str) -> int:
+    """The phrase is pixels of a scanned page: find it by OCR and paint the change in (pdf_editor, 2026-12-14)."""
+    import pdf_editor
+    import pdf_ocr
+    if not pdf_ocr.available():
+        return 0
+    return pdf_editor.edit_scanned(path, find, replace, mode)
+
+
 def apply_text_operation(path: Path, operation: dict) -> tuple[int, str]:
     """Apply one structural text edit to an output copy. Returns (count, description)."""
     kind = operation["type"]
@@ -3957,6 +4010,8 @@ def apply_text_operation(path: Path, operation: dict) -> tuple[int, str]:
     if not find:
         raise ValueError("This edit needs the exact text to change.")
     count = (_docx_mark if suffix == ".docx" else _pdf_mark)(path, find, kind)
+    if not count and suffix == ".pdf":
+        count = _pdf_scanned_edit(path, find, None, kind)
     if not count:
         raise ValueError(f"Could not find this exact text in the document: {find[:160]}")
     verb = {"delete": "Deleted", "redact": "Redacted", "highlight": "Highlighted"}[kind]

@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeft, CodeXml, Columns2, ExternalLink, Eye, FileText, Globe, RotateCw, X } from "lucide-react";
+import { ArrowLeft, CodeXml, Columns2, ExternalLink, Eye, FilePen, FileText, Globe, RotateCw, X } from "lucide-react";
+import { PdfEditorPane } from "./PdfEditorPane.jsx";
 import { PanelResizeHandle } from "./upgrade.jsx";
 import { tabListKeyDown } from "./controls.jsx";
 
@@ -19,7 +20,7 @@ export function toggleSidePanel() {
 const TABS = [["code", "Code", CodeXml], ["sources", "Sources", Globe], ["files", "Files", FileText]];
 
 // The panel's index: everything in this chat that can be looked at beside it.
-function SidePanelIndex({ items, tab, setTab, onCode, onSource, onFile }) {
+function SidePanelIndex({ items, tab, setTab, onCode, onSource, onFile, onEditPdf }) {
   const list = items?.[tab] || [];
   const empty = { code: "Code from answers in this chat appears here.", sources: "Web pages an answer used appear here.", files: "Files you attached or the app created appear here." }[tab];
   return <div className="side-index">
@@ -36,11 +37,16 @@ function SidePanelIndex({ items, tab, setTab, onCode, onSource, onFile }) {
       {tab === "sources" && list.map((item, i) => <button key={item.id} type="button" className="side-item" onClick={() => onSource(item)} title="Open the recorded source">
         <span className="side-index-no" aria-hidden="true">{i + 1}</span><span><strong>{item.title}</strong><small>{item.domain}{item.excerpt ? " · " + item.excerpt : ""}</small></span><ExternalLink size={13} aria-hidden="true" />
       </button>)}
-      {tab === "files" && list.map(item => <button key={item.path} type="button" className="side-item" onClick={() => onFile(item)} title={item.path}>
+      {tab === "files" && list.map(item => <div key={item.path} className="side-file-row">{/\.pdf$/i.test(item.path) && onEditPdf && <button type="button" className="artifact-icon side-file-edit" onClick={() => onEditPdf(item.path)} title="Edit this PDF beside the chat" aria-label={`Edit ${item.name}`}><FilePen size={15} /></button>}<button type="button" className="side-item" onClick={() => onFile(item)} title={item.path}>
         <FileText size={15} aria-hidden="true" /><span><strong>{item.name}</strong><small>{item.from === "you" ? "You attached" : "From an answer"}</small></span><ExternalLink size={13} aria-hidden="true" />
-      </button>)}
+      </button></div>)}
     </div>
   </div>;
+}
+
+/** Open a PDF in the editor pane beside the chat. */
+export function openPdfEditor(path) {
+  window.dispatchEvent(new CustomEvent("studio:pdf-editor", { detail: { path } }));
 }
 
 /** Ask the shell to show a code artifact beside the chat. */
@@ -70,8 +76,9 @@ export function previewDocument(lang, source) {
 
 const VIEWS = [["preview", "Preview", Eye], ["code", "Code", CodeXml], ["split", "Split", Columns2]];
 
-export function ArtifactPane({ chatId = "", onOpen, items = null, onOpenSource, onOpenFile }) {
+export function ArtifactPane({ chatId = "", onOpen, items = null, onOpenSource, onOpenFile, bridge = null }) {
   const [artifact, setArtifact] = useState(null);
+  const [pdfPath, setPdfPath] = useState("");
   // A preview belongs to the chat it was opened from; another chat starts without it.
   const openedIn = useRef(chatId);
   useEffect(() => { const before = openedIn.current; openedIn.current = chatId; if (before && before !== chatId) setArtifact(null); }, [chatId]);
@@ -86,16 +93,25 @@ export function ArtifactPane({ chatId = "", onOpen, items = null, onOpenSource, 
     const show = (event) => {
       const d = event.detail || {};
       returnFocus.current = document.activeElement;
+      setPdfPath("");
       setArtifact({ lang: String(d.lang || "").toLowerCase(), source: String(d.source || ""), title: d.title || "" });
       setView(canPreview(d.lang, d.source) ? "preview" : "code");
       setReload((n) => n + 1);
       onOpen?.();
       requestAnimationFrame(() => pane.current?.querySelector(".artifact-views [aria-checked=true]")?.focus());
     };
-    const hide = () => { setArtifact(null); setIndexOpen(false); };
+    const hide = () => { setArtifact(null); setIndexOpen(false); setPdfPath(""); };
+    const editPdf = (event) => {
+      const p = String(event.detail?.path || "");
+      if (!p) return;
+      returnFocus.current = document.activeElement;
+      setPdfPath(p);
+      onOpen?.();
+    };
+    window.addEventListener("studio:pdf-editor", editPdf);
     // Ctrl+Shift+B: open the index (or close whatever the panel shows).
     const toggle = () => {
-      if (shown.current) { setArtifact(null); setIndexOpen(false); const back = returnFocus.current; if (back && document.contains(back)) requestAnimationFrame(() => back.focus()); return; }
+      if (shown.current) { setArtifact(null); setIndexOpen(false); setPdfPath(""); const back = returnFocus.current; if (back && document.contains(back)) requestAnimationFrame(() => back.focus()); return; }
       returnFocus.current = document.activeElement;
       setIndexOpen(true);
       onOpen?.();
@@ -104,9 +120,9 @@ export function ArtifactPane({ chatId = "", onOpen, items = null, onOpenSource, 
     window.addEventListener("studio:artifact", show);
     window.addEventListener("studio:artifact-close", hide);
     window.addEventListener("studio:side-panel", toggle);
-    return () => { window.removeEventListener("studio:artifact", show); window.removeEventListener("studio:artifact-close", hide); window.removeEventListener("studio:side-panel", toggle); };
+    return () => { window.removeEventListener("studio:artifact", show); window.removeEventListener("studio:artifact-close", hide); window.removeEventListener("studio:side-panel", toggle); window.removeEventListener("studio:pdf-editor", editPdf); };
   }, [onOpen]);
-  shown.current = !!artifact || indexOpen;
+  shown.current = !!artifact || indexOpen || !!pdfPath;
   const previewable = artifact && canPreview(artifact.lang, artifact.source);
   const doc = useMemo(() => (previewable ? previewDocument(artifact.lang, artifact.source) : ""), [artifact, previewable]);
   const close = () => {
@@ -115,6 +131,13 @@ export function ArtifactPane({ chatId = "", onOpen, items = null, onOpenSource, 
     const back = returnFocus.current;
     if (back && document.contains(back)) requestAnimationFrame(() => back.focus());
   };
+  if (pdfPath) return (
+    <aside ref={pane} className="artifact-pane pdf-pane" aria-label="PDF editor"
+      onKeyDown={(e) => { if (e.key === "Escape" && !e.defaultPrevented) { e.preventDefault(); setPdfPath(""); const back = returnFocus.current; if (back && document.contains(back)) requestAnimationFrame(() => back.focus()); } }}>
+      <PanelResizeHandle variable="--artifact-width" storageKey="artifactWidth" min={440} max={1100} side="left" />
+      <PdfEditorPane key={pdfPath} bridge={bridge} path={pdfPath} onClose={() => setPdfPath("")} />
+    </aside>
+  );
   if (!artifact && indexOpen) return (
     <aside ref={pane} className="artifact-pane side-panel" aria-label="Side panel"
       onKeyDown={(e) => { if (e.key === "Escape" && !e.defaultPrevented) { e.preventDefault(); close(); } }}>
@@ -125,7 +148,7 @@ export function ArtifactPane({ chatId = "", onOpen, items = null, onOpenSource, 
       </header>
       <SidePanelIndex items={items} tab={tab} setTab={setTab}
         onCode={(item) => { setArtifact({ lang: item.lang, source: item.source, title: "", fromIndex: true }); setView(canPreview(item.lang, item.source) ? "preview" : "code"); setReload((n) => n + 1); }}
-        onSource={(item) => onOpenSource?.(item)} onFile={(item) => onOpenFile?.(item)} />
+        onSource={(item) => onOpenSource?.(item)} onFile={(item) => onOpenFile?.(item)} onEditPdf={(p) => setPdfPath(p)} />
     </aside>
   );
   if (!artifact) return null;

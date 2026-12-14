@@ -262,6 +262,65 @@ export function createMockAdapter({
     retryLastMessageStyled: (style, cb) => { (window.__mockRetries ||= []).push(style); reply(cb, { ok: true }); },
     listSystemFonts: (cb) => reply(cb, { ok: true, fonts: ["Arial", "Calibri", "Cambria", "Cascadia Code", "Consolas", "Georgia", "Segoe UI", "Times New Roman", "Verdana"] }),
     reportDiagnostics: (raw, cb) => { (window.__mockDiagnostics ||= []).push(JSON.parse(raw)); reply(cb, { ok: true, enabled: window.__mockDiagOn !== false }); },
+    // PDF editor pane (shaped like pdf_editor.py answers): a two-page form kept in memory, one snapshot per version.
+    pdfEditor: (raw, cb) => {
+      const req = JSON.parse(raw || "{}");
+      const op = req.op;
+      const send = (payload) => setTimeout(() => event.emit(encode({ type: "pdfEditor", req: req.req, ...payload })), 60);
+      if (op === "pickImage") return reply(cb, { ok: true, path: "C:\\Mock\\signature.png" });
+      if (op === "pickPdfs") return reply(cb, { ok: true, paths: ["C:\\Mock\\annex.pdf"] });
+      const m = window.__mockPdf || (window.__mockPdf = { at: 0, versions: [{ label: "Original", time: Date.now() / 1000, pages: [
+        { rotation: 0, images: [], spans: [
+          { text: "APPLICATION FORM", rect: [72, 64, 262, 84], size: 16, bold: true, color: "#000000", kind: "text" },
+          { text: "Full Name: Rahul Sharma", rect: [72, 118, 230, 133], size: 11, bold: false, color: "#000000", kind: "text" },
+          { text: "Date of Birth: 12/03/1994", rect: [72, 153, 236, 168], size: 11, bold: false, color: "#000000", kind: "text" }] },
+        { rotation: 0, images: [], spans: [{ text: "Page two", rect: [72, 64, 140, 80], size: 12, bold: false, color: "#000000", kind: "text" }] }] }] });
+      const pages = () => m.versions[m.at].pages;
+      const size = (p) => (p.rotation % 180 ? [792, 612] : [612, 792]);
+      const state = () => ({ id: "0123456789ab", name: "Application form.pdf", source: "C:\\Mock\\Application form.pdf", at: m.at,
+        versions: m.versions.map((v, n) => ({ n, label: v.label, time: v.time })),
+        pages: pages().map((p, i) => ({ n: i + 1, width: size(p)[0], height: size(p)[1], rotation: p.rotation, scanned: false })),
+        file: "C:\\Mock\\v" + m.at + ".pdf" });
+      const picture = (p) => {
+        const [w, h] = size(p);
+        const esc = (t) => String(t).replace(/&/g, "&amp;").replace(/</g, "&lt;");
+        const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}"><rect width="100%" height="100%" fill="#fff"/>` +
+          p.spans.map((s) => `<text x="${s.rect[0]}" y="${s.rect[3] - 3}" font-family="Helvetica,Arial" font-size="${s.size}" font-weight="${s.bold ? 700 : 400}" fill="${s.color}">${esc(s.text)}</text>`).join("") +
+          p.images.map((r) => `<rect x="${r[0]}" y="${r[1]}" width="${r[2] - r[0]}" height="${r[3] - r[1]}" fill="#1e3a8a" opacity="0.6"/>`).join("") + "</svg>";
+        return "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg);
+      };
+      const commit = (label, change) => {
+        const next = JSON.parse(JSON.stringify(pages()));
+        change(next);
+        m.versions = m.versions.slice(0, m.at + 1).concat([{ label, time: Date.now() / 1000, pages: next }]);
+        m.at = m.versions.length - 1;
+      };
+      try {
+        if (op === "open" || op === "state") send({ ok: true, value: state() });
+        else if (op === "page") {
+          const p = pages()[(req.page || 1) - 1];
+          if (!p) throw new Error("That page is not in this PDF.");
+          send({ ok: true, value: { n: req.page || 1, image: picture(p), width: size(p)[0], height: size(p)[1], rotation: p.rotation, spans: p.spans } });
+        } else if (op === "apply") {
+          const e = req.edit || {}; const n = (e.page || 1) - 1;
+          if (e.type === "edit_text") commit(`Changed “${e.old}” to “${e.new}”`, (ps) => { const s = ps[n].spans.find((x) => x.text === e.old); if (!s) throw new Error("That text could not be found at the place you clicked any more."); s.text = e.new; });
+          else if (e.type === "delete_text") commit(`Removed “${e.old}”`, (ps) => { ps[n].spans = ps[n].spans.filter((x) => x.text !== e.old); });
+          else if (e.type === "add_text") commit(`Added “${e.text}”`, (ps) => { ps[n].spans.push({ text: e.text, rect: [e.x, e.y - 11, e.x + e.text.length * 6, e.y + 3], size: 11, bold: false, color: "#000000", kind: "text" }); });
+          else if (e.type === "place_image") commit("Placed the picture where you drew it on page " + (n + 1), (ps) => { ps[n].images.push(e.rect || [400, 680, 560, 740]); });
+          else if (e.type === "rotate") commit("Rotated page " + (n + 1), (ps) => { ps[n].rotation = (ps[n].rotation + (e.degrees || 90)) % 360; });
+          else if (e.type === "delete_pages") { if (pages().length < 2) throw new Error("A PDF needs at least one page. Keep one or more pages."); commit("Deleted page " + (n + 1), (ps) => { ps.splice(n, 1); }); }
+          else if (e.type === "move_page") commit(`Moved page ${n + 1} to position ${e.to}`, (ps) => { const [p] = ps.splice(n, 1); ps.splice(e.to - 1, 0, p); });
+          else if (e.type === "merge") commit("Added annex.pdf", (ps) => { ps.push({ rotation: 0, images: [], spans: [{ text: "Annex", rect: [72, 64, 120, 80], size: 12, bold: false, color: "#000000", kind: "text" }] }); });
+          else throw new Error("Unknown edit.");
+          send({ ok: true, value: state() });
+        } else if (op === "undo") { if (!m.at) throw new Error("Nothing to undo: this is the original."); m.at -= 1; send({ ok: true, value: state() }); }
+        else if (op === "redo") { if (m.at >= m.versions.length - 1) throw new Error("Nothing to redo."); m.at += 1; send({ ok: true, value: state() }); }
+        else if (op === "restore") { m.at = req.version || 0; send({ ok: true, value: state() }); }
+        else if (op === "save" || op === "extract") send({ ok: true, value: { path: "C:\\Mock\\Application form_" + (op === "save" ? "edited" : "pages") + ".pdf" } });
+        else return reply(cb, { ok: false, error: "Unknown request." });
+      } catch (e) { send({ ok: false, error: e.message }); }
+      reply(cb, { ok: true, started: req.req });
+    },
     // Settings ▸ This PC (demo data shaped like system_optimizer.py answers).
     optimizerRequest: (raw, cb) => {
       const req = JSON.parse(raw || "{}"); const op = req.op || "status";

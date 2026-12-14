@@ -55,6 +55,8 @@ NEW_FILES = [
     'external_models.py', 'local_api.py', 'slide_deck.py', 'spreadsheet_engine.py', 'pdf_forms.py',
     # What a request asks for, read from its grammar before routing (imported by app.py, router.py, document_tools.py; root module).
     'intent_router.py',
+    # PDF editor: OCR for scanned pages (models in Models\OCR) and the click-to-edit / place / fill engine (root modules).
+    'pdf_ocr.py', 'pdf_editor.py',
 ]
 
 

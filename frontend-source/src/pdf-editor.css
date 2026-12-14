@@ -1,0 +1,36 @@
+/* PDF editor pane (2026-12-14). Dark: the pane is the same pure black as the canvas; only the page itself is white. */
+.artifact-pane.pdf-pane { background: var(--bg-canvas, #000); }
+.pdf-editor { display: flex; flex-direction: column; min-height: 0; height: 100%; }
+.pdf-editor-header .artifact-title { flex: 1 1 160px; min-width: 0; }
+.pdf-editor-header .artifact-title strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pdf-editor .artifact-icon { width: 28px; height: 28px; }
+.pdf-editor .artifact-icon:disabled { opacity: .38; cursor: default; background: transparent; }
+.pdf-editor .artifact-icon.is-active { background: var(--bg-surface-2); color: var(--text-primary); box-shadow: inset 0 0 0 1px var(--border-strong, #3a3a3a); }
+.pdf-history { height: 28px; max-width: 190px; border: 1px solid var(--border-subtle, #1F1F1F); border-radius: 8px; background: var(--bg-canvas, #000); color: var(--text-primary); font-size: 12.5px; padding: 0 6px; }
+.pdf-save { display: inline-flex; align-items: center; gap: 6px; height: 28px; }
+.pdf-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; padding: 6px 10px; border-bottom: 1px solid var(--border-subtle, #1F1F1F); }
+.pdf-page-no { min-width: 52px; text-align: center; font-size: 12.5px; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+.pdf-sep { width: 1px; height: 18px; margin: 0 6px; background: var(--border-subtle, #1F1F1F); }
+.pdf-hint, .pdf-error { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 6px 12px; font-size: 12.5px; border-bottom: 1px solid var(--border-subtle, #1F1F1F); color: var(--text-secondary); }
+.pdf-hint span, .pdf-error span { flex: 1 1 200px; }
+.pdf-error { color: var(--danger, #f87171); }
+.pdf-stage { position: relative; flex: 1 1 auto; min-height: 0; overflow: auto; padding: 12px; display: flex; flex-direction: column; align-items: center; }
+.pdf-busy { position: sticky; top: 0; z-index: 3; align-self: center; margin-bottom: 8px; padding: 4px 10px; border-radius: 999px; font-size: 12px; background: var(--bg-surface-2); color: var(--text-secondary); }
+.pdf-page { position: relative; flex: none; background: #fff; box-shadow: 0 0 0 1px var(--border-subtle, #1F1F1F); user-select: none; }
+.pdf-page img { display: block; pointer-events: none; }
+.pdf-page.is-placing { cursor: crosshair; }
+.pdf-span { position: absolute; padding: 0; border: 0; border-radius: 2px; background: transparent; cursor: text; }
+.pdf-span:hover, .pdf-span:focus-visible { background: rgba(59, 130, 246, .16); box-shadow: 0 0 0 1px rgba(59, 130, 246, .7); outline: none; }
+.pdf-span.is-selected { background: rgba(59, 130, 246, .22); box-shadow: 0 0 0 1.5px #3b82f6; }
+.pdf-drag { position: absolute; border: 1.5px dashed #3b82f6; background: rgba(59, 130, 246, .12); pointer-events: none; }
+.pdf-inline { position: absolute; z-index: 2; display: flex; flex-direction: column; gap: 4px; padding: 4px; border-radius: 8px; background: rgb(var(--bg-surface)); box-shadow: 0 4px 18px rgba(0, 0, 0, .55), 0 0 0 1px var(--border-strong, #3a3a3a); }
+.pdf-inline input { height: 32px; min-width: 0; max-width: 100%; padding: 0 8px; border: 1px solid var(--border-subtle, #1F1F1F); border-radius: 6px; background: #000; color: var(--text-primary); }
+.pdf-inline-actions { display: flex; gap: 4px; }
+.pdf-inline-actions .text-action { display: inline-flex; align-items: center; height: 28px; padding: 0 10px; border: 1px solid var(--border-subtle, #1F1F1F); border-radius: 6px; font-size: 12.5px; }
+.pdf-inline-actions .text-action:hover { background: var(--bg-surface-2); }
+.pdf-inline-actions .text-action[type=submit] { background: var(--text-primary, #fff); color: #000; border-color: transparent; }
+.pdf-hint .text-action { height: 28px; padding: 0 10px; border: 1px solid var(--border-subtle, #1F1F1F); border-radius: 6px; }
+.pdf-note { margin: 12px 0 0; font-size: 12.5px; color: var(--text-secondary); }
+.side-file-row { display: flex; align-items: center; gap: 2px; }
+.side-file-row .side-item { flex: 1 1 auto; min-width: 0; }
+.side-file-edit { flex: none; }
