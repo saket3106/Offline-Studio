@@ -157,6 +157,8 @@ class ThemesAndDrawing(unittest.TestCase):
         plot = charts[0].plots[0]
         self.assertEqual(list(plot.categories), ["Q1 2026", "Q2 2026", "Q3 2026", "Q4 2026"])
         self.assertEqual(list(plot.series[1].values), [2400, 2550, 2700, 2800])
+        axis = charts[0].value_axis.tick_labels
+        self.assertEqual((axis.number_format, axis.number_format_is_linked), ("#,##0", False))  # 2,400 not 2400 (installed check 20261214f)
         notes = [s.notes_slide.notes_text_frame.text for s in pres.slides if s.has_notes_slide]
         self.assertIn("Recommend option B.", notes)
 

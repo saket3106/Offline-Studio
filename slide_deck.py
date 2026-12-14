@@ -534,6 +534,10 @@ def render_deck(deck: dict, target) -> int:
                 for axis in (graphic.value_axis, graphic.category_axis):
                     axis.tick_labels.font.color.rgb = rgb("muted")
                     axis.format.line.color.rgb = rgb("surface")
+                biggest = max((abs(v) for series in chart["series"] for v in series["values"] if v is not None), default=0)
+                if biggest >= 1000:  # 250,000 rather than 250000
+                    graphic.value_axis.tick_labels.number_format = "#,##0"
+                    graphic.value_axis.tick_labels.number_format_is_linked = False
             if insights:
                 panel(slide, 8.7, top, 3.8, room, "surface")
                 box(slide, 8.95, top + 0.2, 3.3, 0.45, ["Insights"], 16, "accent", bold=True)
