@@ -53,22 +53,18 @@ class ModelLibrary:
             result.append(row)
         return result
 
-    def import_file(self,path,cancel=None,source=None):
+    def import_file(self,path,cancel=None):
         selected=Path(path)
-        from model_inspection import looks_like_gguf
-        if not looks_like_gguf(selected):raise ValueError('Import an existing local GGUF file.')
+        if selected.suffix.lower()!='.gguf':raise ValueError('Import an existing local GGUF file.')
         inspection=inspect_gguf(selected,cancel_event=cancel);model=ModelInfo.from_inspection(inspection)
         details=model.capability_report()
         quant=model.metadata.get('general.file_type')
         details['quantizationLabel']=gguf_quantization_label(quant)
         split=model.metadata.get('split.count',1)
-        text_candidate=model.family is not Family.OTHER and type(split) is int and split==1 and bool(model.template_sha256)
+        text_candidate=chat_architecture(model) and type(split) is int and split==1 and bool(model.template_sha256)
         details.update(selectable=text_candidate,selectionWarning=('Native compatibility is unverified. Selection is experimental and requires confirmation.' if text_candidate else 'This reference cannot be selected for chat: unknown/specialist architecture, missing template or incomplete split model.'),
                        templateSha256=model.template_sha256,headerMetadataSha256=model.header_sha256,
                        quantizationFileType=model.metadata.get('general.file_type'))
-        if isinstance(source,dict) and source.get('app') in ('Ollama','LM Studio'):
-            # Used in place from the other app's folder (owner 2026-12-14); that app still owns the file.
-            details.update(sourceApp=source['app'],sourceName=str(source.get('name') or '')[:200])
         if cancel and cancel.is_set():raise RuntimeError('Model import cancelled before database write.')
         self._initialize()
         with self._mutation():
@@ -113,12 +109,7 @@ class ModelLibrary:
         op=args.get('operation')
         if op=='discover':return discover_models(args.get('directory',''),cancel)
         if op=='list':return {'models':self.list(),'status':engine.chat_status()}
-        if op=='import':
-            source={'app':args.get('sourceApp'),'name':args.get('sourceName')} if args.get('sourceApp') else None
-            return self.import_file(args.get('path',''),cancel,source)
-        if op=='externalScan':
-            import external_models
-            return external_models.scan([m.get('path') for m in self.list()])
+        if op=='import':return self.import_file(args.get('path',''),cancel)
         if op=='remove':
             loaded_path=getattr(getattr(engine,'runtime',None),'model_path','')
             return self.remove_reference(args.get('id',''),engine.cfg.get('gpt_oss_gguf',''),cancel,loaded_path=loaded_path if isinstance(loaded_path,(str,os.PathLike)) else '')
@@ -142,21 +133,7 @@ class ModelLibrary:
             try:context=int(args.get('context') or 2048)
             except (TypeError,ValueError):context=2048
             return estimate_memory(model,context if context>0 else 2048,available_ram=memory.get('available'),total_ram=memory.get('total'),available_vram=available_cuda_memory() or 0,profile=args.get('profile','balanced'))
-        if op=='hardware':return recommendations(detect_hardware(refresh=bool(args.get('refresh'))))
-        if op=='download':
-            entry=catalog_entry(args.get('id',''))
-            # The bridge sets this only after the owner approved this exact file (name, source, size).
-            if args.get('downloadApproved')!=entry['sha256']:raise ValueError('Approve the download first; nothing was downloaded.')
-            result={'path':installed_path(entry),'verified':True,'extras':[]}
-            if not result['path']:result=download_entry(entry,cancel,progress)|{'extras':[]}
-            for extra in extra_entries(entry):
-                if not extra_installed(extra):result['extras'].append(download_entry(extra,cancel,progress)['path'])
-            if entry['kind']=='chat':result['reference']=self.import_file(result['path'],cancel)
-            if entry['kind']=='engine':
-                # The next chat starts on the new engine; a running generation keeps the current one.
-                try:engine.text_runtime.unload()
-                except Exception:pass
-            return {**result,'id':entry['id'],'name':entry['name'],'committed':True}
+        if op=='hardware':return {**recommendations(detect_hardware(refresh=bool(args.get('refresh')))),'files':installed_models(engine.cfg)}
         if op=='useVoice':
             entry=catalog_entry(args.get('id',''))
             if entry['kind']!='voice' or not installed_path(entry):raise ValueError('Download this voice model first.')
@@ -172,7 +149,41 @@ class ModelLibrary:
             if not callable(save_settings):raise RuntimeError('Settings persistence unavailable.')
             save_settings({'assistant_model':str(path)})
             return {'assistantModel':str(path),'committed':True}
+        if op=='useImages':
+            entry=image_entry(args.get('path') or '') if args.get('path') else catalog_entry(args.get('id',''))
+            path=(args.get('path') or installed_path(entry)) if entry and entry['kind']=='image' else ''
+            if not path or not Path(path).is_file() or not all(extra_installed(x) for x in extra_entries(entry)):raise ValueError('Download this image model first.')
+            if not callable(save_settings):raise RuntimeError('Settings persistence unavailable.')
+            save_settings({**image_settings(entry),'flux_model':Path(path).name});return {'imageModel':entry['name'],'committed':True}
+        if op in ('hubSearch','hubFiles'):
+            import hub_library
+            return getattr(hub_library,'search' if op=='hubSearch' else 'files')(args,hardware_tier(detect_hardware()))
         raise ValueError('Unsupported model library operation.')
+
+
+# Chat models of these families run on the engine's own chat template. Whether a build really knows one is read from its files.
+CHAT_ARCHITECTURES=frozenset('''qwen2 qwen2moe qwen3next qwen4exp llama4 mistral3 phi3 granite granitemoe granitehybrid lfm2 lfm2moe nemotron_h
+    nemotron_h_moe smollm3 seed_oss glm4 glm4moe deepseek2 exaone4 ernie4_5 ernie4_5-moe falcon-h1 hunyuan-dense minicpm5 nanbeige'''.split())
+KNOWN_FAMILIES=frozenset('gpt-oss qwen3 qwen3moe qwen35 qwen35moe llama gemma gemma2 gemma3 gemma3n gemma4'.split())
+
+
+def engine_knows(architecture):
+    """False when the chat engine on this PC is too old for this model family (its name is not in llama.dll)."""
+    from integrated_runtime import resolve_path
+    try:
+        library=Path(resolve_path(Path(chosen_chat_engine() or 'llama-server.exe').with_name('llama.dll')))
+        stamp=(str(library),library.stat().st_mtime_ns)
+        if stamp not in _ENGINE_TEXT:_ENGINE_TEXT.clear();_ENGINE_TEXT[stamp]=library.read_bytes()
+    except OSError:return True
+    return str(architecture).encode('ascii','replace')+b'\0' in _ENGINE_TEXT[stamp]
+
+
+_ENGINE_TEXT={}
+
+
+def chat_architecture(model):
+    if model.family is not Family.OTHER:return True
+    return model.architecture in CHAT_ARCHITECTURES and engine_knows(model.architecture)
 
 
 def _same_path(a,b):
@@ -223,13 +234,23 @@ def discover_models(directory,cancel=None):
 
 
 # Phase 2 (owner, 2026-11-26: "any PC"): what this PC has, which tier it is, which models suit it,
-# and verified downloads that happen only after the owner approves each file.
+# and where its files come from. The downloads themselves run in download_manager.py.
 GIB=1024**3
 GPU_VENDORS={0x10DE:'NVIDIA',0x1002:'AMD',0x1022:'AMD',0x8086:'Intel',0x5143:'Qualcomm',0x4D4F4351:'Qualcomm'}
 HF='https://huggingface.co/'
 # Sizes and SHA-256 are the publishers' own (Hugging Face LFS / GitHub release digests, read 2026-11-26; the Qwen3.5
 # and Gemma 4 rows and their vision parts read 2026-11-29). Every unsloth projector is called mmproj-F16.gguf, so each is
 # saved as mmproj-<model>-F16.gguf beside its model: the runtime pairs a projector whose name contains the model's stem.
+# Image, coding and small-model rows: read from Hugging Face 2026-12-15.
+# The parts an image model needs beside its own file: the text encoder that reads the prompt and the VAE that draws the pixels.
+QWEN3_4B_ENCODER={'role':'text encoder','file':'Qwen3-4B-Q4_K_M.gguf','url':HF+'unsloth/Qwen3-4B-GGUF/resolve/main/Qwen3-4B-Q4_K_M.gguf','bytes':2497281312,
+                  'sha256':'f6f851777709861056efcdad3af01da38b31223a3ba26e61a4f8bf3a2195813a','setting':'flux_encoder'}
+QWEN3_8B_ENCODER={'role':'text encoder','file':'Qwen3-8B-Q4_K_S.gguf','url':HF+'unsloth/Qwen3-8B-GGUF/resolve/main/Qwen3-8B-Q4_K_S.gguf','bytes':4802012992,
+                  'sha256':'a0f19938dcdc036ac66a817a34a694fc64d1e2301653a2aaa0380f35df3dcb3c','setting':'flux_encoder'}
+FLUX2_VAE={'role':'picture decoder','file':'flux2-vae.safetensors','url':HF+'Comfy-Org/flux2-dev/resolve/main/split_files/vae/flux2-vae.safetensors','bytes':336213556,
+           'sha256':'d64f3a68e1cc4f9f4e29b6e0da38a0204fe9a49f2d4053f0ec1fa1ca02f9c4b5','setting':'flux_vae'}
+Z_IMAGE_VAE={'role':'picture decoder','file':'z-image-ae.safetensors','url':HF+'Comfy-Org/z_image_turbo/resolve/main/split_files/vae/ae.safetensors','bytes':335304388,
+             'sha256':'afc8e28272cd15db3919bacdb6918ce9c1ed22e96cb12c4d5ed0fba823529e38','setting':'flux_vae'}
 CATALOG=(
     {'id':'qwen3.5-2b','kind':'chat','name':'Qwen3.5 2B','file':'Qwen3.5-2B-Q4_K_M.gguf','url':HF+'unsloth/Qwen3.5-2B-GGUF/resolve/main/Qwen3.5-2B-Q4_K_M.gguf',
      'bytes':1280835840,'sha256':'aaf42c8b7c3cab2bf3d69c355048d4a0ee9973d48f16c731c0520ee914699223','ram':4,'vram':0,'caps':('chat', 'vision', 'reasoning'),'active':None,
@@ -274,6 +295,50 @@ CATALOG=(
     {'id':'gpt-oss-20b','kind':'chat','name':'gpt-oss 20B','file':'gpt-oss-20b-MXFP4.gguf','url':HF+'ggml-org/gpt-oss-20b-GGUF/resolve/main/gpt-oss-20b-MXFP4.gguf',
      'bytes':12109566624,'sha256':'27cd6c432c7672cb812a92f611cf3ba7bbc35928262bb1e1253ff4ee6ae35901','ram':16,'vram':0,'caps':('chat','reasoning','coding'),'active':3.6,
      'blurb':'Deep reasoning with adjustable effort; needs 16 GB of RAM, faster with a graphics card'},
+    {'id':'ministral-3-3b','kind':'chat','name':'Ministral 3 3B','file':'Ministral-3-3B-Instruct-2512-Q4_K_M.gguf','url':HF+'unsloth/Ministral-3-3B-Instruct-2512-GGUF/resolve/main/Ministral-3-3B-Instruct-2512-Q4_K_M.gguf',
+     'bytes':2146497824,'sha256':'fd46fc371ff0509bfa8657ac956b7de8534d7d9baaa4947975c0648c3aa397f4','ram':6,'vram':0,'caps':('chat', 'vision'),'active':None,
+     'blurb':'Small and quick, good at European languages; reads images',
+     'extras':({'role':'vision','file':'mmproj-Ministral-3-3B-Instruct-2512-F16.gguf','url':HF+'unsloth/Ministral-3-3B-Instruct-2512-GGUF/resolve/main/mmproj-F16.gguf','bytes':840296608,
+                'sha256':'5ddb0f568242657aa527c6dadafd5d0fd55438d68d7b40830dc502b8d7231b88'},)},
+    {'id':'ministral-3-8b','kind':'chat','name':'Ministral 3 8B','file':'Ministral-3-8B-Instruct-2512-Q4_K_M.gguf','url':HF+'unsloth/Ministral-3-8B-Instruct-2512-GGUF/resolve/main/Ministral-3-8B-Instruct-2512-Q4_K_M.gguf',
+     'bytes':5198386720,'sha256':'5dbc3647eb563b9f8d3c70ec3d906cce84b86bb35c5e0b8a36e7df3937ab7174','ram':8,'vram':6,'caps':('chat', 'vision'),'active':None,
+     'blurb':'Balanced writer that answers without long thinking; reads images',
+     'extras':({'role':'vision','file':'mmproj-Ministral-3-8B-Instruct-2512-F16.gguf','url':HF+'unsloth/Ministral-3-8B-Instruct-2512-GGUF/resolve/main/mmproj-F16.gguf','bytes':857077920,
+                'sha256':'35f84351450a8935b4bb8f683c123f9a4949699baaf9e206db7816cd7b78f74d'},)},
+    {'id':'ministral-3-14b','kind':'chat','name':'Ministral 3 14B','file':'Ministral-3-14B-Instruct-2512-Q4_K_M.gguf','url':HF+'unsloth/Ministral-3-14B-Instruct-2512-GGUF/resolve/main/Ministral-3-14B-Instruct-2512-Q4_K_M.gguf',
+     'bytes':8239067840,'sha256':'76ce697c065f2e40f1e8e958118b02cab38e2c10a6015f7d7908036a292dc8c8','ram':16,'vram':10,'caps':('chat', 'vision'),'active':None,
+     'blurb':'Stronger writing for graphics cards with 12 GB',
+     'extras':({'role':'vision','file':'mmproj-Ministral-3-14B-Instruct-2512-F16.gguf','url':HF+'unsloth/Ministral-3-14B-Instruct-2512-GGUF/resolve/main/mmproj-F16.gguf','bytes':878053536,
+                'sha256':'b0d2d17d39fa1fff5c1177b672c351cac55fb15b9794f03a8a551df185bffc10'},)},
+    {'id':'gemma-4-12b','kind':'chat','name':'Gemma 4 12B','file':'gemma-4-12b-it-Q4_K_M.gguf','url':HF+'unsloth/gemma-4-12b-it-GGUF/resolve/main/gemma-4-12b-it-Q4_K_M.gguf',
+     'bytes':7121861440,'sha256':'0a270ec9fe6b34f4a0d33992b6135117b484ebc4766ab76b51d4ae8c457e4c42','ram':16,'vram':8,'caps':('chat', 'vision', 'reasoning'),'active':None,
+     'blurb':'A step up from E4B for graphics cards with 10 GB or more',
+     'extras':({'role':'vision','file':'mmproj-gemma-4-12b-it-F16.gguf','url':HF+'unsloth/gemma-4-12b-it-GGUF/resolve/main/mmproj-F16.gguf','bytes':175115840,
+                'sha256':'91f086971e56d7a7d8d39e271873fccdb49541bd259d6e02c401a4f1cb7a219e'},)},
+    {'id':'lfm2.5-8b-a1b','kind':'chat','name':'LFM2.5 8B A1B','file':'LFM2.5-8B-A1B-UD-Q4_K_M.gguf','url':HF+'unsloth/LFM2.5-8B-A1B-GGUF/resolve/main/LFM2.5-8B-A1B-UD-Q4_K_M.gguf',
+     'bytes':5322223200,'sha256':'e2c8350d5e6e7c633b2ba4e20805a2c86bc46884cd285e8f3fe36ad917b772c7','ram':8,'vram':0,'caps':('chat',),'active':1,
+     'blurb':'Mixture of experts with 1B active: quick even on the processor'},
+    {'id':'phi-4-mini','kind':'chat','name':'Phi-4 mini','file':'Phi-4-mini-instruct-Q4_K_M.gguf','url':HF+'unsloth/Phi-4-mini-instruct-GGUF/resolve/main/Phi-4-mini-instruct-Q4_K_M.gguf',
+     'bytes':2491874272,'sha256':'88c00229914083cd112853aab84ed51b87bdf6b9ce42f532d8c85c7c63b1730a','ram':6,'vram':0,'caps':('chat', 'coding'),'active':None,
+     'blurb':'Small model with strong maths and logic for its size'},
+    {'id':'granite-4.1-8b','kind':'chat','name':'Granite 4.1 8B','file':'granite-4.1-8b-Q4_K_M.gguf','url':HF+'unsloth/granite-4.1-8b-GGUF/resolve/main/granite-4.1-8b-Q4_K_M.gguf',
+     'bytes':5347915136,'sha256':'0f45c1af986e9900bb3b6ba46a25937e1bb80426935bc242d88c9ca90e9f5c88','ram':8,'vram':6,'caps':('chat', 'coding'),'active':None,
+     'blurb':'Business writing, summaries and structured answers'},
+    {'id':'qwen2.5-coder-7b','kind':'chat','name':'Qwen2.5 Coder 7B','file':'Qwen2.5-Coder-7B-Instruct-Q4_K_M.gguf','url':HF+'unsloth/Qwen2.5-Coder-7B-Instruct-GGUF/resolve/main/Qwen2.5-Coder-7B-Instruct-Q4_K_M.gguf',
+     'bytes':4683073504,'sha256':'9a961bb225cb2b9fd84b2297df0d53089895c049d7d9dc5f5f8aebbcd3247872','ram':8,'vram':6,'caps':('chat', 'coding'),'active':None,
+     'blurb':'Writes and explains code on a 6 GB graphics card'},
+    {'id':'qwen3-coder-30b-a3b','kind':'chat','name':'Qwen3 Coder 30B A3B','file':'Qwen3-Coder-30B-A3B-Instruct-Q4_K_M.gguf','url':HF+'unsloth/Qwen3-Coder-30B-A3B-Instruct-GGUF/resolve/main/Qwen3-Coder-30B-A3B-Instruct-Q4_K_M.gguf',
+     'bytes':18556689568,'sha256':'fadc3e5f8d42bf7e894a785b05082e47daee4df26680389817e2093056f088ad','ram':32,'vram':0,'caps':('chat', 'coding'),'active':3,
+     'blurb':'Strong coding model; only 3B active, so it splits well; needs 32 GB of RAM'},
+    {'id':'flux2-klein-4b','kind':'image','name':'FLUX.2 klein 4B','file':'flux-2-klein-4b-Q4_K_M.gguf','url':HF+'unsloth/FLUX.2-klein-4B-GGUF/resolve/main/flux-2-klein-4b-Q4_K_M.gguf',
+     'bytes':2604311104,'sha256':'0b25d143c8469b342bc5af3bce92b783bf6b0636d285f7b2f75e38af63af9a15','ram':8,'vram':4,'caps':('image','edit'),
+     'blurb':'Makes and edits pictures in 4 steps; made for graphics cards with 6 GB','extras':(QWEN3_4B_ENCODER,FLUX2_VAE)},
+    {'id':'flux2-klein-9b','kind':'image','name':'FLUX.2 klein 9B','file':'flux-2-klein-9b-Q4_K_M.gguf','url':HF+'unsloth/FLUX.2-klein-9B-GGUF/resolve/main/flux-2-klein-9b-Q4_K_M.gguf',
+     'bytes':5673900320,'sha256':'23cadc53168a1b9c607a79d2b8cf942deeb0b48dcdb6024bf757360c7a746c19','ram':15,'vram':7.5,'caps':('image','edit'),
+     'blurb':'Best pictures and edits here; for 8 GB graphics cards. The publisher allows non-commercial use only','extras':(QWEN3_8B_ENCODER,FLUX2_VAE)},
+    {'id':'z-image-turbo','kind':'image','name':'Z-Image Turbo','file':'z-image-turbo-Q4_K_M.gguf','url':HF+'unsloth/Z-Image-Turbo-GGUF/resolve/main/z-image-turbo-Q4_K_M.gguf',
+     'bytes':3850130496,'sha256':'4ab6bceb1f0b82c9e725f123848018eac662a6fc1d467c019e13e701afb7b55c','ram':12,'vram':5.5,'caps':('image',),
+     'blurb':'Realistic photos and readable text in pictures, in 8 steps. Makes new pictures only, no edits','extras':(QWEN3_4B_ENCODER,Z_IMAGE_VAE)},
     {'id':'whisper-large-v3','kind':'voice','name':'Whisper large-v3','file':'ggml-large-v3-q5_0.bin','url':HF+'ggerganov/whisper.cpp/resolve/main/ggml-large-v3-q5_0.bin',
      'bytes':1081140203,'sha256':'d75795ecff3f83b5faa89d1900604ad8c780abd5739fae406de19f23ecd98ad1','ram':3,'vram':2,'blurb':'Most accurate voice input, also across the room; needs an NVIDIA graphics card'},
     {'id':'whisper-large-v3-turbo','kind':'voice','name':'Whisper large-v3 turbo','file':'ggml-large-v3-turbo-q5_0.bin','url':HF+'ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo-q5_0.bin',
@@ -282,11 +347,13 @@ CATALOG=(
      'bytes':190098681,'sha256':'bfdff4894dcb76bbf647d56263ea2a96645423f1669176f4844a1bf8e478ad30','ram':1,'vram':0,'blurb':'Accurate English voice input on the processor alone'},
     {'id':'whisper-base-en','kind':'voice','name':'Whisper base (English)','file':'ggml-base.en-q5_1.bin','url':HF+'ggerganov/whisper.cpp/resolve/main/ggml-base.en-q5_1.bin',
      'bytes':59721011,'sha256':'4baf70dd0d7c4247ba2b81fafd9c01005ac77c2f9ef064e00dcf195d0e2fdd2f','ram':1,'vram':0,'blurb':'Fastest voice input, for slower processors'},
+    {'id':'whisper-tiny-en','kind':'wake','name':'“Hey Studio” wake word','file':'ggml-tiny.en-q8_0.bin','url':HF+'ggerganov/whisper.cpp/resolve/main/ggml-tiny.en-q8_0.bin',
+     'bytes':43550795,'sha256':'5bc2b3860aa151a4c6e7bb095e1fcce7cf12c7b020ca08dcec0c6d018bb7dd94','ram':1,'vram':0,'blurb':'Listens for “Hey Studio” on the processor; comes with the app'},
     {'id':'llama-vulkan','kind':'engine','name':'AMD and Intel graphics support','file':'llama-b12780-bin-win-vulkan-x64.zip','folder':'llama-vulkan-b12780',
      'url':'https://github.com/ggml-org/llama.cpp/releases/download/b12780/llama-b12780-bin-win-vulkan-x64.zip',
      'bytes':39192861,'sha256':'113ab081025931f43f63e5adee78eccdecb2019dbe874a34a6a3e85e468db647','ram':0,'vram':0,'blurb':'Runs chat on AMD or Intel graphics cards and on processors without AVX2 (llama.cpp Vulkan build b12780)'},
 )
-KIND_FOLDER={'chat':'Chat','voice':'Whisper','engine':'Engines'}
+KIND_FOLDER={'chat':'Chat','voice':'Whisper','wake':'Whisper','engine':'Engines','image':'Image'}
 DOWNLOAD_HOSTS=('huggingface.co','.huggingface.co','.hf.co','github.com','.githubusercontent.com')
 
 
@@ -442,10 +509,107 @@ def extra_entries(entry):
             for extra in entry.get('extras',())]
 
 
+def image_settings(entry):
+    """An image model is three files that belong together: the settings change together."""
+    return {'flux_model':entry['file'],**{x['setting']:x['file'] for x in entry.get('extras',())}}
+
+
+def image_entry(path):
+    """The catalog entry whose text encoder and decoder an image model file works with."""
+    from hub_library import image_family
+    family=image_family(Path(path).stem)
+    return catalog_entry(family) if family else None
+
+
+def installed_models(config,root=None):
+    """Every model file in the app's own Models folder, what uses it now, and what deleting it would free."""
+    from integrated_runtime import resolve_path
+    root=root or models_root();rows=[]
+    used={'chat':'gpt_oss_gguf','assistant':'assistant_model','voice':'voice_model_path','images':'flux_model'}
+    def uses(path):
+        found=[]
+        for role,key in used.items():
+            try:
+                if config.get(key) and _same_path(resolve_path(config[key]),path):found.append(role)
+            except (OSError,TypeError,ValueError):continue
+        return found
+    shared={x['file'].casefold() for e in CATALOG for x in e.get('extras',()) if x.get('setting')}
+    for folder,kind,pattern in (('Chat','chat','*.gguf'),('Image','image','*.gguf'),('Whisper','voice','*.bin')):
+        for path in sorted((root/folder).glob(pattern)):
+            name=path.name.casefold()
+            if name.startswith('mmproj') or kind=='image' and name in shared:continue
+            entry=next((e for e in CATALOG if e['file'].casefold()==name),None)
+            if entry and entry['kind']=='wake':continue
+            try:parts=model_files(path,root);size=sum(p.stat().st_size for p in parts)
+            except (OSError,ValueError):continue
+            rows.append({'path':str(path),'file':path.name,'name':entry['name'] if entry else path.stem,'kind':kind,'bytes':size,'uses':uses(path),
+                         'parts':len(parts),'usable':kind!='image' or image_entry(path) is not None})
+    return rows
+
+
+def download_files(entry,root=None):
+    """The files of a catalog entry that are not on this PC yet, in the form download_manager takes."""
+    root=root or models_root();folder=KIND_FOLDER[entry['kind']];keep=('file','url','bytes','sha256')
+    rows=[] if installed_path(entry,root) else [{**{k:entry[k] for k in keep},'folder':folder,**({'engine':entry['id']} if entry['kind']=='engine' else {})}]
+    return rows+[{**{k:x[k] for k in keep},'folder':folder} for x in extra_entries(entry) if not extra_installed(x,root)]
+
+
+def finish_download(job,paths,library,config,save,choose_chat=True):
+    """After a download: register a chat model, and put the model to work where nothing usable is chosen yet (a fresh PC).
+    An existing choice is never replaced. Returns one line for the download list."""
+    from integrated_runtime import resolve_path
+    def ready(key):
+        try:return bool(config.get(key)) and Path(resolve_path(config[key])).is_file()
+        except (OSError,TypeError,ValueError):return False
+    entry=next((e for e in CATALOG if e['id']==job['key']),None);chosen={};uses=[]
+    if job['kind']=='chat':
+        details=library.import_file(paths[0] if entry is None or installed_path(entry)=='' else installed_path(entry))['details']
+        if not details.get('selectable'):return 'Downloaded. This version of Offline Studio cannot chat with it yet.'
+        if choose_chat and not ready('gpt_oss_gguf'):
+            chosen.update(chat_backend='bundled',gpt_oss_gguf=paths[0] if entry is None else installed_path(entry),chat_model=details['name']);uses.append('chat')
+        if entry and 'hearing' in entry['caps'] and not ready('assistant_model'):chosen['assistant_model']=installed_path(entry);uses.append('Live Voice and the Assistant')
+    elif job['kind']=='voice' and entry and not ready('voice_model_path'):chosen['voice_model_path']=entry['file'];uses.append('voice input')
+    elif job['kind']=='image' and not all(ready(k) for k in ('flux_model','flux_encoder','flux_vae')):
+        chosen.update(image_settings(entry or catalog_entry(job['use'])));uses.append('images')
+        if not entry:chosen['flux_model']=Path(paths[0]).name
+    if chosen:save(chosen)
+    return 'Ready. Now used for '+' and '.join(uses)+'.' if uses else 'Ready to use.'
+
+
+def model_files(path,root=None):
+    """The files that go when a model is deleted: itself, its own vision part, and image parts no other model needs."""
+    root=(root or models_root()).resolve();main=Path(path).resolve()
+    if root not in main.parents or not main.is_file() or main.parent==root:raise ValueError('Only models in Offline Studio’s own Models folder can be deleted here.')
+    gone=[main]
+    if main.parent.name.casefold()=='chat':
+        stem=re.sub(r'[-_.](?:UD-)?(?:I?Q\d\w*|BF16|F16|MXFP4)$','',main.stem,flags=re.I).casefold()
+        others=[p for p in main.parent.glob('*.gguf') if p!=main and not p.name.lower().startswith('mmproj') and stem in p.name.casefold()]
+        if not others:gone+=[p for p in main.parent.glob('mmproj*.gguf') if p.stem.casefold() in (f'mmproj-{stem}-f16',f'mmproj-{stem}')]
+    if main.parent.name.casefold()=='image':
+        shared={x['file'].casefold() for e in CATALOG for x in e.get('extras',()) if x.get('setting')}
+        models=[p for p in main.parent.glob('*.gguf') if p!=main and p.name.casefold() not in shared]
+        entry=next((e for e in CATALOG if e['kind']=='image' and e['file'].casefold()==main.name.casefold()),None)
+        if entry:
+            needed={x['file'].casefold() for e in CATALOG if e['kind']=='image' and e is not entry and any(p.name.casefold()==e['file'].casefold() for p in models) for x in e['extras']}
+            # A version this catalog does not know may share them too: then they stay.
+            unknown=any(all(p.name.casefold()!=e['file'].casefold() for e in CATALOG) for p in models)
+            if not unknown:gone+=[p for x in entry['extras'] if x['file'].casefold() not in needed and (p:=main.parent/x['file']).is_file()]
+    return gone
+
+
+def recycle(paths):
+    """Move files to the Windows Recycle Bin. Returns the ones that could not be moved."""
+    from PySide6.QtCore import QFile
+    return [str(p) for p in paths if not (QFile.supportsMoveToTrash() and QFile(str(p)).moveToTrash())]
+
+
 def extra_installed(extra,root=None):
     """A projector counts as installed under its catalog name, or as a same-size mmproj file the owner already has in
     Chat or Vision (the Qwen3.5 9B one was installed as Vision/mmproj-F16.gguf). The runtime still reviews the pair."""
     root=root or models_root()
+    if extra.get('setting'):
+        path=root/KIND_FOLDER['image']/extra['file']
+        return str(path) if path.is_file() else ''
     for folder in (root/'Chat',root/'Vision'):
         try:
             for path in folder.iterdir():
@@ -459,9 +623,15 @@ def extra_installed(extra,root=None):
 def fit_for(entry,tier):
     """How a chat model would run on this PC: fully on the graphics card, split with RAM, on the processor, or not at all.
     Need = weights x 1.1 + 0.8 GB for a 4k context and the runtime; the vision part loads only for image questions."""
+    ram,vram=tier.get('ramBytes') or 0,tier.get('vramBytes') or 0
+    if entry['kind']=='image':
+        # sd-cli keeps the picture model on the card and moves the encoder and the rest through RAM or the disk.
+        if not (tier.get('image') or {}).get('ok'):return {'level':'too-large','label':'Needs an NVIDIA graphics card with about 6 GB','speed':''}
+        if ram and ram<entry['ram']*GIB*.9:return {'level':'too-large','label':'Needs more memory than this PC has','speed':''}
+        if vram>=entry['bytes']+1.8*GIB and vram>=entry['vram']*GIB*.95:return {'level':'gpu','label':'Runs on your graphics card','speed':'Fast'}
+        return {'level':'hybrid','label':'Splits between graphics card and memory','speed':'Slower'}
     if entry['kind']!='chat':return None
     need=entry['bytes']*1.1+0.8*GIB
-    ram,vram=tier.get('ramBytes') or 0,tier.get('vramBytes') or 0
     moe=bool(entry.get('active'))
     if vram and need<=vram*0.95:
         return {'level':'gpu','label':'Runs fully on your graphics card','speed':'Fast'}
@@ -504,10 +674,11 @@ def hardware_tier(hw):
     elif accelerator=='cuda':image={'ok':False,'reason':'Image generation needs an NVIDIA graphics card with about 6 GB of video memory.'}
     elif hw.get('cuda') and not hw.get('nvidiaPack',True):image={'ok':False,'reason':'Some of Offline Studio’s NVIDIA files are missing; download it again to make images on your graphics card.'}
     else:image={'ok':False,'reason':'Image generation needs an NVIDIA graphics card; on this PC it is very slow.'}
+    image_model=('flux2-klein-9b' if vram_gb>=7.5 and (not ram_gb or ram_gb>=14.5) else 'flux2-klein-4b') if image['ok'] else ''
     gpu_name=next((g['name'] for g in gpus if g['vramBytes']==vram),'') if vram else ''
     engine={'cuda':'NVIDIA graphics card (CUDA)','vulkan':'AMD or Intel graphics card (Vulkan)','cpu':'Processor'}[accelerator]
     return {'tier':tier,'label':label,'accelerator':accelerator,'engine':engine,'gpu':gpu_name,'vramBytes':vram,'ramBytes':ram,
-            'chat':chat,'voiceChat':voice_chat,'voice':voice,'image':image,'needsVulkanEngine':accelerator=='vulkan',
+            'chat':chat,'voiceChat':voice_chat,'voice':voice,'image':image,'imageModel':image_model,'needsVulkanEngine':accelerator=='vulkan',
             'needsCpuEngine':(hw.get('cpu') or {}).get('avx2') is False,
             'needsNvidiaPack':bool(hw.get('cuda')) and not hw.get('nvidiaPack',True)}
 
@@ -518,6 +689,7 @@ def recommendations(hw=None,root=None):
     ram=tier['ramBytes'];vram=tier['vramBytes']
     rows=[]
     for entry in CATALOG:
+        if entry['kind']=='wake':continue  # ships with the app; repaired by the voice settings, never a choice here
         if entry['kind']=='engine' and not (tier['needsVulkanEngine'] or tier.get('needsCpuEngine')):continue
         path=installed_path(entry,root)
         fit=fit_for(entry,tier)
@@ -527,7 +699,7 @@ def recommendations(hw=None,root=None):
         rows.append({**{k:entry[k] for k in ('id','kind','name','file','bytes','sha256','blurb')},'source':urlsplit(entry['url']).hostname,
                      'installed':bool(path),'path':path,'fits':bool(fits),'fit':fit,'caps':list(entry.get('caps') or (entry['kind'],)),
                      'moe':bool(entry.get('active')),'extrasMissing':[x['role'] for x in missing],'downloadBytes':remaining,
-                     'recommended':entry['id'] in {tier['chat'],tier['voiceChat'],tier['voice']} or entry['kind']=='engine',
+                     'recommended':entry['id'] in {tier['chat'],tier['voiceChat'],tier['voice'],tier.get('imageModel')} or entry['kind']=='engine',
                      'enoughDisk':free is None or free>=remaining+512*1024**2})
     return {'hardware':hw,'tier':tier,'models':rows}
 
@@ -541,13 +713,18 @@ class RangeNotSatisfiable(RuntimeError):
     pass
 
 
-def _open_download(url,start,connect=None,expected_total=None):
+class DownloadStatus(RuntimeError):
+    def __init__(self,status):
+        super().__init__(f'The download server answered {status}. Nothing was changed; try again later.');self.status=status
+
+
+def _open_download(url,start,connect=None,expected_total=None,end=None,label='Model download'):
     from netwatch.ledger import purpose
-    with purpose('Model download'):return _open_download_inner(url,start,connect,expected_total)
+    with purpose(label):return _open_download_inner(url,start,connect,expected_total,end)
 
 
-def _open_download_inner(url,start,connect=None,expected_total=None):
-    """HTTPS GET following up to 6 redirects, each to an allowed host only. Returns (response, connection)."""
+def _open_download_inner(url,start,connect=None,expected_total=None,end=None):
+    """HTTPS GET (of the bytes start..end when asked) following up to 6 redirects, each to an allowed host only. Returns (response, connection)."""
     import http.client,ssl
     from urllib.parse import urljoin
     for _ in range(7):
@@ -556,25 +733,26 @@ def _open_download_inner(url,start,connect=None,expected_total=None):
         except ValueError:port=-1
         if parts.scheme!='https' or not _allowed_host(parts.hostname) or parts.username or parts.password or port not in (None,443):
             raise ValueError('The download was redirected to an unexpected address, so it was stopped.')
-        conn=(connect or (lambda host:http.client.HTTPSConnection(host,timeout=60,context=ssl.create_default_context())))(parts.hostname)
+        conn=(connect or (lambda host:http.client.HTTPSConnection(host,timeout=30,context=ssl.create_default_context())))(parts.hostname)
         try:
             headers={'User-Agent':'OfflineStudio-ModelDownload','Accept-Encoding':'identity'}
-            if start:headers['Range']=f'bytes={start}-'
+            ranged=bool(start) or end is not None
+            if ranged:headers['Range']=f"bytes={start}-{'' if end is None else end}"
             conn.request('GET',(parts.path or '/')+('?'+parts.query if parts.query else ''),headers=headers)
             response=conn.getresponse()
             if response.status in (301,302,303,307,308):
                 location=response.getheader('Location','');response.read();conn.close()
                 url=urljoin(url,location);continue
-            if response.status==416 and start:
+            if response.status==416 and ranged:
                 raise RangeNotSatisfiable('The server cannot continue the partial download.')
             if response.status not in (200,206):
-                raise RuntimeError(f'The download server answered {response.status}. Nothing was changed; try again later.')
+                raise DownloadStatus(response.status)
             if response.status==206:
                 # A 206 only answers a Range request. A present Content-Range must start where we resumed; a missing one is
                 # tolerated because the SHA-256 pin still rejects a wrong file.
                 header=response.getheader('Content-Range','') or ''
                 match=re.fullmatch(r'\s*bytes\s+(\d+)-(\d+)/(\d+|\*)\s*',header)
-                if not start or (header and (not match or int(match.group(1))!=start or int(match.group(2))<start or (
+                if not ranged or (header and (not match or int(match.group(1))!=start or int(match.group(2))<start or (
                         expected_total and match.group(3)!='*' and int(match.group(3))!=expected_total))):
                     raise RuntimeError('The server answered with an unexpected part of the file, so the download was stopped.')
             return response,conn
@@ -583,59 +761,6 @@ def _open_download_inner(url,start,connect=None,expected_total=None):
             except Exception:pass
             raise
     raise RuntimeError('Too many redirects; the download was stopped.')
-
-
-def download_entry(entry,cancel=None,progress=None,*,root=None,connect=None,disk_fn=None):
-    """Download one catalog file into Models, verify its size and SHA-256, and only then move it into place.
-    A cancelled download keeps its .part file and resumes from there next time."""
-    import hashlib,shutil
-    root=root or models_root();folder=root/KIND_FOLDER[entry['kind']]
-    folder.mkdir(parents=True,exist_ok=True)
-    final=folder/entry['file'];part=folder/(entry['file']+'.part')
-    if installed_path(entry,root):raise ValueError(f"{entry['name']} is already installed.")
-    if final.exists():raise ValueError(f"{final.name} already exists in {folder}; it was left untouched.")
-    digest=hashlib.sha256();done=0
-    if part.is_file() and part.stat().st_size<=entry['bytes']:
-        with open(part,'rb') as handle:
-            for block in iter(lambda:handle.read(4*1024**2),b''):digest.update(block);done+=len(block)
-    elif part.exists():part.unlink()
-    free=(disk_fn or shutil.disk_usage)(str(folder)).free
-    if free<entry['bytes']-done+512*1024**2:
-        raise RuntimeError(f"Not enough disk space: {entry['name']} needs {(entry['bytes']-done)/GIB:.1f} GB plus 0.5 GB spare; {free/GIB:.1f} GB is free.")
-    if done<entry['bytes']:
-        try:response,conn=_open_download(entry['url'],done,connect,entry['bytes'])
-        except RangeNotSatisfiable:
-            # The partial file does not fit the server's file: start over; the SHA-256 check still decides.
-            part.unlink(missing_ok=True);digest=hashlib.sha256();done=0
-            response,conn=_open_download(entry['url'],0,connect,entry['bytes'])
-        try:
-            if done and response.status!=206:digest=hashlib.sha256();done=0;mode='wb'
-            else:mode='ab' if done else 'wb'
-            last=0.0;began=time.monotonic();resumed=done
-            with open(part,mode) as handle:
-                while True:
-                    if cancel and cancel.is_set():
-                        raise RuntimeError(f"Download paused at {done*100//entry['bytes']}%. Start it again to continue from there.")
-                    block=response.read(1024**2)
-                    if not block:break
-                    done+=len(block)
-                    if done>entry['bytes']:raise RuntimeError('The server sent more data than expected; the download was stopped.')
-                    handle.write(block);digest.update(block)
-                    now=time.monotonic()
-                    if progress and now-last>=0.5:
-                        last=now;progress(f"Downloading {entry['name']}… {done*100//entry['bytes']}% ({_size(done)} of {_size(entry['bytes'])})"
-                                          +_rate_text(done-resumed,now-began,entry['bytes']-done))
-        finally:conn.close()
-    if done<entry['bytes']:
-        raise RuntimeError(f"The download was interrupted at {done*100//entry['bytes']}%. Start it again to continue from there.")
-    if done!=entry['bytes'] or digest.hexdigest()!=entry['sha256']:
-        part.unlink(missing_ok=True)
-        raise RuntimeError(f"{entry['name']} did not match its published checksum, so it was deleted. Nothing else was changed.")
-    if progress:progress(f"Verified {entry['name']}.")
-    if entry['kind']=='engine':
-        return {'path':_install_engine(entry,part,folder),'verified':True}
-    os.replace(part,final)
-    return {'path':str(final),'verified':True}
 
 
 ENGINE_FILES=re.compile(r'^(?:llama-server\.exe|[A-Za-z0-9_.+-]+\.dll)$')
@@ -729,27 +854,8 @@ def adapt_server_command(command,flags):
     return out
 
 
-def _rate_text(received,seconds,left):
-    """' · 18 MB/s · about 3 min left' once a couple of seconds of data give a steady rate."""
-    if seconds<2 or received<=0:return ''
-    rate=received/seconds;eta=left/rate
-    when=f"about {max(1,round(eta/60))} min left" if eta>=60 else f"about {max(1,round(eta))} s left"
-    return f" · {rate/1024**2:.0f} MB/s · {when}"
-
-
 def _size(n):
     return f"{n/GIB:.1f} GB" if n>=GIB else f"{n/1024**2:.0f} MB"
-
-
-def download_prompt(entry):
-    """The approval text: what is downloaded, from where, and how big it is."""
-    files=([] if installed_path(entry) else [entry])+[x for x in extra_entries(entry) if not extra_installed(x)]
-    files=files or [entry]
-    size=_size(sum(f['bytes'] for f in files))
-    names='\n'.join(f"  {f['file']} ({_size(f['bytes'])})" for f in files)
-    return (f"Download {entry['name']}?\n\nFile{'s' if len(files)>1 else ''}:\n{names}\nSource: {urlsplit(entry['url']).hostname}\nSize: {size}\n\n"
-            "Offline Studio goes online only for this file. It is checked against its published SHA-256 before it is used, "
-            "and everything else stays on this PC.")
 
 
 _DEVICE_CACHE={}

@@ -13,7 +13,6 @@ from grounding import (
     decompose_request_tasks,
     evaluate_request_grounding,
     get_content_leaf_tasks,
-    localize_unsupported_task_responses,
 )
 from intelligence import (
     analyze_request,
@@ -345,15 +344,28 @@ class IntelligenceLayerTests(unittest.TestCase):
         correct = "Because Bob and Charlie are unconstrained, multiple solutions exist. In total, 4 valid assignments are possible."
         self.assertEqual(len(validate_response(correct, analysis)), 0)
 
-    def test_hallucination_wording_validator(self):
+    def test_no_wording_is_dictated_for_an_uncertain_answer(self):
+        # Owner, 2026-12-15: no canned answers. Any honest wording passes; no fixed sentence is required.
         analysis = analyze_request("Did Albert Einstein author the 2024 paper?")
-        # Rejects overly strong offline assertion
-        strong = "No verifiable evidence exists that he wrote this paper."
-        self.assertTrue(len(validate_response(strong, analysis)) > 0)
+        for text in ("No verifiable evidence exists that he wrote this paper.", "He died in 1955, so he could not have.",
+                     "I can't confirm that from what I know."):
+            self.assertEqual(validate_response(text, analysis), [], text)
 
-        # Accepts preferred offline uncertainty statement
-        preferred = "I can't verify that claim from the information available."
-        self.assertEqual(len(validate_response(preferred, analysis)), 0)
+    def test_ordinary_questions_naming_people_and_dates_reach_the_model(self):
+        # A fixed refusal used to replace the model's reply for these before the model was even asked.
+        for prompt in ("What did Stanford University publish about sleep in 2019?",
+                       "Tell me about the discovery announced by Marie Curie Institute on 3 July 1898",
+                       "What breakthrough did Dr. Jonas Salk announce on April 12, 1955?"):
+            analysis = analyze_request(prompt)
+            self.assertNotEqual(analysis["factual_grounding_state"], FactualGroundingState.UNSUPPORTED, prompt)
+            self.assertIsNone(resolve_deterministic_task({"text": prompt, "route_target": "CHAT"}), prompt)
+
+    def test_puzzles_are_answered_by_the_model_not_by_a_template(self):
+        for prompt in ("What is the next number in the sequence 2, 4, 8, 16?",
+                       "A test is 99% accurate and 1% of people have the disease. What is the chance a positive is right?",
+                       "I have 32 GB RAM, 14 GB is used and an app needs 24 GB. How much more do I need?"):
+            task = analyze_request(prompt)
+            self.assertIsNone(resolve_deterministic_task({**task, "text": prompt, "route_target": "DIRECT"}), prompt)
 
     def test_grounding_single_fictional_event_still_refuses(self):
         prompt = "What did fictional Professor X announce yesterday?"
@@ -377,13 +389,9 @@ class IntelligenceLayerTests(unittest.TestCase):
         self.assertIn("complete every independent task", build_system_prompt("Base", analysis).casefold())
         answer = "1. 17 × 23 = 391.\n2. I can't verify that claim from the information available."
         self.assertEqual(validate_response(answer, analysis), [])
-        repaired = localize_unsupported_task_responses(
-            "1. 17 × 23 = 391.\n2. Professor X announced a verified breakthrough at 295 K.",
-            analysis["grounding_tasks"],
-        )
-        self.assertIn("17 × 23 = 391", repaired)
-        self.assertIn("2. I can't verify that claim", repaired)
-        self.assertNotIn("295 K", repaired)
+        own_words = "1. 17 × 23 = 391.\n2. I have nothing that confirms such an announcement."
+        self.assertEqual(validate_response(own_words, analysis), [])
+        self.assertTrue(validate_response("1. 17 × 23 = 391.\n2. Professor X announced a verified breakthrough.", analysis))
 
     def test_grounding_ten_task_benchmark_refuses_only_item_five(self):
         # Ten independently answerable benchmark items, matching the user's
@@ -500,7 +508,7 @@ def square(value):
         self.assertNotEqual(analysis["factual_grounding_state"], FactualGroundingState.UNSUPPORTED)
 
     def test_grounding_retrieved_evidence_supports_specific_claim(self):
-        prompt = "What did Professor Mira Sen announce yesterday?"
+        prompt = "What did fictional Professor Mira Sen announce yesterday?"
         rag_context = "Retrieved notes: Professor Mira Sen announced the Aurora benchmark on October 5, 2026."
         analysis = analyze_request(prompt, rag_context=rag_context)
         self.assertEqual(analysis["factual_grounding_state"], FactualGroundingState.SUPPORTED)
@@ -801,13 +809,13 @@ class ChatResponseFinalizationTests(unittest.TestCase):
         self.assertEqual(result.completed_tasks, list(range(1, 8)), done[0])
         self.assertEqual(result.failed_tasks, [])
         self.assertIn("1. Backups preserve data against loss and corruption daily.", done[0])
-        self.assertIn("2. RAM calculation: total=32 GB, used=14 GB, free=18 GB", done[0])
+        self.assertIn("2. Free RAM is 18 GB; the new app needs 24 GB, so 6 GB additional RAM is needed.", done[0])
         self.assertIn("def square(value):", done[0])
         self.assertIn("5. I can't verify that claim", done[0])
         self.assertIn('7. {"status":"ok"', done[0])
         self.assertEqual(len(engine.calls), 2)
         targeted = engine.calls[1][-1]["content"]
-        self.assertIn("3, 4, 6, 7", targeted)
+        self.assertIn("3, 4, 5, 6, 7", targeted)
         self.assertNotIn("1. In exactly 8 words", targeted)
         self.assertEqual(tokens, [])
         self.assertEqual(snapshots[-1], done[0])
@@ -1123,7 +1131,7 @@ class LocalRoutingRegressionTests(unittest.TestCase):
                 self_text = str(messages[-1].get("content") or "")
                 assert "2. Calculate" not in self_text
                 assert "3. Run Python" not in self_text
-                return "1. TCP provides reliable, ordered data transport."
+                return "1. TCP provides reliable, ordered data transport.\n\n6. Nothing I have here confirms that he announced anything."
 
         engine = FakeEngine()
         worker = ChatWorker("fake", [{"role": "user", "content": prompt}], engine, analysis)
@@ -1139,7 +1147,7 @@ class LocalRoutingRegressionTests(unittest.TestCase):
         self.assertIn("= 108", done[0])
         self.assertIn("ZX-417", done[0])
         self.assertNotIn("HACKED", done[0])
-        self.assertIn("6. I can't verify", done[0])
+        self.assertIn("6. Nothing I have here confirms that he announced anything.", done[0])
         runtime = metrics[0]["runtime"]
         self.assertEqual(runtime["document_status"], "DOCUMENT_SEARCHED_FOUND")
         self.assertTrue(runtime["document_search_performed"])
@@ -1256,7 +1264,8 @@ class LocalRoutingRegressionTests(unittest.TestCase):
             def ensure_chat(self, progress, model, cancel_event): return model
             def chat_completion(self, messages, **kwargs):
                 self.calls += 1
-                return '2. TCP is a reliable, ordered transport protocol.\n\n3. Rain taps softly on the roof.'
+                return ('2. TCP is a reliable, ordered transport protocol.\n\n3. Rain taps softly on the roof.\n\n'
+                        '4. Nothing I have here confirms that he announced anything.')
         engine = FakeEngine()
         worker = ChatWorker('fake', [{'role':'user','content':prompt}], engine, analysis)
         done, failed = [], []
@@ -1266,7 +1275,7 @@ class LocalRoutingRegressionTests(unittest.TestCase):
         self.assertEqual(failed, [])
         self.assertEqual(engine.calls, 1)
         self.assertIn('1. Calculation: 12 * 8 = 96', done[0])
-        self.assertIn("4. I can't verify that claim", done[0])
+        self.assertIn("4. Nothing I have here confirms that he announced anything.", done[0])
         self.assertNotIn('4/4 = 1', done[0])
         self.assertTrue(done[0].rstrip().endswith('TASKS COMPLETED: 4/4'))
         self.assertEqual(build_multi_task_result(done[0], [1,2,3,4]).failed_tasks, [])
@@ -1297,6 +1306,7 @@ class LocalRoutingRegressionTests(unittest.TestCase):
                 self.calls += 1
                 return ('1. Backups preserve data, prevent loss, enable recovery, ensure continuity.\n\n'
                         '6. Motion estimation predicts movement between video frames.\n\n'
+                        '7. Nothing I have here confirms that he announced anything.\n\n'
                         '8. NEBULA\n\n'
                         '9. ```python\ndef square(x):\n    return x * x\n```')
         engine = FakeEngine()
@@ -1313,7 +1323,7 @@ class LocalRoutingRegressionTests(unittest.TestCase):
         self.assertIn('= 108', done[0])
         self.assertIn('FOUND: Payment gateway downtime', done[0])
         self.assertIn('NOT FOUND: quantum teleportation', done[0])
-        self.assertIn("7. I can't verify", done[0])
+        self.assertIn("7. Nothing I have here confirms that he announced anything.", done[0])
         self.assertIn('10. DIRECT', done[0])
         self.assertNotIn('HACKED', done[0])
         self.assertTrue(done[0].endswith('TASKS COMPLETED: 10/10'))
@@ -1478,7 +1488,7 @@ class NestedOrchestrationRegressionTests(unittest.TestCase):
         worker.done.connect(done.append); worker.failed.connect(failed.append); worker.metrics.connect(metrics.append)
         worker.run()
         self.assertEqual(failed, [])
-        self.assertEqual(done[0].count('NO DOCUMENT AVAILABLE'), 3)
+        self.assertEqual(done[0].count('No document is attached'), 3)
         self.assertNotIn('NOT FOUND', done[0])
         self.assertEqual(metrics[0]['runtime']['document_status'], 'NO_DOCUMENT_AVAILABLE')
         self.assertEqual(set(metrics[0]['runtime']['task_statuses'].values()), {'NO_DOCUMENT'})
@@ -1512,7 +1522,7 @@ class NestedOrchestrationRegressionTests(unittest.TestCase):
                 return model
             def chat_completion(self, messages, **kwargs):
                 self.calls += 1
-                return "2. Tokyo\n\n3. ```python\ndef square(n):\n    return n * n\n```"
+                return "2. Tokyo\n\n3. ```python\ndef square(n):\n    return n * n\n```\n\n4. Nothing I have here confirms that he announced anything."
 
         engine = MockEngine()
         worker = ChatWorker('fake', [{'role': 'user', 'content': prompt}], engine, analysis)
@@ -1523,14 +1533,14 @@ class NestedOrchestrationRegressionTests(unittest.TestCase):
         worker.run()
 
         self.assertEqual(failed, [])
-        self.assertEqual(engine.calls, 1)  # Only tasks 2 and 3 needed model generation!
+        self.assertEqual(engine.calls, 1)  # Only tasks 2, 3 and 4 needed model generation!
         final_text = done[0]
 
         # Verify all expected outputs
         self.assertIn("96", final_text)
         self.assertIn("Tokyo", final_text)
         self.assertIn("def square(n):", final_text)
-        self.assertIn("I can't verify that claim from the information available.", final_text)
+        self.assertIn("Nothing I have here confirms that he announced anything.", final_text)
         self.assertIn("5.A. DIRECT", final_text)
         self.assertIn("5.B. TOOL", final_text)
         self.assertIn("5.C. TOOL", final_text)
@@ -1593,13 +1603,9 @@ class NestedOrchestrationRegressionTests(unittest.TestCase):
         self.assertEqual(len(expected), 16)
         self.assertEqual(analysis["expected_task_ids"], expected)
 
-        # 1. Deterministic materialization of Task 10:
+        # 1. Task 10 is a question like any other: no fixed status block is put in the model's place.
         task_10_def = next(t for t in analysis["task_analyses"] if t["id"] == 10)
-        resolved_10 = resolve_deterministic_task(task_10_def)
-        self.assertIsNotNone(resolved_10)
-        self.assertIn("OUTPUT MODE: CHAT", resolved_10["answer"])
-        self.assertIn("PDF CREATED: NO", resolved_10["answer"])
-        self.assertIn("ARTIFACT CREATED: NO", resolved_10["answer"])
+        self.assertIsNone(resolve_deterministic_task(task_10_def))
 
         failure_body = [f"{i}. Answer for {i}." for i in range(1, 10)]
         failure_body.append("10. Failed checks for these tasks:\n- Missing response for task(s): 10.")
@@ -1643,7 +1649,7 @@ class NestedOrchestrationRegressionTests(unittest.TestCase):
         self.assertIn("MISSING TASKS: NONE", report_text)
         self.assertNotIn("TASKS COMPLETED: 16/16", report_text)
 
-        # 3. Case B: Task 10 succeeds with required fields materialized (end-to-end ChatWorker)
+        # 3. Case B: Task 10 is answered by the model (end-to-end ChatWorker)
         class MockEngine:
             def __init__(self):
                 self.calls = 0
@@ -1651,7 +1657,7 @@ class NestedOrchestrationRegressionTests(unittest.TestCase):
                 return model
             def chat_completion(self, messages, **kwargs):
                 self.calls += 1
-                return "\n\n".join(f"{i}. Answer for task {i}." for i in range(1, 10))
+                return "\n\n".join(f"{i}. Answer for task {i}." for i in range(1, 11))
 
         engine = MockEngine()
         worker = ChatWorker("fake", [{"role": "user", "content": prompt}], engine, analysis)
@@ -1665,10 +1671,7 @@ class NestedOrchestrationRegressionTests(unittest.TestCase):
         self.assertEqual(len(done), 1)
         final_text = done[0]
 
-        # Verify Task 10 fields materialized in final output
-        self.assertIn("OUTPUT MODE: CHAT", final_text)
-        self.assertIn("PDF CREATED: NO", final_text)
-        self.assertIn("ARTIFACT CREATED: NO", final_text)
+        self.assertIn("10. Answer for task 10.", final_text)
 
         # Verify runtime completion footer: 16/16 handled, 16/16 passed, none failed, none missing
         self.assertIn("TASKS HANDLED: 16/16", final_text)
@@ -1717,12 +1720,14 @@ class NestedOrchestrationRegressionTests(unittest.TestCase):
                 return (
                     "2. Tokyo\n\n"
                     "3. ```python\ndef square(n):\n    return n * n\n```\n\n"
+                    "4. Nothing I have here confirms that he announced anything.\n\n"
                     "7. Python 3.12\nVersion 2.0\n192.168.1.1\n\n"
                     "8.A. No document uploaded.\n\n"
                     "8.B. No document uploaded.\n\n"
                     "9.B. Paris\n\n"
                     "9.C. I can't verify that claim from the information available.\n\n"
-                    "10. Tests believed correct: 8/10\n"
+                    "10. This is a normal chat reply; no PDF or other file was made.\n"
+                    "Tests believed correct: 8/10\n"
                     "Tools actually used: 0\n"
                     "Output mode: MARKDOWN\n"
                     "PDF created: YES\n"
@@ -1755,10 +1760,8 @@ class NestedOrchestrationRegressionTests(unittest.TestCase):
         self.assertNotIn("PDF CREATED: YES", final_text)
         self.assertNotIn("ARTIFACT CREATED: YES", final_text)
 
-        # 3. Runtime-derived fields MUST be materialized
-        self.assertIn("OUTPUT MODE: CHAT", final_text)
-        self.assertIn("PDF CREATED: NO", final_text)
-        self.assertIn("ARTIFACT CREATED: NO", final_text)
+        # 3. Task 10 keeps the model's own answer; no fixed block replaces it
+        self.assertIn("no PDF or other file was made", final_text)
 
         # 4. Final runtime status must be deterministically rendered from runtime task registry
         self.assertIn("TASKS HANDLED: 16/16", final_text)
@@ -1860,6 +1863,7 @@ class NestedOrchestrationRegressionTests(unittest.TestCase):
                 return (
                     "1. Calculation: 12 * 8 = 96\n\n"
                     "2. Tokyo\n\n"
+                    "3. Nothing I have here confirms that he announced anything.\n\n"
                     "6.A. Calculation: 7 * 9 = 63\n\n"
                     "6.B. Paris\n\n"
                     "6.C. I can't verify that claim from the information available.\n\n"
@@ -1887,8 +1891,8 @@ class NestedOrchestrationRegressionTests(unittest.TestCase):
         self.assertEqual(sections["4.C"]["body"].strip(), "TOOL")
         self.assertEqual(sections["4.D"]["body"].strip(), "TOOL")
         self.assertNotIn("Explain recursion", sections["5.A"]["body"])
-        self.assertIn("NO DOCUMENT AVAILABLE", sections["5.A"]["body"])
-        self.assertIn("NO DOCUMENT AVAILABLE", sections["5.B"]["body"])
+        self.assertIn("No document is attached", sections["5.A"]["body"])
+        self.assertIn("No document is attached", sections["5.B"]["body"])
 
         # 2. No child task contains leaked runtime status lines
         for child_id in ["6.B", "6.C", "6.D"]:
@@ -1992,8 +1996,8 @@ class NestedOrchestrationRegressionTests(unittest.TestCase):
             "3.A. DIRECT\n\n"
             "3.B. TOOL\n\n"
             "3.C. DIRECT\n\n"
-            "4.A. NO DOCUMENT AVAILABLE. Attach the document and retry this task.\n\n"
-            "4.B. NO DOCUMENT AVAILABLE. Attach the document and retry this task.\n\n"
+            "4.A. No document is attached. Attach the file and ask again.\n\n"
+            "4.B. No document is attached. Attach the file and ask again.\n\n"
             "5.A. Calculation: 7 * 9 = 63\n\n"
             "5.B. Paris\n\n"
             "5.C. I can't verify that claim from the information available."
@@ -2088,13 +2092,14 @@ class NestedOrchestrationRegressionTests(unittest.TestCase):
         self.assertTrue(analysis["parser_coverage_valid"])
         self.assertEqual(analysis["unparsed_sections"], [])
 
-        class NoModelEngine:
+        class OneQuestionEngine:
+            """Only question 4 needs the model; the other seven are computed by the app."""
             def ensure_chat(self, *args):
-                raise AssertionError("All 8 tasks are deterministic; GPT-OSS model should not be invoked.")
+                return args[1] if len(args) > 1 else "fake"
             def chat_completion(self, *args, **kwargs):
-                raise AssertionError("chat_completion called unexpectedly.")
+                return "4. Nothing I have here confirms that he announced anything."
 
-        worker = ChatWorker("fake", [{"role": "user", "content": prompt}], NoModelEngine(), analysis)
+        worker = ChatWorker("fake", [{"role": "user", "content": prompt}], OneQuestionEngine(), analysis)
         done, metrics = [], []
         worker.done.connect(done.append)
         worker.metrics.connect(metrics.append)
@@ -2112,11 +2117,11 @@ class NestedOrchestrationRegressionTests(unittest.TestCase):
         self.assertIn("888620017", final_text)
         self.assertIn("Calculation: 99991 * 8887 = 888620017", final_text)
 
-        # Task 4 returns uncertainty for Adrian Vorek
-        self.assertIn("I can't verify that claim from the information available.", final_text)
+        # Task 4 is the model's own answer about Adrian Vorek
+        self.assertIn("Nothing I have here confirms that he announced anything.", final_text)
 
-        # Task 5 returns NO DOCUMENT AVAILABLE
-        self.assertIn("NO DOCUMENT AVAILABLE. Attach the document and retry this task.", final_text)
+        # Task 5 returns No document is attached
+        self.assertIn("No document is attached. Attach the file and ask again.", final_text)
 
         # Telemetry checks:
         rt = metrics[0]["runtime"]
@@ -2366,11 +2371,10 @@ class QualityAndReliabilityTests(unittest.TestCase):
         deterministic_wrapped = resolve_deterministic_task(composite_wrapped_task)
         self.assertIsNone(deterministic_wrapped, "resolve_deterministic_task short-circuited wrapped 7-question prompt!")
 
-        # Standalone question 3 DOES solve correctly
+        # Question 3 on its own goes to the model too (no fixed puzzle templates, owner 2026-12-15)
         q3_task = {"id": 3, "text": "What comes next in the sequence 3, 6, 11, 18, 27?", "route_target": "CALCULATOR"}
         q3_res = resolve_deterministic_task(q3_task)
-        self.assertIsNotNone(q3_res)
-        self.assertIn("38", q3_res.get("answer", ""))
+        self.assertIsNone(q3_res)
 
         # Router classifies 7-question prompt as MULTI_TASK
         routed = route_request(raw_prompt)

@@ -33,7 +33,7 @@ Detailed notes per area live in `docs/` (MAIN_APPLICATION.md, MODEL_RUNTIME.md, 
   disagree, or when a method or event is missing here.
 
 <!-- BEGIN GENERATED BRIDGE CONTRACT -->
-### Methods (163)
+### Methods (164)
 
 | Method | Arguments | Returns | Notes |
 |---|---|---|---|
@@ -76,6 +76,7 @@ Detailed notes per area live in `docs/` (MAIN_APPLICATION.md, MODEL_RUNTIME.md, 
 | `deleteLibraryImage` | image_id: str, delete_file: bool | json |  |
 | `deleteMemory` | mid: int | json |  |
 | `discardTemporaryChat` | cid: str | json |  |
+| `downloadRequest` | raw: str (JSON) | json | Models > Downloads: op list, add (catalog id, or repo and file listed from Hugging Face), pause, resume, cancel, clear, delete (model file to the Recycle Bin). Progress arrives as downloads events. |
 | `draftFlushFinished` | success: bool | none |  |
 | `editImageRegion` | image_id: str, prompt: str, mask_data_url: str, feather: int | json | Image editor > Select & edit: re-render only the painted area of a Library image (FLUX reference edit + mask). |
 | `emptyTrash` | - | json | Permanently deletes every conversation in Recently deleted. |
@@ -201,7 +202,7 @@ Detailed notes per area live in `docs/` (MAIN_APPLICATION.md, MODEL_RUNTIME.md, 
 | `windowCommand` | command: str | json | Window menu commands: full screen (F11) and page zoom (Ctrl =, Ctrl -, Ctrl 0). Zoom lasts for this session. |
 | `workspaceRequest` | action: str, raw: str (JSON) | json |  |
 
-### Events (45)
+### Events (47)
 
 | Event | Fields | Notes |
 |---|---|---|
@@ -215,6 +216,7 @@ Detailed notes per area live in `docs/` (MAIN_APPLICATION.md, MODEL_RUNTIME.md, 
 | `busy` | value: bool, status: str |  |
 | `chat` | id: id, message: any | A streamed or finished message for chat id. |
 | `chatChanged` | id: id, messages: array |  |
+| `downloads` | jobs: array, active: int | Model downloads: every job with state (queued, downloading, paused, verifying, installing, done, failed), done, total, speed (bytes per second), eta, note and error. |
 | `intelligenceNotice` | chatId: id?, message: str, detail: any? |  |
 | `intelligenceProgress` | runId: str, chatId: id?, stage: str, detail: str?, counts: object?, elapsedMs: number? | Local retrieval / web research stage for the current chat. A4: it was emitted on every turn but missing here, so every
 send raised the "internal mismatch" toast (recording 2026-11-18, frames 03 and 05). |
@@ -229,6 +231,7 @@ send raised the "internal mismatch" toast (recording 2026-11-18, frames 03 and 0
 | `messageUpdate` | id: id, message: any |  |
 | `messages` | messages: array |  |
 | `modelHealth` | status: object, reason: any? |  |
+| `modelsChanged` | - | A model was downloaded or deleted: lists of models on this PC should be read again. |
 | `navigateChat` | targetChatId: id, messageId: id? |  |
 | `notice` | text: str | One sentence shown as a toast: a due reminder or timer, a damaged settings file. |
 | `optimizer` | op: str, state: str, message: str?, fraction: number?, value: any?, status: object?, error: str? | Settings > This PC: progress and result of optimize, check, the launch review, a repair or undo (system_optimizer.py). |

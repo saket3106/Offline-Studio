@@ -63,6 +63,8 @@ export function createMockAdapter({
     ] : [],
   };
   let voice = { active: false, state: "idle" };
+  const downloads = [];
+  let downloadTimer = null;
   let current = chats[0].id,
     sequence = 0,
     timer,
@@ -584,6 +586,27 @@ export function createMockAdapter({
         reason:
           "Mock preview never invokes tools. Use isolated native Qt checks for bridge verification.",
       }),
+    // Downloads: a queue that really moves, so the bars, speed and buttons can be checked in the preview.
+    downloadRequest: (raw, cb) => {
+      const a = JSON.parse(raw || "{}");
+      const job = downloads.find((j) => j.id === a.id);
+      if (a.op === "add") {
+        const key = a.repo ? a.repo + "/" + a.file : a.id;
+        if (!downloads.some((j) => j.key === key)) downloads.push({ id: "d" + ++sequence, key, name: a.repo ? a.file.replace(".gguf", "") : a.id, kind: /klein|image/i.test(key) ? "image" : /whisper/.test(key) ? "voice" : "chat",
+          source: "huggingface.co", state: "queued", done: 0, total: 2.7e9, speed: 0, eta: null, error: "", note: "", checked: 0, files: [] });
+      } else if (a.op === "pause" && job) Object.assign(job, { state: "paused", speed: 0 });
+      else if (a.op === "resume" && job) Object.assign(job, { state: "queued", error: "" });
+      else if (a.op === "cancel" && job) downloads.splice(downloads.indexOf(job), 1);
+      else if (a.op === "clear") for (let i = downloads.length; i--; ) if (downloads[i].state === "done") downloads.splice(i, 1);
+      if (!downloadTimer) downloadTimer = setInterval(() => {
+        const j = downloads.find((x) => x.state === "downloading" || x.state === "verifying") || downloads.find((x) => x.state === "queued");
+        if (!j) { clearInterval(downloadTimer); downloadTimer = null; return; }
+        if (j.state === "verifying") { j.checked += 25; if (j.checked > 100) Object.assign(j, { state: "done", note: "Ready. Now used for chat." }); }
+        else { j.state = "downloading"; j.speed = 41.3e6; j.done = Math.min(j.total, j.done + 2.1e7); j.eta = Math.round((j.total - j.done) / j.speed); if (j.done >= j.total) Object.assign(j, { state: "verifying", speed: 0, checked: 0 }); }
+        event.emit(encode({ type: "downloads", jobs: downloads, active: downloads.length }));
+      }, 500);
+      reply(cb, { ok: true, value: a.op === "delete" ? { deleted: [a.path], bytes: 2.7e9 } : { jobs: downloads, active: downloads.length } });
+    },
     workspaceRequest: (action, raw, cb) => {
       const id = "job-" + ++sequence;
       reply(cb, { ok: true, requestId: id });
@@ -599,7 +622,7 @@ export function createMockAdapter({
           value = {
             hardware: { cpu: { name: "Synthetic 8-core CPU", cores: 8 }, ram: { total: 16 * GB, available: 7 * GB }, disk: { free: 120 * GB },
               gpus: [{ name: "Synthetic GPU", vendor: "NVIDIA", vramBytes: 8 * GB, integrated: false }] },
-            tier: { label: "Mid-range graphics card", engine: "NVIDIA graphics card (CUDA)", chat: "qwen3.5-9b", voiceChat: "gemma-4-e4b", voice: "whisper-large-v3", image: { ok: true, reason: "Your NVIDIA graphics card can make images." } },
+            tier: { label: "Mid-range graphics card", engine: "NVIDIA graphics card (CUDA)", chat: "qwen3.5-9b", voiceChat: "gemma-4-e4b", imageModel: "flux2-klein-4b", voice: "whisper-large-v3", image: { ok: true, reason: "Your NVIDIA graphics card can make images." } },
             models: [
               row("qwen3.5-4b", "chat", "Qwen3.5 4B", 2.6, ["chat", "vision", "reasoning"], gpu),
               row("qwen3.5-9b", "chat", "Qwen3.5 9B", 5.3, ["chat", "vision", "reasoning", "coding"], gpu, { installed: true, path: "fixture://0", extrasMissing: [], downloadBytes: 0, recommended: true }),
@@ -607,8 +630,27 @@ export function createMockAdapter({
               row("gpt-oss-20b", "chat", "gpt-oss 20B", 11.3, ["chat", "reasoning", "coding"], { level: "hybrid", label: "Splits between graphics card and memory", speed: "Good speed" }, { moe: true, extrasMissing: [], downloadBytes: 11.3 * GB }),
               row("qwen3.5-35b-a3b", "chat", "Qwen3.5 35B A3B", 20.5, ["chat", "vision", "reasoning", "coding"], { level: "too-large", label: "Too large for this PC", speed: "" }, { moe: true }),
               row("whisper-large-v3", "voice", "Whisper large-v3", 1, ["voice"], null, { file: "ggml-large-v3-q5_0.bin", recommended: true }),
+              row("flux2-klein-4b", "image", "FLUX.2 klein 4B", 2.6, ["image"], { level: "gpu", label: "Runs fully on your graphics card", speed: "About 10 s a picture" }, { recommended: true, extrasMissing: ["text encoder", "picture decoder"], downloadBytes: 5.3 * GB }),
+              row("z-image-turbo", "image", "Z-Image Turbo", 5.1, ["image"], gpu, { extrasMissing: ["text encoder", "picture decoder"], downloadBytes: 8 * GB }),
+            ],
+            files: [
+              { path: "fixture://0", file: "a.gguf", name: "Openai_Gpt Oss 20b", kind: "chat", bytes: 12e9, uses: ["chat"], parts: 1, usable: true },
+              { path: "fixture://v", file: "ggml-large-v3-turbo-q5_0.bin", name: "Whisper large-v3 turbo", kind: "voice", bytes: 574e6, uses: ["voice"], parts: 1, usable: true },
+              { path: "fixture://i", file: "flux-2-klein-9b-Q4_K_M.gguf", name: "FLUX.2 klein 9B", kind: "image", bytes: 11.2e9, uses: [], parts: 3, usable: true },
             ],
           };
+        } else if (action === "modelLibrary" && JSON.parse(raw || "{}").operation === "hubSearch") {
+          const a = JSON.parse(raw), GB = 1024 ** 3;
+          const hit = (repo, params, downloads, level, label, caps = ["chat"], extra = {}) => ({ repo, name: repo.split("/")[1].replace("-GGUF", ""), publisher: repo.split("/")[0], kind: a.kind, params, context: 262144,
+            downloads, likes: 10, updated: "2026-12-01", approxBytes: params * 0.6, fit: { level, label, speed: level === "gpu" ? "Fast" : "Good speed" }, caps, license: "apache-2.0", usable: true, gated: false, reason: "", ...extra });
+          const rows = a.kind === "image" ? [hit("unsloth/FLUX.2-klein-4B-GGUF", 4e9, 84000, "gpu", "Runs fully on your graphics card", ["image"])]
+            : [hit("unsloth/Synthetic-9B-GGUF", 9e9, 1250000, "gpu", "Runs fully on your graphics card", ["chat", "vision"]), hit("ggml-org/Synthetic-Coder-30B-A3B-GGUF", 3e10, 98000, "hybrid", "Splits between graphics card and memory", ["chat", "coding"]), hit("bartowski/Synthetic-4B-GGUF", 4e9, 5400, "gpu", "Runs fully on your graphics card")];
+          value = { results: rows.filter((r) => r.repo.toLowerCase().includes(String(a.query || "").toLowerCase())), hidden: 7, query: a.query, kind: a.kind };
+        } else if (action === "modelLibrary" && JSON.parse(raw || "{}").operation === "hubFiles") {
+          const repo = JSON.parse(raw).repo, GB = 1024 ** 3;
+          const v = (quant, gb, level, label, recommended = false) => ({ file: `Synthetic-${quant}.gguf`, bytes: gb * GB, quant, fit: { level, label, speed: "" }, recommended, installed: false });
+          value = { repo, name: repo.split("/")[1].replace("-GGUF", ""), usable: true, vision: true, extraBytes: 0.9 * GB, extraNames: ["vision part"],
+            versions: [v("Q3_K_M", 4.4, "gpu", "Runs fully on your graphics card"), v("Q4_K_M", 5.3, "gpu", "Runs fully on your graphics card", true), v("Q6_K", 7.1, "hybrid", "Splits between graphics card and memory"), v("Q8_0", 9.2, "hybrid", "Splits between graphics card and memory")] };
         } else if (action === "modelLibrary")
           value = {
             models: Array.from({ length: stress ? 80 : 4 }, (_, i) => ({

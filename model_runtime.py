@@ -216,7 +216,8 @@ class ModelBehavior:
             # supported Qwen thinking-token budget. Keep that budget visible;
             # explicit Deep/high remains the opt-in thinking mode.
             return {'enable_thinking':effort=='high'}
-        if self.thinking_switch:return {'enable_thinking':effort=='high'}
+        # Other families with the same template branch (SmolLM3, Nemotron, MiniCPM...) think only when asked to as well.
+        if self.thinking_switch or self.thinking_branch_observed and not self.harmony:return {'enable_thinking':effort=='high'}
         return {'reasoning_effort':effort if effort in {'low','medium','high'} else 'low'} if self.harmony else {}
 
     def generation_options(self,effort,output):

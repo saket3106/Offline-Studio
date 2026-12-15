@@ -2,7 +2,7 @@
 import React from 'react';
 import {describe,it,expect,afterEach,vi} from 'vitest';
 import {render,screen,cleanup,fireEvent} from '@testing-library/react';
-import {HardwarePanel,recommendationAction,gpuSummary,catalogRows,downloadPercent} from './models.jsx';
+import {Catalog,PcLine,recommendationAction,gpuSummary,catalogRows} from './models.jsx';
 afterEach(cleanup);
 
 const GB=1024**3;
@@ -20,29 +20,32 @@ const info={hardware:{cpu:{name:'Intel Core i7-14650HX',cores:16,threads:24},ram
 
 describe('Model Manager hardware panel',()=>{
  it('describes this PC and marks installed recommended models',()=>{
-  render(<HardwarePanel info={info} models={[]} status={{modelPath:'C:\\M\\Chat\\Qwen3.5-9B-Q4_K_M.gguf'}} voice="ggml-large-v3-turbo-q5_0.bin" onRun={()=>{}}/>);
+  render(<><PcLine info={info}/><Catalog info={info} models={[]} status={{modelPath:'C:\\M\\Chat\\Qwen3.5-9B-Q4_K_M.gguf'}} settings={{voice_model_path:'ggml-large-v3-turbo-q5_0.bin'}} onRun={()=>{}} act={vi.fn()}/></>);
   expect(screen.getByText('Intel Core i7-14650HX · 16 cores')).toBeTruthy();
   expect(screen.getByText(/RTX 4060 Laptop GPU · 8.0 GB, Intel UHD Graphics \(built-in\)/)).toBeTruthy();
   expect(screen.getByText('Default')).toBeTruthy();
   expect(screen.getByText('In use')).toBeTruthy();
-  expect(screen.getByText(/Runs fully on your graphics card · Fast/)).toBeTruthy();
-  expect(screen.queryByText('gpt-oss 20B')).toBeNull();
+  expect(screen.getAllByText('Best for this PC')).toHaveLength(2);
+  expect(screen.getAllByText(/Runs fully on your graphics card · Fast/).length).toBeGreaterThan(0);
  });
- it('filters by capability and starts a download for one',()=>{
-  const onRun=vi.fn();
-  render(<HardwarePanel info={info} models={[]} status={{}} voice="" onRun={onRun}/>);
-  fireEvent.click(screen.getByText('Coding'));
+ it('filters by capability and adds a download to the queue',()=>{
+  const act=vi.fn(()=>Promise.resolve({jobs:[]}));
+  render(<Catalog info={info} status={{}} act={act} onRun={()=>{}}/>);
+  fireEvent.click(screen.getByRole('button',{name:'Coding'}));
   expect(screen.queryByText('Qwen3.5 4B')).toBeNull();
-  expect(screen.getByText(/Splits between graphics card and memory · Good speed \(mixture of experts\)/)).toBeTruthy();
-  fireEvent.click(screen.getByText('Download'));
-  expect(onRun).toHaveBeenCalledWith({operation:'download',id:'gpt-oss-20b'});
+  expect(screen.getByText(/Splits between graphics card and memory · Good speed/)).toBeTruthy();
+  fireEvent.click(screen.getByRole('button',{name:'Download: gpt-oss 20B'}));
+  expect(act).toHaveBeenCalledWith({op:'add',id:'gpt-oss-20b'});
  });
- it('shows download progress on the row being downloaded',()=>{
-  render(<HardwarePanel info={info} models={[]} status={{}} voice="" onRun={()=>{}} downloading="gpt-oss-20b" progress="Downloading gpt-oss 20B… 42% (4.7 GB of 11.3 GB) · 20 MB/s · about 6 min left"/>);
-  fireEvent.click(screen.getByText('All'));
-  expect(screen.getByRole('progressbar').getAttribute('aria-valuenow')).toBe('42');
-  expect(screen.getByText('Downloading…')).toBeTruthy();
-  expect(downloadPercent('Verified gpt-oss 20B.')).toBeNull();
+ it('shows progress, speed and the controls on the row being downloaded',()=>{
+  const act=vi.fn(()=>Promise.resolve({jobs:[]}));
+  const job={id:'d1',key:'gpt-oss-20b',name:'gpt-oss 20B',state:'downloading',done:4.7*GB,total:11.3*GB,speed:20e6,eta:360};
+  render(<Catalog info={info} status={{}} act={act} onRun={()=>{}} jobs={[job]}/>);
+  expect(screen.getByRole('progressbar').getAttribute('aria-valuenow')).toBe('41');
+  expect(screen.getByText('4.7 GB of 11.3 GB · 20 MB/s · 6 min left')).toBeTruthy();
+  expect(screen.queryByRole('button',{name:'Download: gpt-oss 20B'})).toBeNull();
+  fireEvent.click(screen.getByRole('button',{name:'Pause gpt-oss 20B'}));
+  expect(act).toHaveBeenCalledWith({op:'pause',id:'d1'});
  });
  it('offers the next step for each state',()=>{
   const chat=info.models[0];

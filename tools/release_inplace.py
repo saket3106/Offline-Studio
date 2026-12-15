@@ -51,8 +51,8 @@ NEW_FILES = [
     'netwatch/__init__.py', 'netwatch/ledger.py',
     # Settings > This PC: Optimize for this PC, launch self-check and run advisor (imported by app.py; root module).
     'system_optimizer.py',
-    # Ollama / LM Studio models used in place, and the opt-in 127.0.0.1 API (imported by app.py; root modules).
-    'external_models.py', 'local_api.py', 'slide_deck.py', 'spreadsheet_engine.py', 'pdf_forms.py',
+    # Model downloads, Hugging Face browsing and the opt-in 127.0.0.1 API (imported by app.py; root modules).
+    'download_manager.py', 'hub_library.py', 'startup_splash.py', 'local_api.py', 'slide_deck.py', 'spreadsheet_engine.py', 'pdf_forms.py',
     # What a request asks for, read from its grammar before routing (imported by app.py, router.py, document_tools.py; root module).
     'intent_router.py',
     # PDF editor: OCR for scanned pages (models in Models\OCR) and the click-to-edit / place / fill engine (root modules).

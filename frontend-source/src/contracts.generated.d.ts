@@ -48,6 +48,8 @@ export interface BridgeMethods {
   deleteLibraryImage(image_id: string, delete_file: boolean, done?: (result: string) => void): void;
   deleteMemory(mid: number, done?: (result: string) => void): void;
   discardTemporaryChat(cid: string, done?: (result: string) => void): void;
+  /** Models > Downloads: op list, add (catalog id, or repo and file listed from Hugging Face), pause, resume, cancel, clear, delete (model file to the Recycle Bin). Progress arrives as downloads events. */
+  downloadRequest(raw: string, done?: (result: string) => void): void;
   draftFlushFinished(success: boolean, done?: () => void): void;
   /** Image editor > Select & edit: re-render only the painted area of a Library image (FLUX reference edit + mask). */
   editImageRegion(image_id: string, prompt: string, mask_data_url: string, feather: number, done?: (result: string) => void): void;
@@ -216,6 +218,7 @@ export interface Event_assistantRun { type: "assistantRun"; run: Record<string, 
 export interface Event_busy { type: "busy"; value: boolean; status: string; }
 export interface Event_chat { type: "chat"; id: string | number; message: unknown; }
 export interface Event_chatChanged { type: "chatChanged"; id: string | number; messages: unknown[]; }
+export interface Event_downloads { type: "downloads"; jobs: unknown[]; active: number; }
 export interface Event_intelligenceNotice { type: "intelligenceNotice"; chatId?: string | number; message: string; detail?: unknown; }
 export interface Event_intelligenceProgress { type: "intelligenceProgress"; runId: string; chatId?: string | number; stage: string; detail?: string; counts?: Record<string, unknown>; elapsedMs?: number; }
 export interface Event_intelligenceResult { type: "intelligenceResult"; chatId?: string | number; packet: Record<string, unknown>; }
@@ -229,6 +232,7 @@ export interface Event_localReminder { type: "localReminder"; reminder: Record<s
 export interface Event_messageUpdate { type: "messageUpdate"; id: string | number; message: unknown; }
 export interface Event_messages { type: "messages"; messages: unknown[]; }
 export interface Event_modelHealth { type: "modelHealth"; status: Record<string, unknown>; reason?: unknown; }
+export interface Event_modelsChanged { type: "modelsChanged"; }
 export interface Event_navigateChat { type: "navigateChat"; targetChatId: string | number; messageId?: string | number; }
 export interface Event_notice { type: "notice"; text: string; }
 export interface Event_optimizer { type: "optimizer"; op: string; state: string; message?: string; fraction?: number; value?: unknown; status?: Record<string, unknown>; error?: string; }
@@ -251,7 +255,7 @@ export interface Event_wakeResult { type: "wakeResult"; id: string; wake: boolea
 export interface Event_wakeWord { type: "wakeWord"; enabled: boolean; }
 export interface Event_workspaceProgress { type: "workspaceProgress"; requestId: string | number; message: string; }
 export interface Event_workspaceResult { type: "workspaceResult"; requestId: string | number; action: string; ok: boolean; value?: unknown; cancelled?: boolean; error?: unknown; }
-export type BridgeEvent = Event_activity | Event_agentStatus | Event_appearancePreferences | Event_append | Event_assistantAction | Event_assistantNotice | Event_assistantRun | Event_busy | Event_chat | Event_chatChanged | Event_intelligenceNotice | Event_intelligenceProgress | Event_intelligenceResult | Event_intelligenceSettings | Event_job | Event_libraryUpdated | Event_liveScreen | Event_liveVoiceMode | Event_liveVoiceSession | Event_localReminder | Event_messageUpdate | Event_messages | Event_modelHealth | Event_navigateChat | Event_notice | Event_optimizer | Event_pdfEditor | Event_recolorRequested | Event_reminderDismissed | Event_speechAudio | Event_speechPlayback | Event_status | Event_summon | Event_trayCommand | Event_updateCheck | Event_updateProgress | Event_voiceError | Event_voiceLiveState | Event_voicePartial | Event_voiceState | Event_voiceText | Event_wakeResult | Event_wakeWord | Event_workspaceProgress | Event_workspaceResult;
+export type BridgeEvent = Event_activity | Event_agentStatus | Event_appearancePreferences | Event_append | Event_assistantAction | Event_assistantNotice | Event_assistantRun | Event_busy | Event_chat | Event_chatChanged | Event_downloads | Event_intelligenceNotice | Event_intelligenceProgress | Event_intelligenceResult | Event_intelligenceSettings | Event_job | Event_libraryUpdated | Event_liveScreen | Event_liveVoiceMode | Event_liveVoiceSession | Event_localReminder | Event_messageUpdate | Event_messages | Event_modelHealth | Event_modelsChanged | Event_navigateChat | Event_notice | Event_optimizer | Event_pdfEditor | Event_recolorRequested | Event_reminderDismissed | Event_speechAudio | Event_speechPlayback | Event_status | Event_summon | Event_trayCommand | Event_updateCheck | Event_updateProgress | Event_voiceError | Event_voiceLiveState | Event_voicePartial | Event_voiceState | Event_voiceText | Event_wakeResult | Event_wakeWord | Event_workspaceProgress | Event_workspaceResult;
 export declare const METHODS: Record<keyof BridgeMethods, { params: [string, string, boolean][]; required: number; returns: "json" | "none" }>;
 export declare const EVENTS: Record<BridgeEvent["type"], Record<string, string>>;
 export declare function checkCall(name: string, args: unknown[]): string | null;

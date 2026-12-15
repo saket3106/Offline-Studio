@@ -30,6 +30,12 @@ if __name__=='__main__' and '--speech-worker' in sys.argv:
     sys.exit(0)
 
 
+if __name__=='__main__' and '--minimized' not in sys.argv and not os.environ.get('QT_QPA_PLATFORM'):
+    # Before Qt and the engines load: a first start can take many seconds while Windows checks every file.
+    import startup_splash
+    startup_splash.show((Path(sys.executable).resolve().parent if getattr(sys,'frozen',False) else Path(__file__).resolve().parent)/'ui'/'brand'/'offline-gpt.ico')
+
+
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 
 
@@ -235,13 +241,13 @@ from document_tools import (apply_document_operations, create_document_from_mark
 from image_pipeline import ImageValidationError, validate_image_file, write_normalized_image
 
 
-from grounding import FactualGroundingState, localize_unsupported_task_responses, decompose_request_tasks, normalize_task_id
+from grounding import decompose_request_tasks, normalize_task_id
 
 
 from intelligence import (calendar_facts, earlier_turns_digest, percent_facts, finance_facts, statistics_facts, word_problem_steps, numeric_word_problem, numeric_follow_up, researched_calculation, compute_question, puzzle_question, compute_note, suspicious_result, program_to_run, program_output_note, testable_code_request, requested_tools, analyze_request, build_correction_messages, build_task_correction_messages, build_system_prompt,
                           load_system_prompt, log_validation_event, validate_response,
                           response_plan, response_guidance_message,
-                          resolve_deterministic_task, is_standalone_greeting)
+                          resolve_deterministic_task, is_standalone_greeting, NO_DOCUMENT, NOT_IN_HISTORY)
 
 
 from memory_manager import calculate_dynamic_context_budget, estimate_tokens, fit_text_to_token_budget, stable_history_window, token_stable_history_window
@@ -504,9 +510,20 @@ def _model_json(raw):
 
 
 def flux_step_distilled(model_path):
-    """True for the step-distilled FLUX.2 Klein (e.g. flux-2-klein-9b-Q4_K_M.gguf), false for '...-base-...'."""
+    """True for models trained to draw in a few steps without guidance: FLUX.2 Klein (not '...-base-...') and Z-Image Turbo."""
     name=Path(str(model_path or '')).name.casefold()
-    return 'klein' in name and 'base' not in name
+    return 'klein' in name and 'base' not in name or is_z_image(name) and 'turbo' in name
+
+
+def is_z_image(model_path):return bool(re.search(r'z[-_.]image',Path(str(model_path or '')).name.casefold()))
+
+
+def image_model_name(model_path):
+    """The name shown with a picture, from the model file that made it."""
+    name=Path(str(model_path or '')).stem
+    if is_z_image(name):return 'Z-Image Turbo' if 'turbo' in name.casefold() else 'Z-Image'
+    klein=re.search(r'klein[-_.]?(base[-_.]?)?(\d+b)',name,re.I)
+    return f"FLUX.2 Klein {'Base ' if klein.group(1) else ''}{klein.group(2).upper()}" if klein else name or 'Local image model'
 
 
 IMAGE_DETAIL_LEVELS=('standard','detailed','high','extreme')
@@ -2618,35 +2635,6 @@ class ChatWorker(CancelableWorker):
         failures = validate_response(text, self.analysis)
         failed_ids = task_ids_from_validation_errors(failures, expected_ids)
         result = build_multi_task_result(text, expected_ids, failed_tasks=failed_ids, task_targets=task_targets)
-        # Enforce runtime-derived status fields if present in any task section or prompt
-        status_tasks = [
-            t_id for t_id in expected_ids
-            if t_id not in result.failed_tasks
-            and (
-                any(
-                    str(t.get('id')) == str(t_id)
-                    and (
-                        re.search(r'\b(?:final\s+)?status\s+fields?\b', str(t.get('text') or ''), re.I)
-                        or (re.search(r'\boutput\s+mode\b', str(t.get('raw_text') or ''), re.I)
-                            and re.search(r'\b(?:pdf\s+created|artifact\s+created)\b', str(t.get('raw_text') or ''), re.I))
-                    )
-                    for t in (self.analysis.get('task_analyses') or [])
-                )
-                or re.match(r'^\s*(?:output\s+mode\s*:|pdf\s+created\s*:)', str(result.results.get(t_id) or ''), re.I)
-            )
-        ]
-        if status_tasks:
-            runtime_status_body = "OUTPUT MODE: CHAT\nPDF CREATED: NO\nARTIFACT CREATED: NO"
-            replace_dict = {t_id: f"{t_id}. {runtime_status_body}" for t_id in status_tasks}
-            text = merge_numbered_task_sections(
-                text,
-                "\n\n".join(replace_dict.values()),
-                expected_ids,
-                status_tasks,
-            )
-            failures = validate_response(text, self.analysis)
-            failed_ids = task_ids_from_validation_errors(failures, expected_ids)
-            result = build_multi_task_result(text, expected_ids, failed_tasks=failed_ids, task_targets=task_targets)
         # Enforce parser prefix coverage validation:
         # If raw user input contains numbered task sections not represented in parsed tree,
         # surface them in missing_tasks and ensure they cannot pass.
@@ -2685,7 +2673,6 @@ class ChatWorker(CancelableWorker):
         wants_content_tasks = bool(re.search(r'\bCONTENT TASKS EXPECTED\b|\bFINAL RUNTIME STATUS\b|\bFINAL CONTROLLER\b|\bCONTROLLER (?:IDENTITY\s+)?TEST\b', prompt, re.I))
         should_render_runtime_status = bool(
             wants_content_tasks
-            or len(expected_ids) == 16
             or re.search(r'\bTASKS (?:HANDLED|PASSED)\b|\b(?:FAILED|MISSING) TASKS\b|\bruntime(?:-derived)? status\b|\bcompletion status\b', prompt, re.I)
         )
         if should_render_runtime_status:
@@ -2827,7 +2814,7 @@ class ChatWorker(CancelableWorker):
             if not self.analysis.get('multi_task'):
                 single={'id':1,'text':self.analysis.get('prompt',''),
                     'route_target':self.analysis.get('route_target','DIRECT'),
-                    'factual_grounding_state':self.analysis.get('factual_grounding_state')}
+                    'history_missing':bool(self.analysis.get('memory_request')) and self.analysis.get('factual_grounding_state')=='UNSUPPORTED'}
                 resolved=None
                 if self.analysis.get('memory_request') and (self.analysis.get('memory_sources') or self.analysis.get('memory_window')):
                     # "Find the conversation where we discussed X" lists the chats; "what did we decide about X" with no
@@ -3682,12 +3669,10 @@ class ChatWorker(CancelableWorker):
                     task=task_by_id.get(task_id,{})
                     grounding=grounding_by_id.get(task_id,{})
                     support=grounding.get('support')
-                    if support=='UNSUPPORTED_SPECIFIC_CLAIM':
-                        answer="I can't verify that claim from the information available."
-                    elif support=='UNKNOWN':
+                    if support=='UNKNOWN':
                         answer="I couldn't find an attached or available document to search. Attach the PDF or file, then send your question again."
                     elif task.get('route_target') in {'DOCUMENT_EXACT', 'DOCUMENT_RAG'} and not self.analysis.get('has_document'):
-                        answer="NO DOCUMENT AVAILABLE. Attach the document and retry this task."
+                        answer=NO_DOCUMENT
                     elif task.get('route_target') == 'CLASSIFICATION_ONLY':
                         resolved = resolve_deterministic_task(task)
                         answer = resolved['answer'] if resolved else "DIRECT"
@@ -3761,29 +3746,14 @@ class ChatWorker(CancelableWorker):
                     failed_set=set(failed_ids or []) | set(current_result.failed_tasks) | set(current_result.missing_tasks)
                     failed_ids=[task_id for task_id in expected_task_ids if task_id in failed_set]
                     failed_sections=[]
-                    grounding_by_id={normalize_task_id(item.get('id')):item for item in (self.analysis.get('grounding_tasks') or []) if item.get('id') is not None}
                     for task_id in failed_ids:
-                        task=grounding_by_id.get(task_id,{})
-                        if task.get('support')=='UNSUPPORTED_SPECIFIC_CLAIM':
-                            message="I can't verify that claim from the information available."
-                        else:
-                            message="I couldn't complete this task because the local model did not return a usable answer after retry."
+                        message="I couldn't complete this task because the local model did not return a usable answer after retry."
                         failed_sections.append(f"{task_id}. {message}")
                     if failed_sections:
                         visible_total=merge_numbered_task_sections(
                             visible_total,"\n\n".join(failed_sections),expected_task_ids,failed_ids,
                         )
                     log_validation_event(DATA_DIR,{'category':self.analysis.get('category'),'attempts':attempts,'failures':failures,'failed_task_ids':failed_ids,'final_response':visible_total[:2000]},training_candidate=True)
-                elif self.analysis.get("factual_grounding_state") == "UNSUPPORTED":
-                    visible_total = self.analysis.get("factual_grounding_fallback") or "I can't verify that claim from the information available."
-                elif self.analysis.get("factual_grounding_state") == FactualGroundingState.MIXED:
-                    # Preserve sibling task answers; sanitize only the numbered
-                    # unsupported section(s), or append a localized refusal if a
-                    # response section is missing after retries.
-                    visible_total = localize_unsupported_task_responses(
-                        visible_total,
-                        self.analysis.get("grounding_tasks") or [],
-                    )
                 if not is_multi_task and not self.analysis.get('memory_request'):
                     from code_engine import transaction_guarantee_failures,engineering_guarantee_failures
                     unresolved_guarantees=transaction_guarantee_failures(raw_user,visible_total)+engineering_guarantee_failures(raw_user,visible_total)
@@ -3791,11 +3761,6 @@ class ChatWorker(CancelableWorker):
                         visible_total=("The local model's draft still contains an unsupported correctness guarantee after the bounded checks. I cannot present it as a reliable design.\n\nChecks still unresolved:\n"+'\n'.join('- '+item for item in unresolved_guarantees)+'\n\nDiagnostic: '+workflow.reference)
                 if not is_multi_task:
                     log_validation_event(DATA_DIR,{'category':self.analysis.get('category'),'attempts':attempts,'failures':failures,'final_response':visible_total[:2000]},training_candidate=True)
-            elif self.analysis.get("factual_grounding_state") == FactualGroundingState.MIXED:
-                visible_total = localize_unsupported_task_responses(
-                    visible_total,
-                    self.analysis.get("grounding_tasks") or [],
-                )
             elif attempts:
                 log_validation_event(DATA_DIR,{'category':self.analysis.get('category'),'attempts':attempts,'status':'corrected'})
             self._debug_task_trace('VALIDATED_RESULT',validated_text=visible_total,
@@ -3837,7 +3802,7 @@ class ChatWorker(CancelableWorker):
                     self.analysis['memory_synthesis_partial']=True
                     failures.append('Completed-change evidence is incomplete; supported claim-level reports and operation records retained with explicit unresolved status.')
                 elif not history_has_support(raw_user,self.analysis.get('memory_sources',[])):
-                    visible_total="I can't verify that claim from the information available."
+                    visible_total=NOT_IN_HISTORY
                     self.analysis['memory_answer_status']='unsupported'
             req_t7 = time.perf_counter()
             if req_t8 is None:
@@ -5039,11 +5004,12 @@ class FluxWorker(CancelableWorker):
         diffusion=self.engine.image_path('flux_model')
         encoder=self.engine.image_path('flux_encoder')
         vae=self.engine.image_path('flux_vae')
-        for label,path in [('FLUX model',diffusion),('Qwen text encoder',encoder),('FLUX VAE',vae)]:
-            if not path or not path.is_file():raise RuntimeError(f'{label} was not found. Select its file in Settings.')
+        for label,path in [('Image model',diffusion),('Text encoder',encoder),('Picture decoder',vae)]:
+            if not path or not path.is_file():raise RuntimeError(f'{label} was not found. Download an image model in Models to make pictures.')
         if self.action=='edit_image':
             if not self.path or not Path(self.path).is_file():raise RuntimeError('Choose an attached image to edit.')
             validate_image_file(self.path,stage='image edit input',log_path=getattr(self,'pipeline_log',None))
+            if is_z_image(diffusion):raise RuntimeError('Z-Image makes new pictures only. To edit one, choose a FLUX.2 klein model in Models.')
         default_width=max(256,min(2048,int(cfg.get('flux_width',1024))))
         default_height=max(256,min(2048,int(cfg.get('flux_height',576))))
         if getattr(self, 'res_plan', None):
@@ -5073,7 +5039,9 @@ class FluxWorker(CancelableWorker):
         if flux_step_distilled(cfg.get('flux_model')):
             # The distilled Klein is trained for 4 steps without guidance: more steps or CFG>1 only cost time
             # (base presets are 12-28 steps at CFG 4; measured 22 s/step on this PC).
-            steps=4 if steps>8 else steps;scale=1.0
+            # Z-Image Turbo is trained for 8.
+            few=8 if is_z_image(cfg.get('flux_model')) else 4
+            steps=few if steps>8 else steps;scale=1.0
         base_target=self._target(cfg,'flux-base','png')
         # A Q4 FLUX.2 Klein 9B plus its Qwen encoder is larger than this machine's
         # 8 GiB GPU. Keeping parameters in RAM alone does not limit temporary CUDA
@@ -5159,7 +5127,7 @@ class FluxWorker(CancelableWorker):
         base_image,_=validate_image_file(base_target,stage='FLUX output',log_path=pipeline_log)
         self.seed=seed
         self.steps=steps
-        self.image_metrics={'native_dimensions':f'{width} × {height}','final_dimensions':f'{final_width} × {final_height}','upscaled':(width,height)!=(final_width,final_height),'seed':str(seed),'steps':steps,'model':'FLUX.2 Klein 9B','native_path':str(base_target),'upscale_method':None,'backend':selected_backend,'parameter_placement':'auto-fit' if auto_placement else 'disk' if prefer_disk else 'cpu','referenceConditioning':getattr(self,'reference_evidence',None)}
+        self.image_metrics={'native_dimensions':f'{width} × {height}','final_dimensions':f'{final_width} × {final_height}','upscaled':(width,height)!=(final_width,final_height),'seed':str(seed),'steps':steps,'model':image_model_name(diffusion),'native_path':str(base_target),'upscale_method':None,'backend':selected_backend,'parameter_placement':'auto-fit' if auto_placement else 'disk' if prefer_disk else 'cpu','referenceConditioning':getattr(self,'reference_evidence',None)}
         final_size=(final_width,final_height);target=Path(base_target)
         if final_width>width or final_height>height:
             upscaler=self.engine.image_path('flux_upscaler',optional=True)
@@ -8184,6 +8152,7 @@ class DesktopBridge(QObject):
     workspaceThreadFinished=Signal(str)
     optimizerApplied=Signal()
     updateQuit=Signal()
+    downloadFinished=Signal()
     speechPrepared=Signal(str,str)
     assistantMainCall=Signal(object)
     def __init__(self,backend,window):
@@ -8200,7 +8169,7 @@ class DesktopBridge(QObject):
         QTimer.singleShot(4000,lambda:self._assistant_host())  # warm the installed-app index before the first request
         QTimer.singleShot(2500,self._warm_chat_model)  # PARITY A1: the first answer should not wait for the model load
         QTimer.singleShot(60000,self._automatic_update_check)  # opt-in, at most once a day; after start-up has settled
-        self.updateQuit.connect(self._update_quit);QTimer.singleShot(8000,self._update_startup)
+        self.updateQuit.connect(self._update_quit);self.downloadFinished.connect(self._download_finished);QTimer.singleShot(8000,self._update_startup)
         self.optimizer_job=None;self.optimizer_cancel=None;self.optimizerApplied.connect(self._optimizer_applied)
         import voice_runtime as _voice_runtime
         _voice_runtime.WEB_AUDIO_SINK=(lambda payload:self.event.emit(json.dumps(payload))) if str(load_config().get('speech_output','web')).lower()!='qt' else None
@@ -8376,7 +8345,7 @@ class DesktopBridge(QObject):
             allowed.update({'libraryManage','libraryReview','libraryRename','libraryExport','modelLibrary','intelligence'})
             if action not in allowed:raise ValueError('Unsupported workspace operation.')
             # Registry reads inspect metadata only; no native load or ownership change.
-            model_read=(action=='modelLibrary' and args.get('operation') in {'list','hardware','externalScan'}) or (action=='intelligence' and args.get('operation') in {'health','list','runs','search','references','savedReferences','memories'})
+            model_read=(action=='modelLibrary' and args.get('operation') in {'list','hardware','hubSearch','hubFiles'}) or (action=='intelligence' and args.get('operation') in {'health','list','runs','search','references','savedReferences','memories'})
             # Short reads of the assistant store (each under its lock) never wait for another task: the
             # sidebar refreshes its project list while a page's own job runs (DECISIONS "Diagnostics round 3").
             model_read=model_read or action in WORKSPACE_QUICK_READS
@@ -8411,20 +8380,12 @@ class DesktopBridge(QObject):
             if action=='modelLibrary':
                 args.pop('reviewed',None)
                 args.pop('reviewedHeader',None)
-                args.pop('downloadApproved',None)
                 if args.get('operation')=='select':
                     from model_library import ModelLibrary
                     reference=next((r for r in ModelLibrary(self.backend.store.workspace).list() if r['id']==args.get('id')),None)
-                    if not reference or not reference.get('selectable') or reference['fileState']!='present':raise ValueError('Import an unchanged supported text candidate before selecting.')
-                    if QMessageBox.question(self.window,'Select local model',f"Select {reference['name']} as the default chat model? Native compatibility and tool reliability are unverified. The current model will be unloaded. Weights and conversations remain unchanged.",QMessageBox.Yes|QMessageBox.No,QMessageBox.No)!=QMessageBox.Yes:raise ValueError('Selection cancelled; current model unchanged.')
+                    if not reference or not reference.get('selectable') or reference['fileState']!='present':raise ValueError('This model file is missing, changed or not a chat model this version can run.')
                     args['reviewed']=True
                     args['reviewedHeader']=reference['headerMetadataSha256']
-                if args.get('operation')=='download':
-                    # Phase 2: the owner approves each file (name, source, size) before anything goes online.
-                    from model_library import catalog_entry,download_prompt
-                    entry=catalog_entry(args.get('id',''))
-                    if QMessageBox.question(self.window,'Download model',download_prompt(entry),QMessageBox.Yes|QMessageBox.No,QMessageBox.No)!=QMessageBox.Yes:raise ValueError('Download cancelled; nothing was downloaded.')
-                    args['downloadApproved']=entry['sha256']
             request_id=uuid.uuid4().hex
             worker=WorkspaceTask(request_id,action,args,self.backend.store.workspace,self.backend.engines)
             worker.progress.connect(lambda message,rid=request_id:(self.event.emit(json.dumps({'type':'workspaceProgress','requestId':rid,'message':message})),self.jobs.progress(rid,str(message))))
@@ -9944,6 +9905,70 @@ class DesktopBridge(QObject):
                 return json.dumps({'ok':True,'status':updater.install(self.updateQuit.emit,BUSY_TEXT if busy else None)})
             raise ValueError('Unknown request.')
         except Exception as exc:return json.dumps({'ok':False,'error':str(exc)})
+    @Slot(str,result=str)
+    @checked
+    def downloadRequest(self,raw):
+        """Models ▸ Downloads: list, add (a catalog id, or a version listed from Hugging Face), pause, resume, cancel, clear, or
+        delete a model file (to the Recycle Bin). Progress arrives as downloads events whatever page is open."""
+        try:
+            if len(raw or '')>2048:raise ValueError('Download request too large')
+            args=json.loads(raw or '{}');op=str(args.get('op') or 'list');manager=DesktopBridge._downloads(self);ident=str(args.get('id') or '')
+            if op=='list':value=manager.snapshot()
+            elif op=='add':
+                import hub_library,model_library
+                if args.get('repo'):job=hub_library.job_for(str(args['repo']),str(args.get('file') or ''))
+                else:
+                    entry=model_library.catalog_entry(ident)
+                    job={'key':entry['id'],'name':entry['name'],'kind':entry['kind'],'source':urllib.parse.urlsplit(entry['url']).hostname,'files':model_library.download_files(entry)}
+                value=manager.add(**job)
+            elif op in ('pause','resume','cancel'):value=getattr(manager,op)(ident)
+            elif op=='clear':value=manager.clear()
+            elif op=='delete':value=DesktopBridge._delete_model(self,str(args.get('path') or ''))
+            else:raise ValueError('Unknown request.')
+            return json.dumps({'ok':True,'value':value})
+        except Exception as exc:return json.dumps({'ok':False,'error':str(exc)})
+    def _downloads(self):
+        manager=model_downloads()
+        manager.emit=lambda snapshot:self.event.emit(json.dumps({'type':'downloads',**snapshot}))
+        manager.complete=lambda job,paths:DesktopBridge._set_up_download(self,job,paths)
+        return manager
+    def _set_up_download(self,job,paths):
+        """Runs on the download thread: register the model and choose it where nothing usable is chosen yet."""
+        from model_library import ModelLibrary,finish_download
+        engines=self.backend.engines;config=load_config()
+        if job['kind']=='engine':
+            # The next chat starts on the new engine; a running answer keeps the current one.
+            if not self.backend.busy:engines.text_runtime.unload()
+            self.downloadFinished.emit();return 'Ready. The next chat uses it.'
+        def save(chosen):
+            update_config(**chosen);engines.reload()
+        note=finish_download(job,paths,ModelLibrary(self.backend.store.workspace),config,save,choose_chat=not self.backend.busy)
+        self.downloadFinished.emit();return note
+    def _download_finished(self):
+        """GUI thread: the model pickers and the header learn about the new model."""
+        try:
+            global ROUTER_MODEL
+            ROUTER_MODEL=str(self.backend.engines.cfg.get('chat_model',ROUTER_MODEL));self.backend.model=ROUTER_MODEL
+            self.backend.refresh_models()
+            self.event.emit(json.dumps({'type':'modelHealth','status':self.backend.engines.chat_status()}))
+            self.event.emit(json.dumps({'type':'modelsChanged'}))
+        except Exception:swallowed()
+    def _delete_model(self,path):
+        """The page asked first (name and size). The loaded model is unloaded, then its files go to the Recycle Bin."""
+        from model_library import ModelLibrary,_same_path,model_files,recycle
+        files=model_files(path);engines=self.backend.engines
+        if self.backend.busy or workspace_task_running(self) or getattr(self.backend,'voice_mode_active',False):raise ValueError('Finish or stop the current task first, then delete the model.')
+        loaded=str(getattr(getattr(engines,'runtime',None),'model_path','') or '')
+        if loaded and any(_same_path(loaded,f) for f in files):engines.text_runtime.unload()
+        size=sum(f.stat().st_size for f in files);left=recycle(files)
+        if str(files[0]) in left:raise ValueError('Windows could not move this model to the Recycle Bin. Another program may be using it.')
+        library=ModelLibrary(self.backend.store.workspace)
+        for row in library.list():
+            if _same_path(row['path'],files[0]):
+                try:library.remove_reference(row['id'])
+                except (ValueError,RuntimeError):swallowed()  # a chat still names it: its entry stays and shows the file as missing
+        self.downloadFinished.emit()
+        return {'deleted':[f.name for f in files if str(f) not in left],'bytes':size}
     def _updater(self):
         updater=app_updater()
         updater.emit=lambda status:self.event.emit(json.dumps({'type':'updateProgress','status':status}))
@@ -10838,6 +10863,7 @@ class DesktopWindow(QMainWindow):
                 self.bridge.setLiveVoiceMode(False)
                 self.backend.cancel_current()
             event.ignore();QTimer.singleShot(250,self.close);return
+        if _model_downloads is not None:_model_downloads.shutdown()
         self.bridge.setLiveVoiceMode(False)
         self.backend.voice_mode_active=False
         self.backend.cancel_voice_input()
@@ -11166,6 +11192,18 @@ def check_for_update(timeout=10,opener=None):
 _app_updater=None
 
 
+_model_downloads=None
+
+
+def model_downloads():
+    """The one download queue of this app (download_manager.py); it lives as long as the app, not the page."""
+    global _model_downloads
+    if _model_downloads is None:
+        from download_manager import DownloadManager
+        _model_downloads=DownloadManager(DATA_DIR,blocked=lambda:INTERNET_NEVER_TEXT if internet_blocked(load_config()) else None)
+    return _model_downloads
+
+
 def app_updater():
     global _app_updater
     if _app_updater is None:
@@ -11207,7 +11245,6 @@ def local_api_model(engines):
         path=str((getattr(engines,'loaded_model',None) if backend=='bundled' else None) or (cfg.get('gpt_oss_gguf') if backend=='bundled' else cfg.get('chat_model')) or '')
         if not path:return {}
         name=Path(path).stem if ('\\' in path or '/' in path or path.lower().endswith('.gguf')) else path
-        if name.lower().startswith('sha256-'):name='ollama-model'  # an Ollama blob used in place has no readable file name
         runtime=getattr(engines,'runtime',None);descriptor=getattr(runtime,'model_descriptor',None)
         try:size=Path(path).stat().st_size if backend=='bundled' else 0
         except OSError:size=0
@@ -11318,7 +11355,7 @@ def warm_model_inspections(config=None):
     for name in names:
         try:
             path=resolve_path(str(name)) if name else None
-            if path and model_inspection.looks_like_gguf(path) and path.is_file():
+            if path and path.suffix.lower()=='.gguf' and path.is_file():
                 model_inspection.inspect_gguf(path);warmed+=1
         except Exception:swallowed()
     return warmed
@@ -11412,7 +11449,7 @@ if __name__=='__main__':
     except Exception:
         logger.warning('Single-instance check failed; starting anyway',exc_info=True);_single_instance=True
     if _single_instance is None:
-        sys.exit(0)  # Offline Studio is already open on this data: it was asked to show its window
+        __import__('startup_splash').close();sys.exit(0)  # Offline Studio is already open on this data: it was asked to show its window
     try:
         try:stop_orphaned_helpers(APP_DIR)  # servers left by a crashed or force-closed instance hold GPU memory
         except Exception:swallowed()
@@ -11422,6 +11459,7 @@ if __name__=='__main__':
         with _diag.span('startup.window','startup',5000):w=DesktopWindow(backend)
         _main_window.append(w)
         w.showMinimized() if '--minimized' in sys.argv else w.show()  # --minimized: started at Windows sign-in
+        __import__('startup_splash').close()
         _diag.record_span('startup.launch_to_window','startup',(time.monotonic()-_diag.started_mono)*1000,main=False,threshold_ms=8000)
         try:
             _summon_shortcut=GlobalShortcut(lambda:summon_window(w));app.installNativeEventFilter(_summon_shortcut)

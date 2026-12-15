@@ -121,7 +121,9 @@ class WiringTests(unittest.TestCase):
         self.assertIn("_netwatch.start(DATA_DIR/'network_ledger.jsonl')", app)
         self.assertIn("with purpose('Update check')", app)
         self.assertIn("label_thread('Web search')", (SOURCE / 'research_network.py').read_text(encoding='utf-8'))
-        self.assertIn("purpose('Model download')", (SOURCE / 'model_library.py').read_text(encoding='utf-8'))
+        library = (SOURCE / 'model_library.py').read_text(encoding='utf-8')
+        self.assertIn("label='Model download'", library); self.assertIn('with purpose(label)', library)
+        self.assertIn("label='Model search'", (SOURCE / 'hub_library.py').read_text(encoding='utf-8'))
         self.assertIn("'netwatch', 'netwatch.ledger'", (SOURCE / 'Offline GPT.spec').read_text(encoding='utf-8'))
         self.assertIn("'netwatch/ledger.py'", (SOURCE / 'tools' / 'release_inplace.py').read_text(encoding='utf-8'))
 

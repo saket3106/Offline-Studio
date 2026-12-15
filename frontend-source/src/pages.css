@@ -204,12 +204,3 @@
   .library-view-tabs { margin-inline: 14px; }
   .library-view .library-grid-scroll { overscroll-behavior: contain; }
 }
-
-/* Models from Ollama and LM Studio, used in place (2026-12-14) */
-.model-source { font: 500 11px/1 var(--font-sans); color: var(--text-secondary); border: 1px solid var(--border-subtle, rgba(255,255,255,.12)); border-radius: 999px; padding: 3px 7px; }
-.external-models { display: grid; gap: 6px; }
-.external-model { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; padding: 6px 0; border-bottom: 1px solid var(--border-subtle, rgba(255,255,255,.08)); }
-.external-model-name { display: grid; gap: 2px; min-width: 0; }
-.external-model-name strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.external-model-name small, .external-model-note { color: var(--text-secondary); font-size: 12px; }
-.external-model-note { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }

@@ -8,7 +8,7 @@ from logic_engine import solve_structured_planning
 from math_engine import extract_and_evaluate_math
 from router import get_relevant_tools
 from tool_registry import CapabilityRegistry, ExecutionContext, FileSearchTool, PermissionBroker, ToolRegistry
-from validators import HallucinationWordingValidator, LogicValidator
+from validators import LogicValidator
 
 
 def run(code):
@@ -113,16 +113,6 @@ class MathLogicValidatorTests(unittest.TestCase):
         self.assertFalse(v.validate("The answer is correct for the world, a certain thing.", ctx).valid)
         self.assertTrue(v.validate("It could be A or B.", ctx).valid)
         self.assertTrue(v.validate("There are multiple solutions.", ctx).valid)
-
-    def test_hallucination_wording_dotted_ids(self):
-        v = HallucinationWordingValidator()
-        text = "1.A Fine answer.\n1.B No verifiable evidence exists for this.\n2. Fine."
-        ctx = {"factual_grounding_state": "MIXED", "unsupported_task_ids": ["1.B"]}
-        self.assertFalse(v.validate(text, ctx).valid)
-        ctx = {"factual_grounding_state": "MIXED", "unsupported_task_ids": ["1.A"]}
-        self.assertTrue(v.validate(text, ctx).valid)
-        ctx = {"factual_grounding_state": "MIXED", "unsupported_task_ids": [2]}
-        self.assertTrue(v.validate(text, ctx).valid)
 
 
 class ToolCallParsingTests(unittest.TestCase):

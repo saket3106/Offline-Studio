@@ -115,8 +115,10 @@ class ModelRuntimeTests(unittest.TestCase):
         self.assertEqual(behavior.template_kwargs('high'),{'enable_thinking':True})
         self.assertEqual(behavior.template_kwargs('medium'),{'enable_thinking':False})
         self.assertEqual(ModelBehavior.from_model(info('qwen35',**{'tokenizer.chat_template':template})).template_kwargs('low'),{'enable_thinking':False})
+        # Library models of other families (SmolLM3, Nemotron...) whose own template has the switch get it too; gpt-oss never does.
         for family in ['llama','gemma3','unknown']:
-            self.assertEqual(ModelBehavior.from_model(info(family,**{'tokenizer.chat_template':template})).template_kwargs('low'),{})
+            self.assertEqual(ModelBehavior.from_model(info(family,**{'tokenizer.chat_template':template})).template_kwargs('low'),{'enable_thinking':False})
+            self.assertEqual(ModelBehavior.from_model(info(family)).template_kwargs('low'),{})
         self.assertEqual(ModelBehavior.from_model(info('qwen3')).template_kwargs('low'),{})
 
     def test_qwen_token_count_uses_the_same_thinking_control_as_generation(self):

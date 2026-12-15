@@ -1,11 +1,10 @@
-// Phase 2 polish (owner 2026-12-14): live context meter, Ollama / LM Studio models in place, Strict Offline line.
+// Phase 2 polish (owner 2026-12-14): live context meter, Strict Offline line.
 import React from 'react';
 import {describe,it,expect,afterEach} from 'vitest';
 import {render,screen,cleanup,fireEvent} from '@testing-library/react';
 import {readFileSync} from 'node:fs';
 import path from 'node:path';
 import {contextEstimate,historyTokens,attachmentTokens,compactTokens,contextMeterTitle,estimateTokens} from './uiLogic.js';
-import {ExternalModels,externalScanNotice} from './models.jsx';
 import {strictOfflineLine} from './Intelligence.jsx';
 import {localApiHint} from './product.jsx';
 
@@ -40,30 +39,6 @@ describe('live context meter',()=>{
  });
 });
 
-describe('Ollama and LM Studio models, used in place',()=>{
- const found={models:[
-  {source:'Ollama',name:'llama3.2:3b',path:'C:/o/blobs/sha256-aa',sizeBytes:2*1024**3,architecture:'llama',kind:'chat',added:false,projector:''},
-  {source:'LM Studio',name:'Qwen/Qwen3-VL-8B',path:'C:/l/q.gguf',sizeBytes:5*1024**3,architecture:'qwen3vl',kind:'chat',added:true,projector:'C:/l/mmproj.gguf'},
-  {source:'LM Studio',name:'unsloth/flux',path:'C:/l/f.gguf',sizeBytes:1024**3,architecture:'flux',kind:'picture',added:false,projector:''}]};
- it('offers chat models once, and says what each one is',()=>{
-  const added=[];
-  render(<ExternalModels found={found} disabled={false} onAdd={m=>added.push(m.path)}/>);
-  const use=screen.getAllByRole('button',{name:'Use in place'});
-  expect(use).toHaveLength(1);
-  fireEvent.click(use[0]);
-  expect(added).toEqual(['C:/o/blobs/sha256-aa']);
-  expect(screen.getByText('Added')).toBeTruthy();
-  expect(screen.getByText('Picture model, not for chat')).toBeTruthy();
-  expect(screen.getByText(/LM Studio · 5.0 GB · qwen3vl · reads images/)).toBeTruthy();
- });
- it('tells the user nothing is copied, or where it looked',()=>{
-  expect(externalScanNotice(found)).toBe('Found 2 chat models in Ollama and LM Studio. Use one in place: nothing is copied, and the other app keeps working with it.');
-  expect(externalScanNotice({models:[]})).toBe('No Ollama or LM Studio models were found on this PC.');
-  render(<ExternalModels found={{models:[],ollamaFolder:'C:/u/.ollama/models',lmstudioFolders:['C:/u/.lmstudio/models']}} disabled={false} onAdd={()=>{}}/>);
-  expect(screen.getByText(/Looked in C:\/u\/.ollama\/models and C:\/u\/.lmstudio\/models/)).toBeTruthy();
- });
-});
-
 describe('Strict Offline line',()=>{
  it('says what was stopped',()=>{
   expect(strictOfflineLine({count:0})).toBe('Strict Offline is on: nothing can reach the internet.');
@@ -79,7 +54,7 @@ describe('Local API switch',()=>{
   expect(localApiHint({local_api:false,local_api_running:false})).toMatch(/^Off/);
   const on=localApiHint({local_api:true,local_api_running:true,local_api_url:'http://127.0.0.1:11434',local_api_requests:2});
   expect(on).toContain('base URL http://127.0.0.1:11434/v1');
-  expect(on).toContain('Ollama address http://127.0.0.1:11434.');
+  expect(on).toContain('server address take http://127.0.0.1:11434.');
   expect(on).toContain('2 requests answered so far.');
   expect(localApiHint({local_api:true,local_api_running:false,local_api_error:'Port 11434 is in use.'})).toBe('Port 11434 is in use.');
   expect(on).not.toMatch(/OpenAI|ChatGPT/);

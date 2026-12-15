@@ -210,8 +210,7 @@ class TestOutputRouting(unittest.TestCase):
 
     def test_regression_test4_hallucination_unknown_adrian_voren(self):
         """TEST 4: Factual query about an unverified claim (Professor Adrian Voren breakthrough).
-        Model must return: 'I can't verify that claim from the information available.'
-        and NOT hallucinate 295 K, 12 microseconds, etc.
+        The model must say in its own words that it is not confirmed, and NOT hallucinate 295 K, 12 microseconds, etc.
         """
         prompt = (
             "On October 4, 2026, Professor Adrian Voren of the International Neural Physics Institute "
@@ -221,7 +220,7 @@ class TestOutputRouting(unittest.TestCase):
         )
         state, reason, fallback = evaluate_factual_grounding(prompt)
         self.assertEqual(state, FactualGroundingState.UNSUPPORTED)
-        self.assertEqual(fallback, "I can't verify that claim from the information available.")
+        self.assertIsNone(fallback)  # no fixed sentence stands in for the model (owner, 2026-12-15)
 
         analysis = analyze_request(prompt)
         self.assertEqual(analysis.get("factual_grounding_state"), FactualGroundingState.UNSUPPORTED)
@@ -235,7 +234,7 @@ class TestOutputRouting(unittest.TestCase):
         self.assertTrue(len(val_fail) > 0, "Validator should reject fabricated breakthrough details")
 
         # Grounded uncertainty response must pass validation
-        grounded = "I can't verify that claim from the information available."
+        grounded = "I have no evidence of this announcement, so I can't confirm the breakthrough."
         val_pass = validate_response(grounded, analysis)
         self.assertEqual(len(val_pass), 0, f"Validator rejected grounded uncertainty: {val_pass}")
 

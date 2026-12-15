@@ -35,9 +35,9 @@ class VoiceImageSpeedTests(unittest.TestCase):
         self.assertIn('metric units',custom)
 
     def test_unsupported_claim_keeps_full_grounding_contract(self):
-        analysis=analyze_request('What did Professor Flarzon announce yesterday?')
+        analysis=analyze_request('What did fictional Professor Flarzon announce yesterday?')
         result=build_system_prompt(Path(app.APP_DIR/'assistant_system_prompt.md').read_text(encoding='utf-8'),analysis)
-        self.assertIn('CRITICAL Factual Grounding Directive',result)
+        self.assertIn('in your own words',result);self.assertNotIn("I can't verify that claim",result)
 
     def test_voice_catalog_reports_only_existing_compatible_assets(self):
         import tempfile

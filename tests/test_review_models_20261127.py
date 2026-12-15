@@ -282,33 +282,6 @@ class OpenDownloadTests(unittest.TestCase):
         self.assertTrue(conns['all'][0].closed)
 
 
-class DownloadEntryTests(unittest.TestCase):
-    def test_416_restarts_from_scratch_and_still_verifies_the_hash(self):
-        data = b'a' * 100
-        entry = {'id': 't', 'kind': 'voice', 'name': 'T', 'file': 'f.bin', 'url': URL, 'bytes': 100, 'sha256': hashlib.sha256(data).hexdigest()}
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            folder = root / 'Whisper'
-            folder.mkdir()
-            (folder / 'f.bin.part').write_bytes(b'z' * 40)
-            conns = {}
-            connect = connector([FakeResponse(416), FakeResponse(200, data)], conns)
-            result = ml.download_entry(entry, root=root, connect=connect, disk_fn=lambda p: MagicMock(free=10 * GIB))
-            self.assertTrue(result['verified'])
-            self.assertEqual((folder / 'f.bin').read_bytes(), data)
-            self.assertEqual(conns['log'][0].get('Range'), 'bytes=40-')
-            self.assertNotIn('Range', conns['log'][1])
-            self.assertTrue(all(c.closed for c in conns['all']))
-
-    def test_wrong_content_is_never_marked_verified(self):
-        entry = {'id': 't', 'kind': 'voice', 'name': 'T', 'file': 'f.bin', 'url': URL, 'bytes': 100, 'sha256': '0' * 64}
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            with self.assertRaises(RuntimeError):
-                ml.download_entry(entry, root=root, connect=connector([FakeResponse(200, b'b' * 100)], {}), disk_fn=lambda p: MagicMock(free=10 * GIB))
-            self.assertFalse((root / 'Whisper' / 'f.bin').exists())
-
-
 class InstallEngineTests(unittest.TestCase):
     def make_zip(self, path, with_server=True):
         with zipfile.ZipFile(path, 'w') as z:

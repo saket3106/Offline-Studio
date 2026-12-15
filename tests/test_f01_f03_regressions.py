@@ -76,18 +76,10 @@ class F01F03RegressionTests(unittest.TestCase):
             out = resolve_deterministic_task({"text": prompt, "route_target": "CHAT"})
             self.assertIsNone(out, f"Prompt '{prompt}' should not be intercepted by deterministic shortcut")
 
-    def test_f03_status_command_still_resolved_deterministically(self):
-        """F03: Deterministic task requests for status fields continue to succeed."""
-        task_def = {
-            "id": 10,
-            "text": "10. Output mode and file creation status: verify that no PDF or artifact was created and output mode is chat.",
-            "route_target": "CHAT",
-        }
-        resolved = resolve_deterministic_task(task_def)
-        self.assertIsNotNone(resolved)
-        self.assertIn("OUTPUT MODE: CHAT", resolved["answer"])
-        self.assertIn("PDF CREATED: NO", resolved["answer"])
-        self.assertIn("ARTIFACT CREATED: NO", resolved["answer"])
+    def test_f03_a_status_question_goes_to_the_model(self):
+        """No fixed OUTPUT MODE block is put in the model's place (owner, 2026-12-15: no canned answers)."""
+        self.assertIsNone(resolve_deterministic_task({"id": 10, "route_target": "CHAT", "text":
+            "10. Output mode and file creation status: verify that no PDF or artifact was created and output mode is chat."}))
 
 
 if __name__ == "__main__":

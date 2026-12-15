@@ -354,7 +354,7 @@ export function localApiHint(p) {
   if (p.local_api_error && !p.local_api_running) return p.local_api_error;
   if (!p.local_api_running) return 'Starting…';
   const served = p.local_api_requests ? ` ${p.local_api_requests} ${p.local_api_requests === 1 ? 'request' : 'requests'} answered so far.` : '';
-  return `On, for this PC only. Chat-completions base URL ${p.local_api_url}/v1, or Ollama address ${p.local_api_url}. Tool calls are handed back for your coding tool to run, nothing runs here; no pictures. Requests wait behind your own chats.${served}`;
+  return `On, for this PC only. Chat-completions base URL ${p.local_api_url}/v1; tools that ask for a server address take ${p.local_api_url}. Tool calls are handed back for your coding tool to run, nothing runs here; no pictures. Requests wait behind your own chats.${served}`;
 }
 export function DesktopPreferences({ bridge }) {
   const [prefs, setPrefs] = useState(null);

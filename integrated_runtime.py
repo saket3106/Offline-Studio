@@ -3592,8 +3592,7 @@ class EngineManager:
             model_path, model_exists, model_size = None, False, 0
         inspection = None
         inspection_error = ""
-        from model_inspection import looks_like_gguf
-        if model_exists and model_path and looks_like_gguf(model_path):
+        if model_exists and model_path and model_path.suffix.lower() == ".gguf":
             try:
                 import model_inspection
                 _, info = model_inspection.ordinary_file(model_path)

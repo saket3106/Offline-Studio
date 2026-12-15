@@ -465,6 +465,17 @@ export const METHODS = {
   "required": 1,
   "returns": "json"
  },
+ "downloadRequest": {
+  "params": [
+   [
+    "raw",
+    "str",
+    true
+   ]
+  ],
+  "required": 1,
+  "returns": "json"
+ },
  "draftFlushFinished": {
   "params": [
    [
@@ -1806,6 +1817,10 @@ export const EVENTS = {
   "id": "id",
   "messages": "array"
  },
+ "downloads": {
+  "active": "int",
+  "jobs": "array"
+ },
  "intelligenceNotice": {
   "chatId": "id?",
   "detail": "any?",
@@ -1857,6 +1872,7 @@ export const EVENTS = {
   "reason": "any?",
   "status": "object"
  },
+ "modelsChanged": {},
  "navigateChat": {
   "messageId": "id?",
   "targetChatId": "id"

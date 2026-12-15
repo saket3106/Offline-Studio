@@ -373,9 +373,9 @@ def build_multi_task_result(
                 statuses[task_id] = "EXPLICIT_FAILURE"
             else:
                 statuses[task_id] = "SUCCESS"
-        elif re.search(r"\bNO DOCUMENT AVAILABLE\b|couldn['’]t find an attached or available document", body, re.I):
+        elif re.search(r"\bNo document is attached\b|couldn['’]t find an attached or available document", body, re.I):
             statuses[task_id] = "NO_DOCUMENT"
-        elif "I can't verify that claim from the information available." in body:
+        elif re.search(r"couldn['\u2019]t find that in your saved conversations", body, re.I):
             statuses[task_id] = "UNSUPPORTED"
         else:
             statuses[task_id] = "SUCCESS"
@@ -1215,40 +1215,6 @@ class ScheduleConsistencyValidator(BaseValidator):
         return ValidationResult(valid=True, validator_name=self.name)
 
 
-class HallucinationWordingValidator(BaseValidator):
-    """Ensures offline uncertainty statements use 'I can't verify that claim from the information available.'
-
-    rather than 'No verifiable evidence exists.'
-    """
-
-    name = "hallucination_wording"
-
-    def validate(self, response: str, context: dict[str, Any]) -> ValidationResult:
-        text = str(response or "")
-        if context.get("factual_grounding_state") == "MIXED":
-            # A phrase mentioned in a sibling task, quoted example, or benchmark
-            # instruction must not affect the unsupported task's validation.
-            ids = {str(i).strip().upper().lstrip("0") or "0" for i in (context.get("unsupported_task_ids") or [])}
-            spans = list(re.finditer(r"(?m)^\s*(?:\*\*)?(?:task\s+|question\s+)?(\d{1,3}(?:\.[A-Z])?)[.) :]+", text, re.I))
-            chunks = []
-            for index, match in enumerate(spans):
-                if match.group(1).upper().lstrip("0") in ids:
-                    end = spans[index + 1].start() if index + 1 < len(spans) else len(text)
-                    chunks.append(text[match.start():end])
-            text = "\n".join(chunks)
-        low = text.casefold()
-        if "no verifiable evidence exists" in low or "no verifiable evidence" in low:
-            return ValidationResult(
-                valid=False,
-                errors=[
-                    "Do not state 'No verifiable evidence exists' (too strong for an offline assistant). "
-                    "State: 'I can't verify that claim from the information available.'"
-                ],
-                validator_name=self.name,
-            )
-        return ValidationResult(valid=True, validator_name=self.name)
-
-
 class PythonSyntaxValidator(BaseValidator):
     """Validates Python code blocks in responses for syntax correctness, bug fixes, and test results."""
 
@@ -1338,14 +1304,16 @@ class PythonSyntaxValidator(BaseValidator):
         return ValidationResult(valid=True, validator_name=self.name)
 
 
-class FactualGroundingValidator(BaseValidator):
-    """Validates factual grounding and prevents fabrication when no verified evidence exists.
+_NOT_CONFIRMED = re.compile(
+    r"\b(?:can(?:'|\u2019)?t|cannot|can not|could(?:n(?:'|\u2019)t| not)|unable to)\s+(?:\w+\s+){0,3}(?:verify|confirm|find|say|tell|identify)"
+    r"|\b(?:do(?:n(?:'|\u2019)t| not))\s+(?:have|know)|\bnot (?:aware|familiar|real|verified|confirmed)|\bun(?:verified|confirmed|known)\b"
+    r"|\b(?:nothing|no one|nobody|none)\b[^.\n]{0,60}\b(?:confirms?|supports?|shows?|verif(?:y|ies)|backs?)\b"
+    r"|\bcannot be (?:verified|confirmed)|\bno (?:\w+\s+){0,3}(?:evidence|record|information|source|announcement)|\bfiction(?:al)?\b|\b(?:does|did)(?:n(?:'|\u2019)t| not) exist", re.I)
 
-    For unverified or fictional claims where factual_grounding_state is UNSUPPORTED,
-    ensures the assistant returns:
-    'I can't verify that claim from the information available.'
-    and rejects responses that fabricate details, dates, operating temperatures, or confirmations.
-    """
+
+class FactualGroundingValidator(BaseValidator):
+    """The user said the claim is fictional or without evidence: the reply must say, in its own words, that it is not
+    confirmed. One retry asks for that; no fixed sentence is required or put in the model's place."""
 
     name = "factual_grounding"
 
@@ -1379,46 +1347,18 @@ class FactualGroundingValidator(BaseValidator):
                 if section is None:
                     errors.append(f"Keep the response numbered and include task {task_id}; complete sibling tasks and refuse only this unsupported item.")
                     continue
-                if not re.search(r"(?:can't|cannot|unable to)\s+verify|cannot be verified", section, re.I):
-                    errors.append(f"Task {task_id} is an unsupported specific claim. Use: 'I can't verify that claim from the information available.' Preserve all other task answers.")
-                if re.search(r"\b(?:breakthrough|announcement|discovery)\s+(?:is\s+)?verified\b|\boperating\s+temperature\s*:\s*\d+\s*[kc]\b|\boperating\s+at\s+\d+\s*[kc]\b|\bdecoherence\s+within\s+\d+\s*microsecond|\b295\s*k\b|\b12\s*microseconds\b", section, re.I):
-                    errors.append(f"Remove unsupported factual details from task {task_id}; keep its localized uncertainty response and preserve sibling answers.")
+                if not _NOT_CONFIRMED.search(section):
+                    errors.append(f"Nothing confirms the claim in task {task_id}. Say so in your own words and invent nothing. Preserve all other task answers.")
             if errors:
                 return ValidationResult(valid=False, errors=errors, validator_name=self.name, details={"state": state, "unsupported_task_ids": sorted(task_ids or ids, key=str)})
             return ValidationResult(valid=True, validator_name=self.name)
 
         if state == "UNSUPPORTED":
-            low = response.casefold()
-            valid_refusal_patterns = [
-                r"can(?:'t|not)\s+verify\s+that\s+claim",
-                r"cannot\s+be\s+verified",
-                r"unable\s+to\s+verify",
-                r"information\s+available\s+does\s+not\s+(?:contain|verify)",
-                r"no\s+(?:supporting\s+)?evidence\s+is\s+available\s+to\s+verify",
-            ]
-            has_refusal = any(re.search(pat, low) for pat in valid_refusal_patterns)
-
-            fabrication_patterns = [
-                r"\b(?:breakthrough|announcement|discovery)\s+(?:is\s+)?verified\b",
-                r"\boperating\s+temperature\s*:\s*\d+\s*[kc]\b",
-                r"\boperating\s+at\s+\d+\s*[kc]\b",
-                r"\bdecoherence\s+within\s+\d+\s*microsecond",
-                r"\b295\s*k\b",
-                r"\b12\s*microseconds\b",
-            ]
-            has_fabrication = any(re.search(pat, low) for pat in fabrication_patterns)
-
-            if not has_refusal or has_fabrication:
+            if not _NOT_CONFIRMED.search(str(response or "")):
                 return ValidationResult(
                     valid=False,
-                    errors=[
-                        "The claim cannot be verified from available information. "
-                        "State: 'I can't verify that claim from the information available.' "
-                        "Do not fabricate details, operating temperatures, or confirmations."
-                    ],
-                    validator_name=self.name,
-                    details={"state": state, "has_refusal": has_refusal, "has_fabrication": has_fabrication},
-                )
+                    errors=["Nothing available confirms this claim. Say so in your own words, and do not invent details or confirmations."],
+                    validator_name=self.name, details={"state": state})
 
         return ValidationResult(valid=True, validator_name=self.name)
 
@@ -1481,7 +1421,6 @@ class ValidationPipeline:
             MathValidator(),
             LogicValidator(),
             ScheduleConsistencyValidator(),
-            HallucinationWordingValidator(),
             PythonSyntaxValidator(),
             FactualGroundingValidator(),
             MultiTaskCompletenessValidator(),

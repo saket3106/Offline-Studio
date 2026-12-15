@@ -1074,6 +1074,7 @@ def apply_history_task_context(analysis,packet):
     for task in analysis.get('task_analyses',[]):
         if memory_intent(task.get('text','')).get('historyOnly'):
             history_ids.add(str(task['id']));task['factual_grounding_state']='SUPPORTED' if history_has_support(task.get('text',''),packet.get('sources',[])) else 'UNSUPPORTED'
+            task['history_missing']=task['factual_grounding_state']=='UNSUPPORTED'
             if task.get('route_target') in {'DOCUMENT_EXACT','DOCUMENT_RAG'}:task['route_target']='DIRECT'
     for task in analysis.get('grounding_tasks',[]):
         if str(task.get('id')) in history_ids:

@@ -69,6 +69,8 @@ class TierTests(unittest.TestCase):
                     self.assertRegex(extra['sha256'], r'^[0-9a-f]{64}$')
                     self.assertTrue(ml._allowed_host(ml.urlsplit(extra['url']).hostname))
                     # The runtime pairs a projector whose name contains the model's stem (integrated_runtime).
+                    if extra.get('setting'):
+                        continue  # image parts are named in the settings, not paired by file name
                     stem = ml.re.sub(r'[^a-z0-9]', '', Path(entry['file']).stem.lower().split('-q')[0])
                     self.assertIn(stem, ml.re.sub(r'[^a-z0-9]', '', extra['file'].lower()))
         self.assertEqual(len({e['id'] for e in ml.CATALOG}), len(ml.CATALOG))
@@ -94,22 +96,10 @@ class TierTests(unittest.TestCase):
         self.assertEqual(ml.fit_for(ml.catalog_entry('qwen3.5-9b'), cpu)['speed'], 'Slow')
         self.assertIsNone(ml.fit_for(ml.catalog_entry('whisper-small-en'), cpu))
 
-    def test_download_fetches_the_missing_vision_part_and_imports_the_model(self):
-        library = ml.ModelLibrary(MagicMock())
-        entry = ml.catalog_entry('qwen3.5-4b')
-        with patch.object(ml, 'installed_path', return_value='C:/M/Chat/Qwen3.5-4B-Q4_K_M.gguf'), \
-                patch.object(ml, 'extra_installed', return_value=''), \
-                patch.object(ml, 'download_entry', return_value={'path': 'C:/M/Chat/mmproj-Qwen3.5-4B-F16.gguf', 'verified': True}) as download, \
-                patch.object(library, 'import_file', return_value={'id': 'r'}):
-            result = library.action({'operation': 'download', 'id': 'qwen3.5-4b', 'downloadApproved': entry['sha256']}, MagicMock(), None, None)
-        download.assert_called_once()
-        self.assertEqual(download.call_args[0][0]['file'], 'mmproj-Qwen3.5-4B-F16.gguf')
-        self.assertEqual(result['extras'], ['C:/M/Chat/mmproj-Qwen3.5-4B-F16.gguf'])
-        self.assertEqual(result['reference'], {'id': 'r'})
-
-    def test_progress_has_speed_and_time_left(self):
-        self.assertEqual(ml._rate_text(50 * 1024 ** 2, 1, GIB), '')
-        self.assertEqual(ml._rate_text(40 * 1024 ** 2, 2, 3 * GIB), ' · 20 MB/s · about 3 min left')
+    def test_only_the_missing_files_are_downloaded(self):
+        with patch.object(ml, 'installed_path', return_value='C:/M/Chat/Qwen3.5-4B-Q4_K_M.gguf'), patch.object(ml, 'extra_installed', return_value=''):
+            rows = ml.download_files(ml.catalog_entry('qwen3.5-4b'))
+        self.assertEqual([(r['folder'], r['file']) for r in rows], [('Chat', 'mmproj-Qwen3.5-4B-F16.gguf')])
 
     @unittest.skipUnless(os.name == 'nt', 'Windows interfaces')
     def test_this_pc_is_read(self):
@@ -121,125 +111,7 @@ class TierTests(unittest.TestCase):
             self.assertNotEqual(gpu['vendor'], 'Microsoft')
 
 
-class FakeResponse:
-    def __init__(self, status, body=b'', headers=None):
-        self.status = status; self.body = io.BytesIO(body); self.headers = headers or {}
-    def read(self, n=-1): return self.body.read(n)
-    def getheader(self, k, default=''): return self.headers.get(k, default)
-
-
-class FakeServer:
-    """Plays the publisher: optional redirect, Range support, optionally wrong bytes."""
-    def __init__(self, data, redirect=None, ranges=True):
-        self.data = data; self.redirect = redirect; self.ranges = ranges; self.requests = []
-    def __call__(self, host):
-        server = self
-        class Conn:
-            def request(self, method, path, headers=None):
-                server.requests.append((host, path, dict(headers or {})))
-                self.headers = headers or {}; self.path = path
-            def getresponse(self):
-                if server.redirect and host == 'huggingface.co':
-                    return FakeResponse(302, headers={'Location': server.redirect})
-                start = int(self.headers.get('Range', 'bytes=0-')[6:-1]) if 'Range' in self.headers and server.ranges else 0
-                return FakeResponse(206 if start else 200, server.data[start:])
-            def close(self): pass
-        return Conn()
-
-
-class DownloadTests(unittest.TestCase):
-    def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory(); self.root = Path(self.tmp.name)
-        self.data = os.urandom(3 * 1024 * 1024 + 17)
-        self.entry = {'id': 't', 'kind': 'chat', 'name': 'Test model', 'file': 'test.gguf', 'url': 'https://huggingface.co/x/resolve/main/test.gguf',
-                      'bytes': len(self.data), 'sha256': hashlib.sha256(self.data).hexdigest()}
-    def tearDown(self): self.tmp.cleanup()
-    def disk(self, free=100 * GIB): return lambda p: MagicMock(free=free)
-
-    def test_verified_download_through_a_cdn_redirect(self):
-        server = FakeServer(self.data, redirect='https://cas-bridge.xethub.hf.co/signed?x=1')
-        messages = []
-        result = ml.download_entry(self.entry, None, messages.append, root=self.root, connect=server, disk_fn=self.disk())
-        self.assertEqual(Path(result['path']).read_bytes(), self.data)
-        self.assertFalse((self.root / 'Chat' / 'test.gguf.part').exists())
-        self.assertEqual([r[0] for r in server.requests], ['huggingface.co', 'cas-bridge.xethub.hf.co'])
-
-    def test_wrong_bytes_are_deleted_and_nothing_is_installed(self):
-        server = FakeServer(self.data[:-1] + b'!')
-        with self.assertRaisesRegex(RuntimeError, 'checksum'):
-            ml.download_entry(self.entry, None, None, root=self.root, connect=server, disk_fn=self.disk())
-        self.assertEqual(list((self.root / 'Chat').iterdir()), [])
-
-    def test_pause_keeps_the_part_and_resume_uses_range(self):
-        cancel = threading.Event()
-        def stop_after_first(_msg): cancel.set()
-        server = FakeServer(self.data)
-        with patch.object(ml.time, 'monotonic', side_effect=[1000.0 + i for i in range(100)]):
-            with self.assertRaisesRegex(RuntimeError, 'paused'):
-                ml.download_entry(self.entry, cancel, stop_after_first, root=self.root, connect=server, disk_fn=self.disk())
-        part = self.root / 'Chat' / 'test.gguf.part'
-        self.assertTrue(0 < part.stat().st_size < len(self.data))
-        result = ml.download_entry(self.entry, None, None, root=self.root, connect=server, disk_fn=self.disk())
-        self.assertEqual(Path(result['path']).read_bytes(), self.data)
-        self.assertTrue(server.requests[-1][2]['Range'].startswith('bytes='))
-
-    def test_a_dropped_connection_keeps_the_part_for_resume(self):
-        with self.assertRaisesRegex(RuntimeError, 'interrupted'):
-            ml.download_entry(self.entry, None, None, root=self.root, connect=FakeServer(self.data[:2000000]), disk_fn=self.disk())
-        self.assertEqual((self.root / 'Chat' / 'test.gguf.part').stat().st_size, 2000000)
-        result = ml.download_entry(self.entry, None, None, root=self.root, connect=FakeServer(self.data), disk_fn=self.disk())
-        self.assertEqual(Path(result['path']).read_bytes(), self.data)
-
-    def test_a_server_ignoring_range_restarts_cleanly(self):
-        part = self.root / 'Chat'; part.mkdir(); (part / 'test.gguf.part').write_bytes(self.data[:1000])
-        result = ml.download_entry(self.entry, None, None, root=self.root, connect=FakeServer(self.data, ranges=False), disk_fn=self.disk())
-        self.assertEqual(Path(result['path']).read_bytes(), self.data)
-
-    def test_unexpected_hosts_low_disk_and_existing_files_are_refused(self):
-        with self.assertRaisesRegex(ValueError, 'unexpected address'):
-            ml.download_entry(self.entry, None, None, root=self.root, connect=FakeServer(self.data, redirect='https://evil.example/x'), disk_fn=self.disk())
-        with self.assertRaisesRegex(ValueError, 'unexpected address'):
-            ml.download_entry(self.entry, None, None, root=self.root, connect=FakeServer(self.data, redirect='http://cdn-lfs.huggingface.co/x'), disk_fn=self.disk())
-        with self.assertRaisesRegex(RuntimeError, 'disk space'):
-            ml.download_entry(self.entry, None, None, root=self.root, connect=FakeServer(self.data), disk_fn=self.disk(GIB // 4))
-        (self.root / 'Chat' / 'test.gguf').write_bytes(b'mine')
-        with self.assertRaisesRegex(ValueError, 'already installed'):
-            ml.download_entry(self.entry, None, None, root=self.root, connect=FakeServer(self.data), disk_fn=self.disk())
-        self.assertEqual((self.root / 'Chat' / 'test.gguf').read_bytes(), b'mine')
-
-    def test_engine_zip_installs_only_top_level_programs(self):
-        buf = io.BytesIO()
-        with zipfile.ZipFile(buf, 'w') as z:
-            z.writestr('llama-server.exe', b'MZ'); z.writestr('ggml-vulkan.dll', b'MZ'); z.writestr('../evil.dll', b'x'); z.writestr('llama-bench.exe', b'MZ')
-            z.writestr('sub/inner.dll', b'x'); z.writestr('readme.txt', b'x')
-        data = buf.getvalue()
-        entry = {**ml.catalog_entry('llama-vulkan'), 'bytes': len(data), 'sha256': hashlib.sha256(data).hexdigest()}
-        result = ml.download_entry(entry, None, None, root=self.root, connect=FakeServer(data), disk_fn=self.disk())
-        folder = self.root / 'Engines' / entry['folder']
-        self.assertEqual(Path(result['path']), folder / 'llama-server.exe')
-        self.assertEqual(sorted(p.name for p in folder.iterdir()), ['ggml-vulkan.dll', 'llama-server.exe'])
-        self.assertEqual(sorted(p.name for p in (self.root / 'Engines').iterdir()), [entry['folder']])
-        self.assertFalse((self.root / 'evil.dll').exists())
-
-
-class ApprovalTests(unittest.TestCase):
-    def test_download_needs_the_bridge_approval_for_that_exact_file(self):
-        library = ml.ModelLibrary(MagicMock())
-        with patch.object(ml, 'download_entry') as download:
-            with self.assertRaisesRegex(ValueError, 'Approve'):
-                library.action({'operation': 'download', 'id': 'qwen3.5-9b'}, MagicMock(), None, None)
-            with self.assertRaisesRegex(ValueError, 'Approve'):
-                library.action({'operation': 'download', 'id': 'qwen3.5-9b', 'downloadApproved': ml.catalog_entry('qwen3.5-4b')['sha256']}, MagicMock(), None, None)
-            download.assert_not_called()
-
-    def test_bridge_asks_with_name_source_and_size(self):
-        source = (Path(ml.__file__).parent / 'app.py').read_text(encoding='utf-8')
-        self.assertIn("args.pop('downloadApproved',None)", source)
-        self.assertIn("QMessageBox.question(self.window,'Download model',download_prompt(entry)", source)
-        text = ml.download_prompt(ml.catalog_entry('whisper-small-en'))
-        for part in ('ggml-small.en-q5_1.bin', 'huggingface.co', '181 MB'):
-            self.assertIn(part, text)
-
+class ChoiceTests(unittest.TestCase):
     def test_use_voice_sets_only_the_voice_model(self):
         saved = {}
         with patch.object(ml, 'installed_path', return_value='x'):
@@ -297,7 +169,7 @@ class EngineChoiceTests(unittest.TestCase):
         self.assertIn("self.cfg.get('chat_gpu_layers',-1),self.cfg.get('chat_engine','auto'))", source)
         self.assertIn('cwd=str(server.parent if alternate else APP_DIR)', source)
         app_source = (Path(ml.__file__).parent / 'app.py').read_text(encoding='utf-8')
-        self.assertIn("args.get('operation') in {'list','hardware','externalScan'}", app_source)
+        self.assertIn("args.get('operation') in {'list','hardware','hubSearch','hubFiles'}", app_source)
 
     def test_runtime_uses_the_choice(self):
         import integrated_runtime

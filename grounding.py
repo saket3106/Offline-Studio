@@ -58,11 +58,6 @@ class FactualGroundingState:
     NOT_APPLICABLE = "NOT_APPLICABLE"
 
 
-UNCERTAINTY_RESPONSE = "I can't verify that claim from the information available."
-SPECIFIC_EVENT_VERBS = re.compile(
-    r"\b(?:announced|announce|breakthrough|discovered|discovery|unveiled|released|confirmed|published|invented|patented|awarded|revealed)\b",
-    re.I,
-)
 EXPLICIT_UNSUPPORTED_PHRASES = re.compile(
     r"\b(?:no\s+(?:supporting\s+)?evidence(?:\s+is)?(?:\s+provided|\s+available)?|"
     r"without\s+(?:any\s+)?(?:supporting\s+)?evidence|evidence\s+(?:is\s+)?unavailable|"
@@ -641,12 +636,12 @@ def _named_specific_claim(text: str) -> tuple[bool, list[str]]:
     names: list[str] = []
     for pattern in NAMED_ENTITY_PATTERNS:
         names.extend(match.group(0) for match in pattern.finditer(text))
-    has_date = bool(DATE_PATTERN.search(text))
-    explicit = bool(EXPLICIT_UNSUPPORTED_PHRASES.search(text))
-    event_like = bool(SPECIFIC_EVENT_VERBS.search(text)) or (explicit and has_date)
-    # “fictional” is meaningful only inside this task and alongside a factual/event query.
+    # Only the user's own words ("no evidence is available", "fictional") mark a claim as unsupported. Until 2026-12-15
+    # any named person or institution plus "announced" or "published", or any full date, did: ordinary questions
+    # ("What did Stanford University publish about…") got a refusal and never reached the model.
+    claimed = bool(EXPLICIT_UNSUPPORTED_PHRASES.search(text)) and (bool(names) or bool(DATE_PATTERN.search(text)))
     fictional_claim = bool(re.search(r"\bfictional\b", text, re.I) and re.search(r"\b(?:what|who|when|announce|announced|yesterday|recent|claim)\b", text, re.I))
-    return bool((event_like and (names or has_date)) or (fictional_claim and names)), names
+    return bool((claimed and not re.search(r"\bfictional\b", text, re.I)) or (fictional_claim and names)), names
 
 
 def _classify_task(text: str, rag_context: str = "", has_local_evidence: bool = False) -> tuple[str, str]:
@@ -692,17 +687,17 @@ def evaluate_request_grounding(
     if unsupported and len(classified) > 1:
         aggregate = FactualGroundingState.MIXED
         reason = "unsupported_specific_claims_are_scoped_to_independent_tasks"
-        fallback = UNCERTAINTY_RESPONSE
+        fallback = None
         scope = "task_level"
     elif unsupported:
         aggregate = FactualGroundingState.UNSUPPORTED
         reason = unsupported[0]["reason"]
-        fallback = UNCERTAINTY_RESPONSE
+        fallback = None
         scope = "single_task"
     elif unknown and len(classified) == 1:
         aggregate = FactualGroundingState.UNKNOWN
         reason = unknown[0]["reason"]
-        fallback = "I can't verify that claim from the information available in the attached document."
+        fallback = None
         scope = "single_task"
     elif any(item["support"] == FactualGroundingState.SUPPORTED_BY_RAG for item in classified):
         aggregate, reason, fallback = FactualGroundingState.SUPPORTED, "retrieved_context_supports_claim", None
@@ -730,39 +725,3 @@ def evaluate_factual_grounding(
     """Backward-compatible aggregate tuple; see evaluate_request_grounding for task detail."""
     result = evaluate_request_grounding(prompt, rag_context, has_local_evidence)
     return result["state"], result["reason"], result["fallback"]
-
-
-def localize_unsupported_task_responses(response: str, grounding_tasks: list[dict[str, Any]]) -> str:
-    """Ensure refusal remains attached to unsupported task(s), preserving sibling output."""
-    text = str(response or "").strip()
-    unsupported = [item for item in grounding_tasks if item.get("support") == FactualGroundingState.UNSUPPORTED_SPECIFIC_CLAIM]
-    if not unsupported:
-        return text
-    sections: dict[int | str, tuple[int, int]] = {}
-    matches = list(re.finditer(r"(?m)^\s*(?:\*\*)?(?:task\s+|question\s+)?(\d{1,3}(?:\.[A-Z])?)[.) :]+", text, re.I))
-    for index, match in enumerate(matches):
-        end = matches[index + 1].start() if index + 1 < len(matches) else len(text)
-        sections[normalize_task_id(match.group(1))] = (match.start(), end)
-
-    edits: list[tuple[int, int, str]] = []
-    missing: list[str] = []
-    for task in unsupported:
-        task_id = task.get("id")
-        refusal = UNCERTAINTY_RESPONSE
-        if task_id in sections:
-            start, end = sections[task_id]
-            section = text[start:end]
-            # Replace only this unsupported task section, even if the model
-            # mixed a refusal with invented details in the same section.
-            heading_match = re.match(r"\s*(?:\*\*)?(?:task\s+|question\s+)?\d{1,3}(?:\.[A-Z])?[.) :]\s*", section, re.I)
-            heading = heading_match.group(0).rstrip() if heading_match else f"{task_id}."
-            separator = "\n" if end < len(text) else ""
-            edits.append((start, end, f"{heading} {refusal}{separator}"))
-        else:
-            missing.append(f"{task_id}. {refusal}" if task_id is not None else refusal)
-    for start, end, replacement in reversed(edits):
-        text = text[:start] + replacement + text[end:]
-    if missing:
-        suffix = "\n\n" if text else ""
-        text += suffix + "\n".join(missing)
-    return text

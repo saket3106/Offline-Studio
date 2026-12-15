@@ -65,9 +65,8 @@ def after_wait(on_images_page, superseded=False):
 
 
 def _is_chat_model(path):
-    from model_inspection import looks_like_gguf
     name = Path(str(path or '')).name.lower()
-    return looks_like_gguf(path) and 'mmproj' not in name and '-vl' not in name and 'vl-' not in name
+    return name.endswith('.gguf') and 'mmproj' not in name and '-vl' not in name and 'vl-' not in name
 
 
 def brief_planner_model(resident_path='', resident_has_projector=False, chat_folder=None):
