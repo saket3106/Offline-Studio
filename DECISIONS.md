@@ -1104,3 +1104,15 @@ Owner: Gemma as a second voice model is too heavy for most laptops; a new user s
 - Better engines exist for English (Qwen3-ASR, Parakeet) and for Hindi (IndicConformer), but each needs a new engine; Parakeet has no Hindi. Not now.
 - Shipping: installer = wake word + turbo + small (Kokoro was already in Application). Test build: 2,069,784,250 bytes (78 MB under GitHub's 2 GiB), now that setup compresses them. The zip has wake word + small (1,995,757,999 bytes); turbo does not fit there.
 - Settings: Memory and Backup rebuilt on PrefRow; results in words, not JSON; the Done button is gone (Back to app and Esc remain); no doubled headings on This PC; text fields no longer look disabled in the light theme. Image studio shapes show their outline and whole size. Ctrl+K uses the sidebar's names and has Live Voice. Project count chips removed (the tabs show them).
+
+## 2026-12-15 Projects saves by itself; plain words; whole-app check
+Owner: no "Save project" button, no codes in the model menu, a neutral diagnostics name; then check every page, setting, pop-up and tab and polish it.
+- Projects: name and instructions save 0.7 s after typing stops, and at once on leaving the field, switching project or closing the page. An empty name is never saved. `projectSave`, `projectNote` and `projectAssign` may run beside an answer or another task (`WORKSPACE_QUICK_WRITES`), refused only during a restore; otherwise autosave would fail while a model writes.
+- Words: "Default model", "About 12,500 words" instead of 16384 tokens, quality in words instead of Q4_K_M. Conversation memory now goes to 16384 (the old list stopped at 4096, below the default). Search settings moved from Knowledge to Settings > Internet & privacy; each change saves alone.
+- Start: the answer to "which chat was open last" could replace a chat the person had opened in the meantime. It is now ignored once anything else was opened.
+- Back / Forward (Alt + arrows): opening a chat by going back erased the way forward, nothing happened while an answer was being written, and keys pressed right after closing a dialog were lost (a fading dialog counted as open: `OPEN_LAYER` in presence.js).
+- Redraws: each memory reading (every minute) and each read-aloud step redrew the whole app, the second for a value nothing used. `mergeModelHealth` keeps the old object unless free memory moved 256 MB, the low-memory line was crossed or anything else changed. Eight test updates: eight long tasks before, one after.
+- Drop-down lists: the "more below" arrow sat on the first item's first letter. + menu rows overlapped in short windows.
+- ESLint did not report undefined names; it does now (`no-undef`), which found a dead button in Research that would have crashed. The Python files were checked the same way: none.
+- browser-tests still tested pages that were removed (10 of 24 failed). Repaired, plus navigation.spec.js (Back / Forward, slow start, every Settings section). Not part of CI.
+- Settings > Models & chat: the "Chat engine" drop-down had one entry and is gone.
