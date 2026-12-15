@@ -1127,3 +1127,11 @@ Owner: clean the code up and make the app faster without losing accuracy. Then (
 - main.jsx 7,982 -> about 2,600 lines: appCore, modelSelector, imageViews, imageLibrary, messageView, composer, settingsDialog. Code moved, not rewritten. Tests that read the page's source use `pageSource.testutil.js` and `tests/page_source.py`, so the next split does not break them.
 - The page asks for the model state every 20 s when nothing changes (was 6 s), 2 s after a change or while answering.
 - Not done on purpose: removing 1,679 CSS declarations that never take effect (52 KB of 532 KB). Needs a computed-style comparison of every screen first; it is in the 2.0 roadmap.
+
+## 2026-12-16 Follow-up questions keep their document; easy questions are answered at once (2.0 plan, phase 1)
+Owner: "Phase 0, then 1". Measured with the new benchmarks/quality.py (188 graded questions in 11 kinds, half of them held back and run once at the end; Qwen3.5-9B, RTX 4060 Laptop).
+- A question after an attached document went to plain chat, which no longer had the document: 4 of 8 (held back: 2 of 8) right. `document_followup.about_document` now decides off the window's thread whether the message goes on about it; `DocumentWorker` answers with the earlier turns. 8 of 8 (held back: 7 of 8). Cost: the right passages are read again, so such an answer takes about 3.8 s instead of 1.7-1.9 s.
+- `quick_facts.py` names the questions that need no hidden thinking (conversions, percentages, capitals, one-step sums) when effort is Auto: median 21-23 s -> 2 s, 18 of 18 right before and after, also on the held-back ones. Choosing an effort turns this off. `short_question_cap` limits hidden thinking on short questions.
+- All held-back questions: 78 -> 84 of 94 right, better 6, worse 0 (chance of that by luck 3 %). Slowest tenth 31 -> 9 s, first word 528 -> 298 ms. Everyday answers with a "##" heading: 4 of 43 -> 0.
+- Still weak and not touched: recalling facts across chats, 3 of 10 before and after.
+- R14 (one fixed tool list for every question) NOT done: only 2 tool turns read again, about 0.9 s each, on rare switches. Too little for the risk.
