@@ -1,6 +1,6 @@
 import {OPEN_LAYER} from "./presence.js";
 import React,{useEffect,useRef,useState} from 'react';
-import {Mic,MicOff,Square,X,RotateCcw} from 'lucide-react';
+import {CircleX,Mic,MicOff,Pause,Play,Square,X,RotateCcw} from 'lucide-react';
 import {playVoiceCue} from './voiceCues.js';
 
 // How long the voice view stays after the session ends, so the orb can shrink away instead of vanishing.
@@ -145,8 +145,16 @@ export function VoiceOrb({state='idle',muted=false,size=72,closing=false}) {
  </div>;
 }
 
+/** The PC task at work, as the voice bar says it: "Opening Spotify · 2 of 3". */
+export function taskLine(task){
+ if(!task)return '';
+ const step=task.steps>1&&task.step?` · ${task.step} of ${task.steps}`:'';
+ const doing=task.doing||'Working';
+ return task.state==='paused'?`Paused · ${doing}${step}`:task.state==='awaiting'?`${doing}${step} · waiting for your answer`:`${doing}${step}`;
+}
+
 /** Live Voice lives in the composer itself: one slim bar, never a card over the chat. */
-export function VoiceBar({session={state:'idle'},transcript='',partial=false,onControl}) {
+export function VoiceBar({session={state:'idle'},transcript='',partial=false,task=null,onControl,onTaskControl}) {
  const state=session.state;
  const busyAnswer=['thinking','speaking'].includes(state);
  const view=voicePresentation(session);
@@ -163,9 +171,13 @@ export function VoiceBar({session={state:'idle'},transcript='',partial=false,onC
  return <section className="voice-bar" aria-label="Live voice" data-state={state}>
   <div className="voice-bar-text">
    <span className="voice-bar-state" role="status" aria-live="polite">{view.title}</span>
-   {!ended && (transcript ? <span className={`voice-bar-transcript${partial?' is-partial':''}`} aria-live={partial?'off':'polite'} title={partial?'Still listening; the final words replace this':undefined}>{transcript}</span> : <span className="voice-bar-detail">{view.detail}</span>)}
+   {!ended && (task && !partial ? <span className="voice-bar-task" role="status" aria-live="polite">{taskLine(task)}</span> : transcript ? <span className={`voice-bar-transcript${partial?' is-partial':''}`} aria-live={partial?'off':'polite'} title={partial?'Still listening; the final words replace this':undefined}>{transcript}</span> : <span className="voice-bar-detail">{view.detail}</span>)}
   </div>
   {!ended && <div className="voice-bar-actions">
+   {task && <span className="voice-bar-task-actions">
+    {(task.state==='paused'||task.steps>1) && task.state!=='awaiting' && <button type="button" className="icon-button" onClick={()=>onTaskControl?.(task.state==='paused'?'resume':'pause')} aria-label={task.state==='paused'?'Continue the task':'Pause the task'} title={task.state==='paused'?'Continue the task':'Pause before the next step'}>{task.state==='paused'?<Play size={15}/>:<Pause size={15}/>}</button>}
+    <button type="button" className="icon-button" onClick={()=>onTaskControl?.('cancel')} aria-label="Cancel the task" title="Cancel the task"><CircleX size={16}/></button>
+   </span>}
    {state==='error' && <button type="button" className="icon-button" onClick={()=>onControl?.('retry')} aria-label="Retry live voice" title="Retry"><RotateCcw size={16}/></button>}
    <button type="button" className="icon-button" onClick={()=>onControl?.(session.muted?'unmute':'mute')} aria-pressed={!!session.muted} aria-label={session.muted?'Unmute microphone':'Mute microphone'} title={session.muted?'Unmute':'Mute'}>{session.muted?<MicOff size={16}/>:<Mic size={16}/>}</button>
    <button type="button" className="icon-button" onClick={()=>onControl?.('interrupt')} disabled={!busyAnswer} aria-label="Stop speaking" title="Stop speaking"><Square size={14}/></button>

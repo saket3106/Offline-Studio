@@ -263,6 +263,10 @@ body { background: var(--bg-canvas); color: var(--text-primary); }
 .voice-bar-state { font-size: 14px; font-weight: 600; color: var(--text-primary); }
 .voice-bar-detail, .voice-bar-transcript { font-size: 13px; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .voice-bar-transcript { color: var(--text-secondary); font-style: italic; }
+.voice-bar-task { font-size: 13px; color: var(--text-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* Most commands finish at once: the task buttons appear only when there is time to use them. */
+.voice-bar-task-actions { display: inline-flex; gap: 4px; animation: voice-task-in .15s ease-out .35s both; }
+@keyframes voice-task-in { from { opacity: 0; } to { opacity: 1; } }
 .voice-bar-actions { display: flex; align-items: center; gap: 4px; }
 .voice-bar-actions .icon-button { width: 34px; height: 36px; border-radius: 12px; display: grid; place-items: center; color: var(--text-secondary); background: transparent; border: 1px solid transparent; }
 .voice-bar-actions .icon-button:hover:not(:disabled) { background: var(--bg-surface-2); color: var(--text-primary); }

@@ -1,7 +1,7 @@
 import React from 'react';
 import {describe,it,expect,vi} from 'vitest';
 import {render,screen,cleanup,fireEvent,act} from '@testing-library/react';
-import {VoiceBar,VoiceInputMeter,VoiceOrb,orbMode,voicePresentation,useVoiceSessionCues,VOICE_EXIT_MS} from './VoiceSession.jsx';
+import {VoiceBar,taskLine,VoiceInputMeter,VoiceOrb,orbMode,voicePresentation,useVoiceSessionCues,VOICE_EXIT_MS} from './VoiceSession.jsx';
 describe('voice readiness and measured input',()=>{
  it('never says ready or listening before audio frames',()=>{
   expect(voicePresentation({state:'starting'}).title).toContain('Preparing');
@@ -35,6 +35,33 @@ describe('composer voice bar',()=>{
   fireEvent.click(screen.getByRole('button',{name:'Mute microphone'}));expect(control).toHaveBeenLastCalledWith('mute');
   fireEvent.keyDown(window,{key:'Escape'});expect(control).toHaveBeenLastCalledWith('exit');
   expect(document.querySelector('.voice-orb')).toBeNull();cleanup();
+ });
+});
+describe('the PC task in the voice bar',()=>{
+ const task={id:'t',voice:true,state:'running',doing:'Opening Spotify',step:2,steps:3};
+ it('says the step in plain words',()=>{
+  expect(taskLine(task)).toBe('Opening Spotify · 2 of 3');
+  expect(taskLine({...task,steps:1,step:1})).toBe('Opening Spotify');
+  expect(taskLine({...task,state:'paused'})).toBe('Paused · Opening Spotify · 2 of 3');
+  expect(taskLine({...task,state:'awaiting',steps:1})).toBe('Opening Spotify · waiting for your answer');
+  expect(taskLine({state:'planning',doing:'Planning',step:0,steps:0})).toBe('Planning');
+  expect(taskLine(null)).toBe('');
+ });
+ it('pauses, continues and cancels the task without touching the voice',()=>{
+  const voice=vi.fn(),act2=vi.fn();
+  const view=render(<VoiceBar session={{state:'listening',captureReady:true}} task={task} transcript="open spotify" onControl={voice} onTaskControl={act2}/>);
+  expect(screen.getByText('Opening Spotify · 2 of 3')).toBeTruthy();expect(screen.queryByText('open spotify')).toBeNull();
+  fireEvent.click(screen.getByRole('button',{name:'Pause the task'}));expect(act2).toHaveBeenLastCalledWith('pause');
+  view.rerender(<VoiceBar session={{state:'listening',captureReady:true}} task={{...task,state:'paused'}} onControl={voice} onTaskControl={act2}/>);
+  fireEvent.click(screen.getByRole('button',{name:'Continue the task'}));expect(act2).toHaveBeenLastCalledWith('resume');
+  fireEvent.click(screen.getByRole('button',{name:'Cancel the task'}));expect(act2).toHaveBeenLastCalledWith('cancel');
+  expect(voice).not.toHaveBeenCalled();
+  view.rerender(<VoiceBar session={{state:'listening',captureReady:true}} task={task} transcript="what is" partial onControl={voice}/>);
+  expect(screen.getByText('what is')).toBeTruthy();
+  view.rerender(<VoiceBar session={{state:'listening',captureReady:true}} task={{...task,steps:1,step:1}} onControl={voice}/>);
+  expect(screen.queryByRole('button',{name:'Pause the task'})).toBeNull();
+  view.rerender(<VoiceBar session={{state:'listening',captureReady:true}} onControl={voice}/>);
+  expect(screen.queryByRole('button',{name:'Cancel the task'})).toBeNull();cleanup();
  });
 });
 describe('voice orb',()=>{

@@ -527,7 +527,7 @@ function App() {
 
   const [liveVoiceState,setLiveVoiceState]=useState("idle");
   const [liveSession,setLiveSession]=useState({state:"idle",active:false});
-  const studioTaskRef=useRef({task:null,revision:0});  // the PC task that is running (live_controller.py)
+  const studioTaskRef=useRef({task:null,revision:0}), [studioTask,setStudioTask]=useState(null);  // the PC task that is running (live_controller.py)
   const liveSessionRef=useRef({state:"idle",active:false});
   const warmMicRef=useRef(null), bargeInRef=useRef(null), bargeTimingRef=useRef(null), spokeThisTurnRef=useRef(false), speechOutputRef=useRef(null), pushToTalkRef=useRef(false);
 
@@ -1061,6 +1061,10 @@ function App() {
     });
   };
 
+  const controlTask = (action) => bridge?.liveTaskControl?.(action, raw => {
+    const reply = parse(raw, {}); if (!reply.ok) showToast(reply.error || "That task is no longer running.");
+  });
+
   const toggleLiveVoiceMode = async () => {
     if (voiceModeTransition.current) return;
     voiceModeTransition.current = true;
@@ -1239,11 +1243,11 @@ function App() {
   useEffect(()=>{
     if(!voiceMode)return undefined;
     const busyTarget=t=>t instanceof Element&&!!t.closest('input,textarea,select,button,a,[contenteditable="true"],[role="dialog"],[role="menu"],[role="listbox"]');
-    const releasePtt=()=>{if(!pushToTalkRef.current)return;pushToTalkRef.current=false;voiceCaptureRef.current?.endpoint?.hold?.(false);};
+    const releasePtt=()=>{if(!pushToTalkRef.current)return;pushToTalkRef.current=false;voiceCaptureRef.current?.endpoint?.hold?.(false);liveControl("release");};
     const down=e=>{
       if(e.code!=="Space"||e.ctrlKey||e.metaKey||e.altKey||e.shiftKey||busyTarget(e.target))return;
       e.preventDefault();if(e.repeat||pushToTalkRef.current)return;
-      pushToTalkRef.current=true;
+      pushToTalkRef.current=true;liveControl("hold");  // a pause with the key down is not the end of the sentence
       const snapshot=liveSessionRef.current;
       if(snapshot.active&&!snapshot.muted&&["speaking","thinking"].includes(snapshot.state))liveControl("interrupt");
       else voiceCaptureRef.current?.endpoint?.hold?.(true);
@@ -1389,7 +1393,7 @@ function App() {
         return;
       }
       if (event.type === "assistantRun") { setAssistantRuns(runs => mergeRun(runs, event.run)); noteChatRun(event.run); return; }
-      if (event.type === "studioLive") { if (event.revision > studioTaskRef.current.revision) studioTaskRef.current = event; return; }
+      if (event.type === "studioLive") { if (event.revision > studioTaskRef.current.revision) { studioTaskRef.current = event; setStudioTask(event.task); } return; }
       if (event.type === "liveVoiceSession" && event.active && event.chatId !== currentChatRef.current) return;
 
       const ownDictation = dictationRef.current && !voiceOptions.current.enabled && event.type?.startsWith("voice");
@@ -2379,7 +2383,7 @@ function App() {
     // Keep the message the person was reading in place while older ones appear above it.
     requestAnimationFrame(() => { if (viewport) viewport.scrollTop = viewport.scrollHeight - height + top; });
   };
-  const composerProps = { contextHistory: historyTokens(messages), contextWindow: Number(modelHealth?.effectiveContext || modelHealth?.context || 0), liveScreenOn, onLiveScreenToggle: toggleLiveScreen, autoRead, onAutoReadChange: setAutoRead, bridge, chatId, busy, busyElsewhere: !!(busy && busyChatId && chatId && busyChatId !== chatId), onSend: send, attachment, setAttachment, voiceState, voicePartial, voiceEvent, voiceError, voiceMode, liveVoiceState, liveSession, onLiveControl:liveControl, onLiveVoiceToggle:toggleLiveVoiceMode, clearVoiceError: () => setVoiceError(""), onVoiceInserted: () => setVoiceEvent(null), onVoiceToggle: toggleVoiceCapture, dragActive, reasoningModel: supportsThinking(modelHealth?.modelName || modelHealth?.modelPath || ""), onEditLast: () => { if (busy || voiceMode) return false; const index = lastEditableUserIndex(shownMessages); if (index < 0) return false; setEditRequest(r => ({ id: shownMessages[index].id, nonce: r.nonce + 1 })); return true; }, initialText: composerPrefill, autoSendPrefill: composerAutoSend, onPrefillConsumed: () => { setComposerPrefill(""); setComposerAutoSend(false); }, showImageStrip: !messages.length, imageLevel: imageDetail?.level || "standard", agentMode, agentInfo, onAgentModeChange: on => { autoAgentRef.current = false; setAgentMode(!!on); if (on && agentInfo?.available !== true) setAgentMode(false); }, toolbarExtras: null };
+  const composerProps = { contextHistory: historyTokens(messages), contextWindow: Number(modelHealth?.effectiveContext || modelHealth?.context || 0), liveScreenOn, onLiveScreenToggle: toggleLiveScreen, autoRead, onAutoReadChange: setAutoRead, bridge, chatId, busy, busyElsewhere: !!(busy && busyChatId && chatId && busyChatId !== chatId), onSend: send, attachment, setAttachment, voiceState, voicePartial, voiceEvent, voiceError, voiceMode, liveVoiceState, liveSession, onLiveControl:liveControl, studioTask, onTaskControl:controlTask, onLiveVoiceToggle:toggleLiveVoiceMode, clearVoiceError: () => setVoiceError(""), onVoiceInserted: () => setVoiceEvent(null), onVoiceToggle: toggleVoiceCapture, dragActive, reasoningModel: supportsThinking(modelHealth?.modelName || modelHealth?.modelPath || ""), onEditLast: () => { if (busy || voiceMode) return false; const index = lastEditableUserIndex(shownMessages); if (index < 0) return false; setEditRequest(r => ({ id: shownMessages[index].id, nonce: r.nonce + 1 })); return true; }, initialText: composerPrefill, autoSendPrefill: composerAutoSend, onPrefillConsumed: () => { setComposerPrefill(""); setComposerAutoSend(false); }, showImageStrip: !messages.length, imageLevel: imageDetail?.level || "standard", agentMode, agentInfo, onAgentModeChange: on => { autoAgentRef.current = false; setAgentMode(!!on); if (on && agentInfo?.available !== true) setAgentMode(false); }, toolbarExtras: null };
 
   const openDownloads=()=>{setModelsTab({tab:"downloads"});setActiveView("models");};
   const renderProfile = expanded => <><DownloadIndicator bridge={bridge} expanded={expanded} onOpen={openDownloads}/><ProfileMenu theme={theme} onTheme={setThemeTo} onSettings={()=>openSettings("Chat")} onModels={()=>openSettings("Model Manager")} onShortcuts={()=>setShortcutsOpen(true)} onAbout={()=>setAboutOpen(true)} onMcp={()=>setMcpManagerOpen(true)} onRuntime={()=>openSettings("Model Status")} onAgentDesk={openAgentDesk} agentAvailable={agentInfo?.available===true} name={userName||""} expanded={expanded}/></>;

@@ -265,7 +265,7 @@ function composerTextWidth(text,style){
   }catch{return null;}
 }
 
-export function Composer({ autoRead = false, onAutoReadChange, bridge, chatId, busy, busyElsewhere = false, onSend, attachment, setAttachment, voiceState, voicePartial, voiceEvent, voiceError, clearVoiceError, onVoiceInserted, onVoiceToggle, dragActive = false, className = "", initialText = "", onPrefillConsumed, agentMode = false, agentInfo, onAgentModeChange, voiceMode = false, liveVoiceState = "idle", onLiveVoiceToggle, liveSession = {state:"idle"}, onLiveControl, toolbarExtras = null, onEditLast = null, reasoningModel = true, autoSendPrefill = false, showImageStrip = false, imageLevel = "standard", liveScreenOn = false, onLiveScreenToggle = null, contextHistory = 0, contextWindow = 0 }) {
+export function Composer({ autoRead = false, onAutoReadChange, bridge, chatId, busy, busyElsewhere = false, onSend, attachment, setAttachment, voiceState, voicePartial, voiceEvent, voiceError, clearVoiceError, onVoiceInserted, onVoiceToggle, dragActive = false, className = "", initialText = "", onPrefillConsumed, agentMode = false, agentInfo, onAgentModeChange, voiceMode = false, liveVoiceState = "idle", onLiveVoiceToggle, liveSession = {state:"idle"}, onLiveControl, studioTask = null, onTaskControl, toolbarExtras = null, onEditLast = null, reasoningModel = true, autoSendPrefill = false, showImageStrip = false, imageLevel = "standard", liveScreenOn = false, onLiveScreenToggle = null, contextHistory = 0, contextWindow = 0 }) {
   // Attachments still being read or saved (pasted pictures, long pasted text): shown with progress, never sent.
   const [uploads, setUploads] = useState([]);
   const cancelledUploads = useRef(new Set());
@@ -775,7 +775,7 @@ export function Composer({ autoRead = false, onAutoReadChange, bridge, chatId, b
 
   if (voiceMode || voiceClosing) return <div className={`composer-wrap is-voice${voiceClosing ? " is-ending" : ""} ${className}`}>
     <VoiceOrb state={liveSession?.state} muted={!!liveSession?.muted} closing={voiceClosing}/>
-    <VoiceBar session={voiceClosing ? {state:"ended"} : liveSession} transcript={voiceClosing ? "" : (voicePartial || voiceEvent?.text || "")} partial={!voiceClosing && !!voicePartial} onControl={onLiveControl}/>
+    <VoiceBar session={voiceClosing ? {state:"ended"} : liveSession} transcript={voiceClosing ? "" : (voicePartial || voiceEvent?.text || "")} partial={!voiceClosing && !!voicePartial} task={studioTask} onControl={onLiveControl} onTaskControl={onTaskControl}/>
   </div>;
 
   return <div className={`composer-wrap ${className}`}>
