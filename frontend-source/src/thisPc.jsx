@@ -99,7 +99,6 @@ export function ThisPcSettings({ bridge }) {
   return (
     <section className="appearance-workbench this-pc" aria-label="This PC">
       <div className="pref-list">
-        <h3 className="pref-group">Optimize for this PC</h3>
         <PrefRow label="Optimize for this PC" hint={status?.optimizedAt
           ? `Last tuned ${status.optimizedAt}${status.auto ? " after a hardware change" : ""}. It runs again by itself when the graphics card, its driver or the memory changes.`
           : "Measures the graphics card, processor, memory and disk (under 30 seconds), then picks the fastest settings that fit. Chats and files are not touched."}>
@@ -124,7 +123,6 @@ export function ThisPcSettings({ bridge }) {
           {status?.canUndo && <button type="button" className="secondary-button" disabled={!!busy} onClick={() => start("undo")}><Undo2 size={14} aria-hidden="true" /> Undo</button>}
         </div>}
 
-        <h3 className="pref-group">Self-check</h3>
         <PrefRow label="Check this PC" hint={`${status?.checkedAt ? `Last checked ${status.checkedAt}` : "Not checked yet"}. Runs each time Offline Studio starts; it never downloads or installs anything.`}>
           <button type="button" className="secondary-button" disabled={!!busy || !status} onClick={() => start("check")}><RefreshCw size={14} aria-hidden="true" /> {busy === "check" ? "Checking…" : "Check now"}</button>
         </PrefRow>

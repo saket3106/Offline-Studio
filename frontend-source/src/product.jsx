@@ -41,7 +41,8 @@ import {
   Wrench,
   Layers,
   CornerDownLeft,
-  Info
+  Info,
+  AudioLines,
 } from 'lucide-react';
 
 export function WorkspaceMenu({ label, items, className = "icon-button" }) {
@@ -174,8 +175,8 @@ function PrefSegment({ label, value, options, onChange }) {
 function PrefInput({ label, value, placeholder, maxLength = 40, onChange }) {
   return <input className="pref-input" type="text" aria-label={label} value={value || ''} placeholder={placeholder} maxLength={maxLength} onChange={e => onChange(e.target.value)} />;
 }
-function PrefSwitch({ label, checked, onChange }) {
-  return <button type="button" role="switch" aria-label={label} aria-checked={!!checked} className={`pref-switch${checked ? ' is-on' : ''}`} onClick={() => onChange(!checked)}><span /></button>;
+export function PrefSwitch({ label, checked, onChange, disabled = false }) {
+  return <button type="button" role="switch" disabled={disabled} aria-label={label} aria-checked={!!checked} className={`pref-switch${checked ? ' is-on' : ''}`} onClick={() => onChange(!checked)}><span /></button>;
 }
 
 // Accent colour: a small swatch row. "neutral" keeps the monochrome look; "sage" (saved before 2026-11-28) shows as green.
@@ -611,7 +612,7 @@ export function ShortcutsDialog({ open, onClose }) {
 
 // Leading icon for a palette row; chats share one icon, anything unknown gets a neutral arrow.
 const COMMAND_ICONS = {
-  'New conversation': SquarePen, 'Search conversations': Search, 'Projects': FolderOpen, 'Knowledge & research': BookOpen,
+  'New chat': SquarePen, 'Search chats': Search, 'Live Voice': AudioLines, 'Projects': FolderOpen, 'Knowledge': BookOpen,
   'Documents': FileText, 'Library': Library, 'Images': ImageIcon, 'Image studio': Sparkles, 'Models': Cpu,
   'Appearance': Palette, 'Settings': SettingsIcon, 'Agent desk': Bot, 'Workspace context': Layers,
   'Local tools & permissions': Wrench, 'Bookmarked responses': Bookmark, 'Keyboard shortcuts': Keyboard, 'Welcome tour': ShieldCheck, 'About Offline Studio': Info,
@@ -805,7 +806,7 @@ export function ImageStudio({ onPrompt, onSettings, onLibrary, images=[], busy=f
           />
 
           <div className="studio-aspect-section">
-            <span className="studio-aspect-label">Aspect ratio presets</span>
+            <span className="studio-aspect-label">Shape</span>
             <div className="studio-aspect-chips" role="group" aria-label="Aspect ratio selector">
               {ASPECT_PRESETS.map(preset => (
                 <button
@@ -816,8 +817,9 @@ export function ImageStudio({ onPrompt, onSettings, onLibrary, images=[], busy=f
                   onClick={() => setFormat(preset.value)}
                   title={`${preset.label} (${preset.value})`}
                 >
+                  <span className="studio-chip-shape" style={{ aspectRatio: preset.value.replace('x', ' / ') }} data-tall={parseInt(preset.value) < +preset.value.split('x')[1] || undefined} aria-hidden="true" />
                   <span className="studio-chip-ratio">{preset.ratio}</span>
-                  <span className="studio-chip-dim">{preset.value}</span>
+                  <span className="studio-chip-dim">{preset.value.replace('x', ' × ')}</span>
                 </button>
               ))}
             </div>

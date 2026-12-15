@@ -316,3 +316,40 @@ html[data-accent]:not([data-accent="neutral"]) .composer-wrap > .composer-shell 
 .project-tabs button { min-height: 32px; border-radius: 8px; }
 .library-menu-trigger, .library-overlay-action { width: 32px; height: 32px; padding: 0; display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; }
 main .workspace-view .primary-button:not(.is-pill) { border-radius: 8px; }
+
+/* Settings pages on one system (2026-12-15): Memory and Backup use the same rows as Appearance. */
+.settings-dialog .settings-section .pref-group { margin: 32px 0 4px !important; }
+.settings-dialog .settings-section > .pref-group:first-child { margin-top: 8px !important; }
+.settings-dialog .settings-section .pref-row { margin-top: 0; }
+.settings-dialog .settings-section-intro { margin: 0 0 10px; font-size: 13px; line-height: 1.5; color: var(--text-secondary); }
+.pref-field-row { display: flex; gap: 8px; align-items: center; }
+.settings-dialog .pref-field-row > input, .settings-dialog .memory-form > input { flex: 1; min-width: 0; height: 36px; font-size: 13px; }
+.pref-field-row > button, .settings-dialog .memory-form > button { flex: none; min-height: 36px; }
+.settings-dialog input.pref-input.is-number { width: 84px; text-align: right; font-variant-numeric: tabular-nums; }
+.pref-result { display: grid; gap: 8px; justify-items: start; margin: 10px 0; font-size: 13px; color: var(--text-secondary); }
+.pref-result p { margin: 0; }
+.pref-path { color: var(--text-primary); overflow-wrap: anywhere; }
+.pref-result pre { max-height: 280px; overflow: auto; font-size: 12px; }
+.memory-controls { display: block; }
+.memory-controls > details { padding: 12px 0; border-bottom: 1px solid var(--border-hairline); font-size: 13px; }
+.memory-controls > details > summary { font-weight: 500; cursor: pointer; }
+.memory-controls > details > p { margin: 8px 0; color: var(--text-secondary); }
+.settings-dialog .memory-section .memory-empty { padding: 8px 0 0; }
+.settings-dialog .memory-fact-form { display: grid; grid-template-columns: 180px minmax(0, 1fr); gap: 8px; }
+.settings-dialog .memory-fact-form > .themed-select-trigger { grid-area: 1 / 1; width: 100%; height: 36px; min-height: 36px; border-radius: 8px; font-size: 13px; background: transparent; border: 1px solid var(--border-subtle); justify-content: space-between; }
+.settings-dialog .memory-fact-form > input[aria-label="Memory title"] { grid-area: 1 / 2; }
+.settings-dialog .memory-fact-form > textarea { grid-column: 1 / -1; min-height: 84px; font-size: 13px; background: transparent; border: 1px solid var(--border-subtle); border-radius: 8px; }
+.settings-dialog .memory-fact-form > button { grid-column: 1 / -1; justify-self: end; width: auto; }
+.settings-dialog > .dialog-footer { padding: 14px 10px !important; }
+
+/* Image studio shapes: each choice shows its outline, sizes are never cut. */
+.studio-aspect-chips[role="group"] { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.studio-aspect-chips[role="group"] .studio-chip { display: grid; justify-items: center; align-content: end; gap: 3px; min-height: 76px; padding: 8px 4px; }
+.studio-chip-shape { display: block; width: 26px; margin-bottom: 3px; border: 1.5px solid currentColor; border-radius: 3px; opacity: .75; }
+.studio-chip-shape[data-tall] { width: 15px; }
+
+@media (max-width: 560px) {
+  .pref-field-row { flex-wrap: wrap; }
+  .settings-dialog .memory-fact-form { grid-template-columns: minmax(0, 1fr); }
+  .settings-dialog .memory-fact-form > input[aria-label="Memory title"] { grid-area: 2 / 1; }
+}

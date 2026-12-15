@@ -24,6 +24,7 @@ import {
 
 import {ErrorCard} from './errorCard.jsx';
 import {confirmDialog} from './appDialogs.jsx';
+import {PrefRow,PrefSwitch} from './product.jsx';
 import {friendlyError,InlineError,workspaceCall,SLOW_AFTER_MS,useSlow,JobStatus} from './workspaceCore.jsx';
 
 export {friendlyError,InlineError,workspaceCall,SLOW_AFTER_MS,useSlow,JobStatus};
@@ -142,25 +143,27 @@ export function RecoverySettings({bridge,settings,update,busy}){
 
   const run=async(a,args)=>{const r=await job.run(a,args);if(r)setResult(r.value)};
 
-  // POLISH 2: plain copy, labels stacked above fields on one grid, no second H1-sized heading.
+  const working=!!job.running;
+  // 2026-12-15: the same rows and switches as every other settings page, results in plain words.
   return <section className="settings-section recovery-settings">
-    <p className="settings-section-intro">Back up your conversations to a file you can restore later. Images and model files are not included. Restoring first saves a copy of what you have now and asks you to confirm.</p>
-    <div className="workspace-toolbar"><button disabled={!!job.running} onClick={()=>run('backup',{folder:settings.backup_directory||'',retain:settings.backup_retention||10})}>Back up conversations</button><button disabled={!!job.running} onClick={()=>run('diagnostics',{})}>Create diagnostic report</button></div>
-    <div className="recovery-grid">
-      <label className="setting-field"><span className="field-label">Backup folder</span><input value={settings.backup_directory||''} placeholder="Default: the app's backup folder" onChange={e=>update('backup_directory',e.target.value)}/></label>
-      <label className="setting-check"><input type="checkbox" checked={!!settings.backup_schedule_enabled} onChange={e=>update('backup_schedule_enabled',e.target.checked)}/> Back up automatically while the app is open</label>
-      <div className="field-grid"><label className="setting-field"><span className="field-label">Every (hours)</span><input type="number" min="1" max="168" value={settings.backup_interval_hours||24} onChange={e=>update('backup_interval_hours',Number(e.target.value))}/></label><label className="setting-field"><span className="field-label">Backups to keep</span><input type="number" min="1" max="100" value={settings.backup_retention||10} onChange={e=>update('backup_retention',Number(e.target.value))}/></label></div>
-      <label className="setting-field"><span className="field-label">Restore from a backup</span><div className="setting-input-row"><input aria-label="Restore backup path" value={restore} onChange={e=>setRestore(e.target.value)} placeholder="Choose a backup file…"/><button type="button" className="browse-button" onClick={async()=>{const r=parse(await call(bridge,'choosePath','file'));if(r.path)setRestore(r.path)}}>Browse</button><button type="button" disabled={busy||!!job.running||!restore} onClick={()=>run('restore',{path:restore})}>Restore…</button></div></label>
-    </div>
-    <p className="field-hint">Diagnostic reports stay on this computer and leave out chat text, document text, file paths and passwords.</p>
-    <div className="library-health"><span className="field-label">Library health</span><p className="field-hint">Checks that every image in your Library still has its file. Repair moves images whose file is gone to Trash, where you can restore them; nothing on disk is deleted.</p>
-      <div className="workspace-toolbar"><button disabled={!!job.running} onClick={checkLibrary}>Check library</button>{(health?.missing_files||health?.missing_thumbnails||health?.broken_parent_links)>0&&<button disabled={!!job.running||busy} onClick={repairLibrary}>Repair library</button>}</div>
-      {health&&<p role="status">{repaired?`Moved ${repaired.movedToTrash} to Trash, cleared ${repaired.thumbnailsCleared} thumbnails, fixed ${repaired.linksCut} version links. `:''}{libraryHealthLine(health)}</p>}</div>
-    <InlineError message={job.error}/>{job.running&&<p role="status">Working…</p>}{result&&<div className="workspace-answer">{result.path&&<><p>Saved: {result.path}</p><button onClick={()=>bridge?.revealFile?.(result.path)}>Show in folder</button></>}{result.report?<pre>{JSON.stringify(result.report,null,2)}</pre>:<pre>{JSON.stringify(result,null,2)}</pre>}</div>}</section>
-
+    <h3 className="pref-group">Conversations</h3>
+    <PrefRow label="Back up now" hint="Saves every chat to one file. Images and model files are not included.">
+      <button type="button" className="secondary-button" disabled={working} onClick={()=>run('backup',{folder:settings.backup_directory||'',retain:settings.backup_retention||10})}>Back up conversations</button></PrefRow>
+    <PrefRow label="Back up automatically" hint="While the app is open."><PrefSwitch label="Back up automatically while the app is open" checked={!!settings.backup_schedule_enabled} onChange={on=>update('backup_schedule_enabled',on)}/></PrefRow>
+    {settings.backup_schedule_enabled&&<PrefRow label="How often" hint="Hours between backups."><input className="pref-input is-number" type="number" aria-label="Every (hours)" min="1" max="168" value={settings.backup_interval_hours||24} onChange={e=>update('backup_interval_hours',Number(e.target.value))}/></PrefRow>}
+    <PrefRow label="Backups to keep" hint="Older ones are removed."><input className="pref-input is-number" type="number" aria-label="Backups to keep" min="1" max="100" value={settings.backup_retention||10} onChange={e=>update('backup_retention',Number(e.target.value))}/></PrefRow>
+    <PrefRow stacked label="Backup folder"><div className="pref-field-row"><input type="text" aria-label="Backup folder" value={settings.backup_directory||''} placeholder="The app's own backup folder" onChange={e=>update('backup_directory',e.target.value)}/><button type="button" className="secondary-button" onClick={async()=>{const r=parse(await call(bridge,'choosePath','directory'));if(r?.path)update('backup_directory',r.path)}}>Choose folder</button></div></PrefRow>
+    <PrefRow stacked label="Restore a backup" hint="Saves a copy of what you have now first, then asks you to confirm."><div className="pref-field-row"><input type="text" aria-label="Restore backup path" value={restore} onChange={e=>setRestore(e.target.value)} placeholder="Choose a backup file…"/><button type="button" className="secondary-button" onClick={async()=>{const r=parse(await call(bridge,'choosePath','file'));if(r?.path)setRestore(r.path)}}>Browse</button><button type="button" className="secondary-button" disabled={busy||working||!restore} onClick={()=>run('restore',{path:restore})}>Restore…</button></div></PrefRow>
+    <h3 className="pref-group">Health</h3>
+    <PrefRow label="Image library" hint="Checks that every picture still has its file. Repair moves entries without one to Trash; no file is deleted.">
+      {(health?.missing_files||health?.missing_thumbnails||health?.broken_parent_links)>0&&<button type="button" className="secondary-button" disabled={working||busy} onClick={repairLibrary}>Repair library</button>}
+      <button type="button" className="secondary-button" disabled={working} onClick={checkLibrary}>Check library</button></PrefRow>
+    {health&&<p className="pref-result" role="status">{repaired?`Moved ${repaired.movedToTrash} to Trash, cleared ${repaired.thumbnailsCleared} thumbnails, fixed ${repaired.linksCut} version links. `:''}{libraryHealthLine(health)}</p>}
+    <PrefRow label="Diagnostic report" hint="For fixing problems. Stays on this computer and leaves out chat text, documents, file paths and passwords."><button type="button" className="secondary-button" disabled={working} onClick={()=>run('diagnostics',{})}>Create report</button></PrefRow>
+    <InlineError message={job.error}/>{working&&<p className="pref-result" role="status">Working…</p>}
+    {result&&<div className="pref-result" role="status"><p>{result.checkpoint?'Your chats were restored. A copy of what you had before was kept.':result.path?<>Saved to <span className="pref-path">{result.path}</span></>:'Report ready.'}</p>{result.path&&<button type="button" className="secondary-button" onClick={()=>bridge?.revealFile?.(result.path)}>Show in folder</button>}{result.report&&<details><summary>Show report</summary><pre>{JSON.stringify(result.report,null,2)}</pre></details>}</div>}
+  </section>
 }
-
-
 
 export function LocalImageTools({bridge,image,onUpdated,onVariationStarted}){
 
@@ -197,17 +200,19 @@ export function MemoryControls({bridge,onSource}) {
   const refresh=async()=>{const r=await run('memoryStatus');if(r)setStatus(r)};
   useEffect(()=>{if(bridge)refresh()},[bridge]);
   const search=async(offset=0)=>{const r=await run('memorySearch',{query,offset,limit:12,timeline:false});if(r)setResult(r)};
-  return <div className="memory-controls local-workspace"><h3>Conversation memory</h3><p>Search your past conversations here, with the date each answer came from. Chats from other apps can be added with Import.</p>
-    <label><input type="checkbox" checked={status?.enabled??false} disabled={!status||busy} onChange={async e=>{const r=await run('memoryEnable',{enabled:e.target.checked});if(r)setStatus(r)}}/> Enable local long-term recall</label>
-    <button disabled={busy} onClick={async()=>{const path=await call(bridge,"pickMemoryImportFile");if(path){await run("memoryImport",{path});await refresh()}}}>Import chats…</button><p>{status?.indexedMessages??0} indexed messages · {status?.pendingChats??0} chats still being prepared for search</p>
-    <form className="workspace-toolbar" onSubmit={e=>{e.preventDefault();if(!busy)search()}}><input aria-label="Search past conversations" placeholder="Search past conversations" value={query} onChange={e=>setQuery(e.target.value)}/><button disabled={busy||!query.trim()}>Search</button><button type="button" disabled={busy} onClick={async()=>{await run('memoryRebuild');await refresh()}}>Rebuild index</button><button type="button" disabled={busy||!query.trim()} onClick={async()=>{const r=await run('memoryExport',{query});if(r)bridge?.revealFile?.(r.path)}}>Export results</button></form>
-    <InlineError message={error} onRetry={refresh}/>{busy&&<p role="status">Working…</p>}
-    {result&&<section aria-label="Memory search results"><p>{result.total??0} matching records · {result.coverageComplete?'complete result set':'partial result set'}</p>{(result.sources||[]).map(source=><article className="model-placement-note" key={source.id}><button onClick={()=>onSource?.(source)||bridge?.navigateMemorySource?.(source.chatId,source.messageId)}>{source.title} · {source.id}</button><small>{source.date} · {source.evidenceKind}</small><p>{source.excerpt}</p></article>)}{result.nextOffset!=null&&<button onClick={()=>search(result.nextOffset)}>Next results</button>}</section>}
-    <details><summary>Privacy and source exclusions</summary><p>Excluding a chat removes its derived index and summaries; its original conversation remains intact. Disabling recall stops retrieval and indexing without deleting chats.</p>{(status?.chats||[]).map(chat=><label key={chat.id} style={{display:'block'}}><input type="checkbox" checked={chat.excluded} disabled={busy} onChange={async e=>{const r=await run('memoryExclude',{chatId:chat.id,excluded:e.target.checked});if(r)setStatus(r)}}/> Exclude {chat.title}</label>)}</details>
-    <details onToggle={async e=>{if(e.currentTarget.open){const r=await run('memoryEpisodes');if(r)setEpisodes(Array.isArray(r)?r:Array.isArray(r.episodes)?r.episodes:[])}}}><summary>Conversation summaries</summary><p>These are extractive notes, not verified implementation reports. A correction is labelled as a user edit. Hiding a summary preserves searchable source messages.</p>{episodes.map(episode=><EpisodeEditor key={episode.id} episode={episode} run={run} onHidden={()=>setEpisodes(v=>v.filter(x=>x.id!==episode.id))}/>)}</details>
+  const ready=(status?.indexedMessages??0).toLocaleString(),waiting=status?.pendingChats??0;
+  return <div className="memory-controls"><h3 className="pref-group">Past conversations</h3>
+    <PrefRow label="Use past conversations in answers" hint="Looks up what was said before and shows its date. Off stops it without deleting any chat."><PrefSwitch label="Enable local long-term recall" checked={status?.enabled??false} disabled={!status||busy} onChange={async on=>{const r=await run('memoryEnable',{enabled:on});if(r)setStatus(r)}}/></PrefRow>
+    <PrefRow label="Chats from another app" hint="Add a chat export so it can be searched too."><button type="button" className="secondary-button" disabled={busy} onClick={async()=>{const path=await call(bridge,"pickMemoryImportFile");if(path){await run("memoryImport",{path});await refresh()}}}>Import chats…</button></PrefRow>
+    <PrefRow label="Search index" hint={`${ready} messages ready${waiting?` · ${waiting} ${waiting===1?'chat':'chats'} still being prepared`:''}`}><button type="button" className="secondary-button" disabled={busy} onClick={async()=>{await run('memoryRebuild');await refresh()}}>Rebuild</button></PrefRow>
+    <PrefRow stacked label="Find something you said"><form className="pref-field-row" onSubmit={e=>{e.preventDefault();if(!busy&&query.trim())search()}}><input type="text" aria-label="Search past conversations" placeholder="Search past conversations" value={query} onChange={e=>setQuery(e.target.value)}/><button className="secondary-button" disabled={busy||!query.trim()}>Search</button>{result&&<button type="button" className="secondary-button" disabled={busy||!query.trim()} onClick={async()=>{const r=await run('memoryExport',{query});if(r)bridge?.revealFile?.(r.path)}}>Export</button>}</form></PrefRow>
+    <InlineError message={error} onRetry={refresh}/>{busy&&<p className="pref-result" role="status">Working…</p>}
+    {result&&<section aria-label="Memory search results"><p>{result.total??0} {result.total===1?'match':'matches'}{result.coverageComplete?'':' so far'}</p>{(result.sources||[]).map(source=><article className="model-placement-note" key={source.id}><button onClick={()=>onSource?.(source)||bridge?.navigateMemorySource?.(source.chatId,source.messageId)}>{source.title}</button><small>{source.date}</small><p>{source.excerpt}</p></article>)}{result.nextOffset!=null&&<button onClick={()=>search(result.nextOffset)}>Next results</button>}</section>}
+    <details><summary>Leave out certain chats</summary><p>A chat you leave out is not searched or used in answers. The chat itself stays.</p>{(status?.chats||[]).map(chat=><label key={chat.id} style={{display:'block'}}><input type="checkbox" checked={chat.excluded} disabled={busy} onChange={async e=>{const r=await run('memoryExclude',{chatId:chat.id,excluded:e.target.checked});if(r)setStatus(r)}}/> {chat.title}</label>)}</details>
+    <details onToggle={async e=>{if(e.currentTarget.open){const r=await run('memoryEpisodes');if(r)setEpisodes(Array.isArray(r)?r:Array.isArray(r.episodes)?r.episodes:[])}}}><summary>Conversation summaries</summary><p>Short notes taken from your chats. You can correct or hide one; the chat itself stays.</p>{episodes.map(episode=><EpisodeEditor key={episode.id} episode={episode} run={run} onHidden={()=>setEpisodes(v=>v.filter(x=>x.id!==episode.id))}/>)}</details>
   </div>
 }
-function EpisodeEditor({episode,run,onHidden}){const [text,setText]=useState(episode.summary),[saved,setSaved]=useState(false);return <article className="model-placement-note"><small>{episode.id} · {episode.corrected?'user-corrected':'extractive'}</small><textarea aria-label="Episodic summary" value={text} onChange={e=>setText(e.target.value)}/><div className="workspace-toolbar"><button onClick={async()=>{const r=await run('memoryCorrect',{id:episode.id,summary:text});if(r)setSaved(true)}}>{saved?'Correction saved':'Save correction'}</button><button onClick={async()=>{if(await confirmDialog('Its source conversation stays intact.',{title:'Hide this summary?',confirmLabel:'Hide'})){const r=await run('memoryCorrect',{id:episode.id,hide:true});if(r)onHidden()}}}>Hide summary</button></div></article>}
+function EpisodeEditor({episode,run,onHidden}){const [text,setText]=useState(episode.summary),[saved,setSaved]=useState(false);return <article className="model-placement-note"><small>{episode.corrected?'Corrected by you':'Taken from the chat'}</small><textarea aria-label="Episodic summary" value={text} onChange={e=>setText(e.target.value)}/><div className="workspace-toolbar"><button onClick={async()=>{const r=await run('memoryCorrect',{id:episode.id,summary:text});if(r)setSaved(true)}}>{saved?'Correction saved':'Save correction'}</button><button onClick={async()=>{if(await confirmDialog('Its source conversation stays intact.',{title:'Hide this summary?',confirmLabel:'Hide'})){const r=await run('memoryCorrect',{id:episode.id,hide:true});if(r)onHidden()}}}>Hide summary</button></div></article>}
 
 /** E5: "New project" asks for a name and optional instructions in a small dialog. */
 function NewProjectDialog({ busy, onCancel, onCreate }) {
@@ -532,11 +537,6 @@ export function ProjectWorkspace({bridge, chatId, onSelectChat, requestedProject
                     value={name}
                     onChange={e => setName(e.target.value)}
                   />
-                  <div className="project-badges">
-                    <span className="project-meta-pill">{details?.chats?.length ?? 0} chats</span>
-                    <span className="project-meta-pill">{(details?.documents?.length ?? 0) + (details?.images?.length ?? 0)} files</span>
-                    <span className="project-meta-pill">{details?.notes?.length ?? 0} notes</span>
-                  </div>
                 </div>
 
                 <div className="project-header-actions">

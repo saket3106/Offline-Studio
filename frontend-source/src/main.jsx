@@ -5615,7 +5615,7 @@ const SettingsDialog = memo(function SettingsDialog({ bridge, open, setOpen, the
 
               
 
-              <label className="setting-field"><span className="field-label">Voice engine</span><ThemedSelect label="Voice engine" value={speech.provider || "kokoro"} onChange={provider=>setSpeechPreference({provider})} options={[["kokoro", `Kokoro · natural local voice${!speech.kokoroInstalled ? " · assets missing" : ""}`, !speech.kokoroInstalled], ["sapi", "Windows · installed system voices"]]} /></label>
+              <label className="setting-field"><span className="field-label">Voice engine</span><ThemedSelect label="Voice engine" value={speech.provider || "kokoro"} onChange={provider=>setSpeechPreference({provider})} options={[["kokoro", speech.kokoroInstalled ? "Kokoro · natural" : "Kokoro · files missing", !speech.kokoroInstalled], ["sapi", "Windows voices"]]} /></label>
 
               <label className="setting-field"><span className="field-label">Reading speed</span><ThemedSelect label="Reading speed" value={String(speech.speed || 1)} onChange={speed=>setSpeechPreference({speed:Number(speed)})} options={[.75,1,1.25,1.5,1.75,2].map(v=>[String(v),`${v}×`])} /></label>
 
@@ -5630,15 +5630,15 @@ const SettingsDialog = memo(function SettingsDialog({ bridge, open, setOpen, the
 
             </section>}
 
-            {activeSection === "Memory" && <section className="settings-section memory-section"><MemoryControls bridge={bridge}/><div className="section-kicker"><Layers size={15} /> Local memory & personalization</div>
-
-              <div className="model-placement-note"><strong>Personal instructions</strong><small>Offline Studio references saved instructions and personal preferences locally across all conversations on this PC.</small></div>
+            {activeSection === "Memory" && <section className="settings-section memory-section">
+              <h3 className="pref-group">About you</h3>
+              <p className="settings-section-intro">Short instructions that every chat on this PC follows.</p>
 
               <form className="memory-form" onSubmit={addMemoryItem}>
 
-                <input className="memory-input" aria-label="New memory" value={newMemory} onChange={(e) => setNewMemory(e.target.value)} placeholder="E.g., 'Prefer concise responses' or 'Always format code in Python'…" />
+                <input className="memory-input" aria-label="New memory" value={newMemory} onChange={(e) => setNewMemory(e.target.value)} placeholder="For example: keep answers short" />
 
-                <button type="submit" className="primary-button" disabled={!newMemory.trim()}>Add memory</button>
+                <button type="submit" className="primary-button" disabled={!newMemory.trim()}>Add</button>
 
               </form>
 
@@ -5652,14 +5652,15 @@ const SettingsDialog = memo(function SettingsDialog({ bridge, open, setOpen, the
 
                   <button type="button" className="history-action-btn delete" onClick={() => deleteMemoryItem(m.id)} title="Delete memory"><Trash2 size={14} /></button>
 
-                </div>) : <div className="memory-empty">{loadingMemories ? "Loading memories…" : "No memories stored yet. Add custom instructions above."}</div>}
+                </div>) : <div className="memory-empty">{loadingMemories ? "Loading memories…" : "Nothing saved yet."}</div>}
 
               </div>
 
               {memories.length > 0 && <div className="memory-danger-row"><button type="button" className="clear-memories-btn" onClick={clearAllMemoryItems}>Clear all memories</button></div>}
 
               {/* Was the Knowledge page's Memory tab (2026-12-13): preferences, project facts and saved research steps. */}
-              <div className="section-kicker"><BookOpen size={15} /> Preferences, project facts and saved steps</div>
+              <MemoryControls bridge={bridge}/>
+              <h3 className="pref-group">Saved facts</h3>
               <KnowledgeWorkspace bridge={bridge} busy={busy} only="memory"/>
 
             </section>}
@@ -5729,7 +5730,7 @@ const SettingsDialog = memo(function SettingsDialog({ bridge, open, setOpen, the
 
         </div>
 
-        <div className="dialog-footer"><span className={`local-footnote autosave-state${settingsError ? " is-error" : ""}`} role="status">{savingSettings || settingsDirty ? <><LoaderCircle size={14} className="spin" />Saving…</> : settingsError ? "Not saved: fix the value above" : <><ShieldCheck size={14} />Saved automatically</>}</span><div className="footer-actions"><button type="button" disabled={savingSettings} className="secondary-button" onClick={() => requestSettingsClose(false)}>Done</button></div></div>
+        <div className="dialog-footer"><span className={`local-footnote autosave-state${settingsError ? " is-error" : ""}`} role="status">{savingSettings || settingsDirty ? <><LoaderCircle size={14} className="spin" />Saving…</> : settingsError ? "Not saved: fix the value above" : <><ShieldCheck size={14} />Saved automatically</>}</span></div>
 
         {discardPrompt && <div className="settings-discard-prompt" role="alertdialog" aria-modal="true" aria-labelledby="discard-settings-title"><div className="settings-discard-card"><strong id="discard-settings-title">Discard unsaved changes?</strong><p>Your saved preferences will remain unchanged.</p><div><button type="button" className="secondary-button" onClick={() => setDiscardPrompt(false)}>Keep editing</button><button type="button" className="primary-button" onClick={() => { setDiscardPrompt(false); setOpen(false); }}>Discard changes</button></div></div></div>}
 
@@ -7984,9 +7985,10 @@ function App() {
     <ToastHost />
     <AskAboutSelection />
     <CommandPalette open={commandOpen} onOpenChange={setCommandOpen} searchMessages={searchMessageText} onOpenMessage={openMessageHit} actions={[
-      {label:"New conversation",hint:"Ctrl N",run:newChat},
-      {label:"Search conversations",run:()=>{setSidebarOpen(true);requestAnimationFrame(()=>document.querySelector(".history-search")?.focus())}},
-      {label:"Projects",run:()=>setActiveView("projects")}, {label:"Knowledge & research",run:()=>setActiveView("knowledge")}, {label:"Documents",run:()=>setActiveView("documents")},
+      {label:"New chat",keywords:"conversation",hint:"Ctrl N",run:newChat},
+      {label:"Search chats",keywords:"find conversations history",run:()=>{setSidebarOpen(true);requestAnimationFrame(()=>document.querySelector(".history-search")?.focus())}},
+      {label:"Live Voice",keywords:"talk speak assistant conversation microphone",run:()=>{setActiveView("chat");if(!voiceMode)toggleLiveVoiceMode()}},
+      {label:"Projects",run:()=>setActiveView("projects")}, {label:"Knowledge",keywords:"research files sources",run:()=>setActiveView("knowledge")}, {label:"Documents",run:()=>setActiveView("documents")},
       {label:"Library",run:()=>{setActiveView("library");loadLibrary(false)}}, {label:"Images",run:()=>setActiveView("images")}, {label:"Image studio",run:()=>setActiveView("studio")},
       {label:"Models",keywords:"models GGUF import local",run:()=>setActiveView("models")},
       {label:"Appearance",keywords:"density font text size width accent theme",run:()=>openSettings("Appearance")},

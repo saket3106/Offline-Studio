@@ -84,7 +84,7 @@
 .settings-back:hover:not(:disabled) { background: var(--bg-surface-1); color: var(--text-primary); }
 .settings-dialog > .settings-layout { display: contents; }
 .settings-dialog .settings-nav { grid-column: 1; grid-row: 2; box-sizing: border-box; width: auto; min-width: 0; min-height: 0; overflow-y: auto; padding: 8px 10px 12px; border: 0; background: transparent; mask-image: linear-gradient(to bottom, transparent 0, #000 14px, #000 calc(100% - 28px), transparent); }
-.settings-dialog .settings-nav button { height: 36px; font-weight: 400; }
+.settings-dialog .settings-nav button { height: 32px; min-height: 32px; font-weight: 400; }
 .settings-dialog .settings-nav button.active { background: var(--bg-surface-2) !important; font-weight: 500; }
 .settings-dialog .settings-nav-group-label { text-transform: none; letter-spacing: 0; font-size: 12px; }
 .settings-dialog > .dialog-footer { grid-column: 1; grid-row: 3; display: flex; flex-direction: column; align-items: stretch !important; gap: 8px; padding: 10px !important; border: 0; border-top: 1px solid var(--border-hairline); background: transparent; }
@@ -140,7 +140,7 @@
   .main-panel :is(.knowledge-workspace, .library-workbench, .project-workbench) { padding-inline: 16px; }
   .main-panel .images-page .images-head, .main-panel .images-page .images-body { padding-inline: 12px; }
 }
-.settings-dialog .settings-content input:is([type="text"], :not([type])):not([aria-hidden="true"], .themed-select-trigger input) { box-sizing: border-box; min-height: 36px; padding: 0 10px; border: 1px solid var(--border-subtle) !important; border-radius: 8px !important; background: var(--bg-surface-2) !important; color: var(--text-primary); }
+.settings-dialog .settings-content input:is([type="text"], :not([type])):not([aria-hidden="true"], .themed-select-trigger input) { box-sizing: border-box; min-height: 36px; padding: 0 10px; border: 1px solid var(--border-subtle) !important; border-radius: 8px !important; background: transparent !important; color: var(--text-primary); }
 @media (min-width: 1800px) and (min-height: 1000px) {
   .sidebar :is(.new-chat-button, .side-nav .nav-item, > .sidebar-search-toggle) { font-size: 15px !important; height: 44px !important; min-height: 44px !important; }
   .sidebar .history-row .history-item { font-size: 14.5px !important; }
