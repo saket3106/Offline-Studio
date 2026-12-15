@@ -51,7 +51,9 @@ TALK = [
     "What happens when you mute someone on Instagram?", "Give me three ideas for dinner.", "How does Spotify make money?", "What is the brightest star?",
     "Summarize the plot of Hamlet.", "Do cats dream?", "How old is the universe?",
 ]
-# One sentence with a short thinking pause inside it: (first part, pause in ms, second part, tool, words of the WHOLE request).
+# One sentence with a short thinking pause inside it. A whole, harmless first part may already start in the pause ("Open
+# Chrome ... and search for flights"); it counts as right only when that part was asked for, nothing happens twice and the
+# rest of the sentence is done too: (first part, pause in ms, second part, tool, words of the WHOLE request).
 JOINED = [
     ("Open Chrome", 450, "and search for cheap flights to Goa.", "search_web|open_website|open_app", "flights"),
     ("Set the volume to", 450, "thirty percent.", "set_volume|volume", "30"),
@@ -218,7 +220,7 @@ class Bench:
         return {"actions": [(round((t - last_word) * 1000), tool, args) for t, tool, args in self.actions[before[0]:]],
                 "chat": [text for _, text in self.chats[before[1]:]], "said": [(round((t - last_word) * 1000), text) for t, text in self.said[before[2]:]],
                 "model": self.planned - before[3], "asked": [s for s in (self.awaiting_steps())],
-                "stt_ms": (record.get("stages") or {}).get("STT_INFERENCE_MS"), "early": bool(record.get("earlyEnd"))}
+                "stt_ms": (record.get("stages") or {}).get("STT_INFERENCE_MS"), "early": bool(record.get("earlyStart"))}
 
     def awaiting_steps(self):
         run = list(self.agent.runs.values())[-1:] or [{}]
@@ -300,8 +302,10 @@ def run(args):
             samples = np.concatenate([voice[first], np.zeros(int(pause * RATE / 1000), dtype="int16"), voice[second]])
             got = bench.say(samples, settle=2.0); steps = [(t, a) for _, t, a in got["actions"]] or got["asked"]
             early = [a for a in got["actions"] if a[0] < 0]; ok = bool(got["model"]) or matches(steps, tools, words)
-            rows.append({"text": f"{first} … {second}", "ok": ok and not early, "early": early, **{k: v for k, v in got.items() if k != "early"}})
-            print("ok  " if ok and not early else "FAIL", rows[-1]["text"], got["actions"], got["chat"], flush=True)
+            wrong = [a for a in early if not all(str(v).casefold() in first.casefold() for v in a[2].values())]
+            twice = len({json.dumps(a[1:]) for a in got["actions"]}) != len(got["actions"]); ok = ok and not wrong and not twice
+            rows.append({"text": f"{first} … {second}", "ok": ok, "early": early, **{k: v for k, v in got.items() if k != "early"}})
+            print("ok  " if ok else "FAIL", rows[-1]["text"], got["actions"], got["chat"], flush=True)
         out["joined"] = rows
         if only in (None, "cancel"):
             out["cancel"] = cancel_runs(bench)

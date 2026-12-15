@@ -159,6 +159,12 @@ def steer(App, backend, live, turn, chat, sid, text) -> bool:
         return False
     say = lambda words: App._speak_voice_assistant(backend, turn, chat, sid, words)
     word = steering_command(text)
+    early = getattr(live, "early", None) or {}
+    held = early.get("held", "")
+    if held:
+        live.early = None
+        if word not in ("cancel", "stop", "pause"):
+            agent.resume(held)  # "cancel my meeting": not about the task after all
     if asked and word not in ("quiet", "pause"):
         from assistant_host import step_answer
         answer = "confirm" if word in ("cancel", "stop") else "cancel" if word == "resume" else step_answer(text)
@@ -184,7 +190,8 @@ def steer(App, backend, live, turn, chat, sid, text) -> bool:
     if task.run.get("status") == "awaiting" and not task.paused:
         return False  # "cancel", "go ahead": the answer to its question, handled where that question is
     left = any(s.get("status") == "pending" for s in task.run.get("steps", [])) or task.waiting_turn
-    if word == "cancel" or word == "stop" and not (left or task.paused):
+    paused = task.paused and held != task.id
+    if word == "cancel" or word == "stop" and not (left or paused):
         cancel(App, backend, task.id)
         say("Cancelled.")
     elif word == "stop":
@@ -193,6 +200,7 @@ def steer(App, backend, live, turn, chat, sid, text) -> bool:
         say("Paused. Should I cancel it?")
     elif word == "pause":
         if not left:
+            agent.resume(task.id)
             say("It's on the last step, so it will finish.")
         else:
             agent.pause(task.id)
@@ -230,3 +238,164 @@ def note_action(App, backend, run) -> None:
     if spoken and acted and not run.get("commandMs"):
         run["commandMs"] = max(1, round((acted - spoken) * 1000))
         App._live_metric("live.command_ms", run["commandMs"], 1000)
+
+
+# ---------------------------------------------------------------- a complete command starts before the pause has ended
+
+# Harmless and the same when asked twice: nothing here is confirmed, closes, sends, sets a timer or picks a song.
+EARLY_TOOLS = frozenset({"open_app", "open_website", "open_folder", "open_settings", "switch_window", "volume", "brightness",
+                         "media", "show_desktop", "screenshot", "list_windows", "system_status", "get_time", "get_date"})
+_ONE_WORD = frozenset({"pause", "skip", "mute", "unmute", "louder", "quieter", "brighter", "dimmer", "screenshot"})
+
+
+def complete_command(text, app_index=None):
+    """The one step of a sentence that is a whole, harmless command, else None. "Open Visual" is not one: more may follow."""
+    import pc_control
+    from live_voice import romanize_devanagari
+    spoken = str(text or "").strip()
+    if "?" in spoken and not re.match(r"(?:can|could|would|will) you\b|what", spoken, re.I):
+        return None
+    if re.search("[\u0900-\u097f]", spoken):
+        spoken = romanize_devanagari(spoken)
+    steps = pc_control.quick_command(spoken)
+    if not steps or len(steps) != 1 or steps[0]["tool"] not in EARLY_TOOLS:
+        return None
+    words = pc_control.clean_utterance(spoken).casefold().split()
+    if len(words) == 1 and words[0] not in _ONE_WORD:
+        return None  # "Play", "Open", "Back": the name is still coming
+    if steps[0]["tool"] == "open_app" and not _whole_app_name(steps[0]["args"].get("name", ""), app_index):
+        return None
+    return steps
+
+
+def _whole_app_name(name, app_index) -> bool:
+    """An app (or known site) is called exactly this, and it is not the start of another name ("Visual Studio ... Code",
+    "Google ... Maps"). A one-word app name counts as whole: people do not pause after "Steam" to add "Tools"."""
+    import pc_control
+    import assistant_actions as aa
+    asked = aa._norm(name)
+    full = aa._norm(aa.ALIASES.get(asked, asked))
+    cached = list(getattr(app_index, "_apps", None) or [])  # never scans the disk here: this is the window's thread
+    names = {aa._norm(app["name"]) for app in cached}
+    sites = {re.sub(r"\s+", " ", site) for site in pc_control.KNOWN_SITES}
+    known = full in names or any(f"{maker} {full}" in names for maker in ("microsoft", "google"))
+    if known and (asked in aa.ALIASES or " " not in asked):
+        return True
+    if any(other.startswith(asked + " ") for other in (names | sites) - {full}):
+        return False
+    return known or asked in sites
+
+
+def early_run(App, backend, spec, text) -> bool:
+    """The early transcript is in and the user is still silent. Start the command now; the turn itself ends as always,
+    and `take_early` joins the two. If more is said, the whole sentence replaces this one."""
+    live = getattr(backend, "live_voice_session", None)
+    turn, sid = spec["turn"], getattr(live, "session_id", "")
+    if (live is None or not live.matches(sid, turn=turn) or live.state not in {"listening", "speech_detected"} or live.paused
+            or getattr(live, "held", False) or live.pending_intent or live.task_question or getattr(live, "early", None)):
+        return False
+    from live_voice import session_command, strip_wake_phrase, voiced_after, wake_exit_command, wake_match
+    with backend.voice_lock:
+        pcm = bytes(backend.voice_audio)
+    if not pcm or voiced_after(pcm, spec["rate"], spec["bytes"]):
+        return False
+    agent = backend.frontend_bridge._assistant_agent()
+    word, task = steering_command(text), current_task(backend, sid)
+    if word and task is not None and task.run.get("status") in RUNNING:
+        # "Cancel", "stop", "pause": hold the task at once (that can be undone); the finished sentence decides.
+        if word in ("cancel", "stop", "pause") and not task.paused and agent.pause(task.id)["ok"]:
+            live.early = {"turn": turn, "held": task.id}
+        return bool(live.early)
+    watcher = App._media_watcher(backend, start=False)
+    if watcher is not None and watcher.audible():
+        heard, command = wake_match(text)
+        if not heard and not getattr(live, "wake_followup_until", 0) > time.monotonic():
+            return False  # a song or a video, not the user
+        text = command if heard else text
+    elif live.wake:
+        text = strip_wake_phrase(text)
+    if not text.strip() or session_command(text) or (live.wake and wake_exit_command(text)):
+        return False
+    host = backend.frontend_bridge._assistant_host()
+    if agent.voice_waiting(sid) or host.pending_voice_card(sid):
+        return False
+    steps = complete_command(text, host.index)
+    if not steps or not agent.auto_low() or any(agent.risk(step["tool"]) != "low" for step in steps):
+        return False
+    spoken_at = time.monotonic() - quiet_tail_s(pcm, spec["rate"])
+    run = agent.start(text, "voice", planned=([dict(step) for step in steps], "", "rules"), voice_session=sid)
+    run["lastWordAt"] = spoken_at
+    live.early = {"turn": turn, "steps": steps, "run": run["id"]}
+    record = backend.voice_profiles.get(turn)
+    if record is not None:
+        record["earlyStart"] = True
+    return True
+
+
+def take_early(backend, live, turn, steps):
+    """The whole sentence is in. Returns (run id, steps): the early run when it did all that was asked, else "" and the
+    steps still to do. `steps` None or empty: the sentence was no command, or the model still has to plan it."""
+    early = getattr(live, "early", None)
+    if not early or early["turn"] != turn or "run" not in early:
+        return "", steps
+    key = lambda some: [(s["tool"], s["args"]) for s in some or []]
+    done, asked = key(early["steps"]), key(steps)
+    run = agent_of(backend).runs.get(early["run"]) or {}
+    if asked == done:
+        live.early = None
+        return early["run"], steps
+    if not run.get("actedAt"):
+        live.early = None
+        agent_of(backend).cancel(early["run"])  # nothing has happened yet: only the whole sentence counts
+        return "", steps
+    live.early_done = (turn, done)
+    if asked and asked[:len(done)] == done:
+        live.early = None
+        run["spoken"] = True  # "Open Chrome ... and go to YouTube": Chrome is open, the rest follows
+        return "", steps[len(done):]
+    return "", steps
+
+
+def not_again(live, turn, steps):
+    """Steps the model planned for a sentence whose first command already ran: that command is not done twice."""
+    done_turn, done = getattr(live, "early_done", None) or ("", [])
+    if done_turn != turn:
+        return steps
+    return [s for s in steps if (s.get("tool"), s.get("args")) not in done]
+
+
+def settle(App, backend, live, turn, chat, sid) -> None:
+    """Runs right after a finished sentence was handled: an early run that nothing has joined is told on its own."""
+    early = getattr(live, "early", None)
+    if not early or early["turn"] != turn:
+        return
+    live.early = None
+    agent = agent_of(backend)
+    if early.get("held"):
+        agent.resume(early["held"])
+        return
+    run = agent.runs.get(early["run"]) or {}
+    if not run.get("actedAt"):
+        agent.cancel(early["run"])
+    elif live.matches(sid):
+        watch(App, backend, chat, sid, agent, early["run"])
+
+
+# ---------------------------------------------------------------- sentences that are ready before they are needed
+
+KEPT = ("Cancelled.", "Paused. Say continue, or cancel.", "Paused. Should I cancel it?", "Okay, carrying on.", "It was already done.",
+        "Okay, cancelled.", "Done.", "Opened Google Chrome.", "Opened Spotify.", "Opened File Explorer.", "Opened Settings.", "Opened WhatsApp.",
+        "Opened youtube.com.", "Volume set to about 50%.", "Volume set to about 30%.", "Volume up ~10%.", "Volume down ~10%.", "Mute toggled.")
+
+
+def prepare(backend, bridge, live) -> None:
+    """Once per call, when it first listens: the parts the first command would otherwise wait for."""
+    if getattr(live, "prepared_for", "") == live.session_id:
+        return
+    live.prepared_for = live.session_id
+    bridge._assistant_agent()
+    keep = getattr(bridge.speech, "keep_phrases", None)
+    if keep is not None:
+        import pc_control
+        recent = [f"Opened {name}." for name in list(pc_control.RECENT_APP_NAMES)[-8:]]
+        QTimer.singleShot(2500, lambda: live.active and keep([*recent, *KEPT]))

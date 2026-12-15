@@ -531,6 +531,9 @@ def tail_is_voiced(pcm, rate, seconds=0.15):
 
 
 SPECULATIVE_QUIET_S = 0.35
+# Studio Live: this much silence starts one quick look at what was said. With its 0.2 s of decoding the person has been
+# quiet for 0.4 s before a whole, harmless command starts (2026-12-16; the turn itself still ends after 0.7 s).
+EARLY_QUIET_S = 0.2
 
 
 def voiced_after(pcm, rate, offset):
@@ -764,7 +767,8 @@ class LiveVoiceSession:
         # True while the session was opened by the wake word: it ends on "stop" and after a quiet follow-up window.
         self.wake=False
         # Studio Live: the task being talked about, the task asked not to be talked about, and "Should I cancel it?"
-        self.speaking_run='';self.quiet_run='';self.task_question=''
+        self.speaking_run='';self.quiet_run='';self.task_question='';self.pending_intent=''
+        self.early=None;self.held=False  # a command started before the pause ended; the talk key is down
 
     @_session_locked
     def snapshot(self):
@@ -817,7 +821,7 @@ class LiveVoiceSession:
         self.session_id=uuid.uuid4().hex;self.chat_id=chat;self.generation+=1
         self.active=True;self.paused=False;self.prepared=False;self.capture_requested=False;self.capture_ready=False
         self.turn_id='';self.error='';self.awaiting_model=False;self.busy_seen=False;self.wake=False;self.notice=''
-        self.speaking_run=self.quiet_run=self.task_question=''
+        self.speaking_run=self.quiet_run=self.task_question='';self.early=None;self.held=False
         self.response_id='';self.warming_since=None;self.was_prepared=False;self.started=self.clock();self.timeline.clear();self.turn_timelines.clear();self.quiet_until=0
         return self.publish('starting')
 
@@ -833,7 +837,7 @@ class LiveVoiceSession:
             raise ValueError('Obsolete voice capture request; microphone was not acquired.')
         if not self.capture_requested or self.paused or busy or stt_running or self.error:
             raise ValueError('Live Voice is waiting for its owned task or audio resources.')
-        self.capture_requested=False;self.capture_ready=False;self.turn_id=uuid.uuid4().hex;self.response_id='';self.speaking_run=''
+        self.capture_requested=False;self.capture_ready=False;self.turn_id=uuid.uuid4().hex;self.response_id='';self.speaking_run='';self.early=None
         self.turn_timelines[self.turn_id]=deque(maxlen=self._turn_history_limit)
         if len(self.turn_timelines)>20:self.turn_timelines.pop(next(iter(self.turn_timelines)))
         self.turn_started=self.clock();self.publish('listening');return self.turn_id

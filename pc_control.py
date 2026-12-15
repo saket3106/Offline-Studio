@@ -1578,6 +1578,10 @@ def quick_command(text: str) -> list[dict] | None:
             return [{"tool": "switch_window", "args": {"name": target}}]
 
     # 4. Volume Control
+    m = re.fullmatch(r"(?:(?:turn|set|put|bring|increase|raise|decrease|lower|reduce)\s+)?(?:the\s+|my\s+)?(volume|brightness)\s+(?:up\s+|down\s+)?to\s+"
+                     + _NUM + r"\s*(?:%|percent)?", t)
+    if m and int(m.group(2)) <= 100:
+        return [{"tool": m.group(1), "args": {"level": int(m.group(2))}}]
     m = re.fullmatch(r"(?:set\s+(?:the\s+)?)?volume\s+(?:to\s+)?" + _NUM + r"\s*(?:%|percent)?|(?:set|turn)\s+(?:the\s+)?volume\s+(?:to\s+)?" + _NUM + r"\s*(?:%|percent)?|(?:vol|volume)\s+" + _NUM + r"\s*(?:%|percent)?|(?:aawaz|awaz|sound)\s+(?:ko\s+)?(?:set\s+)?(?:to\s+)?" + _NUM + r"\s*(?:%|percent)?(?:\s+karo)?|(?:aawaz|awaz|sound)\s+" + _NUM + r"\s*(?:%|percent)?(?:\s+karo)?", t)
     if m:
         val = int(m.group(1) or m.group(2) or m.group(3) or m.group(4) or m.group(5))

@@ -12,7 +12,7 @@ from test_live_voice_bridge import FakeSpeech, FakeWhisper
 
 
 class VoiceCase(unittest.TestCase):
-    config = {}
+    config = {'studio_live': 'on'}
 
     @classmethod
     def setUpClass(cls): cls.qt = QApplication.instance() or QApplication([])

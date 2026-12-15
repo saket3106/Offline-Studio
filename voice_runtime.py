@@ -1586,6 +1586,29 @@ def make_controller(parent, asset_dir, config, save_config, cache_dir=None, cfg_
                     raise RuntimeError('Could not queue local speech preparation.')
             except Exception as exc:
                 self.warmup_id='';self._fail(str(exc))
+        def keep_phrases(self, phrases):
+            """Make short replies that are said often before they are needed, so they play at once from the cache."""
+            self.keep_id = ''; self.keep = []
+            if self.cfg.get('speech_engine', 'kokoro' if self.catalog else 'sapi') != 'kokoro' or not self.catalog: return
+            for phrase in phrases:
+                for chunk in speech_chunks(normalize_speech_text(phrase), first_limit=120, limit=120):
+                    if chunk not in self.keep: self.keep.append(chunk)
+            self._keep_next()
+        def _keep_next(self):
+            """One at a time and only while nothing is spoken: a real reply never waits behind these."""
+            if not getattr(self, 'keep', None) or self.keep_id or self.process is None: return
+            if self.state != 'ready' or self.inflight:
+                QTimer.singleShot(1500, self._keep_next); return
+            voice, speed = self.cfg.get('kokoro_voice', 'af_heart'), self.speed
+            while self.keep:
+                text = self.keep.pop(0)
+                path = self.cache_dir / f'preview-chunk-{cache_key_for(text, voice, speed)}.wav'
+                if path.is_file() and path.stat().st_size > 44: continue
+                self.keep_id = 'keep-' + str(uuid.uuid4())
+                self.cache_dir.mkdir(parents=True, exist_ok=True)
+                request = {'id': self.keep_id, 'index': 0, 'text': text, 'voice': voice, 'speed': speed, 'path': str(path)}
+                if self.process.write((json.dumps(request) + '\n').encode()) < 0: self.keep_id = ''; self.keep = []
+                return
         def speak(self, message_id, text, preview=False):
 
             if not preview:
@@ -2062,6 +2085,11 @@ def make_controller(parent, asset_dir, config, save_config, cache_dir=None, cfg_
                         self._fail(result.get('error') or 'Local speech preparation failed.');return
                     if self.state=='warming':self.state='ready'
                     self.emit()
+                    continue
+
+                if getattr(self, 'keep_id', '') and result.get('id') == self.keep_id:
+                    self.keep_id = ''
+                    QTimer.singleShot(0, self._keep_next)
                     continue
 
                 if result.get('id') != self.token:

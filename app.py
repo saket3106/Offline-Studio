@@ -7068,6 +7068,7 @@ class App(QMainWindow):
                 except Exception:names=[]
                 self._partial_vocabulary=whisper_prompt(cfg,names);self._partial_context=self._voice_reply_context()
                 self._partial_live=self.voice_partials.enabled
+                self._early_live=App._studio_live(self);self._early_bytes=0
             except Exception:self._partial_live=False
         with self.voice_lock:
             self.voice_audio.clear();self.voice_sample_rate=16000;self.voice_recording=True
@@ -7099,8 +7100,13 @@ class App(QMainWindow):
         policy=self.voice_partials
         if not self._partial_live or policy is None:return None
         now=time.monotonic();seconds=len(self.voice_audio)/max(1,2*rate)
+        from live_voice import tail_is_voiced,voiced_after,EARLY_QUIET_S
+        if (getattr(self,'_early_live',False) and not policy.in_flight and policy.MIN_AUDIO_S<=seconds<=8
+                and not tail_is_voiced(self.voice_audio,rate,EARLY_QUIET_S) and voiced_after(self.voice_audio,rate,self._early_bytes)):
+            # The person has just stopped: one quick look whether this already is a whole command (live_tasks.early_run).
+            self._early_bytes=len(self.voice_audio);policy.started(now)
+            return bytes(self.voice_audio),rate,self.voice_turn_id,True
         if not policy.should_start(now,seconds,True):return None
-        from live_voice import tail_is_voiced
         if not tail_is_voiced(self.voice_audio,rate,policy.TAIL_S):return None
         policy.started(now)
         return bytes(self.voice_audio),rate,self.voice_turn_id
@@ -7159,6 +7165,7 @@ class App(QMainWindow):
         if not spec:return
         spec['result']=('ok',text)
         if spec['adopted']:self._voice_text_received(text,worker)
+        elif not spec['discarded'] and App._studio_live(self):App._early_command(self,spec,text)
     @Slot(str)
     def _spec_failed(self,error):
         worker=self.sender();spec=getattr(worker,'spec',None)
@@ -7172,7 +7179,7 @@ class App(QMainWindow):
         spec['finished']=True
         if spec['adopted']:self._voice_worker_finished(worker)
         elif spec['discarded']:worker.deleteLater()
-    def _run_voice_partial(self,pcm,rate,turn):
+    def _run_voice_partial(self,pcm,rate,turn,ended=False):
         """One greedy decode on the warm GPU Whisper server, off the main thread. Never starts a server."""
         text='';ms=None
         try:
@@ -7195,12 +7202,17 @@ class App(QMainWindow):
             text=str((result or {}).get('text','') if isinstance(result,dict) else result).strip()
             if phantom_transcript(text) or echoes_prompt(text,vocabulary) or echoes_context(text,context):text=''
         except Exception:text=''
-        finally:self.voicePartialReady.emit({'turn':turn,'text':text,'ms':ms})
+        finally:self.voicePartialReady.emit({'turn':turn,'text':text,'ms':ms,'rate':rate,'bytes':len(pcm) if ended else 0})
     @Slot(object)
     def _voice_partial_ready(self,info):
         if self.voice_partials:self.voice_partials.finished(info.get('ms'))
         if info.get('text') and self.voice_recording and self._partial_live and info.get('turn')==self.voice_turn_id:
             self.emit_frontend({'type':'voicePartial','text':info['text'],'turnId':info['turn'],'chatId':self.voice_chat_id})
+            if info.get('bytes'):App._early_command(self,info,info['text'])
+    def _early_command(self,spec,text):
+        import live_tasks
+        try:live_tasks.early_run(App,self,spec,text)
+        except Exception:swallowed()  # the sentence is handled when the pause ends
     def stop_voice_input(self):
         with self.voice_lock:
             if not self.voice_recording:return
@@ -7266,6 +7278,9 @@ class App(QMainWindow):
         live=getattr(self,'live_voice_session',None);sid=record.get('liveSessionId','')
         if sid:
             if not live or not live.matches(sid,turn=turn) or chat!=self.current:return
+            if getattr(live,'early',None):
+                import live_tasks
+                QTimer.singleShot(0,lambda:live_tasks.settle(App,self,live,turn,chat,sid))
             from live_voice import session_command,phantom_transcript
             # Words Whisper made up from silence or from the read-aloud tail are not a turn ("Thank you." cut answers
             # off, measured 2026-11-26). The page reports how long its own microphone heard speech.
@@ -7448,6 +7463,11 @@ class App(QMainWindow):
                    or agent.contextual_radio(text,source,sid))
             if steps and steps[0].get('tool')=='look_at_screen':
                 steps=[{'tool':'look_at_screen','args':{'question':text}}]  # the words as spoken, not romanized
+            live=getattr(self,'live_voice_session',None)
+            if getattr(live,'early',None):
+                import live_tasks
+                early,steps=live_tasks.take_early(self,live,turn,steps)
+                if early:App._voice_assistant_follow(self,turn,chat,sid,agent,early);return True
             if steps:
                 run=agent.start(text,source,planned=(steps,'','rules'),voice_session=sid)
                 if isinstance(run,dict):run['lastWordAt']=(getattr(self,'voice_profiles',{}).get(turn) or {}).get('lastWordAt')
@@ -7464,8 +7484,13 @@ class App(QMainWindow):
                         live=getattr(self,'live_voice_session',None)
                         if live is not None and (not live.matches(sid,turn=turn) or self.current!=chat):
                             return
-                        if steps:
-                            run=agent.start(spoken,'voice',planned=(steps,reply,route),voice_session=sid)
+                        todo=steps
+                        if steps and getattr(live,'early_done',None):
+                            import live_tasks
+                            todo=live_tasks.not_again(live,turn,steps)
+                            if not todo:live.retry();return  # its first command was all there was to do
+                        if todo:
+                            run=agent.start(spoken,'voice',planned=(todo,reply,route),voice_session=sid)
                             App._voice_assistant_follow(self,turn,chat,sid,agent,run['id'])
                         else:App._deliver_voice_transcript(self,turn,chat,sid,spoken)
                     self.frontend_bridge.assistantMainCall.emit(back)
@@ -9589,6 +9614,9 @@ class DesktopBridge(QObject):
             record=self.backend.voice_profiles.get(live.turn_id,{})
             if record.get('status') not in {'success'}:
                 live.fail('Microphone or transcription ended unexpectedly. Retry or end Live Voice.');return
+        if live.state=='listening' and App._studio_live(self.backend):
+            import live_tasks
+            live_tasks.prepare(self.backend,self,live)
         previous_capture=bool(self.backend.voice_recording and self.backend.voice_turn_id!=live.turn_id)
         live.tick(chat=self.backend.current,busy=self.backend.busy,
             stt_running=previous_capture or bool(worker and worker.isRunning()),
@@ -9658,6 +9686,8 @@ class DesktopBridge(QObject):
         if not live.matches(sid):return json.dumps({'ok':False,'error':'Obsolete voice session.'})
         if action=='exit':return self.setLiveVoiceMode(False)
         if action=='interrupt':return self.interruptVoice()
+        if action in {'hold','release'}:
+            live.held=action=='hold';return json.dumps({'ok':True})  # talk key down: a pause is not the end of the sentence
         if action=='silence' and live.state in {'listening','speech_detected'}:
             self.backend.cancel_voice_input();live.retry()
             return json.dumps({'ok':True,'session':live.snapshot()})
