@@ -38,7 +38,7 @@ body { font-feature-settings: "cv11", "ss01"; -webkit-font-smoothing: antialiase
 }
 .sidebar .new-chat-button { margin-bottom: 1px; }
 .sidebar :is(.new-chat-button, .side-nav .nav-item, > .sidebar-search-toggle) > svg { flex: none; width: 17px; height: 17px; color: var(--text-secondary); }
-.sidebar :is(.new-chat-button, .side-nav .nav-item, > .sidebar-search-toggle) > span { display: inline; flex: 0 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sidebar :is(.new-chat-button, .side-nav .nav-item, > .sidebar-search-toggle) > span { display: inline; flex: 0 1 auto; min-width: 0; line-height: 20px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .sidebar :is(.new-chat-button, .side-nav .nav-item, > .sidebar-search-toggle):hover { background: var(--rd-hover) !important; }
 .sidebar .side-nav .nav-item.selected { background: var(--rd-selected) !important; font-weight: 500 !important; }
 .sidebar .side-nav .nav-item.selected > svg { color: var(--text-primary); }

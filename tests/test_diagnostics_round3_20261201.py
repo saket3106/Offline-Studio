@@ -31,6 +31,12 @@ class QuickReadsNeverBlockTests(unittest.TestCase):
         bridge.workspace_finished_ids.add('b')
         self.assertFalse(app.workspace_task_running(bridge))
 
+    def test_a_project_save_neither_waits_nor_blocks(self):
+        # Projects saves by itself while the user types (2026-12-15), also while a model answers.
+        self.assertEqual(app.WORKSPACE_QUICK_WRITES, {'projectSave', 'projectNote', 'projectAssign'})
+        bridge = SimpleNamespace(workspace_jobs={'a': job('projectSave')}, workspace_finished_ids=set())
+        self.assertFalse(app.workspace_task_running(bridge))
+
     def test_unknown_job_shapes_count_as_running(self):
         self.assertTrue(app.workspace_task_running(SimpleNamespace(workspace_jobs={'x': (object(), object())}, workspace_finished_ids=set())))
 

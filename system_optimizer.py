@@ -660,7 +660,7 @@ def advise(events, info, cfg, profile=None):
     gpu_chat = str(cfg.get('chat_gpu', 'auto')) != 'cpu' and bool((profile.get('gpu') or {}).get('cuda', True))
     if (info or {}).get('status') == 'running':
         cards.append({'id': f'crash:{session}', 'severity': 'warn', 'title': 'Offline Studio closed unexpectedly last time',
-                      'detail': 'Its report is kept. Copy diagnostics for Claude so the cause can be found and fixed.',
+                      'detail': 'Its report is kept. Copy the diagnostic report and share it, so the cause can be found and fixed.',
                       'open': SECTION_DIAGNOSTICS, 'openLabel': 'Open diagnostics'})
     low = [e.get('avail_mb') for e in events if e.get('type') == 'resource_spike' and isinstance(e.get('avail_mb'), (int, float)) and e['avail_mb'] < 1200]
     if len(low) >= 5:
@@ -694,7 +694,7 @@ def advise(events, info, cfg, profile=None):
     for screen, (count, longest) in sorted(freezes.items(), key=lambda kv: -kv[1][0]):
         if count >= 2 or longest >= 2000:
             cards.append({'id': f'freeze:{session}:{screen}', 'severity': 'info', 'title': f'The window froze on {screen_words(screen)}',
-                          'detail': f'{count} time{"s" if count != 1 else ""}, the longest {longest / 1000:.1f} s. Settings cannot fix this; copy diagnostics for Claude so the code can be fixed.',
+                          'detail': f'{count} time{"s" if count != 1 else ""}, the longest {longest / 1000:.1f} s. No setting changes this. Copy the diagnostic report and share it, so it can be fixed.',
                           'open': SECTION_DIAGNOSTICS, 'openLabel': 'Open diagnostics'})
             break
     errors = {}
@@ -705,7 +705,7 @@ def advise(events, info, cfg, profile=None):
     for (kind, place), count in sorted(errors.items(), key=lambda kv: -kv[1]):
         if count >= 5:
             cards.append({'id': f'errors:{session}:{place}', 'severity': 'info', 'title': f'An error repeated {count} times',
-                          'detail': f'{kind} in {place}. Copy diagnostics for Claude so it can be fixed.',
+                          'detail': f'{kind} in {place}. Copy the diagnostic report and share it, so it can be fixed.',
                           'open': SECTION_DIAGNOSTICS, 'openLabel': 'Open diagnostics'})
             break
     return cards

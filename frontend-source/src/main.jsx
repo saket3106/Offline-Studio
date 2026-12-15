@@ -1,7 +1,7 @@
 import {createDesktopAdapter,desktopCall,CONTRACT_ERROR_EVENT,actionLabel} from "./dataAccess.js";
 import { onDismiss, switchedAway } from "./dialogDismiss.js";
 import {installDiagnostics,diagNav} from "./diagnostics.js";
-import {contextEstimate,contextMeterTitle,compactTokens,historyTokens,contextFitNote,markdownToPlainText,spokenPrefix,attachmentOnlyPrompt,errorRecovery,chatRunReply,collapseDraftChats,formatModelName,linkCitations,answerWithSources,shouldShowSources,usedMemorySources,memorySourceLabel,protectDunders,readableMath,stabilizeStreamingMarkdown,thoughtSeconds,researchStep,researchLabel,markMath,MATH_MARK,tableToMarkdown,tableToCsv,codeFileName,isLongPaste,formatFileSize,lastEditableUserIndex,sidePanelItems,supportsThinking,CHAT_RENDER_WINDOW,chatRenderStart,followsEnd,canQueueMessage} from "./uiLogic.js";
+import {contextEstimate,contextMeterTitle,compactTokens,historyTokens,contextFitNote,markdownToPlainText,spokenPrefix,attachmentOnlyPrompt,errorRecovery,chatRunReply,collapseDraftChats,samePlace,mergeModelHealth,isLowRam,formatModelName,linkCitations,answerWithSources,shouldShowSources,usedMemorySources,memorySourceLabel,protectDunders,readableMath,stabilizeStreamingMarkdown,thoughtSeconds,researchStep,researchLabel,markMath,MATH_MARK,tableToMarkdown,tableToCsv,codeFileName,isLongPaste,formatFileSize,lastEditableUserIndex,sidePanelItems,supportsThinking,CHAT_RENDER_WINDOW,chatRenderStart,followsEnd,canQueueMessage,modelBlurb,qualityLabel} from "./uiLogic.js";
 import {useUIState,useVirtualGrid,applyLocalDisplay,readUI,writeUI} from "./uiState.js";
 import {ResponseDrawer,DiagnosticValue,SourceChip,ThemeSegment,PanelResizeHandle,AboutDialog,VirtualChatList} from "./upgrade.jsx";
 import React, { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -12,10 +12,10 @@ import { Dialog } from "@base-ui/react/dialog";
 
 import { Menu as ActionMenu } from "@base-ui/react/menu";
 
-import { AnimatePresence, motion, MotionConfig } from "motion/react";
+import { MotionConfig } from "motion/react";
 
 import ReactMarkdown from "react-markdown";
-import { usePresence } from "./presence.js";
+import { usePresence, OPEN_LAYER } from "./presence.js";
 // F0: a bridge contract break in the shipped app is logged by dataAccess.js and shown here, never silent.
 if (typeof window !== "undefined") window.addEventListener(CONTRACT_ERROR_EVENT, (e) => showToast(`Couldn’t ${actionLabel(e?.detail?.action)}. Details are in the app log.`, typeof e?.detail?.retry === "function" ? { label: "Retry", run: e.detail.retry } : null));
 
@@ -25,19 +25,18 @@ import { rehypePlugins, safeUrl } from "./markdownSafety.js";
 import { cachedTokens, highlightTokens, shikiLanguage } from "./highlight.js";
 
 import { ArrowLeft,
-  Server, BookOpen,
 
   Activity, AudioLines, AlertCircle, ArrowDown, ArrowUp, ArrowUpRight, Check, ChevronDown, ChevronRight, Copy, Download,
 
-  ExternalLink, Eye, File, FileImage, FileText, FolderOpen, ImagePlus, Images, Info, Layers, LoaderCircle,
+  ExternalLink, Eye, File, FileImage, FileText, FolderOpen, ImagePlus, Info, Layers, LoaderCircle,
 
-  Maximize2, Minimize2, Menu, MessageSquare, Mic, MicOff, Moon, MoreHorizontal, PanelLeftClose, Pencil,
+  Maximize2, Minimize2, MessageSquare, Mic, MicOff, MoreHorizontal, PanelLeftClose, Pencil,
 
-  Plus, PowerOff, RotateCcw, Search, Settings2, ShieldCheck, SlidersHorizontal, Sparkles, Square, Sun, Trash2,
+  Plus, PowerOff, RotateCcw, Search, ShieldCheck, SlidersHorizontal, Square, Sun, Trash2,
 
-  WandSparkles, X, ZoomIn, ZoomOut, Cpu, Volume2, VolumeX, Play, Pause, Pin, Bookmark, BookmarkCheck, Bell, Globe, WifiOff, Mail, WrapText,
+  WandSparkles, X, ZoomIn, ZoomOut, Cpu, Volume2, Play, Pause, Pin, Bookmark, BookmarkCheck, Globe, WifiOff, Mail, WrapText,
 
-  Keyboard, Upload, SquarePen, HardDrive, Archive, Monitor, RefreshCw, Gauge } from "lucide-react";
+  Keyboard, Upload, SquarePen, Brain, HardDrive, Archive, Monitor, RefreshCw, Gauge } from "lucide-react";
 
 import {AskAboutSelection,quoteForComposer} from "./askSelection.jsx";
 // Stylesheets of the parts that load on first use (lazyParts.jsx), first in the cascade as before the split.
@@ -62,7 +61,7 @@ import { settingsMatches, imageDisplayName, humanImageTitle, imageMetaLine, libr
 import {groupVersionFamilies,libraryViewState} from "./libraryView.js";
 import {ImagesPage,ImageTemplateStrip,StyleChip,imageBriefOptions,warmTemplateThumbs} from "./images.jsx";
 import {ErrorCard} from "./errorCard.jsx";
-import {WorkspaceMenu,PresentationContext,usePresentation,preferenceRequest,AppearancePreferences,DesktopPreferences,DiagnosticsPreferences,readNotifyDone,ContextInspector,CommandPalette,ImageStudio,HeaderTelemetry,ToastHost,showToast,ShortcutsDialog,timeGreeting,homeGreeting} from "./product.jsx";
+import {WorkspaceMenu,PresentationContext,usePresentation,preferenceRequest,AppearancePreferences,DesktopPreferences,DiagnosticsPreferences,readNotifyDone,ContextInspector,CommandPalette,ImageStudio,ToastHost,showToast,ShortcutsDialog,homeGreeting} from "./product.jsx";
 import { SpeechEndpoint, acceptsSession, voiceDeadline, endpointOptions } from "./voiceCapture.js";
 import {VoiceBar,VoiceInputMeter,VoiceOrb,voiceLevels,useVoiceSessionCues} from "./VoiceSession.jsx";
 import {ArtifactPane,openArtifact,openPdfEditor,canPreview,toggleSidePanel} from "./ArtifactPane.jsx";
@@ -106,7 +105,7 @@ import { keepLoadedOptions, keepLoadedValue } from "./settingsLogic.js";
 
 import {workspaceCall,useSlow} from "./workspaceCore.jsx";
 // Loaded on first use; their stylesheets are imported above.
-import {ThisPcSettings,DataControls,ModelManager,WelcomeDialog,DiagramBlock,KnowledgeWorkspace,InternetSettings,DocumentWorkspace,ProjectWorkspace,RecoverySettings,MemoryControls,LocalImageTools,AgentWorkspacePanel,MCPServersManagerPanel,AgentExecutionTraceView,AgentLiveSteps,preloadParts} from "./lazyParts.jsx";
+import {ThisPcSettings,DataControls,ModelManager,WelcomeDialog,DiagramBlock,KnowledgeWorkspace,InternetSettings,SearchSettings,DocumentWorkspace,ProjectWorkspace,RecoverySettings,MemoryControls,LocalImageTools,AgentWorkspacePanel,MCPServersManagerPanel,AgentExecutionTraceView,AgentLiveSteps,preloadParts} from "./lazyParts.jsx";
 
 
 
@@ -224,9 +223,9 @@ async function saveSettingsConfirmed(bridge, values) {
 const SETTINGS_MERGED = { "Model Status": "Model Manager", "Local Models": "Model Manager", "Compute & RAM": "Image Generation", "Enhancement": "Image Generation", "Read Aloud": "Voice Input", "Diagnostics": "Backup & Diagnostics" };
 const SETTINGS_SECTIONS = [
 
-  ["Chat", "Models & chat", Cpu, "Choose your local engine and shape how it responds."],
+  ["Chat", "Models & chat", Cpu, "Which model answers, and how long it stays ready."],
 
-  ["Model Manager", "Model library", Layers, "Your local models, their files and their runtime status."],
+  ["Model Manager", "Model library", Layers, "Find, download and manage the models on this computer."],
 
   ["Model Status", "Runtime status", Activity, "Read the actual state of your models and local resources."],
 
@@ -234,7 +233,7 @@ const SETTINGS_SECTIONS = [
 
   ["Read Aloud", "Read aloud", Volume2, "Voices, playback and listening preferences."],
 
-  ["Memory", "Memory", Layers, "Review the instructions and context kept on this device."],
+  ["Memory", "Memory", Brain, "Review the instructions and context kept on this device."],
 
   ["Local Models", "Model paths", FolderOpen, "Connect the model files already on your computer."],
 
@@ -258,7 +257,7 @@ const SETTINGS_SECTIONS = [
 
   ["This PC", "This PC", Gauge, "Tune Offline Studio to this computer and check that everything it needs is in place."],
 
-  ["Diagnostics", "Run diagnostics", Activity, "A report of slow steps, freezes and errors in this run, ready to copy for an assistant."]
+  ["Diagnostics", "Run diagnostics", Activity, "A report of slow steps, freezes and errors in this run, ready to copy and share."]
 
 ];
 
@@ -477,14 +476,8 @@ function ModelSelector({ modelHealth, currentChat, bridge, busy = false, onRefre
 
   const health = modelHealthSummary(modelHealth);
 
-  const loadedModelName = modelHealth.runtimeLoaded ? (modelHealth.runtimeModelName || "Loaded local model") : modelHealth.loaded ? modelDisplayName(modelHealth) : "Not loaded yet";
-
-  const stateText = modelHealth.loadState ? String(modelHealth.loadState).replace(/[-_]+/g, " ") : health.label;
-
+  const inMemory = modelHealth.runtimeLoaded ? formatModelName(modelHealth.runtimeModelName || "Local model").name : modelHealth.loaded ? modelDisplayName(modelHealth) : "";
   const context = Number(modelHealth.effectiveContext || modelHealth.context);
-
-
-
   const fetchModels = async () => {
     const epoch = ++modelRefreshEpoch.current;
     const chat = currentChat;
@@ -571,46 +564,25 @@ function ModelSelector({ modelHealth, currentChat, bridge, busy = false, onRefre
 
   const activeModel = availableModels.find(m => m.id === chatModel || m.path === chatModel);
 
-  const currentDisplay = activeModel?.name || (chatModel ? chatModel.split(/[\\/]/).pop() : modelDisplayName(modelHealth));
-
-
-
+  const modelName = m => formatModelName(m.name || m.path || "").name || m.name;
+  const currentDisplay = activeModel ? modelName(activeModel) : chatModel ? formatModelName(chatModel).name : modelDisplayName(modelHealth);
+  const statusLine = health.tone === "loading" ? "Getting ready…" : health.tone === "error" ? health.label : !inMemory ? "Starts with your next message" : inMemory === currentDisplay ? "Ready" : `${inMemory} is loaded now; this one starts with your next message`;
+  // A quality word only where two files of the same model would otherwise look identical.
+  const twins = new Set(availableModels.map(modelName).filter((name, i, all) => all.indexOf(name) !== i));
+  const modelNote = m => [modelBlurb(m), twins.has(modelName(m)) && qualityLabel(m.quantizationLabel), formatBytes(m.fileBytes)].filter(Boolean).join(" · ");
   return <div className="model-selector" ref={panelRef}>
 
-    <button type="button" className="model-chip" title={`Active: ${currentDisplay} (Loaded: ${loadedModelName})`} aria-label={`Current model: ${currentDisplay}`} aria-haspopup="dialog" aria-expanded={open} onClick={() => { const next = !open; setOpen(next); if (next) { fetchModels(); onRefresh?.(); } }}>
-
-
-
-      <span>{currentDisplay}</span>{(()=>{const q=formatModelName(activeModel?.path||chatModel||modelHealth.modelPath||modelHealth.modelName||"").quant;return q?<span className="model-quant" title={`Quantization ${q}`}>{q}</span>:null})()}<ChevronDown size={13} />
-
+    <button type="button" className="model-chip" title={`${currentDisplay}. ${statusLine}`} aria-label={`Current model: ${currentDisplay}`} aria-haspopup="dialog" aria-expanded={open} onClick={() => { const next = !open; setOpen(next); if (next) { fetchModels(); onRefresh?.(); } }}>
+      <span>{currentDisplay}</span><ChevronDown size={13} aria-hidden="true" />
     </button>
 
     {modelPresence.mounted && <section className={"model-popover" + (modelPresence.closing ? " is-closing" : "")} role="dialog" aria-label="Current local model" {...modelPresence.props}>
 
-      <div className="popover-heading">
-
-        <div>
-
-          <strong>{currentDisplay}</strong>
-
-          <small>{chatModel ? "Chosen for this chat" : "Default for new chats"}</small>
-
-        </div>
-
+      <div className="model-menu-now">
+        <strong>{currentDisplay}</strong>
+        <small>{statusLine}</small>
+        {context > 0 && <small>Reads back about {(Math.round(context * .75 / 500) * 500).toLocaleString()} words of a chat</small>}
       </div>
-
-      <div className="popover-details">
-
-        <div><span>In memory now</span><strong>{loadedModelName}</strong></div>
-
-        {stateText.toLowerCase() !== loadedModelName.toLowerCase() && <div><span>Status</span><strong>{stateText.charAt(0).toUpperCase() + stateText.slice(1)}</strong></div>}
-
-        {context > 0 && <div><span>Conversation length limit</span><strong>{context.toLocaleString()} tokens</strong></div>}
-
-      </div>
-
-
-
       {selectionError && <p className="settings-feedback is-error" role="alert">{selectionError}</p>}
       {availableModels.length > 0 && <div className="model-selector-list">
 
@@ -630,7 +602,7 @@ function ModelSelector({ modelHealth, currentChat, bridge, busy = false, onRefre
 
         >
 
-          <span className="model-option-text"><span className="truncate">Follow Settings</span><small>{modelHealth.modelName ? `Currently ${modelDisplayName(modelHealth)}` : "No default chosen yet"}</small></span>
+          <span className="model-option-text"><span className="truncate">Default model</span><small>{modelHealth.modelName ? `${modelDisplayName(modelHealth)}, as chosen in Settings` : "None chosen yet"}</small></span>
 
           {!chatModel && <Check size={13} />}
 
@@ -640,7 +612,7 @@ function ModelSelector({ modelHealth, currentChat, bridge, busy = false, onRefre
 
           const isSelected = chatModel === m.id || chatModel === m.path;
 
-          const isDefault = !!modelHealth.modelName && formatModelName(m.name || m.path || "").name === modelDisplayName(modelHealth);
+          const isDefault = !!modelHealth.modelName && modelName(m) === modelDisplayName(modelHealth) && (!twins.has(modelName(m)) || modelHealth.modelPath === m.path);
           return <div key={m.id} className="model-option-row">
 
             <button
@@ -658,9 +630,9 @@ function ModelSelector({ modelHealth, currentChat, bridge, busy = false, onRefre
 
             >
 
-              <span className="model-option-text"><span className="truncate">{formatModelName(m.name || m.path || "").name || m.name}{isDefault && <span className="model-default-badge">Default</span>}</span>
+              <span className="model-option-text"><span className="truncate">{modelName(m)}{isDefault && <span className="model-default-badge">Default</span>}</span>
 
-              <small>{[m.architecture, m.quantizationLabel, Number(m.fileBytes) > 0 ? `${(Number(m.fileBytes) / 1024 ** 3).toFixed(1)} GB` : ""].filter(Boolean).join(" · ")}</small></span>{isSelected && <Check size={13} aria-hidden="true" />}
+              <small>{modelNote(m)}</small></span>{isSelected && <Check size={13} aria-hidden="true" />}
 
             </button>
 
@@ -671,13 +643,13 @@ function ModelSelector({ modelHealth, currentChat, bridge, busy = false, onRefre
               title="New chat with this model"
               disabled={switching || busy || !m.selectable || m.fileState !== "present"}
 
-              aria-label={`New chat with ${formatModelName(m.name || m.path || "").name || m.name}`} className="icon-button model-option-new"
+              aria-label={`New chat with ${modelName(m)}`} className="icon-button model-option-new"
 
               onClick={() => handleNewChatWithModel(m.path || m.id)}
 
             >
 
-              <Plus size={13} />
+              <SquarePen size={14} aria-hidden="true" />
 
             </button>
 
@@ -694,70 +666,6 @@ function ModelSelector({ modelHealth, currentChat, bridge, busy = false, onRefre
         <button type="button" className="popover-action" onClick={() => { setOpen(false); onOpenSettings?.(); }}>Open model settings <ArrowUpRight size={14} /></button>
 
       </div>
-
-    </section>}
-
-  </div>;
-
-}
-
-
-
-function LocalStatus({ modelHealth, onRefresh, onOpenSettings }) {
-
-  const [open, setOpen] = useState(false);
-
-  const panelRef = useRef(null);
-
-  useDismissiblePanel(open, setOpen, panelRef);
-
-  const health = modelHealthSummary(modelHealth);
-
-  const modelName = modelDisplayName(modelHealth);
-
-  const context = Number(modelHealth.effectiveContext || modelHealth.context);
-
-  const freeRam = formatBytes(modelHealth.freeRamBytes);
-
-  const totalRam = formatBytes(modelHealth.totalRamBytes);
-
-  const freeGpu = formatBytes(modelHealth.freeGpuBytes);
-
-  return <div className="local-status" ref={panelRef}>
-
-    <button type="button" className="local-card" aria-haspopup="dialog" aria-expanded={open} onClick={() => { const next = !open; setOpen(next); if (next) onRefresh?.(); }}>
-
-      <span className={`online-dot state-${health.tone}`} />
-
-      <span className="local-card-copy"><strong>{health.label}</strong><small>{modelName} · No cloud calls</small></span>
-
-      <ChevronRight size={15} />
-
-    </button>
-
-    {open && <section className="local-popover" role="dialog" aria-label="Local model status">
-
-      <div className="popover-heading"><div><strong>Local workspace</strong><small>Private · running on this device</small></div><span className={`health-badge state-${health.tone}`}>{health.label}</span></div>
-
-      <div className="popover-details">
-
-        {modelHealth.modelName && <div><span>Model</span><strong title={modelHealth.modelName}>{modelHealth.modelName}</strong></div>}
-
-        {modelHealth.engineName && <div><span>Runtime</span><strong>{modelHealth.engineName}</strong></div>}
-
-        {context > 0 && <div><span>Context</span><strong>{context.toLocaleString()} tokens</strong></div>}
-
-        {(freeRam || totalRam) && <div><span>Available RAM</span><strong>{freeRam || "Unavailable"}{totalRam ? ` of ${totalRam}` : ""}</strong></div>}
-
-        {freeGpu && <div><span>Available GPU</span><strong>{freeGpu}</strong></div>}
-
-        {modelHealth.inferenceMode && <div><span>Inference mode</span><strong>{modelHealth.inferenceMode}</strong></div>}
-
-        {modelHealth.lastError && <div className="popover-error"><span>Last error</span><strong>{modelHealth.lastError}</strong></div>}
-
-      </div>
-
-      <button type="button" className="popover-action" onClick={() => { setOpen(false); onOpenSettings?.(); }}>Open model status <ArrowUpRight size={14} /></button>
 
     </section>}
 
@@ -1644,7 +1552,6 @@ function ImageResultCard({ message, bridge, onOpenLightbox, canRegenerate, onPre
 
 
 
-  const engineLabel = message.metrics?.model || (message.imageAction === "resize_image" ? "Local image resize" : message.imageAction === "enhance_image" ? "Local image enhancement" : "Local image");
 
   const imageFormat = /\.(jpe?g)$/i.test(paths[0]) ? "JPEG" : /\.webp$/i.test(paths[0]) ? "WebP" : "PNG";
 
@@ -4380,7 +4287,7 @@ function Composer({ autoRead = false, onAutoReadChange, bridge, chatId, busy, bu
 
     const placeMenu = () => {
 
-      const panel = attachMenuRef.current?.querySelector('[role="menu"]');
+      const panel = attachMenuRef.current?.querySelector('#composer-attachment-menu');
 
       const trigger = attachMenuRef.current?.querySelector('[aria-haspopup]');
 
@@ -4810,7 +4717,7 @@ function Composer({ autoRead = false, onAutoReadChange, bridge, chatId, busy, bu
 
             <IconButton title="Add files and tools" aria-haspopup="menu" aria-controls="composer-attachment-menu" aria-expanded={attachMenuOpen} onClick={() => setAttachMenuOpen((open) => !open)}><Plus size={19} /></IconButton>
 
-            {attachPresence.mounted && <>{attachMenuOpen && <button className="menu-dismiss" aria-label="Close attachment menu" onClick={() => setAttachMenuOpen(false)} />}<div id="composer-attachment-menu" className={"attach-menu plus-menu-panel" + (attachPresence.closing ? " is-closing" : "")} role="menu" aria-label="Add files and tools" {...attachPresence.props}>
+            {attachPresence.mounted && <>{attachMenuOpen && <button className="menu-dismiss" aria-label="Close attachment menu" onClick={() => setAttachMenuOpen(false)} />}<div id="composer-attachment-menu" className={"attach-menu plus-menu-panel" + (attachPresence.closing ? " is-closing" : "")} {...attachPresence.props}>
               <PlusMenuList onClose={() => { setAttachMenuOpen(false); input.current?.focus(); }} items={[
                 {id:"files",label:"Add photos & files",description:"Pictures, PDFs and documents",Icon:PLUS_ICONS.Paperclip,run:()=>chooseFile("all")},
                 {id:"recording",label:"Transcribe a recording",description:"Meetings, lectures, voice notes, videos",Icon:PLUS_ICONS.AudioLines,run:()=>chooseFile("audio")},
@@ -4893,11 +4800,9 @@ const IMAGE_FORMAT_OPTIONS = [
 
 ];
 
-const CHAT_BACKEND_OPTIONS = [
-
-  ["bundled", "Offline Studio · built-in local engine"]
-
-];
+// Shown as words, saved as the token count the engine uses. A value saved by hand stays listed.
+const contextOptions = (saved) => [2048, 4096, 8192, 16384, ...([2048, 4096, 8192, 16384].includes(Number(saved) || 16384) ? [] : [Number(saved)])].sort((a, b) => a - b)
+  .map((n) => [String(n), `About ${(Math.round(n * .75 / 500) * 500).toLocaleString()} words`]);
 
 const HARDWARE_PROFILE_OPTIONS = [
 
@@ -5223,7 +5128,6 @@ const SettingsDialog = memo(function SettingsDialog({ bridge, open, setOpen, the
 
   const [speechError, setSpeechError] = useState("");
 
-  const [saved, setSaved] = useState(false);
 
   const [loadingSettings, setLoadingSettings] = useState(false);
 
@@ -5234,13 +5138,13 @@ const SettingsDialog = memo(function SettingsDialog({ bridge, open, setOpen, the
 
   const [settingsError, setSettingsError] = useState("");
 
-  const [settingsNotice, setSettingsNotice] = useState("");
 
   const [discardPrompt, setDiscardPrompt] = useState(false);
 
   const [settingsReload, setSettingsReload] = useState(0);
 
   const [activeSection, setActiveSection] = useState("Chat");
+  const [libraryTab, setLibraryTab] = useState("");
   useEffect(() => { if (open) diagNav("settings/" + activeSection); }, [activeSection, open]);
 
   const [memories, setMemories] = useState([]);
@@ -5265,7 +5169,7 @@ const SettingsDialog = memo(function SettingsDialog({ bridge, open, setOpen, the
     setActiveSection(SETTINGS_MERGED[initialSection] || (SETTINGS_SECTIONS.some(([id]) => id === initialSection) ? initialSection : "Chat"));
 
     // E6: values read on idle (below) stay on screen while they refresh, so opening does not reflow mid-animation.
-    setLoadingSettings(true); if (!settingsSavedSnapshot.current) setSettingsAvailable(false); setSettingsError(""); setSettingsNotice(""); setSaved(false);
+    setLoadingSettings(true); if (!settingsSavedSnapshot.current) setSettingsAvailable(false); setSettingsError("");
     const slow = setTimeout(() => { if (active) setSlowLoad(true); }, 400);
 
     readLocalSettings(bridge).then(value => { if (active) { setSettings(value);settingsSavedSnapshot.current=JSON.stringify(value); setSettingsAvailable(true); } }).catch(error => { if (active) setSettingsError(error.message); }).finally(() => { clearTimeout(slow); if (active) { setLoadingSettings(false); setSlowLoad(false); } });
@@ -5365,7 +5269,7 @@ const SettingsDialog = memo(function SettingsDialog({ bridge, open, setOpen, the
 
   const update = useCallback((key, value) => {
 
-    setSaved(false); setSettingsNotice("");
+
 
     setSettings((s) => {
 
@@ -5400,7 +5304,7 @@ const SettingsDialog = memo(function SettingsDialog({ bridge, open, setOpen, the
     if (savingSettings || loadingSettings || !settingsAvailable) return false;
     const sentJson = JSON.stringify(settings);
 
-    setSavingSettings(true); setSaved(false); setSettingsError(""); setSettingsNotice("");
+    setSavingSettings(true); setSettingsError("");
 
     try {
 
@@ -5416,9 +5320,7 @@ const SettingsDialog = memo(function SettingsDialog({ bridge, open, setOpen, the
 
       if (["dark", "light"].includes(persisted.theme)) { setTheme(persisted.theme); writeTheme(persisted.theme); themeAtOpen.current = persisted.theme; }
 
-      setSaved(true);
 
-      setSettingsNotice(adjusted ? "Saved on this PC. Runtime-adjusted values are shown below." : "All changes saved on this PC.");
       if (auto) showToast(adjusted ? "Saved · some values were adjusted for this PC" : "Settings saved");
       return true;
 
@@ -5519,7 +5421,7 @@ const SettingsDialog = memo(function SettingsDialog({ bridge, open, setOpen, the
 
       <Dialog.Popup className="settings-dialog" ref={settingsPopup} initialFocus={settingsPopup}>
 
-        <div className="dialog-top"><button type="button" disabled={savingSettings} className="settings-back" aria-label="Close settings" title="Close settings (Esc)" onClick={() => requestSettingsClose(false)}><ArrowLeft size={16} aria-hidden="true" /><span>Back to app</span></button><div><Dialog.Title className="dialog-title">Settings</Dialog.Title><Dialog.Description className="visually-hidden">Manage models, voice, appearance and local data.</Dialog.Description></div></div>
+        <div className="dialog-top"><button type="button" disabled={savingSettings} className="settings-back" aria-label="Back to app (close settings)" title="Close settings (Esc)" onClick={() => requestSettingsClose(false)}><ArrowLeft size={16} aria-hidden="true" /><span>Back to app</span></button><div><Dialog.Title className="dialog-title">Settings</Dialog.Title><Dialog.Description className="visually-hidden">Manage models, voice, appearance and local data.</Dialog.Description></div></div>
 
         <div className="settings-layout">
 
@@ -5570,18 +5472,17 @@ const SettingsDialog = memo(function SettingsDialog({ bridge, open, setOpen, the
               {/* The old Performance profile is one choice here: After each answer = low memory, Never = keep it ready. */}
               {field("Unload after idle", "model_keepalive_seconds", { options: keepLoadedOptions(settings.model_keepalive_seconds), value: keepLoadedValue(settings), onChange: (_name, next) => { if (next === "low_ram") update("model_lifecycle_mode", "low_ram"); else { update("model_lifecycle_mode", "balanced"); update("model_keepalive_seconds", Number(next)); } }, hint: "How long the chat model stays loaded after your last answer. Never keeps it ready but holds its memory; After each answer frees memory straight away." })}
 
-              <SettingsDisclosure title="Model files (advanced)" hint="Engine, file paths, context size and processor placement.">
+              <SettingsDisclosure title="Model files (advanced)" hint="File paths, conversation memory and where the model runs.">
 
-              {field("Chat engine", "chat_backend", { options: CHAT_BACKEND_OPTIONS, hint: "Runs the chosen model with the engine built into Offline Studio." })}
 
               {field("Model file", "gpt_oss_gguf", { browseKind: "file", hint: "The model file on this computer." })}
 
               {field("Hardware profile", "hardware_profile", { options: HARDWARE_PROFILE_OPTIONS, hint: "How much memory and processor the assistant may use." })}
 
-              {field("Context window", "chat_context", { type: "number", max: 4096, hint: "How much of the conversation the model reads at once. Up to 4096 tokens." })}
+              {field("Conversation memory", "chat_context", { options: contextOptions(settings.chat_context), value: String(settings.chat_context || 16384), onChange: (name, next) => update(name, Number(next)), hint: "How much of a chat the model reads back. The longest suits most PCs; a model that cannot hold it uses what fits." })}
 
-              {field("Chat compute placement", "chat_gpu", {options:[["auto","Automatic GPU placement"],["cpu","Processor only"]],hint:"Processor only is slower but works without a graphics card."})}
-              {field("Chat engine", "chat_engine", {options:[["auto","Automatic"],["bundled","Built-in (NVIDIA or processor)"],["vulkan","Vulkan (AMD or Intel graphics)"]],hint:"Automatic uses Vulkan only on AMD or Intel graphics, after its download in Model Manager."})}
+              {field("Runs on", "chat_gpu", {options:[["auto","Automatic"],["cpu","Processor only"]],hint:"Automatic uses the graphics card when it helps. Processor only is slower but works without one."})}
+              {field("Graphics engine", "chat_engine", {options:[["auto","Automatic"],["bundled","Built-in (NVIDIA or processor)"],["vulkan","Vulkan (AMD or Intel graphics)"]],hint:"Automatic uses Vulkan only on AMD or Intel graphics, after its download in Model library."})}
 
               {field("System prompt file", "chat_system_prompt_path", { browseKind: "file", hint: "A Markdown file that sets how the assistant behaves." })}
 
@@ -5591,7 +5492,7 @@ const SettingsDialog = memo(function SettingsDialog({ bridge, open, setOpen, the
             </section>}
 
 
-            {activeSection === "Model Manager" && <ModelManager bridge={bridge} busy={busy} onHealth={setModelHealth} onSelection={value=>setSettings(old=>({...old,chat_backend:value.chat_backend,gpt_oss_gguf:value.gpt_oss_gguf,chat_model:value.chat_model}))} />}
+            {activeSection === "Model Manager" && <ModelManager bridge={bridge} busy={busy} onTab={setLibraryTab} onHealth={setModelHealth} onSelection={value=>setSettings(old=>({...old,chat_backend:value.chat_backend,gpt_oss_gguf:value.gpt_oss_gguf,chat_model:value.chat_model}))} />}
 
             {activeSection === "Voice Input" && <section className="settings-section"><div className="section-kicker"><Mic size={15} /> Local Whisper speech to text</div>
 
@@ -5665,7 +5566,7 @@ const SettingsDialog = memo(function SettingsDialog({ bridge, open, setOpen, the
 
             </section>}
 
-            {activeSection === "Model Manager" && <section className="settings-section" id="settings-model-files"><SettingsDisclosure title="Model files (advanced)" hint="Vision, projector, image model, VAE and engine paths.">
+            {activeSection === "Model Manager" && libraryTab === "installed" && <section className="settings-section" id="settings-model-files"><SettingsDisclosure title="Model files (advanced)" hint="Vision, projector, image model, VAE and engine paths.">
 
 
 
@@ -5691,7 +5592,7 @@ const SettingsDialog = memo(function SettingsDialog({ bridge, open, setOpen, the
 
             {activeSection === "Model Manager" && <section className="settings-section settings-diagnostics"><SettingsDisclosure title="Diagnostics" hint="Test & benchmark, test local vision + OCR, and free up memory."><ModelStatusSection modelHealth={modelHealth} busy={busy} bridge={bridge} /></SettingsDisclosure></section>}
 
-            {activeSection === "Internet" && <section className="settings-section"><div className="section-kicker"><Globe size={15} /> Internet & privacy</div><InternetSettings bridge={bridge}/><SettingsDisclosure title="Search provider and limits (advanced)" hint="Which search engine is used, how many pages are read, and optional local embeddings."><KnowledgeWorkspace bridge={bridge} busy={busy} only="setup"/></SettingsDisclosure></section>}
+            {activeSection === "Internet" && <section className="settings-section"><div className="section-kicker"><Globe size={15} /> Internet & privacy</div><InternetSettings bridge={bridge}/><SettingsDisclosure title="Search engine and limits (advanced)" hint="Which search engine is used and how much is read."><SearchSettings bridge={bridge} busy={busy}/></SettingsDisclosure></section>}
             {activeSection === "Email" && <section className="settings-section"><div className="section-kicker"><Mail size={15} /> Email account</div><EmailAccountSettings bridge={bridge}/></section>}
             {activeSection === "Image Generation" && <section className="settings-section"><div className="section-kicker"><FileImage size={15} /> Image generation & intelligence</div>
 
@@ -5855,7 +5756,6 @@ function App() {
   // Free RAM dips for a moment while the app itself loads a model (measured 0.1 GB on zx, 2.3 GB at the lowest
   // one-minute sample of the same run). Warn only when a fresh reading 15 s later is still low: the status kept
   // from the load is not re-read on its own (zy showed 0.3 GB while Windows had 3.6 GB free).
-  const isLowRam = bytes => Number(bytes) > 0 && Number(bytes) < 512 * 1024 * 1024;
   const lowRam = isLowRam(modelHealth.freeRamBytes);
   const [lowRamLasting, setLowRamLasting] = useState(false);
   useEffect(() => {
@@ -5958,7 +5858,6 @@ function App() {
   const liveSessionRef=useRef({state:"idle",active:false});
   const warmMicRef=useRef(null), bargeInRef=useRef(null), bargeTimingRef=useRef(null), spokeThisTurnRef=useRef(false), speechOutputRef=useRef(null), pushToTalkRef=useRef(false);
 
-  const [globalSpeech,setGlobalSpeech]=useState({});
 
   const [autoEnd,setAutoEnd]=useState(true);
 
@@ -6040,7 +5939,6 @@ function App() {
   // dictation owns its events until they finish.
   const dictationRef = useRef(false);
 
-  const ttsIsSpeakingRef = useRef(false);
 
   const vadResumeTimer = useRef(null);
 
@@ -6671,7 +6569,7 @@ function App() {
 
     const result = typeof raw === "string" ? parse(raw, {}) : raw;
 
-    if (result && typeof result === "object") setModelHealth(result);
+    if (result && typeof result === "object") setModelHealth(old => mergeModelHealth(old, result));
 
     return result || {};
 
@@ -6766,7 +6664,9 @@ function App() {
 
     call(bridge, "getSettings").then((raw) => { const cfg = parse(raw, {}) || {}; setUserName(String(cfg.ui_user_name || "")); if (cfg.theme === "dark" || cfg.theme === "light") { setTheme(cfg.theme); writeTheme(cfg.theme); } });
 
-    call(bridge, "currentChat").then((id) => { if (id) loadChat(id); });
+    // A slow start must not replace a chat that was opened, started or written in while this was on its way.
+    const startEpoch = navigationEpoch.current;
+    call(bridge, "currentChat").then((id) => { if (id && navigationEpoch.current === startEpoch && !currentChatRef.current) loadChat(id); });
 
     const onHistory = () => syncChats();
     const onBranchFrom = async (e) => { const cid = currentChatRef.current; if (!cid) return; const r = parse(await call(bridge, "branchChat", cid, String(e.detail?.messageId || "")), {}); if (r.ok) { await syncChats(); await loadChat(r.chatId); } else showToast(r.error || "Could not branch this conversation."); };
@@ -6889,7 +6789,7 @@ function App() {
 
       if(event.type==='reminderDismissed'){setLocalReminders(v=>v.filter(r=>r.id!==event.id));return;}
 
-      if (event.type === "modelHealth") setModelHealth(event.status || {});
+      if (event.type === "modelHealth") setModelHealth(old => mergeModelHealth(old, event.status || {}));
       if (event.type === "appearancePreferences" && event.preferences) setUserName(String(event.preferences.ui_user_name || ""));
 
       if (event.type === "busy") {
@@ -7012,7 +6912,6 @@ function App() {
 
       }
 
-      if (event.type === "speechPlayback") setGlobalSpeech(event.playback || {});
       if (event.type === "wakeResult") { wakeResultRef.current?.(event); return; }
       if (event.type === "wakeWord") { setWakeEnabled(!!event.enabled); return; }
       if (event.type === "liveScreen") { setLiveScreenOn(!!event.enabled); return; }
@@ -7617,7 +7516,6 @@ function App() {
     window.addEventListener("studio:open-settings", onOpenSettings);
     return () => { window.removeEventListener("studio:navigate", onNavigate); window.removeEventListener("studio:open-settings", onOpenSettings); };
   }, []);
-  const handleTheme = async () => { writeUI("themeMode",theme === "dark" ? "light" : "dark");writeTheme(theme === "dark" ? "light" : "dark");window.dispatchEvent(new Event("offline-studio-display"));try { await preferenceRequest(bridge,"saveAppearancePreferences",JSON.stringify({theme:theme === "dark" ? "light" : "dark"})); } catch(e) {showToast(e.message);} };
 
   const openSettings = (section = "Chat") => { setSettingsSection(section); setSettingsOpen(true); };
   navBind.current = { navigateTo, openSettings };
@@ -7625,17 +7523,21 @@ function App() {
   const navHistory = useRef({ stack: [], index: -1, moving: false });
   useEffect(() => {
     const h = navHistory.current, here = { view: activeView, chat: chatId };
-    if (h.moving) { h.moving = false; return; }
-    const top = h.stack[h.index];
-    if (top && top.view === here.view && top.chat === here.chat) return;
+    if (h.moving || samePlace(h.stack[h.index], here)) return;
     h.stack = [...h.stack.slice(0, h.index + 1), here].slice(-50); h.index = h.stack.length - 1;
   }, [activeView, chatId]);
-  const goHistory = (step) => {
+  const goHistory = async (step) => {
     const h = navHistory.current, target = h.stack[h.index + step];
-    if (!target || busy) return;
-    h.index += step; h.moving = true;
-    if (target.chat && target.chat !== chatId) loadChat(target.chat);
-    setActiveView(target.view);
+    if (!target || h.moving) return;
+    h.moving = true;
+    try {
+      if (target.view === "chat" && (target.chat || "") !== (chatId || "")) {
+        // A chat that cannot open now says why and leaves Back / Forward where it was.
+        if (target.chat ? !(await loadChat(target.chat)) : (await newChat(), !!currentChatRef.current)) return;
+      }
+      h.index += step;
+      setActiveView(target.view);
+    } finally { h.moving = false; }
   };
   const stepChat = (step) => {
     const list = navigationChats.filter(chat => !chat.isDraftGroup);
@@ -7665,6 +7567,18 @@ function App() {
     shortcuts: () => setShortcutsOpen(true), welcome: () => setWelcomeOpen(true), checkUpdates: () => openSettings("Desktop"), about: () => setAboutOpen(true),
   };
   const appCommandsRef = useRef(appCommands); appCommandsRef.current = appCommands;
+  // Back / Forward listen in the capture phase: a dialog that is fading out still holds the focus and keeps arrow keys.
+  useEffect(() => {
+    const onHistoryKey = (event) => {
+      if (!event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || !["ArrowLeft", "ArrowRight"].includes(event.key)) return;
+      if (document.querySelector(OPEN_LAYER)) return;
+      if (event.target?.matches?.("input, textarea, [contenteditable=true]") && !event.target.closest(".is-closing, [data-closed]")) return;
+      event.preventDefault();
+      appCommandsRef.current[event.key === "ArrowLeft" ? "back" : "forward"]();
+    };
+    window.addEventListener("keydown", onHistoryKey, true);
+    return () => window.removeEventListener("keydown", onHistoryKey, true);
+  }, []);
 
   useEffect(() => {
 
@@ -7673,7 +7587,7 @@ function App() {
       // A modal or open menu owns keyboard interaction until it is dismissed.
 
       // A menu that is only animating out no longer counts.
-      if (document.querySelector('[role="dialog"]:not(.is-closing), [role="menu"]:not(.is-closing)')) return;
+      if (document.querySelector(OPEN_LAYER)) return;
 
       // Esc stops the answer being written (a menu, dialog or message edit takes Esc first).
       if (event.key === "Escape" && !event.shiftKey && !event.ctrlKey && !event.metaKey && !event.altKey && busy && !(busyChatId && chatId && busyChatId !== chatId) && !voiceMode && !event.defaultPrevented && event.target?.getAttribute?.("aria-label") !== "Edit message") { event.preventDefault(); bridge?.stop?.(); setStatus("Stopping…"); return; }
@@ -7683,8 +7597,6 @@ function App() {
 
       const run = (name) => { event.preventDefault(); appCommandsRef.current[name]?.(); };
       if (event.key === "F11" && !event.ctrlKey && !event.altKey && !event.shiftKey) { run("fullScreen"); return; }
-      const typing = event.target?.matches?.("input, textarea, [contenteditable=true]");
-      if (event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && !typing && (event.key === "ArrowLeft" || event.key === "ArrowRight")) { run(event.key === "ArrowLeft" ? "back" : "forward"); return; }
 
       if (!(event.ctrlKey || event.metaKey) || event.altKey) return;
 

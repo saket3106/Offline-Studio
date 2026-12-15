@@ -127,3 +127,52 @@
 .main-panel .workspace-view .model-manager .models-search > input[type="search"] { border: 0 !important; border-radius: 0 !important; background: transparent !important; box-shadow: none !important; }
 .main-panel .workspace-view .model-manager .hub-controls .themed-select-trigger { height: 36px !important; min-height: 36px !important; border-radius: 8px !important; }
 .models-workspace { scrollbar-gutter: stable; }
+
+/* ---------- Detail pass (2026-12-15) */
+/* Model menu: the same black surface, padding and row height as every other menu. */
+.model-popover { width: min(340px, calc(100vw - 28px)); padding: 6px; border-color: var(--popover-border); border-radius: 14px; background: var(--popover-bg); }
+.model-menu-now { display: grid; gap: 2px; padding: 8px 10px 10px; }
+.model-menu-now strong { overflow-wrap: anywhere; color: var(--text-primary); font-size: 14px; font-weight: 600; }
+.model-menu-now small { color: var(--text-muted); font-size: 12px; line-height: 16px; }
+.model-popover .model-selector-list { margin: 0; padding: 6px 0; gap: 1px; }
+.model-popover .model-selector-heading { padding: 2px 10px 4px; }
+.model-popover .model-option-btn { min-height: 44px; padding: 5px 10px; }
+.model-popover .model-option-text > span { font-size: 14px; line-height: 18px; }
+.model-popover .model-option-text small { overflow: hidden; line-height: 16px; text-overflow: ellipsis; white-space: nowrap; }
+.model-popover .model-option-new { width: 32px; height: 32px; color: var(--text-muted); }
+.model-popover .model-option-new:hover { color: var(--text-primary); }
+.model-popover .model-popover-actions { margin: 0; padding-top: 6px; border-top: 1px solid var(--border-hairline); }
+.model-popover .popover-action { min-height: 36px; border: 0; border-radius: 8px; background: transparent; font-size: 14px; font-weight: 400; }
+.model-popover .popover-action:hover { background: var(--hover-bg); }
+
+/* One kind of tab on every page: a line under the chosen one, as on Models. */
+.main-panel :is(.images-tabs, .knowledge-workspace .knowledge-tabs, .project-content > .project-tabs, .library-view-tabs) { display: flex; flex-wrap: nowrap; gap: 4px; padding: 0; overflow-x: auto; overflow-y: hidden; border: 0 !important; border-bottom: 1px solid var(--border-hairline) !important; border-radius: 0; background: none; scrollbar-width: none; }
+.main-panel :is(.images-tabs, .knowledge-workspace .knowledge-tabs, .project-content > .project-tabs, .library-view-tabs) > button { position: relative; display: inline-flex; flex: none; align-items: center; gap: 7px; min-width: 0 !important; height: 44px; min-height: 44px; padding: 0 12px; border: 0 !important; border-radius: 0; background: none !important; box-shadow: none !important; color: var(--text-muted); font: 500 14px/1 var(--font-sans); white-space: nowrap; }
+.main-panel :is(.images-tabs, .knowledge-tabs, .project-tabs, .library-view-tabs) > button:is(:hover, [aria-selected="true"], [aria-pressed="true"]) { color: var(--text-primary) !important; }
+.main-panel :is(.images-tabs, .knowledge-tabs, .project-tabs, .library-view-tabs) > button::after { content: "" !important; position: absolute; inset: auto 12px 0; display: block; width: auto; height: 2px; border-radius: 2px; background: var(--text-primary); transform: scaleX(0); transition: transform var(--motion-base) var(--ease-out); }
+.main-panel :is(.images-tabs, .knowledge-tabs, .project-tabs, .library-view-tabs) > button:is([aria-selected="true"], [aria-pressed="true"])::after { transform: none; }
+.main-panel :is(.images-tabs, .knowledge-tabs, .project-tabs, .library-view-tabs) > button:focus-visible { outline-offset: -2px; }
+
+.main-panel .knowledge-workspace .knowledge-tabs { width: auto; max-width: none; }
+.main-panel .images-tabs { border-bottom: 0 !important; } /* beside the page title, so no line of its own */
+
+/* Projects saves by itself; the small word beside the name says so. */
+@media (max-width: 820px) { .project-save-state { order: 1; justify-content: flex-start !important; } }
+.project-save-state { display: inline-flex; min-width: 64px; align-items: center; justify-content: flex-end; gap: 5px; color: var(--text-muted); font-size: 12.5px; white-space: nowrap; }
+
+/* Switches keep their size but answer to a full-height touch or click. */
+.pref-switch::after { content: ""; position: absolute; inset: -7px -6px; }
+
+/* Settings forms: one field colour, quiet option cards, even rows. */
+.settings-dialog .internet-option { background: transparent; }
+.settings-dialog .internet-option:hover:not(:disabled) { background: var(--hover-bg); }
+.settings-dialog .assistant-grid { grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); }
+.settings-dialog .assistant-grid input { height: 36px; background: transparent !important; }
+.model-manager .hub-controls .themed-select-trigger { height: 36px !important; min-height: 36px !important; background: transparent !important; }
+.settings-dialog .settings-disclosure-body > :is(.setting-field, .settings-row) { margin: 0; padding: 12px 0; border-bottom: 1px solid var(--border-hairline); }
+.settings-dialog .settings-disclosure-body > :is(.setting-field, .settings-row):last-child { border-bottom: 0; }
+.settings-dialog .search-settings { min-width: 0; margin: 0; padding: 0; border: 0; }
+.settings-dialog .search-settings > .settings-section-intro { margin: 4px 0 8px; }
+.settings-dialog .search-settings .pref-control .themed-select-trigger { width: 240px; max-width: 100%; }
+.settings-dialog .search-settings .pref-row.is-stacked input { width: 100%; box-sizing: border-box; }
+@media (prefers-reduced-motion: reduce) { .main-panel :is(.images-tabs, .knowledge-tabs, .project-tabs, .library-view-tabs) > button::after { transition: none; } }

@@ -23,7 +23,7 @@ describe('Settings sections',()=>{
     expect(main).toMatch(/SettingsDisclosure title="Image compute \(advanced\)"/);
     expect(main).toContain('field("Speech recognition model", "voice_model_path"');
     expect(main).toContain('<DiagnosticsPreferences bridge={bridge} /></>}');
-    expect(main).toContain('<KnowledgeWorkspace bridge={bridge} busy={busy} only="setup"/>');
+    expect(main).toContain('<SearchSettings bridge={bridge} busy={busy}/>');
     expect(main).toContain('<KnowledgeWorkspace bridge={bridge} busy={busy} only="memory"/>');
     for(const label of ['"Zoom"','"Density"','"Interface font"','"Code text size"','"Message width"','"Response statistics"','"Developer details"'])
       expect(product).not.toContain(`label=${label}`);

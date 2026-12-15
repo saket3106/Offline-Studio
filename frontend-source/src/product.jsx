@@ -276,7 +276,7 @@ export function AppearancePreferences({ bridge, onSaved, themeControl = null }) 
   }, [draft, dirty, pending]);
 
   return (
-    <section className="appearance-workbench" aria-label="Appearance">
+    <section className="appearance-workbench">
       <fieldset disabled={!saved} className="pref-list">
         <h3 className="pref-group">Display</h3>
         {themeControl && <PrefRow label="Theme" stacked>{themeControl}</PrefRow>}
@@ -412,23 +412,20 @@ export function DesktopPreferences({ bridge }) {
   return (
     <section className="appearance-workbench" aria-label="Desktop">
       <fieldset disabled={!prefs || pending} className="pref-list">
-        <h3 className="pref-group">Shortcut</h3>
+        <h3 className="pref-group">Windows</h3>
         <PrefRow label="Summon from anywhere" hint={shortcutHint}>
           <PrefSwitch label="Summon from anywhere" checked={!!prefs?.summon_shortcut} onChange={on => save({ summon_shortcut: on })} />
         </PrefRow>
-        <h3 className="pref-group">Tray</h3>
         <PrefRow label="Icon in the taskbar tray" hint="Right-click it for New chat, Voice conversation or Quit.">
           <PrefSwitch label="Icon in the taskbar tray" checked={prefs?.tray_icon !== false} onChange={on => save({ tray_icon: on })} />
         </PrefRow>
-        <h3 className="pref-group">Startup</h3>
         <PrefRow label="Start when I sign in" hint={prefs && !prefs.start_at_login_available ? 'Available in the installed app.' : 'Opens minimized when you sign in to Windows, so your first answer comes sooner.'}>
           <PrefSwitch label="Start when I sign in" checked={!!prefs?.start_at_login} onChange={on => prefs?.start_at_login_available && save({ start_at_login: on })} />
         </PrefRow>
-        <h3 className="pref-group">Notifications</h3>
         <PrefRow label="Notify when a long reply finishes" hint="A Windows notification when an answer or task took 30 seconds or more.">
           <PrefSwitch label="Notify when a long reply finishes" checked={notify} onChange={toggleNotify} />
         </PrefRow>
-        <h3 className="pref-group">Local API</h3>
+        <h3 className="pref-group">Other apps</h3>
         <PrefRow label="Local API for coding tools" hint={localApiHint(prefs)}>
           <PrefSwitch label="Local API for coding tools" checked={!!prefs?.local_api} onChange={on => save({ local_api: on })} />
         </PrefRow>
@@ -514,14 +511,14 @@ export function DiagnosticsPreferences({ bridge }) {
         <PrefRow label="Record run diagnostics" hint="Slow steps, freezes, memory spikes and errors are written to a report on this computer. Never message text, prompts or chat titles.">
           <PrefSwitch label="Record run diagnostics" checked={on} onChange={toggle} />
         </PrefRow>
-        {on && <PrefRow label="Status" hint={`Recording for ${minutes ? plural(minutes, 'minute') : 'under a minute'}${diag?.screen ? ` · now on ${diag.screen}` : ''}${diag?.tasks?.length ? ` · running: ${diag.tasks.join(', ')}` : ''}`}>
+        {on && <PrefRow label="Status" hint={`Recording for ${minutes ? plural(minutes, 'minute') : 'under a minute'}${diag?.tasks?.length ? ` · running: ${diag.tasks.join(', ')}` : ''}`}>
           <span className="diag-counts" aria-live="polite">
             {plural(diag?.errors || 0, 'error')} · {plural(diag?.warnings || 0, 'warning')} · {plural(slow, 'slow step')} · {plural(freezes, 'freeze')} · {plural(diag?.resource_spikes || 0, 'spike')}
           </span>
         </PrefRow>}
         {on && <PrefRow label="Memory" hint={`App peak ${diag?.peak_ram_mb || 0} MB, model helpers peak ${diag?.peak_helpers_mb || 0} MB${diag?.gpu ? ` · GPU ${diag.gpu.used_mb}/${diag.gpu.total_mb} MiB` : ''}`} />}
         <h3 className="pref-group">Report</h3>
-        <PrefRow label="Copy diagnostics for Claude" hint={copied ? `Copied. Also saved at ${copied}` : 'Writes the report now and copies it with its folder, ready to paste into a conversation.'}>
+        <PrefRow label="Copy diagnostic report" hint={copied ? `Copied. Also saved at ${copied}` : 'Copies a report of this run, ready to paste to whoever is helping you. It holds no chats or prompts.'}>
           <button type="button" className="primary-button diag-export" disabled={!on} onClick={exportReport}><Clipboard size={15} aria-hidden="true" /> Copy</button>
         </PrefRow>
         <PrefRow label="Open diagnostics folder" hint="The last 10 runs are kept. latest_run always holds the newest report.">
@@ -575,7 +572,6 @@ export const KEYBOARD_SHORTCUTS = [
   ['Switch theme (Black / Paper)', 'Ctrl Shift T'],
   ['Zoom in / out / actual size', 'Ctrl = / - / 0'],
   ['Full screen', 'F11'],
-  ['Menu bar (File, Edit, View, Help)', 'Alt'],
   ['Stop the answer being written', 'Esc'],
   ['Edit your last message (empty message box)', '↑'],
   ['Close this chat', 'Ctrl W'],
@@ -591,7 +587,7 @@ export const SHORTCUT_GROUPS = [
   ['Chats', ['New chat', 'Temporary chat', 'Previous / next chat', 'Close this chat', 'Export conversation', 'Filter chats']],
   ['Writing', ['Send message', 'New line', 'Go to the message box', 'Edit your last message (empty message box)', 'Dictate', 'Copy the last response', 'Stop the answer being written', 'Thinking effort', 'Model menu']],
   ['Navigation', ['Search commands and chats', 'Settings', 'Images', 'New project', 'Back / forward', 'Show or hide the sidebar', 'Show or hide the side panel', 'Keyboard shortcuts']],
-  ['Window', ['Switch theme (Black / Paper)', 'Zoom in / out / actual size', 'Full screen', 'Menu bar (File, Edit, View, Help)', 'Close a menu or dialog', 'Quit']],
+  ['Window', ['Switch theme (Black / Paper)', 'Zoom in / out / actual size', 'Full screen', 'Close a menu or dialog', 'Quit']],
 ];
 
 export function ShortcutsDialog({ open, onClose }) {
@@ -603,7 +599,7 @@ export function ShortcutsDialog({ open, onClose }) {
       <Dialog.Popup className="command-dialog shortcuts-dialog" initialFocus={sheet}>
         <header><Dialog.Title>Keyboard shortcuts</Dialog.Title><Dialog.Close className="icon-button" aria-label="Close keyboard shortcuts"><X size={17} /></Dialog.Close></header>
         <Dialog.Description className="sr-only">Keys that work anywhere in Offline Studio.</Dialog.Description>
-        <div className="shortcut-sections" ref={sheet} tabIndex={-1}>{SHORTCUT_GROUPS.map(([group, labels]) => <section key={group} aria-label={group}><h3 className="shortcut-group">{group}</h3>
+        <div className="shortcut-sections" ref={sheet} tabIndex={0}>{SHORTCUT_GROUPS.map(([group, labels]) => <section key={group} aria-label={group}><h3 className="shortcut-group">{group}</h3>
           <dl className="shortcut-list">{labels.filter(label => keysFor.has(label)).map(label => <div key={label}><dt>{label}</dt><dd>{keysFor.get(label).split(' ').map((key, index) => <kbd key={index}>{key}</kbd>)}</dd></div>)}</dl></section>)}</div>
       </Dialog.Popup>
     </Dialog.Portal>

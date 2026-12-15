@@ -440,7 +440,7 @@ function MyImages({ images, onPreview, onLibrary, onEdit, onCreate }) {
     {!available.length && <div className="images-empty"><ImageIcon size={28} strokeWidth={1.4} /><p>{images.length ? "No images are available on this device." : "Images you create or edit appear here."}</p>{onCreate && <button type="button" className="empty-cta" onClick={onCreate}>Create an image</button>}</div>}
     {!!available.length && !shown.length && <div className="images-empty"><p>No images match these filters.</p><button type="button" className="empty-cta" onClick={() => { setQuery(""); setKind("all"); }}>Clear filters</button></div>}
     {groups.map(group => <section key={group.label} className="my-images-group" aria-label={group.label}>
-      <h3>{group.label}</h3>
+      <h2>{group.label}</h2>
       <Masonry className="my-images-grid" label={group.label} min={180} gap={10} ratios={group.items.map(i => ratioOf(i.finalDimensions || (i.width && i.height ? i.width + "x" + i.height : ""), 1))} items={
         group.items.map(i => {
           const src = fileUrl(i.thumbnailUnavailable ? i.path : (i.thumbnail || i.path));
@@ -496,11 +496,11 @@ export function ImagesPage({ images = [], busy = false, detail = null, onGenerat
   useEdgeFade(body, [tab]);
   const changeTier = id => { setTier(id); setTierTouched(true); if (detail?.ready && TIER_TO_LEVEL[id] && !busy) detail.change?.(TIER_TO_LEVEL[id]); };
   const exploreItems = [
-    ...(tab === "explore" ? [<button key="upload" type="button" role="listitem" className="image-card image-upload-tile" onClick={() => onUploadPhoto?.(style ? fillTemplate(style, { subject: "the photo", text: headline }) : "", style)}>
+    ...(tab === "explore" ? [<div key="upload" role="listitem"><button type="button" className="image-card image-upload-tile" onClick={() => onUploadPhoto?.(style ? fillTemplate(style, { subject: "the photo", text: headline }) : "", style)}>
       <span className="image-card-art" aria-hidden="true"><Upload size={28} strokeWidth={1.4} /></span>
       <span className="image-card-title">Upload a photo</span>
       <span className="image-card-note">{style ? "Apply " + style.title + " to your photo" : "Edit or restyle your own picture"}</span>
-    </button>] : []),
+    </button></div>] : []),
     ...shown.map(t => <div key={t.id} role="listitem"><TemplateCard template={t} thumb={thumbs[t.id]} selected={style?.id === t.id} onPick={pick} /></div>),
   ];
   const exploreRatios = [...(tab === "explore" ? [0.8] : []), ...shown.map(t => ratioOf(t.aspect, 1))];

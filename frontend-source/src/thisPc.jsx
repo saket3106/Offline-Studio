@@ -97,7 +97,7 @@ export function ThisPcSettings({ bridge }) {
   const cards = status?.cards || [];
   const problems = checks.filter(c => c.state !== "ok").length;
   return (
-    <section className="appearance-workbench this-pc" aria-label="This PC">
+    <section className="appearance-workbench this-pc">
       <div className="pref-list">
         <PrefRow label="Optimize for this PC" hint={status?.optimizedAt
           ? `Last tuned ${status.optimizedAt}${status.auto ? " after a hardware change" : ""}. It runs again by itself when the graphics card, its driver or the memory changes.`

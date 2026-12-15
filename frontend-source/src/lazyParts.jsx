@@ -44,6 +44,7 @@ export const WelcomeDialog = part(welcome, "WelcomeDialog");
 // While the renderer loads, the diagram's source keeps its place (the same text the copy button gives).
 export const DiagramBlock = part(diagram, "DiagramBlock", ({ source }) => <pre className="diagram-loading"><code>{source}</code></pre>);
 export const KnowledgeWorkspace = part(intelligence, "KnowledgeWorkspace");
+export const SearchSettings = part(intelligence, "SearchSettings");
 export const InternetSettings = part(intelligence, "InternetSettings");
 export const DocumentWorkspace = part(workspace, "DocumentWorkspace");
 export const ProjectWorkspace = part(workspace, "ProjectWorkspace");

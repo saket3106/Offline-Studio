@@ -64,7 +64,7 @@ export function Rail({ activeView, onNavigate, onHome, sidebarOpen, onExpandSide
 export function ProfileMenu({ theme, onTheme, onSettings, onModels, onShortcuts, onAbout, onMcp, onRuntime, onAgentDesk, agentAvailable, expanded = false, name = "" }) {
   const dark = theme !== "light";
   return <ActionMenu.Root>
-    <ActionMenu.Trigger className={"rail-button rail-profile sidebar-settings-btn" + (expanded ? " is-expanded" : "")} title={expanded ? undefined : "Profile and settings"} aria-label="Profile and settings">{expanded
+    <ActionMenu.Trigger className={"rail-button rail-profile sidebar-settings-btn" + (expanded ? " is-expanded" : "")} title={expanded ? undefined : "Profile and settings"} aria-label={expanded ? undefined : "Profile and settings"} aria-description={expanded ? "Profile and settings" : undefined}>{expanded
       ? <><span className="profile-avatar" aria-hidden="true">{name.trim() ? name.trim()[0].toUpperCase() : <CircleUserRound size={17} strokeWidth={1.7} />}</span><span className="profile-text"><strong>{name.trim() || "This computer"}</strong><small>Offline and private</small></span><Settings2 size={15} strokeWidth={1.75} className="profile-cog" aria-hidden="true" /></>
       : <CircleUserRound size={20} strokeWidth={1.7} />}</ActionMenu.Trigger>
     <ActionMenu.Portal><ActionMenu.Positioner side={expanded ? "top" : "right"} align={expanded ? "start" : "end"} sideOffset={expanded ? 6 : 10} collisionPadding={10} className="action-menu-positioner"><ActionMenu.Popup className="action-menu-popup profile-menu" aria-label="Profile and settings">
@@ -186,6 +186,7 @@ export function PlusMenuList({ items, onClose }) {
   return <div className="plus-menu" onKeyDown={move}>
     <label className="plus-menu-search"><Search size={14} aria-hidden="true" /><input ref={field} value={query} onChange={e => setQuery(e.target.value)} placeholder="Search tools" aria-label="Search tools"
       onKeyDown={e => { const first = shown.find(i => !i.disabled); if (e.key === "Enter" && first) { e.preventDefault(); first.run(); } }} /></label>
+    <div className="plus-menu-items" role="menu" aria-label="Add files and tools">
     {shown.map(item => <button key={item.id} type="button" role={item.checked === undefined ? "menuitem" : "menuitemcheckbox"} aria-checked={item.checked === undefined ? undefined : !!item.checked}
       className="plus-menu-item" disabled={item.disabled} onClick={item.run}>
       <item.Icon size={16} strokeWidth={1.8} aria-hidden="true" />
@@ -193,6 +194,7 @@ export function PlusMenuList({ items, onClose }) {
       {item.description && <span className="plus-menu-desc">{item.description}</span>}
       {item.checked && <Check size={15} className="plus-menu-tick" aria-hidden="true" />}
     </button>)}
+    </div>
     {!shown.length && <p className="plus-menu-empty">No tool matches “{query}”.</p>}
   </div>;
 }

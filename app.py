@@ -8064,10 +8064,12 @@ def spoken_response_text(content):
 
 
 WORKSPACE_QUICK_READS=frozenset({'projectsList','projectDetails','remindersList'})
+# One short locked write each. Projects saves while the user types, also while a model answers (2026-12-15).
+WORKSPACE_QUICK_WRITES=frozenset({'projectSave','projectNote','projectAssign'})
 def workspace_task_running(bridge):
     """True while a workspace job other than a quick store read is unfinished (quick reads never block)."""
     finished=getattr(bridge,'workspace_finished_ids',set())
-    return any(i not in finished and getattr(job[1] if isinstance(job,tuple) and len(job)>1 else job,'action','') not in WORKSPACE_QUICK_READS
+    return any(i not in finished and getattr(job[1] if isinstance(job,tuple) and len(job)>1 else job,'action','') not in WORKSPACE_QUICK_READS|WORKSPACE_QUICK_WRITES
                for i,job in getattr(bridge,'workspace_jobs',{}).items())
 class WorkspaceTask(QObject):
     done=Signal(str)
@@ -8375,6 +8377,9 @@ class DesktopBridge(QObject):
             # Short reads of the assistant store (each under its lock) never wait for another task: the
             # sidebar refreshes its project list while a page's own job runs (DECISIONS "Diagnostics round 3").
             model_read=model_read or action in WORKSPACE_QUICK_READS
+            if action in WORKSPACE_QUICK_WRITES:
+                if any(getattr(job[1],'action','')=='restore' and i not in self.workspace_finished_ids for i,job in self.workspace_jobs.items()):raise ValueError('A backup is being restored. Try again in a moment.')
+                model_read=True
             # Permission grants are consumed only after concurrency checks pass.
             if not model_read and workspace_task_running(self):raise ValueError('A workspace task is already running. Stop it or wait.')
             if self.backend.busy and not model_read and action not in {'backup','libraryCheck','diagnostics','documents','codeCheck','memoryStatus','memorySearch','memoryEpisodes','projectsList','projectDetails','remindersList'}:raise ValueError('Finish or stop the active model task first.')

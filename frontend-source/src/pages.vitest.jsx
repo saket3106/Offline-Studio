@@ -17,6 +17,40 @@ function bridgeWith(handler){
 }
 const flush=()=>act(()=>new Promise(r=>setTimeout(r,10)));
 
+describe('A project saves by itself',()=>{
+  const open=async()=>{
+    const list=[{id:'p1',name:'Kitchen',instructions:'',chatCount:0},{id:'p2',name:'Garden',instructions:'',chatCount:0}];
+    const b=bridgeWith((action,a)=>action==='projectsList'?{projects:list.map(p=>({...p}))}:action==='projectSave'?{id:a.id}:{chats:[],notes:[],documents:[]});
+    render(<ProjectWorkspace bridge={b} busy={false} onOpen={()=>{}}/>);await flush();await flush();
+    const card=name=>[...document.querySelectorAll('.project-card')].find(x=>x.textContent.includes(name));
+    if(!document.querySelector('.project-title-input')){fireEvent.click(card('Kitchen'));await flush();}
+    return {b,card,title:()=>document.querySelector('.project-title-input'),saves:()=>b.calls.filter(c=>c[0]==='projectSave').map(c=>c[1])};
+  };
+  it('has no Save button and saves once the field is left',async()=>{
+    const {title,saves}=await open();
+    expect(screen.queryByText('Save project')).toBeNull();
+    fireEvent.change(title(),{target:{value:'Kitchen plan'}});expect(saves()).toHaveLength(0);
+    fireEvent.blur(title());await flush();
+    expect(saves()).toEqual([expect.objectContaining({id:'p1',name:'Kitchen plan'})]);
+    expect(screen.getByText('Saved')).toBeTruthy();
+    fireEvent.blur(title());await flush();expect(saves()).toHaveLength(1);
+  });
+  it('an edit goes to the project it was typed in, also when another one is opened at once',async()=>{
+    const {title,card,saves}=await open();
+    fireEvent.change(title(),{target:{value:'Kitchen two'}});
+    fireEvent.click(card('Garden'));await flush();await flush();
+    expect(saves()).toEqual([expect.objectContaining({id:'p1',name:'Kitchen two'})]);
+    expect(title().value).toBe('Garden');
+  });
+  it('never saves an empty name, and saves on leaving the page',async()=>{
+    const {title,saves}=await open();
+    fireEvent.change(title(),{target:{value:'  '}});fireEvent.blur(title());await flush();
+    expect(saves()).toHaveLength(0);expect(screen.getByText('A project needs a name')).toBeTruthy();
+    fireEvent.change(title(),{target:{value:'Kitchen three'}});cleanup();await flush();
+    expect(saves()).toEqual([expect.objectContaining({id:'p1',name:'Kitchen three'})]);
+  });
+});
+
 describe('Library captions',()=>{
   it('uses the stored title, else the first clause in sentence case, at most 40 characters',()=>{
     expect(libraryTitle({displayName:'Acrylic forest'})).toBe('Acrylic forest');

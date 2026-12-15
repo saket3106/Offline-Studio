@@ -17,14 +17,12 @@ import {
   Clock,
   Calendar,
   ChevronRight,
-  Save,
   Layers,
   Trash2
 } from 'lucide-react';
 
-import {ErrorCard} from './errorCard.jsx';
 import {confirmDialog} from './appDialogs.jsx';
-import {PrefRow,PrefSwitch} from './product.jsx';
+import {PrefRow,PrefSwitch,showToast} from './product.jsx';
 import {friendlyError,InlineError,workspaceCall,SLOW_AFTER_MS,useSlow,JobStatus} from './workspaceCore.jsx';
 
 export {friendlyError,InlineError,workspaceCall,SLOW_AFTER_MS,useSlow,JobStatus};
@@ -159,7 +157,7 @@ export function RecoverySettings({bridge,settings,update,busy}){
       {(health?.missing_files||health?.missing_thumbnails||health?.broken_parent_links)>0&&<button type="button" className="secondary-button" disabled={working||busy} onClick={repairLibrary}>Repair library</button>}
       <button type="button" className="secondary-button" disabled={working} onClick={checkLibrary}>Check library</button></PrefRow>
     {health&&<p className="pref-result" role="status">{repaired?`Moved ${repaired.movedToTrash} to Trash, cleared ${repaired.thumbnailsCleared} thumbnails, fixed ${repaired.linksCut} version links. `:''}{libraryHealthLine(health)}</p>}
-    <PrefRow label="Diagnostic report" hint="For fixing problems. Stays on this computer and leaves out chat text, documents, file paths and passwords."><button type="button" className="secondary-button" disabled={working} onClick={()=>run('diagnostics',{})}>Create report</button></PrefRow>
+    <PrefRow label="System report" hint="A check of this installation, for fixing problems. Stays on this computer and leaves out chat text, documents, file paths and passwords."><button type="button" className="secondary-button" disabled={working} onClick={()=>run('diagnostics',{})}>Create report</button></PrefRow>
     <InlineError message={job.error}/>{working&&<p className="pref-result" role="status">Working…</p>}
     {result&&<div className="pref-result" role="status"><p>{result.checkpoint?'Your chats were restored. A copy of what you had before was kept.':result.path?<>Saved to <span className="pref-path">{result.path}</span></>:'Report ready.'}</p>{result.path&&<button type="button" className="secondary-button" onClick={()=>bridge?.revealFile?.(result.path)}>Show in folder</button>}{result.report&&<details><summary>Show report</summary><pre>{JSON.stringify(result.report,null,2)}</pre></details>}</div>}
   </section>
@@ -301,30 +299,57 @@ export function ProjectWorkspace({bridge, chatId, onSelectChat, requestedProject
   // Hydrate once per selection, including a project opened from the sidebar.
   // Refreshing the catalog while editing must preserve the local draft.
   const draftProject = useRef(null);
+  const draft = useRef({ id: '', name: '', instructions: '' }), savedDraft = useRef(null), saveTimer = useRef(0), saving = useRef(Promise.resolve());
   useEffect(() => {
     if (!selected) { draftProject.current = null; return; }
     const project = projects.find(item => item.id === selected);
     if (!project || draftProject.current === selected) return;
     draftProject.current = selected;
-    setName(project.name || '');
-    setInstructions(project.instructions || '');
+    flushSave.current();
+    const stored = { id: selected, name: project.name || '', instructions: project.instructions || '' };
+    draft.current = stored; savedDraft.current = stored;
+    setName(stored.name);
+    setInstructions(stored.instructions);
     setSavedFeedback('');
   }, [projects, selected]);
+
+  // Projects save by themselves: a moment after typing stops, on leaving a field, on switching project and on
+  // leaving the page. Saves run one after another, so an older text never lands on top of a newer one.
+  const save = async () => {
+    clearTimeout(saveTimer.current);
+    const next = draft.current, last = savedDraft.current;
+    if (!next.id || !last || (next.id === last.id && next.name === last.name && next.instructions === last.instructions)) return;
+    if (!next.name.trim()) { setSavedFeedback('A project needs a name'); return; }
+    savedDraft.current = next;
+    setSavedFeedback('Saving…');
+    saving.current = saving.current.then(async () => {
+      try {
+        await workspaceCall(bridge, 'projectSave', next);
+        setProjects(list => list.map(p => p.id === next.id ? { ...p, name: next.name.trim(), instructions: next.instructions } : p));
+        window.dispatchEvent(new Event('studio:projects-changed'));
+        if (draft.current === next) setSavedFeedback('Saved');
+      } catch (e) {
+        if (draft.current.id !== next.id) { setError(`“${next.name}” was not saved. ${e.message}`); return; }
+        savedDraft.current = last; setSavedFeedback('Not saved'); setError(e.message);
+      }
+    });
+    await saving.current;
+  };
+  const flushSave = useRef(() => {});
+  flushSave.current = save;
+  const edit = change => {
+    draft.current = { ...draft.current, ...change };
+    if ('name' in change) setName(change.name); else setInstructions(change.instructions);
+    setSavedFeedback('');
+    clearTimeout(saveTimer.current);
+    saveTimer.current = setTimeout(() => flushSave.current(), 700);
+  };
+  useEffect(() => () => { flushSave.current(); }, []);
 
   const [creating, setCreating] = useState(false);
   const createProject = async (draft) => {
     const r = await run('projectSave', { id: '', name: draft.name.trim(), instructions: draft.instructions.trim() });
     if (r) { setCreating(false); await refresh(); setSelected(r.id); setName(draft.name.trim()); setInstructions(draft.instructions.trim()); }
-  };
-  const handleSaveProject = async () => {
-    if (!name.trim()) return;
-    const r = await run('projectSave', { id: selected, name, instructions });
-    if (r) {
-      setSavedFeedback('Saved');
-      setTimeout(() => setSavedFeedback(''), 2500);
-      await refresh();
-      setSelected(r.id);
-    }
   };
 
   // Delete asks twice (the button turns into "Delete for good?" for 4 s); the project's chats are kept.
@@ -335,11 +360,12 @@ export function ProjectWorkspace({bridge, chatId, onSelectChat, requestedProject
     if (!selected) return;
     if (!deleteArmed) { setDeleteArmed(true); return; }
     setDeleteArmed(false);
+    clearTimeout(saveTimer.current); draft.current = { id: '', name: '', instructions: '' }; // an edit still waiting must not bring it back
+    await saving.current;
     const r = await run('projectDelete', { id: selected });
     if (r?.deleted) {
       setSelected(''); setName(''); setInstructions(''); setDetails(null);
-      setSavedFeedback(r.chatsKept ? `Project deleted · ${r.chatsKept} ${r.chatsKept === 1 ? 'chat' : 'chats'} kept` : 'Project deleted');
-      setTimeout(() => setSavedFeedback(''), 3000);
+      showToast(r.chatsKept ? `Project deleted · ${r.chatsKept} ${r.chatsKept === 1 ? 'chat' : 'chats'} kept` : 'Project deleted');
       await refresh();
     }
   };
@@ -428,14 +454,14 @@ export function ProjectWorkspace({bridge, chatId, onSelectChat, requestedProject
             </SelectField>
           </div>}
 
-          <div className="project-list" role="list" aria-label="Project list">
+          <div className="project-list" role="group" aria-label="Project list">
             {filteredProjects.map(p => {
               const isCurrent = selected === p.id;
               return (
                 <button
                   key={p.id}
                   type="button"
-                  role="listitem"
+                  aria-current={isCurrent ? 'true' : undefined}
                   className={`project-card ${isCurrent ? 'is-selected' : ''}`}
                   onClick={() => setSelected(p.id)}
                 >
@@ -535,20 +561,15 @@ export function ProjectWorkspace({bridge, chatId, onSelectChat, requestedProject
                     aria-label="Project name"
                     placeholder="Project name…"
                     value={name}
-                    onChange={e => setName(e.target.value)}
+                    maxLength={120}
+                    onChange={e => edit({ name: e.target.value })}
+                    onBlur={save}
+                    onKeyDown={e => { if (e.key === 'Enter') e.currentTarget.blur(); }}
                   />
                 </div>
 
                 <div className="project-header-actions">
-                  <button
-                    type="button"
-                    className="primary-button project-save-btn"
-                    disabled={busy || !name.trim()}
-                    onClick={handleSaveProject}
-                  >
-                    {savedFeedback ? <Check size={14}/> : <Save size={14}/>}
-                    {savedFeedback || 'Save project'}
-                  </button>
+                  <span className="project-save-state" role="status">{savedFeedback === 'Saved' && <Check size={14} aria-hidden="true"/>}{savedFeedback}</span>
                   <button
                     type="button"
                     className="secondary-button project-assign-btn"
@@ -579,7 +600,9 @@ export function ProjectWorkspace({bridge, chatId, onSelectChat, requestedProject
                 <textarea
                   aria-label="Project instructions"
                   value={instructions}
-                  onChange={e => setInstructions(e.target.value)}
+                  maxLength={4000}
+                  onChange={e => edit({ instructions: e.target.value })}
+                  onBlur={save}
                   placeholder="Preferences, rules, coding guidelines, or project constraints for this project…"
                   rows={3}
                 />
@@ -590,34 +613,30 @@ export function ProjectWorkspace({bridge, chatId, onSelectChat, requestedProject
                 <button
                   type="button"
                   role="tab"
-                  aria-pressed={activeTab === 'conversations'}
                   aria-selected={activeTab === 'conversations'}
                   onClick={() => setActiveTab('conversations')}
                 >
-                  <MessageSquare size={14}/> Conversations ({details?.chats?.length ?? 0})
+                  <MessageSquare size={14}/> Chats ({details?.chats?.length ?? 0})
                 </button>
                 <button
                   type="button"
                   role="tab"
-                  aria-pressed={activeTab === 'documents'}
                   aria-selected={activeTab === 'documents'}
                   onClick={() => setActiveTab('documents')}
                 >
-                  <FileText size={14}/> Files & Documents ({(details?.documents?.length ?? 0) + (details?.images?.length ?? 0)})
+                  <FileText size={14}/> Files ({(details?.documents?.length ?? 0) + (details?.images?.length ?? 0)})
                 </button>
                 <button
                   type="button"
                   role="tab"
-                  aria-pressed={activeTab === 'notes'}
                   aria-selected={activeTab === 'notes'}
                   onClick={() => setActiveTab('notes')}
                 >
-                  <CheckCircle2 size={14}/> Notes & Milestones ({details?.notes?.length ?? 0})
+                  <CheckCircle2 size={14}/> Notes ({details?.notes?.length ?? 0})
                 </button>
                 <button
                   type="button"
                   role="tab"
-                  aria-pressed={activeTab === 'reminders'}
                   aria-selected={activeTab === 'reminders'}
                   onClick={() => setActiveTab('reminders')}
                 >
@@ -641,14 +660,14 @@ export function ProjectWorkspace({bridge, chatId, onSelectChat, requestedProject
                             className="secondary-button"
                             onClick={() => onSelectChat?.(c.id)}
                           >
-                            Open Chat <ChevronRight size={13}/>
+                            Open chat <ChevronRight size={13}/>
                           </button>
                         </div>
                       ))}
                     </div>
                   ) : (
                     <div className="project-empty-tab">
-                      <p>No conversations linked to this project yet.</p>
+                      <p>No chats in this project yet.</p>
                       <small>Use “Link current chat” above to add the chat you have open.</small>
                     </div>
                   )}
@@ -665,7 +684,7 @@ export function ProjectWorkspace({bridge, chatId, onSelectChat, requestedProject
                       disabled={busy}
                       onClick={handleAttachFile}
                     >
-                      <Plus size={14}/> Add File to Project
+                      <Plus size={14}/> Add file
                     </button>
                   </div>
                   <div className="project-files-strip">

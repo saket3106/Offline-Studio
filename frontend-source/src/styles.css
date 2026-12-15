@@ -1253,7 +1253,9 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 .themed-select-item[data-selected] { font-weight:600; }
 .themed-select-item[data-disabled] { opacity:.45; }
 .themed-select-item svg { flex-shrink:0; }
-.themed-select-scroll-arrow { display:flex; justify-content:center; padding:3px; background:rgb(var(--panel-raised)); color:rgb(var(--muted)); }
+.themed-select-scroll-arrow { display:flex; right:4px; left:4px; z-index:1; width:auto !important; justify-content:center; padding:3px; background:var(--popover-bg, rgb(var(--panel-raised))); color:rgb(var(--muted)); }
+.themed-select-scroll-arrow[data-direction="up"] { top:0; }
+.themed-select-scroll-arrow[data-direction="down"] { bottom:0; }
 .browse-button { height: 44px; padding: 0 12px; flex-shrink: 0; border: 1px solid rgb(var(--line)); border-radius: 8px; background: rgb(var(--panel-raised)); font-size: 12px; }
 .field-grid { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 16px; }
 .settings-feedback { display: flex; align-items: center; gap: 10px; padding: 12px; margin: 16px 0; border: 1px solid rgb(var(--line)); border-radius: 8px; font-size: 13px; }

@@ -1,4 +1,4 @@
-import {formatModelName,friendlyState} from "./uiLogic.js";
+import {formatModelName,friendlyState,modelBlurb,qualityLabel} from "./uiLogic.js";
 import {confirmDialog} from "./appDialogs.jsx";
 import React,{useEffect,useRef,useState} from 'react';
 import {MessageSquare,Eye,Brain,Check,Code,Ear,Mic,Image as ImageIcon,Search,Trash2} from 'lucide-react';
@@ -9,12 +9,7 @@ import {workspaceCall} from './workspaceCore.jsx';
 const parse=v=>{try{return JSON.parse(v)??{}}catch{return {}}};
 const call=(b,m,...a)=>new Promise(r=>b?.[m] ? b[m](...a,r):r(null));
 // E5: a one-line plain description and capability icons for a model card.
-export function modelBlurb(m={}){const t=(String(m.name||'')+' '+String(m.architecture||'')).toLowerCase();
- if(/vl\b|vision|llava|mmproj/.test(t))return 'Reads images and scanned pages';
- if(/gpt[-_ ]?oss/.test(t))return 'Reasoning with adjustable thinking effort';
- if(/qwen/.test(t))return 'Everyday chat, writing and reasoning';
- if(/llama|mistral|gemma|phi/.test(t))return 'General chat and writing';
- return 'Local chat model';}
+export {modelBlurb};
 export function modelCapabilities(m={}){const t=(String(m.name||'')+' '+String(m.architecture||'')).toLowerCase();
  return [['chat','Chat',MessageSquare],/vl\b|vision|llava/.test(t)&&['vision','Reads images',Eye],/gpt[-_ ]?oss|qwen3|r1|think/.test(t)&&['reasoning','Thinks before answering',Brain]].filter(Boolean);}
 // Phase 2: this PC's hardware and the models that suit it. A click on Download is the permission: the name, size and
@@ -73,9 +68,10 @@ const DONE={remove:'Removed from the list. The model file is still on this PC.',
 const ROLE_LABEL={chat:'Default for chat',assistant:'Live Voice and Assistant',voice:'Voice input',images:'Images'};
 export const TABS=[['discover','Discover'],['hub','Hugging Face'],['installed','On this PC'],['downloads','Downloads']];
 
-export function ModelManager({bridge,busy,onSelection,onHealth,openTab}){
+export function ModelManager({bridge,busy,onSelection,onHealth,openTab,onTab}){
  const [models,setModels]=useState([]),[query,setQuery]=useState(''),[running,setRunning]=useState(''),[error,setError]=useState(''),[notice,setNotice]=useState(''),[status,setStatus]=useState({}),[details,setDetails]=useState(''),[fit,setFit]=useState({});
  const [tab,setTab]=useState(openTab?.tab||'discover');
+ useEffect(()=>{onTab?.(tab)},[tab]);
  const {jobs,act}=useDownloads(bridge),openJobs=jobs.filter(unfinished).length;
  const active=useRef(true),pending=useRef(''),gen=useRef(0);
  const [loaded,setLoaded]=useState(false);
@@ -146,7 +142,7 @@ export function ModelManager({bridge,busy,onSelection,onHealth,openTab}){
     return <li className={`model-row model-manager-item ${isLoaded?'is-active-runtime':''} ${isDefault?'is-default-selection':''}`} key={m.id}><div className="model-row-head">
      <KindIcon kind="chat"/>
      <div className="model-row-main"><span className="model-rec-title"><strong>{name}</strong>{modelCapabilities(m).map(([id,label,Icon])=><span key={id} role="img" className="model-cap" title={label} aria-label={label}><Icon size={13} aria-hidden="true"/></span>)}</span>
-      <small>{modelBlurb(m)} · {size(file?.bytes||m.fileBytes)}{m.quantizationLabel?` · ${m.quantizationLabel}`:''}{extra.length?` · ${extra.map(u=>ROLE_LABEL[u]).join(', ')}`:''}</small></div>
+      <small>{modelBlurb(m)} · {size(file?.bytes||m.fileBytes)}{qualityLabel(m.quantizationLabel)?` · ${qualityLabel(m.quantizationLabel)}`:''}{extra.length?` · ${extra.map(u=>ROLE_LABEL[u]).join(', ')}`:''}</small></div>
      <span className={`model-state-label is-${isLoaded?'loaded':m.fileState==='present'?'ready':'missing'}`}><span className="model-state-dot" aria-hidden="true"/>{isLoaded?'Loaded':m.fileState==='present'?'Ready':friendlyState(m.fileState)}</span>
      <div className="model-row-actions">{extra.includes('assistant')&&!isDefault&&<button type="button" className="text-action" disabled={blocked} title="Live Voice and the Assistant use the chat model again, so only one model is loaded" onClick={()=>run({operation:'useAssistant',id:''})}>Use the chat model for voice</button>}{isDefault?<span className="feature-state" aria-label={`${name} is the default model`}><Check size={14} aria-hidden="true"/>Default</span>:<button type="button" className="secondary-button" disabled={blocked||!m.selectable||m.fileState!=='present'} onClick={()=>run({operation:'select',id:m.id})}>Use as default</button>}
       <button type="button" className="text-action" onClick={()=>setDetails(details===m.id?'':m.id)} aria-expanded={details===m.id}>Details</button>

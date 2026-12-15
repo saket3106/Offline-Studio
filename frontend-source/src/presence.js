@@ -21,3 +21,8 @@ export function usePresence(open, ms = EXIT_MS) {
   // browser refusing aria-hidden over a focused item (diagnostics warning, 2026-12-13).
   return { mounted: open || shown, closing, props: closing ? { inert: true } : {} };
 }
+
+// A dialog or menu that is open now. One that is only animating out (.is-closing here, data-closed from the dialog
+// library) no longer owns the keyboard, so a shortcut pressed right after closing it is not lost.
+const CLOSING = ':not(.is-closing, .is-closing *, [data-closed], [data-closed] *)';
+export const OPEN_LAYER = `[role="dialog"]${CLOSING}, [role="menu"]${CLOSING}`;

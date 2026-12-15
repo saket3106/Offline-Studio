@@ -46,7 +46,8 @@ console.log('16 presentation boundary checks passed');
 
     def test_chat_settings_expose_only_the_bundled_offline_runtime(self):
         source=(SOURCE/'frontend-source/src/main.jsx').read_text(encoding='utf-8')
-        self.assertIn('Offline Studio · built-in local engine',source)
+        # One engine, so there is nothing to choose: the drop-down with a single entry is gone.
+        self.assertNotIn('"chat_backend", {',source)
         self.assertNotIn('LM Studio · optional external engine',source)
         self.assertNotIn('LM Studio model ID',source)
 

@@ -7,7 +7,7 @@ export function formatModelName(value = "") {
   const quant =
     raw
       .match(
-        /(?:^|[-_. ])(IQ\d[\w_]*|Q\d(?:_[A-Z0-9]+)*|F16|BF16)(?=$|[-. ])/i,
+        /(?:^|[-_. ])(IQ\d[\w_]*|Q\d(?:_[A-Z0-9]+)*|F16|BF16|MXFP4)(?=$|[-. ])/i,
       )?.[1]
       ?.toUpperCase() || "";
   let name = raw
@@ -25,6 +25,18 @@ export function formatModelName(value = "") {
       .trim();
   return { name: name || "No model selected", quantization: quant };
 }
+// Plain words for a file's compression code: people choose by quality and size, not by "Q4_K_M".
+export function qualityLabel(code = "") {
+  const q = String(code).toUpperCase();
+  const bits = Number(q.match(/^I?Q(\d)/)?.[1]) || (q === "MXFP4" ? 4 : /^B?F16$/.test(q) ? 16 : 0);
+  return !bits ? "" : bits <= 3 ? "Smaller, less exact" : bits === 4 ? "Balanced" : bits <= 6 ? "High quality" : "Full quality";
+}
+export function modelBlurb(m={}){const t=(String(m.name||'')+' '+String(m.architecture||'')).toLowerCase();
+ if(/vl\b|vision|llava|mmproj/.test(t))return 'Reads images and scanned pages';
+ if(/gpt[-_ ]?oss/.test(t))return 'Reasoning with adjustable thinking effort';
+ if(/qwen/.test(t))return 'Everyday chat, writing and reasoning';
+ if(/llama|mistral|gemma|phi/.test(t))return 'General chat and writing';
+ return 'Local chat model';}
 export const friendlyState = (value) =>
   ({
     present: "Installed",
@@ -528,6 +540,21 @@ export function followsEnd(wasFollowing, distanceFromEnd, top, previousTop) {
   return distanceFromEnd < 120 || (!!wasFollowing && top >= previousTop - 1);
 }
 
+// A memory reading that barely moved is not news: keeping the old object spares a redraw of the whole app each minute.
+const MEMORY_KEYS = ["freeRamBytes", "freeGpuBytes", "pagefileAvailableBytes"], MEMORY_STEP = 256 * 1024 ** 2;
+export const isLowRam = bytes => Number(bytes) > 0 && Number(bytes) < 512 * 1024 ** 2;
+export function mergeModelHealth(old, next) {
+  if (!old || !next || typeof next !== "object") return next || {};
+  if (isLowRam(old.freeRamBytes) !== isLowRam(next.freeRamBytes)) return next;
+  for (const key of new Set([...Object.keys(old), ...Object.keys(next)])) {
+    const a = old[key], b = next[key];
+    if (MEMORY_KEYS.includes(key) && Number.isFinite(a) && Number.isFinite(b)) { if (Math.abs(a - b) >= MEMORY_STEP) return next; }
+    else if (a !== b && JSON.stringify(a) !== JSON.stringify(b)) return next;
+  }
+  return old;
+}
+// Back / Forward: two visits are the same place when the view matches and, in the chat view, the chat does too.
+export const samePlace = (a, b) => !!a && !!b && a.view === b.view && (a.view !== "chat" || (a.chat || "") === (b.chat || ""));
 export const CHAT_RENDER_WINDOW = 80;
 export function chatRenderStart(messages, count = CHAT_RENDER_WINDOW) {
   const list = messages || [];

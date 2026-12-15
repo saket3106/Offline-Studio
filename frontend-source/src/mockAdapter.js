@@ -340,7 +340,7 @@ export function createMockAdapter({
         cards: [
           { id: "library:a1b2", severity: "warn", title: "This made the app slower: opening Images", detail: "Images paused the window for up to 1.0 s. Rebuilding the previews removes damaged ones and makes them again in the background.", fix: { id: "thumbnails", label: "Rebuild previews" } },
           { id: "low_ram:a1b2", severity: "warn", title: "This made the app slower: memory ran low", detail: "Free memory fell to 671 MB 27 times during your last session. Low RAM mode unloads models sooner so Windows has room.", fix: { id: "settings", label: "Use Low RAM mode", settings: { model_lifecycle_mode: "low_ram" } } },
-          { id: "freeze:a1b2:view:library", severity: "info", title: "The window froze on Images", detail: "2 times, the longest 0.8 s. Settings cannot fix this; copy diagnostics for Claude so the code can be fixed.", open: "Backup & Diagnostics", openLabel: "Open diagnostics" },
+          { id: "freeze:a1b2:view:library", severity: "info", title: "The window froze on Images", detail: "2 times, the longest 0.8 s. No setting changes this. Copy the diagnostic report and share it, so it can be fixed.", open: "Backup & Diagnostics", openLabel: "Open diagnostics" },
         ],
       });
       const status = () => ({ ...o, cards: o.cards.filter(c => !o.dismissed.includes(c.id)), running: false });

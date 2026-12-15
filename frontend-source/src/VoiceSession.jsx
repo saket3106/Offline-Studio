@@ -1,3 +1,4 @@
+import {OPEN_LAYER} from "./presence.js";
 import React,{useEffect,useRef,useState} from 'react';
 import {Mic,MicOff,Square,X,RotateCcw} from 'lucide-react';
 import {playVoiceCue} from './voiceCues.js';
@@ -152,7 +153,7 @@ export function VoiceBar({session={state:'idle'},transcript='',partial=false,onC
  useEffect(()=>{
   const key=event=>{
    if(event.key!=='Escape'||event.defaultPrevented||event.shiftKey||event.ctrlKey||event.metaKey||event.altKey||
-      document.querySelector('[role="dialog"]:not(.is-closing), [role="menu"]:not(.is-closing), [role="listbox"]'))return;
+      document.querySelector(OPEN_LAYER+', [role="listbox"]'))return;
    event.preventDefault();
    onControl?.('exit');
   };

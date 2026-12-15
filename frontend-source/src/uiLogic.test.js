@@ -1,10 +1,13 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {formatModelName,friendlyState,virtualRows,collapseDraftChats,shouldShowSources,usedMemorySources,commandActionKey,resolveTheme,commandMatches} from './uiLogic.js';
+import {formatModelName,friendlyState,virtualRows,collapseDraftChats,shouldShowSources,usedMemorySources,commandActionKey,resolveTheme,commandMatches,qualityLabel,modelBlurb} from './uiLogic.js';
 import {createDesktopAdapter,desktopCall} from './dataAccess.js';
 test('model names preserve quantization separately and never infer capability',()=>{
  assert.deepEqual(formatModelName('Openai_Gpt Oss 20b'),{name:'GPT-OSS 20B',quantization:''});
  assert.equal(formatModelName('Qwen3-4B-Q4_K_M.gguf').quantization,'Q4_K_M');
+ assert.equal(formatModelName('gpt-oss-20b-MXFP4.gguf').name,'GPT-OSS 20B');
+ assert.deepEqual(['Q2_K','Q4_K_M','MXFP4','Q6_K','Q8_0','F16',''].map(qualityLabel),['Smaller, less exact','Balanced','Balanced','High quality','Full quality','Full quality','']);
+ assert.equal(modelBlurb({name:'Qwen3-4B'}),'Everyday chat, writing and reasoning');
  assert.equal(friendlyState('present'),'Installed');assert.equal(friendlyState('custom'),'custom');
 });
 test('5000 images remain bounded and every last item is reachable',()=>{
@@ -178,3 +181,11 @@ test('a turn shortened to fit says so in plain words; an untouched turn says not
  assert.match(both,/most relevant parts/);assert.match(both,/background material was shortened/);
 });
 
+test('a memory reading redraws the app only when it moved or something else changed',async()=>{
+  const {mergeModelHealth,samePlace}=await import('./uiLogic.js');const GB=1024**3,old={loaded:true,freeRamBytes:4*GB,freeGpuBytes:null,modelInspection:{a:1}};
+  assert.equal(mergeModelHealth(old,{...old,freeRamBytes:4*GB+9e7,modelInspection:{a:1}}),old);
+  for(const change of [{freeRamBytes:3*GB},{loaded:false},{freeGpuBytes:GB},{lastError:'x'},{modelInspection:{a:2}}])assert.notEqual(mergeModelHealth(old,{...old,...change}),old,JSON.stringify(change));
+  // Crossing the low-memory line always shows, however small the step.
+  const low={freeRamBytes:520*1024**2};assert.notEqual(mergeModelHealth(low,{freeRamBytes:500*1024**2}),low);
+  assert.equal(samePlace({view:'library',chat:'a'},{view:'library',chat:'b'}),true);assert.equal(samePlace({view:'chat',chat:'a'},{view:'chat',chat:'b'}),false);assert.equal(samePlace({view:'chat',chat:''},{view:'chat'}),true);assert.equal(samePlace(undefined,{view:'chat'}),false);
+});
