@@ -1,7 +1,7 @@
 # Offline Studio — checkpoint (2026-12-12, Claude session)
 
 ## Side session 2026-12-16: fixed typed prompt, main.jsx split, 2.0 audit (DECISIONS same date) = COMMITTED LOCALLY, NOT PUSHED, NOT BUILT, NOT INSTALLED
-Done: first word in follow-ups 732 -> 282 ms, 33/33 right (bench_conversation.py); main.jsx 2,600 lines. 2.0 documents: docs/offline-studio-2.0/ (local only).
+Done: first word in follow-ups 732 -> 282 ms, 33/33 right (bench_conversation.py); main.jsx 2,600 lines. 2.0 audit: docs/engineering/OFFLINE_STUDIO_2.0_MASTER_REPORT.md (one report, local only).
 Phase: WAIT for the owner to approve a roadmap phase; no major code change before that. Needs a yes: any model download, build/install, push.
 
 ## Side session 2026-12-15 late: Projects autosave, plain words, whole-app check (DECISIONS same date) = COMMITTED LOCALLY, NOT PUSHED, NOT BUILT, NOT INSTALLED
