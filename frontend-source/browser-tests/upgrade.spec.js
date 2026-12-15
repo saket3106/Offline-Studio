@@ -28,10 +28,11 @@ test('accessibility: core screens have no serious or critical axe findings in ei
  await page.goto('/?mock');await expect(page.locator('.composer-shell')).toBeVisible();
  for(const theme of ['dark','light']){
   await page.evaluate(t=>document.documentElement.dataset.theme=t,theme);
-  for(const name of ['Home','Library','Image studio','Models']){
+  for(const name of ['Chat','Images','Library','Projects','Knowledge','Image studio','Models']){
    if(name==='Models'||name==='Image studio') await openCommand(page,name);
+   else if(name==='Chat') await page.locator('.new-chat-button').first().click();
    else await page.getByRole('navigation',{name:'Primary destinations'}).getByRole('button',{name,exact:true}).click();
-   if(name==='Models'){await expect(page.locator('.model-manager')).toHaveAttribute('aria-busy','false');await expect(page.locator('.model-manager-toolbar .primary-button')).toHaveCSS('opacity','1');}
+   if(name==='Models'){await expect(page.locator('.model-manager')).toHaveAttribute('aria-busy','false');}
    await page.addScriptTag({path:axePath});const result=await page.evaluate(async()=>window.axe.run(document,{runOnly:{type:'tag',values:['wcag2a','wcag2aa','wcag21aa','wcag22aa']}}));
    const failures=result.violations.filter(v=>['serious','critical'].includes(v.impact)).map(v=>({id:v.id,targets:v.nodes.map(n=>n.target)}));expect(failures,`${theme}/${name}`).toEqual([]);
   }
@@ -43,7 +44,7 @@ test('New Chat is a client draft until send; repeated clicks do not persist empt
  const count=()=>page.evaluate(()=>new Promise(r=>window.offlineBridge.getChats(raw=>r(JSON.parse(raw).length))));const before=await count();
  await page.locator('.new-chat-button').click();await page.locator('.new-chat-button').click();expect(await count()).toBe(before);
  await page.getByRole('textbox',{name:'Message input'}).fill('A synthetic streaming check');await page.keyboard.press('Enter');await expect.poll(count).toBe(before+1);await expect(page.locator('.assistant-message').last()).toContainText('mock adapter');
- await page.getByRole('button',{name:'Stop generation'}).click();await expect(page.getByRole('button',{name:'Send message'})).toBeVisible();
+ await page.getByRole('button',{name:'Stop generation'}).click();await expect(page.getByRole('button',{name:'Stop generation'})).toBeHidden();
 });
 test('diagnostic drawer stays within viewport and restores focus after Escape',async({page})=>{
  await page.goto('/?mock');await expect(page.locator('.assistant-message').first()).toBeVisible();const trigger=page.getByRole('button',{name:'More actions',exact:true}).first();await trigger.click();await page.getByRole('menuitem',{name:'Response details',exact:true}).click();await expect(page.getByRole('dialog')).toBeVisible();

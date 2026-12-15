@@ -9,7 +9,7 @@ for (const theme of ['dark', 'light']) {
 
     const rail = page.getByRole('navigation', { name: 'Primary destinations' });
     await rail.getByRole('button', { name: 'Home', exact: true }).click();
-    await expect(page.locator('.home-footer')).toBeVisible();
+    await expect(page.locator('.composer-shell')).toBeVisible();
     await rail.getByRole('button', { name: 'Open sidebar', exact: true }).click();
     const sidebar = page.locator('#workspace-sidebar');
     await expect(sidebar).toBeVisible();
@@ -18,31 +18,12 @@ for (const theme of ['dark', 'light']) {
     await page.screenshot({ path: info.outputPath('sidebar.png') });
     await sidebar.locator('.sidebar-close').click();
 
-    const checkHomeClearance = async height => {
+    // Home stays minimal: the greeting and the message box share even a very short window.
+    for (const height of [400, 320]) {
       await page.setViewportSize({ width: 640, height });
-      return page.evaluate(() => {
-        const actionRow = document.querySelector('.home-quick-actions').getBoundingClientRect();
-        const privacyLine = document.querySelector('.home-footer').getBoundingClientRect();
-        const actionStyle = getComputedStyle(document.querySelector('.new-chat-button'));
-        return {
-          actionFooterGap: privacyLine.top - actionRow.bottom,
-          buttonBackground: actionStyle.backgroundColor,
-          buttonBorder: actionStyle.borderTopStyle,
-          horizontalOverflow: document.documentElement.scrollWidth - innerWidth,
-        };
-      });
-    };
-
-    const normal = await checkHomeClearance(400);
-    expect(normal.buttonBackground).not.toBe('rgba(0, 0, 0, 0)');
-    expect(normal.buttonBorder).toBe('solid');
-    expect(normal.actionFooterGap).toBeGreaterThanOrEqual(8);
-    expect(normal.horizontalOverflow).toBeLessThanOrEqual(1);
-    await page.screenshot({ path: info.outputPath('compact-home.png') });
-
-    const short = await checkHomeClearance(320);
-    expect(short.actionFooterGap).toBeGreaterThanOrEqual(8);
-    expect(short.horizontalOverflow).toBeLessThanOrEqual(1);
-    await page.screenshot({ path: info.outputPath('short-home.png') });
+      await expect(page.getByRole('textbox', { name: 'Message input' })).toBeInViewport();
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
+      await page.screenshot({ path: info.outputPath(`home-${height}.png`) });
+    }
   });
 }

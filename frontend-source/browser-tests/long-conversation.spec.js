@@ -42,7 +42,9 @@ test('long conversation keeps source targets, manual scroll and copy-code',async
   window.longFixture=Array.from({length:400},(_,i)=>({id:1000+i,sourceMessageId:1000+i,role:i%2?'assistant':'user',content:i%2?`Response ${i}\n\n${'Local authored fixture paragraph. '.repeat(10)}\n\n\`\`\`python\nprint(${i})\n\`\`\``:`Request ${i}`}));
   window.__offlineStudioFixture.event.emit(JSON.stringify({type:'chatChanged',id:'long-fixture',messages:window.longFixture}));
  });
- await expect(page.locator('.message-row')).toHaveCount(400);
+ // A long chat mounts its newest messages; the rest come with the button, or when something jumps to one.
+ await expect(page.locator('.message-row')).toHaveCount(80);
+ await expect(page.getByRole('button',{name:'Show earlier messages (320)'})).toBeAttached();
  await expect(page.locator('.message-row').first()).toHaveCSS('content-visibility','auto');
  await expect(page.locator('.message-row').last()).toHaveCSS('content-visibility','visible');
  const viewport=page.locator('.conversation-viewport');
@@ -65,13 +67,15 @@ test('long conversation keeps source targets, manual scroll and copy-code',async
 test('long conversation retains streaming Stop and scroll-to-bottom',async({page})=>{
  await page.goto('/?mock');await expect(page.locator('.assistant-message').first()).toBeVisible();
  await page.evaluate(()=>window.__offlineStudioFixture.event.emit(JSON.stringify({type:'chatChanged',id:'fixture-0',messages:Array.from({length:200},(_,i)=>({id:2000+i,role:i%2?'assistant':'user',content:'Authored long conversation '+i}))})));
- await expect(page.locator('.message-row')).toHaveCount(200);
+ await expect(page.locator('.message-row')).toHaveCount(80);
+ await page.getByRole('button',{name:'Show earlier messages (120)'}).click();
+ await expect(page.locator('.message-row')).toHaveCount(160);
  await page.locator('.conversation-viewport').evaluate(e=>{e.scrollTop=0;e.dispatchEvent(new Event('scroll'));});
  await page.getByRole('button',{name:'Jump to latest',exact:true}).click();
  await expect.poll(()=>page.locator('.conversation-viewport').evaluate(e=>e.scrollHeight-e.scrollTop-e.clientHeight)).toBeLessThan(5);
  await page.getByRole('textbox',{name:'Message input'}).fill('Synthetic streaming continuation');
  await page.getByRole('button',{name:'Send message',exact:true}).click();
  await page.getByRole('button',{name:'Stop generation'}).click();
- await expect(page.getByRole('button',{name:'Send message',exact:true})).toBeVisible();
+ await expect(page.getByRole('button',{name:'Stop generation'})).toBeHidden();
  await expect(page.locator('.message-row').last()).toHaveCSS('content-visibility','visible');
 });

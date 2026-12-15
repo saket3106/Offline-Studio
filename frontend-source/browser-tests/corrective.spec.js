@@ -19,7 +19,7 @@ test('Settings stays centered, bounded and scrollable at desktop sizes and scali
 });
 
 test('one image job retains its preview footprint across stages, details and navigation',async({page})=>{
- await page.goto('/?mock');await expect(page.locator('.composer-shell')).toBeVisible();
+ await page.goto('/?mock');await expect(page.locator('.assistant-message').first()).toBeVisible();
  await page.evaluate(()=>window.__offlineStudioFixture.event.emit(JSON.stringify({type:'chatChanged',id:'image-fixture',messages:[{id:'image-job',role:'assistant',taskType:'image',status:'Preparing the local image engine',targetDimensions:'3840 × 2160',prompt:'Synthetic fixture',imageProgress:{state:'PREPARING'}}]})));
  const surface=page.locator('.generation-surface');await expect(surface).toBeVisible();
  const before=await surface.boundingBox();expect(before.width).toBeGreaterThan(470);
@@ -32,11 +32,12 @@ test('one image job retains its preview footprint across stages, details and nav
 
 test('model read failure is actionable and never masquerades as an empty registry',async({page})=>{
  await page.route('**/src/mockAdapter.js',async route=>{const response=await route.fetch();await route.fulfill({response,body:(await response.text()).replace('workspaceRequest: (action, raw, cb) => {','workspaceRequest: (action, raw, cb) => { if(window.__registryReadError){cb(JSON.stringify({ok:false,error:"Fixture read failed"}));return;}')});});
- await page.goto('/?mock');await expect(page.locator('.composer-shell')).toBeVisible();
+ await page.goto('/?mock');await expect(page.locator('.history-row').first()).toBeVisible();
  await page.evaluate(()=>{window.__registryReadError=true;window.__offlineStudioFixture.event.emit(JSON.stringify({type:'busy',value:true,status:'Generating image'}));});
  await openCommand(page,'Models');
  await expect(page.getByRole('alert')).toContainText('Fixture read failed');
  await expect(page.getByText('No model references imported',{exact:true})).toHaveCount(0);
+ await page.getByRole('tab',{name:'On this PC'}).click();
  await expect(page.getByRole('button',{name:'Refresh',exact:true})).toBeEnabled();
 });
 

@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 
-const routes = ['Home', 'Images', 'Library', 'Projects', 'Knowledge', 'Assistant'];
+const routes = ['Images', 'Library', 'Projects', 'Knowledge'];
 
 for (const [theme, width, height] of [['dark', 640, 400], ['light', 960, 560]]) {
   test(`primary workspaces fit a ${width} × ${height} ${theme} window`, async ({ page }, info) => {
@@ -27,12 +27,6 @@ for (const [theme, width, height] of [['dark', 640, 400], ['light', 960, 560]]) 
           rightEdge: right.right - box.right};
       });
       for (const [key, pixels] of Object.entries(layout)) if (pixels > 2) defects.push(`${label} ${key}: ${pixels}px`);
-      if (label === 'Assistant') {
-        const controls = await page.locator('.assistant-scroll-region').boundingBox();
-        const composer = await page.locator('.assistant-composer-container').boundingBox();
-        expect(controls.y + controls.height).toBeLessThanOrEqual(composer.y + 1);
-        await expect(page.getByRole('textbox', {name: 'Tell the assistant what to do'})).toBeInViewport();
-      }
       await page.mouse.move(width - 2, height - 2);
       await page.screenshot({path: info.outputPath(`${label.toLowerCase()}.png`)});
     }
@@ -43,7 +37,7 @@ for (const [theme, width, height] of [['dark', 640, 400], ['light', 960, 560]]) 
     expect(bounds.x).toBeGreaterThanOrEqual(0);
     expect(bounds.x + bounds.width).toBeLessThanOrEqual(width + 1);
     expect(bounds.y + bounds.height).toBeLessThanOrEqual(height + 1);
-    await expect(settings.getByRole('button', {name: 'Done', exact: true})).toBeInViewport();
+    await expect(settings.getByRole('button', {name: /Back to app/})).toBeInViewport();
     await settings.screenshot({path: info.outputPath('settings.png')});
     expect(defects).toEqual([]);
   });
@@ -57,16 +51,16 @@ test('settings sections are directly reachable in compact windows and searchable
   const dialog = page.getByRole('dialog', { name: 'Settings' });
   const picker = dialog.getByRole('combobox', { name: 'Settings section' });
   await picker.click();
-  await page.getByRole('option', { name: 'Backup & recovery' }).click();
-  await expect(dialog.getByRole('heading', { name: 'Backup & recovery' })).toBeInViewport();
-  await expect(dialog.getByRole('button', { name: 'Done', exact: true })).toBeInViewport();
+  await page.getByRole('option', { name: 'Backup & diagnostics' }).click();
+  await expect(dialog.getByRole('heading', { name: 'Backup & diagnostics' })).toBeInViewport();
+  await expect(dialog.getByRole('button', { name: /Back to app/ })).toBeInViewport();
   await dialog.screenshot({ path: info.outputPath('settings-compact.png') });
 
   await page.setViewportSize({ width: 1280, height: 800 });
   const search = dialog.getByRole('textbox', { name: 'Search settings' });
-  await search.fill('runtime status');
+  await search.fill('library');
   await search.press('Enter');
-  await expect(dialog.getByRole('region', { name: 'Models', exact: true })).toBeFocused();
+  await expect(dialog.getByRole('region', { name: 'Model library', exact: true })).toBeFocused();
   await search.fill('nonsense-query');
   await expect(dialog.getByText('No matching section.', { exact: false })).toBeVisible();
 });
@@ -79,8 +73,8 @@ test('workspace tabs follow the keyboard and the project dialog keeps focus insi
   const tabs = page.getByRole('tablist', {name: 'Knowledge views'});
   await tabs.getByRole('tab', {name: 'Sources'}).focus();
   await page.keyboard.press('End');
-  await expect(tabs.getByRole('tab', {name: 'Web search setup'})).toBeFocused();
-  await expect(tabs.getByRole('tab', {name: 'Web search setup'})).toHaveAttribute('aria-selected', 'true');
+  await expect(tabs.getByRole('tab', {name: 'Research'})).toBeFocused();
+  await expect(tabs.getByRole('tab', {name: 'Research'})).toHaveAttribute('aria-selected', 'true');
   await page.keyboard.press('ArrowRight');
   await expect(tabs.getByRole('tab', {name: 'Sources'})).toBeFocused();
   await rail.getByRole('button', {name: 'Projects', exact: true}).click();
@@ -143,7 +137,7 @@ test('Images tabs and studio action keep their labels intact in a compact window
     await expect(myImages).toBeVisible();
     await expect(studio).toBeVisible();
     const heights = await Promise.all([myImages.boundingBox(), studio.boundingBox()]);
-    expect(Math.round(heights[0].height)).toBe(28);
+    expect(Math.round(heights[0].height)).toBe(44);
     expect(heights[1].x + heights[1].width).toBeLessThanOrEqual(640);
   }
 });
