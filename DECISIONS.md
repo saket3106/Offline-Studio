@@ -1116,3 +1116,14 @@ Owner: no "Save project" button, no codes in the model menu, a neutral diagnosti
 - ESLint did not report undefined names; it does now (`no-undef`), which found a dead button in Research that would have crashed. The Python files were checked the same way: none.
 - browser-tests still tested pages that were removed (10 of 24 failed). Repaired, plus navigation.spec.js (Back / Forward, slow start, every Settings section). Not part of CI.
 - Settings > Models & chat: the "Chat engine" drop-down had one entry and is gone.
+
+## 2026-12-16 Typed chat has one fixed system prompt; main.jsx split into modules
+Owner: clean the code up and make the app faster without losing accuracy. Then (2.0 brief): audit and plan first, no major work before approval.
+- Finding: half of 1,500 logged answers reused nothing from llama-server's cache, because the system prompt changed with the kind of question. Qwen3.5 (hybrid) can only go back to a checkpoint, so any change at the start re-reads the whole chat.
+- `intelligence.fixed_chat_prompt` is now the whole system prompt of typed chat with the shipped policy: it changes only with the date, the model and the digest of earlier turns. What differs per message goes to `analysis['turn_rules']` (app instructions) and `turn_notes` (untrusted data) and is attached to the newest message by `app.typed_turn_text`. Only the person's own words are stored. A system prompt the owner wrote, documents, multi-task and voice keep their own paths. This is the design asked for on 2026-11-11.
+- Greetings keep the history and the same prompt. `_fit_messages` shortens evidence in the newest message before it touches the system prompt.
+- Measured with benchmarks/bench_conversation.py (15 turns in two chats, then 33 questions; Qwen3.5-9B, RTX 4060 Laptop): first word median 732 -> 282 ms, slowest tenth 1,643 -> 453 ms, read per follow-up 1,257 -> 278 tokens, reused 36% -> 85%, writing speed unchanged (45.7 / 46.0 tokens/s), right answers 31 -> 33 of 33. One run each: two questions can be chance; it shows no loss, not a gain.
+- A later "before" run (benchmarks/results/chat-before.json) is NOT valid for times: the graphics card was busy (12 tokens/s). Its token counts match.
+- main.jsx 7,982 -> about 2,600 lines: appCore, modelSelector, imageViews, imageLibrary, messageView, composer, settingsDialog. Code moved, not rewritten. Tests that read the page's source use `pageSource.testutil.js` and `tests/page_source.py`, so the next split does not break them.
+- The page asks for the model state every 20 s when nothing changes (was 6 s), 2 s after a change or while answering.
+- Not done on purpose: removing 1,679 CSS declarations that never take effect (52 KB of 532 KB). Needs a computed-style comparison of every screen first; it is in the 2.0 roadmap.

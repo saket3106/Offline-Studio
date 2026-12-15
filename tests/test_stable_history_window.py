@@ -39,7 +39,7 @@ class StableHistoryWindowTests(unittest.TestCase):
 
     def test_chat_prompt_uses_the_token_window(self):
         text = (SOURCE / 'app.py').read_text(encoding='utf-8')
-        self.assertIn("selected_rows=[] if compact else token_stable_history_window(rows[:-1],context_limit//2,", text)
+        self.assertIn("selected_rows=[] if compact and not typed_turn else token_stable_history_window(rows[:-1],context_limit//2,", text)
 
     def test_turns_the_window_trims_still_reach_the_model_as_gists(self):
         # Long chats forgot their opening once the window moved: only turns cut by the final budget got a digest.
@@ -53,9 +53,9 @@ class StableHistoryWindowTests(unittest.TestCase):
         self.assertIn('Ravi', digest); self.assertIn('Lantern', digest)
         self.assertLessEqual(len(digest), 800)
         text = (SOURCE / 'app.py').read_text(encoding='utf-8')
-        self.assertIn("window_dropped=[] if compact else rows[:-1][:len(rows)-1-len(selected_rows)]", text)
+        self.assertIn("window_dropped=[] if compact and not typed_turn else rows[:-1][:len(rows)-1-len(selected_rows)]", text)
         self.assertIn("earlier=visible_turns(window_dropped)", text)
-        self.assertIn(r"system_text=system+('\n\n'+earlier_turns_digest(earlier) if earlier else '')", text)
+        self.assertIn(r"system_text=sent_system+('\n\n'+earlier_turns_digest(earlier) if earlier else '')", text)
         self.assertIn("dropped=earlier+(", text)
 
 

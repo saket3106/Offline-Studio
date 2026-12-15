@@ -2162,6 +2162,13 @@ class _LocalLlamaServer:
                 transformations.append({'kind':'document_excerpt_selected','original_chars':len(content),'fitted_chars':len(excerpt)})
                 shortened = True
                 continue
+            # Typed chat carries its web sources in the newest message, so the system prompt stays cached.
+            evidence = _shrink_evidence(content, int(len(content) * 0.8))
+            if evidence is not None:
+                last["content"] = evidence
+                transformations.append({'kind':'evidence_shortened','original_chars':len(content),'fitted_chars':len(evidence)})
+                shortened = True
+                continue
             if working[0]["role"] == "system" and isinstance(working[0].get("content"), str) and len(working[0]["content"]) > 200:
                 content = working[0]["content"]
                 evidence = _shrink_evidence(content, int(len(content) * 0.8))

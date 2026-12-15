@@ -58,9 +58,9 @@ class VoicePromptCacheTests(unittest.TestCase):
     def test_app_attaches_notes_to_the_last_user_message_and_evidence_follows_them(self):
         text = (SOURCE / 'app.py').read_text(encoding='utf-8')
         self.assertIn("if getattr(self,'voice_mode_active',False):analysis['voice_turn']=True", text)
-        self.assertIn("planned_text+=turn_notes_text(analysis.pop('turn_notes',None))", text)
-        self.assertIn("if evidence and isinstance(analysis.get('turn_notes'),list):analysis['turn_notes'].append(evidence)", text)
-        assemble = text.index("planned_text+=turn_notes_text(")
+        self.assertIn("else planned_text+turn_notes_text(notes)", text)
+        self.assertIn("elif evidence and isinstance(analysis.get('turn_notes'),list):analysis['turn_notes'].append(evidence)", text)
+        assemble = text.index("else planned_text+turn_notes_text(notes)")
         self.assertLess(assemble, text.index("msgs=[{'role':'system','content':system+", assemble))
 
 

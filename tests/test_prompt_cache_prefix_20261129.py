@@ -9,7 +9,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from types import SimpleNamespace
 
-from intelligence import _runtime_identity_section, build_system_prompt, load_system_prompt, shared_prompt_head
+from intelligence import _runtime_identity_section, build_system_prompt, fixed_chat_prompt, load_system_prompt, shared_prompt_head
 
 SRC = Path(__file__).resolve().parents[1]
 IDENTITY = {"displayName": "Qwen3.5 9B", "selectedModel": "Qwen3.5 9B",
@@ -83,7 +83,7 @@ class PrefillTests(unittest.TestCase):
         self.assertIsInstance(ms, int)
         self.assertEqual(engines.leases, 1)
         (messages, max_tokens, kwargs), = engines.runtime.calls
-        self.assertEqual(messages[0], {"role": "system", "content": shared_prompt_head(_runtime_identity_section(IDENTITY))})
+        self.assertEqual(messages[0], {"role": "system", "content": fixed_chat_prompt(_runtime_identity_section(IDENTITY))})
         self.assertEqual(max_tokens, 1)
         self.assertEqual(kwargs.get("allowed_tools"), [])
 
