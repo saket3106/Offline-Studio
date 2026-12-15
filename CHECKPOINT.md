@@ -1,8 +1,8 @@
 # Offline Studio — checkpoint (2026-12-12, Claude session)
 
-## Side session 2026-12-16: fixed typed prompt, main.jsx split, 2.0 audit (DECISIONS same date) = COMMITTED LOCALLY, NOT PUSHED, NOT BUILT, NOT INSTALLED
-Done: first word in follow-ups 732 -> 282 ms, 33/33 right (bench_conversation.py); main.jsx 2,600 lines. 2.0 audit: docs/engineering/OFFLINE_STUDIO_2.0_MASTER_REPORT.md (one report, local only).
-Phase: WAIT for the owner to approve a roadmap phase; no major code change before that. Needs a yes: any model download, build/install, push.
+## Studio Live phase 1 + 2.0 phase 1 (2026-12-16, DECISIONS same date) = COMMITTED LOCALLY up to 36d3161, NOT PUSHED, NOT BUILT, NOT INSTALLED
+Done: live_controller.py (one task at a time), live_tasks.py (mic open while working, early start), voice bar with Pause/Cancel, benchmarks/studio_live.py; switch `studio_live` on/off. 2.0 phase 1: first word 528 -> 298 ms, 84/94 held-back right. Plans: docs/engineering/STUDIO_LIVE_IMPLEMENTATION_PLAN.md and OFFLINE_STUDIO_2.0_MASTER_REPORT.md (local only).
+NEXT: full Python suite + vitest on the final tree; voice tests with studio_live off again; voice bar in the mock (`?voice=listening&task=running`); chat first word <= 5 % slower (bench_conversation.py); "Open Spotify ... and play some jazz" lost the second part with voice am_michael (quick_command or not_again?); keep_phrases untested; scenarios in the real app need a build = owner yes.
 
 ## Side session 2026-12-15 late: Projects autosave, plain words, whole-app check (DECISIONS same date) = COMMITTED LOCALLY, NOT PUSHED, NOT BUILT, NOT INSTALLED
 Done: Projects saves by itself; model menu and search settings in plain words; "Copy diagnostic report"; Back/Forward, slow-start chat swap, list arrows, + menu overlap; no whole-app redraw for memory readings or read-aloud steps; eslint no-undef on; browser-tests repaired (27 pass, run `npx playwright test`).

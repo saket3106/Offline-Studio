@@ -1135,3 +1135,9 @@ Owner: "Phase 0, then 1". Measured with the new benchmarks/quality.py (188 grade
 - All held-back questions: 78 -> 84 of 94 right, better 6, worse 0 (chance of that by luck 3 %). Slowest tenth 31 -> 9 s, first word 528 -> 298 ms. Everyday answers with a "##" heading: 4 of 43 -> 0.
 - Still weak and not touched: recalling facts across chats, 3 of 10 before and after.
 - R14 (one fixed tool list for every question) NOT done: only 2 tool turns read again, about 0.9 s each, on rare switches. Too little for the risk.
+
+## 2026-12-16 Studio Live phase 1: listening while a task runs, earlier commands
+- Speech and task are separate: "stop talking" never stops the task; "cancel" stops it and the talk about it. Setting `studio_live` off = the old voice path; the fixes to task runs stay on either way.
+- A whole, harmless command starts after 0.2 s of silence plus one quick decode (about 0.2 s), while the turn still ends after 0.7 s. Never early: anything confirmed, closing, sending, timers, picking a song, half names.
+- Measured with made-up speech, last word to action: median 651 -> 230 ms, slowest tenth 742 -> 668 ms, 59/60 commands right before and after, 20/20 ordinary sentences start nothing. The decode, not the pause, was the bottleneck: language detection reads the audio twice (339 ms against 215 ms).
+- The paused-sentence check in benchmarks/studio_live.py was changed: an asked-for first part may start early. Compare old and new "joined" numbers with that in mind.
