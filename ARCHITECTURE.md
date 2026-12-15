@@ -33,7 +33,7 @@ Detailed notes per area live in `docs/` (MAIN_APPLICATION.md, MODEL_RUNTIME.md, 
   disagree, or when a method or event is missing here.
 
 <!-- BEGIN GENERATED BRIDGE CONTRACT -->
-### Methods (164)
+### Methods (165)
 
 | Method | Arguments | Returns | Notes |
 |---|---|---|---|
@@ -118,6 +118,7 @@ Detailed notes per area live in `docs/` (MAIN_APPLICATION.md, MODEL_RUNTIME.md, 
 | `interruptVoice` | - | json |  |
 | `listLocalModels` | - | json |  |
 | `listSystemFonts` | - | json |  |
+| `liveTaskControl` | action: str | json | pause / resume / cancel the PC task that is running; speech and microphone are not touched. The task arrives as a studioLive event. |
 | `liveVoiceControl` | sid: str, action: str | json |  |
 | `loadChat` | cid: str | json |  |
 | `logFrontendError` | details: str | json | POLISH P0: a page that fails to render writes its error and component stack to the app log (no content). |
@@ -202,7 +203,7 @@ Detailed notes per area live in `docs/` (MAIN_APPLICATION.md, MODEL_RUNTIME.md, 
 | `windowCommand` | command: str | json | Window menu commands: full screen (F11) and page zoom (Ctrl =, Ctrl -, Ctrl 0). Zoom lasts for this session. |
 | `workspaceRequest` | action: str, raw: str (JSON) | json |  |
 
-### Events (47)
+### Events (48)
 
 | Event | Fields | Notes |
 |---|---|---|
@@ -241,6 +242,7 @@ send raised the "internal mismatch" toast (recording 2026-11-18, frames 03 and 0
 | `speechAudio` | op: str, seq: int | Web audio sink for Read aloud (op: start/chunk/end/stop). |
 | `speechPlayback` | playback: object |  |
 | `status` | id: id, status: any, activeKind: any? |  |
+| `studioLive` | task: object?, revision: int | The PC task that is running (live_controller.py): id, voice, state (planning, running, awaiting, paused), doing, step, steps; null when none is. |
 | `summon` | - | The summon shortcut brought the window forward: show the chat and focus the message box. |
 | `trayCommand` | command: str | A tray menu item: run that app command (newChat or voiceConversation) with the window in front. |
 | `updateCheck` | manual: bool, result: object | An update check finished: result has ok, current, latest, newer, url or error. |

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { WakeSegmenter, WakeTail, chunkPcm, pcmToBase64 } from './wakeWord.js';
+import { WakeSegmenter, WakeTail, WAKE_FOLLOW_UP_MS, chunkPcm, pcmToBase64, wakeFollowUp } from './wakeWord.js';
 
 const RATE = 16000;
 const block = (level) => { const pcm = new Int16Array(320); for (let i = 0; i < pcm.length; i++) pcm[i] = Math.round((i % 2 ? 1 : -1) * level * 32767); return pcm; };
@@ -98,4 +98,16 @@ test('wake listener opens the mic without automatic gain control and reports whe
     globalThis.window = saved.window; Object.defineProperty(globalThis, 'navigator', { value: saved.navigator, configurable: true });
     globalThis.AudioWorkletNode = saved.AudioWorkletNode; globalThis.URL.createObjectURL = saved.URL; globalThis.URL.revokeObjectURL = revoke;
   }
+});
+
+test('a wake call ends after silence, but not while its PC task works', () => {
+  const live = { active: true, wake: true, state: 'listening' };
+  assert.equal(wakeFollowUp(live, false, null), 'exit');
+  assert.equal(wakeFollowUp(live, true, null), 1500, 'somebody is talking');
+  assert.equal(wakeFollowUp(live, false, { voice: true, state: 'running' }), WAKE_FOLLOW_UP_MS);
+  assert.equal(wakeFollowUp(live, false, { voice: true, state: 'planning' }), WAKE_FOLLOW_UP_MS);
+  for (const task of [{ voice: true, state: 'paused' }, { voice: true, state: 'awaiting' }, { voice: false, state: 'running' }])
+    assert.equal(wakeFollowUp(live, false, task), 'exit', task.state);
+  assert.equal(wakeFollowUp({ ...live, state: 'speaking' }, false, null), null);
+  assert.equal(wakeFollowUp({ ...live, wake: false }, false, null), null);
 });

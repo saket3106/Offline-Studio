@@ -763,6 +763,8 @@ class LiveVoiceSession:
         self.quiet_until=0.;self.started=0.;self.turn_started=0.;self.capture_requested_at=0.
         # True while the session was opened by the wake word: it ends on "stop" and after a quiet follow-up window.
         self.wake=False
+        # Studio Live: the task being talked about, the task asked not to be talked about, and "Should I cancel it?"
+        self.speaking_run='';self.quiet_run='';self.task_question=''
 
     @_session_locked
     def snapshot(self):
@@ -815,6 +817,7 @@ class LiveVoiceSession:
         self.session_id=uuid.uuid4().hex;self.chat_id=chat;self.generation+=1
         self.active=True;self.paused=False;self.prepared=False;self.capture_requested=False;self.capture_ready=False
         self.turn_id='';self.error='';self.awaiting_model=False;self.busy_seen=False;self.wake=False;self.notice=''
+        self.speaking_run=self.quiet_run=self.task_question=''
         self.response_id='';self.warming_since=None;self.was_prepared=False;self.started=self.clock();self.timeline.clear();self.turn_timelines.clear();self.quiet_until=0
         return self.publish('starting')
 
@@ -830,7 +833,7 @@ class LiveVoiceSession:
             raise ValueError('Obsolete voice capture request; microphone was not acquired.')
         if not self.capture_requested or self.paused or busy or stt_running or self.error:
             raise ValueError('Live Voice is waiting for its owned task or audio resources.')
-        self.capture_requested=False;self.capture_ready=False;self.turn_id=uuid.uuid4().hex;self.response_id=''
+        self.capture_requested=False;self.capture_ready=False;self.turn_id=uuid.uuid4().hex;self.response_id='';self.speaking_run=''
         self.turn_timelines[self.turn_id]=deque(maxlen=self._turn_history_limit)
         if len(self.turn_timelines)>20:self.turn_timelines.pop(next(iter(self.turn_timelines)))
         self.turn_started=self.clock();self.publish('listening');return self.turn_id
@@ -884,6 +887,21 @@ class LiveVoiceSession:
         self.generation+=1;self.turn_id='';self.error='';self.prepared=False;self.capture_ready=False
         self.awaiting_model=False;self.busy_seen=False;self.capture_requested=False
         self.publish('recovering')
+
+    @_session_locked
+    def release_turn(self,session,turn):
+        """Studio Live: the spoken request became a task that is running. The turn is over and the microphone reopens."""
+        if not self.matches(session,turn=turn) or self.state!='transcribing':return False
+        self.generation+=1;self.turn_id='';self.awaiting_model=False;self.busy_seen=False
+        self.capture_requested=False;self.capture_ready=False;self.failed_turns=0
+        self.publish('recovering');return True
+
+    @_session_locked
+    def begin_update(self,message_id,run_id=''):
+        """Studio Live speaks about a task without a spoken turn. The open microphone turn, if any, is dropped."""
+        if not self.active:return
+        self.generation+=1;self.turn_id='';self.capture_requested=False;self.capture_ready=False
+        self.response_id=str(message_id);self.speaking_run=run_id;self.publish('speaking')
 
     @_session_locked
     def mute(self,value):

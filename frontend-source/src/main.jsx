@@ -52,7 +52,7 @@ import { SpeechEndpoint, acceptsSession, voiceDeadline, endpointOptions } from "
 import { voiceLevels } from "./VoiceSession.jsx";
 import { ArtifactPane, toggleSidePanel } from "./ArtifactPane.jsx";
 import {startBargeInMonitor,smoothLiveState,PcmCarry,resampleInt16} from "./bargeIn.js";
-import {startWakeListener,chunkPcm,pcmToBase64,playChime,queueWakeBurst,wakeRetryDelay,WAKE_WATCHDOG_MS,WAKE_FOLLOW_UP_MS,WAKE_ERROR_END_MS,LIVE_START_WAIT_MS} from "./wakeWord.js";
+import {startWakeListener,chunkPcm,pcmToBase64,playChime,queueWakeBurst,wakeRetryDelay,WAKE_WATCHDOG_MS,WAKE_FOLLOW_UP_MS,wakeFollowUp,WAKE_ERROR_END_MS,LIVE_START_WAIT_MS} from "./wakeWord.js";
 import {createSpeechOutput} from "./speechOutput.js";
 import { mergeAssistantCard, TaskTray } from "./assistantCards.jsx";
 import {RunCard,mergeRun} from "./assistantWorkspace.jsx";
@@ -527,6 +527,7 @@ function App() {
 
   const [liveVoiceState,setLiveVoiceState]=useState("idle");
   const [liveSession,setLiveSession]=useState({state:"idle",active:false});
+  const studioTaskRef=useRef({task:null,revision:0});  // the PC task that is running (live_controller.py)
   const liveSessionRef=useRef({state:"idle",active:false});
   const warmMicRef=useRef(null), bargeInRef=useRef(null), bargeTimingRef=useRef(null), spokeThisTurnRef=useRef(false), speechOutputRef=useRef(null), pushToTalkRef=useRef(false);
 
@@ -1010,10 +1011,9 @@ function App() {
       if (snapshot.active && snapshot.wake && state === "listening" && !snapshot.muted) {
         if (!w.followTimer) {
           const check = () => {
-            const live = liveSessionRef.current;
-            if (!live.active || !live.wake || live.state !== "listening") { w.followTimer = null; return; }
-            if (voiceCaptureRef.current?.endpoint?.speech) { w.followTimer = window.setTimeout(check, 1500); return; }
-            w.followTimer = null; liveControl("exit");
+            const next = wakeFollowUp(liveSessionRef.current, !!voiceCaptureRef.current?.endpoint?.speech, studioTaskRef.current.task);
+            w.followTimer = typeof next === "number" ? window.setTimeout(check, next) : null;
+            if (next === "exit") liveControl("exit");
           };
           w.followTimer = window.setTimeout(check, WAKE_FOLLOW_UP_MS);
         }
@@ -1389,6 +1389,7 @@ function App() {
         return;
       }
       if (event.type === "assistantRun") { setAssistantRuns(runs => mergeRun(runs, event.run)); noteChatRun(event.run); return; }
+      if (event.type === "studioLive") { if (event.revision > studioTaskRef.current.revision) studioTaskRef.current = event; return; }
       if (event.type === "liveVoiceSession" && event.active && event.chatId !== currentChatRef.current) return;
 
       const ownDictation = dictationRef.current && !voiceOptions.current.enabled && event.type?.startsWith("voice");

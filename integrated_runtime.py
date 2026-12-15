@@ -221,6 +221,7 @@ DEFAULT_CONFIG = {
     "voice_device_id": "",
     "voice_vad_sensitivity": "medium",
     "voice_end_silence": "balanced",
+    "studio_live": "on",  # listen while a PC task runs, separate stop and cancel, quick commands start early; "off" = before 2026-12-16
     "voice_vocabulary": "",
     "voice_transcription_mode": "streaming",
     "model_lifecycle_mode": "balanced",

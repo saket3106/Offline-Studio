@@ -158,6 +158,14 @@ export const WAKE_WATCHDOG_MS = 5000;
 
 /** Follow-up window: after an answer, end the wake session if the person says nothing for this long. */
 export const WAKE_FOLLOW_UP_MS = 8000;
+/** What the follow-up timer does when it fires: milliseconds until the next look, "exit", or null (nothing to wait for).
+ *  A call stays open while its PC task works (the microphone listens for "stop" and "cancel"); a question or a paused
+ *  task does not hold it open. */
+export function wakeFollowUp(live, speech, task) {
+  if (!live?.active || !live.wake || live.state !== "listening") return null;
+  if (speech) return 1500;
+  return task?.voice && ["planning", "running"].includes(task.state) ? WAKE_FOLLOW_UP_MS : "exit";
+}
 // How long a wake-word session may show an error before it ends and "Hey Studio" listens again.
 export const WAKE_ERROR_END_MS = 3000;
 // How long a Live Voice turn waits for the previous sentence to finish transcribing before it clears it.

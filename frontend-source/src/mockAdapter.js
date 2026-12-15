@@ -63,6 +63,7 @@ export function createMockAdapter({
     ] : [],
   };
   let voice = { active: false, state: "idle" };
+  let studioTask = null, studioRevision = 0;
   const downloads = [];
   let downloadTimer = null;
   let current = chats[0].id,
@@ -569,6 +570,17 @@ export function createMockAdapter({
       const state = new URLSearchParams(location.search).get("voice") || "listening";
       voice = next ? { active: true, sessionId: "mock-voice", generation: 1, revision: 1, state, captureReady: true, prepared: true, muted: false } : { active: false, state: "idle", sessionId: "mock-voice", generation: 1, revision: 99 };
       reply(cb, { ok: true, active: next, session: voice });
+      // ?task=running (or paused, awaiting) shows a call whose PC task is at work.
+      const working = new URLSearchParams(location.search).get("task");
+      if (working) {
+        studioTask = next ? { id: "mock-task", voice: true, state: working, doing: "Opening Spotify", step: 2, steps: 3 } : null;
+        setTimeout(() => event.emit(encode({ type: "studioLive", task: studioTask, revision: ++studioRevision })), 50);
+      }
+    },
+    liveTaskControl: (action, cb) => {
+      studioTask = action === "cancel" ? null : studioTask && { ...studioTask, state: action === "pause" ? "paused" : "running" };
+      reply(cb, { ok: true });
+      event.emit(encode({ type: "studioLive", task: studioTask, revision: ++studioRevision }));
     },
     liveVoiceControl: (sid, action, cb) => {
       voice = { ...voice, revision: (voice.revision || 1) + 1 };

@@ -7210,6 +7210,9 @@ class App(QMainWindow):
             self.emit_frontend({'type':'voiceState','value':'error'});self.emit_frontend({'type':'voiceError','message':'No speech was captured. Hold the microphone button and try again.'});return
         self.store.workspace.begin(self.voice_turn_id,'speech_recognition')
         self.voice_profiles[self.voice_turn_id].update(finalizedEpochMs=time.time()*1000,status='recognizing',partialOverlapped=overlapped)
+        if self.voice_profiles[self.voice_turn_id].get('liveSessionId'):
+            from live_tasks import quiet_tail_s
+            self.voice_profiles[self.voice_turn_id]['lastWordAt']=time.monotonic()-quiet_tail_s(pcm,rate)
         if self._adopt_spec(pcm,rate):return
         worker=WhisperTranscriptionWorker(pcm,rate,load_config(),self);self.voice_worker=worker
         worker.turn_id=self.voice_turn_id;worker.chat_id=self.voice_chat_id
@@ -7270,6 +7273,9 @@ class App(QMainWindow):
             if not isinstance(heard,(int,float)):heard=stages.get('USER_SPEECH_END_MS') if isinstance(stages.get('USER_SPEECH_END_MS'),(int,float)) and stages.get('USER_SPEECH_END_MS')>300 else 0
             if phantom_transcript(text,live_speech=heard>=250):
                 record['phantomTranscript']=True;self._save_voice_profile(turn);live.retry();return
+            if App._studio_live(self):
+                import live_tasks
+                if live_tasks.steer(App,self,live,turn,chat,sid,text):return
             gated=App._music_gate(self,live,record,turn,text)
             if gated is None:return
             text=gated
@@ -7444,6 +7450,7 @@ class App(QMainWindow):
                 steps=[{'tool':'look_at_screen','args':{'question':text}}]  # the words as spoken, not romanized
             if steps:
                 run=agent.start(text,source,planned=(steps,'','rules'),voice_session=sid)
+                if isinstance(run,dict):run['lastWordAt']=(getattr(self,'voice_profiles',{}).get(turn) or {}).get('lastWordAt')
                 App._voice_assistant_follow(self,turn,chat,sid,agent,run['id']);return True
             if assistant_surface:
                 run=agent.start(text,'assistant-voice',voice_session=sid)
@@ -7473,18 +7480,40 @@ class App(QMainWindow):
         if card.get('kind')=='email' and card.get('status')=='drafting':spoken="Okay, I'm writing that email. Check it on screen, then say send it."
         App._speak_voice_assistant(self,turn,chat,sid,spoken);return True
 
+    _live_metric=staticmethod(_voice_stage_metric)
+    def _studio_live(self):
+        """Listening while a PC task runs (live_tasks.py). Only for Live Voice in the chat; settings studio_live "off" = as before."""
+        import live_tasks
+        live=getattr(self,'live_voice_session',None)
+        return getattr(live,'surface','chat')!='assistant' and live_tasks.enabled(load_config())
+    @staticmethod
+    def _voice_step_question(step):
+        args=step.get('args',{})
+        radio_name='Bluetooth' if args.get('radio')=='bluetooth' else 'Wi-Fi'
+        label={'lock_pc':'lock the PC','sleep_pc':'put the PC to sleep','close_app':'close '+str(args.get('name','that app')),
+               'set_radio':f"turn {radio_name} {args.get('state','off')}",
+               'weather_forecast':f"look up weather online for {args.get('place','that city')}",
+               'power_mode':'switch the power mode','open_file':'open that file'}.get(step.get('tool'),'do that')
+        return f'Should I {label}? Say yes or no.'
     def _voice_assistant_follow(self,turn,chat,sid,agent,run_id,waited=0):
         """Speak the outcome of an instant voice command, or ask before a confirm-tier step."""
         live=getattr(self,'live_voice_session',None)
         if not live or not live.matches(sid,turn=turn) or self.current!=chat:return
         run=agent.runs.get(run_id) or {}
         status=run.get('status')
+        studio=App._studio_live(self)
+        if studio:
+            import live_tasks
+            live_tasks.note_action(App,self,run)
+            if status=='cancelled':live.retry();return  # a cancelled task is not talked about
+            if status=='running' and waited>=live_tasks.GRACE_MS and live_tasks.hand_over(App,self,turn,chat,sid,agent,run_id):return
         ann=next((s for s in run.get('steps',[]) if s.get('announce') and not s.get('announceSpoken')),None)
         if ann is not None:
             # Say what is about to play, then let it start (the reply comes before the music, not after it).
             ann['announceSpoken']=True
             watcher=App._media_watcher(self,start=False)
             if watcher is not None:watcher.expect(15)
+            live.speaking_run=run_id
             App._speak_voice_assistant(self,turn,chat,sid,ann['announce'])
             App._release_announce(self,sid,agent,run_id,time.monotonic(),False);return
         music=any(s.get('tool')=='play_music' for s in run.get('steps',[]))
@@ -7503,13 +7532,9 @@ class App(QMainWindow):
                 else:
                     App._speak_voice_assistant(self,turn,chat,sid,'I recorded your choice. Check the conversation for the result.')
                 return
-            args=step.get('args',{})
-            radio_name='Bluetooth' if args.get('radio')=='bluetooth' else 'Wi-Fi'
-            label={'lock_pc':'lock the PC','sleep_pc':'put the PC to sleep','close_app':'close '+str(args.get('name','that app')),
-                   'set_radio':f"turn {radio_name} {args.get('state','off')}",
-                   'weather_forecast':f"look up weather online for {args.get('place','that city')}",
-                   'power_mode':'switch the power mode','open_file':'open that file'}.get(step.get('tool'),'do that')
-            App._speak_voice_assistant(self,turn,chat,sid,f'Should I {label}? Say yes or no.');return
+            live.speaking_run=run_id;step['asked']=True
+            App._speak_voice_assistant(self,turn,chat,sid,App._voice_step_question(step));return
+        run['spoken']=True
         reply=('Still working. Check the conversation for the result.' if status in {'planning','running'}
                else run.get('reply') or 'This task has no confirmed result.')
         App._speak_voice_assistant(self,turn,chat,sid,reply)
@@ -7554,11 +7579,14 @@ class App(QMainWindow):
         self.emit_frontend({'type':'voiceState','value':'completed','turnId':turn,'chatId':chat})
         if sid:QTimer.singleShot(0,lambda:self._send_voice_turn(turn,chat,text))
 
-    def _send_voice_turn(self,turn,chat,text):
+    def _send_voice_turn(self,turn,chat,text,waited=0):
         record=self.voice_profiles.get(turn);live=getattr(self,'live_voice_session',None)
         if (not self.voice_mode_active or self.current!=chat or self.voice_chat_id!=chat or self.voice_turn_id!=turn
             or not record or record.get('status')!='success' or record.get('liveSubmitted') or not live):return
-        if self.busy:live.fail('Another task started before this voice turn could be sent. The transcript was not resubmitted.');return
+        if self.busy:
+            if App._studio_live(self) and waited<20000:
+                QTimer.singleShot(150,lambda:self._send_voice_turn(turn,chat,text,waited+150));return  # the model is busy: the sentence waits
+            live.fail('Another task started before this voice turn could be sent. The transcript was not resubmitted.');return
         if not live.claim_submission(record.get('liveSessionId'),turn):return
         record['liveSubmitted']=True;self._save_voice_profile(turn)
         try:
@@ -8810,6 +8838,9 @@ class DesktopBridge(QObject):
             def publish_assistant(payload):
                 self.event.emit(json.dumps(payload))
                 run=payload.get('run',{})
+                if run.get('status')=='cancelled' and run.get('voiceSession'):
+                    import live_tasks
+                    self.assistantMainCall.emit(lambda:live_tasks.hush(self.backend,run['id']))
                 if (run.get('source')=='assistant' and run.get('status') in {'done','error'}
                         and run.get('reply') and load_config().get('assistant_speak_replies',True)):
                     def speak_result():
@@ -9700,6 +9731,8 @@ class DesktopBridge(QObject):
         from PySide6.QtWidgets import QMenu
         icon=QSystemTrayIcon(self.window.windowIcon(),self);icon.setToolTip('Offline Studio · Listening for "Hey Studio"')
         menu=QMenu();menu.addAction('Open Offline Studio',lambda:DesktopBridge._show_window(self))
+        menu.addAction('Stop talking',lambda:DesktopBridge.interruptVoice(self))
+        menu.addAction('Cancel the running task',lambda:DesktopBridge.liveTaskControl(self,'cancel'))
         menu.addAction('Stop listening for "Hey Studio"',lambda:DesktopBridge.setWakeWord(self,False))
         icon.setContextMenu(menu);icon._menu=menu
         icon.activated.connect(lambda reason:DesktopBridge._show_window(self) if reason==QSystemTrayIcon.ActivationReason.Trigger else None)
@@ -9779,7 +9812,9 @@ class DesktopBridge(QObject):
             owned=live.active and live.awaiting_model
             agent=getattr(self,'assistant_agent',None)
             if live.active and agent is not None:
-                agent.cancel_voice_session(live.session_id)
+                # Ending the talk does not stop a task that is at work; the Cancel button and "cancel" do.
+                if App._studio_live(self.backend):agent.cancel_voice_session(live.session_id,keep_running=True)
+                else:agent.cancel_voice_session(live.session_id)
             host=getattr(self,'assistant',None)
             if live.active and host is not None:
                 try:host.cancel_voice_cards(live.session_id)
@@ -9831,6 +9866,12 @@ class DesktopBridge(QObject):
             # Exit cleanup must run even if one audio component failed to initialize.
             DesktopBridge.setLiveVoiceMode(self,False)
             return json.dumps({'ok':False,'active':False,'error':str(exc),'session':live.snapshot()})
+    @Slot(str,result=str)
+    @checked
+    def liveTaskControl(self,action):
+        """Pause, continue or cancel the PC task that is running. Never touches speech or the microphone."""
+        import live_tasks
+        return json.dumps(live_tasks.control(App,self.backend,str(action)))
     @Slot(result=str)
     @checked
     def interruptVoice(self):

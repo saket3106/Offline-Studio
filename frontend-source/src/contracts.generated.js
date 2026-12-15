@@ -784,6 +784,17 @@ export const METHODS = {
   "required": 0,
   "returns": "json"
  },
+ "liveTaskControl": {
+  "params": [
+   [
+    "action",
+    "str",
+    false
+   ]
+  ],
+  "required": 1,
+  "returns": "json"
+ },
  "liveVoiceControl": {
   "params": [
    [
@@ -1912,6 +1923,10 @@ export const EVENTS = {
   "activeKind": "any?",
   "id": "id",
   "status": "any"
+ },
+ "studioLive": {
+  "revision": "int",
+  "task": "object?"
  },
  "summon": {},
  "trayCommand": {

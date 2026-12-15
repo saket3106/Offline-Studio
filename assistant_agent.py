@@ -412,6 +412,7 @@ class AssistantAgent:
                 self._publish(run)
                 started = time.perf_counter()
                 run.setdefault("actionMs", round((started - t0) * 1000, 1))
+                run.setdefault("actedAt", time.monotonic())
                 try:
                     result = self._dispatch(step, context, approved=step.get("decision") == "allow")
                     with self.lock:
@@ -670,10 +671,12 @@ class AssistantAgent:
         self._publish(run)
         return {"ok": True}
 
-    def cancel_voice_session(self, session):
+    def cancel_voice_session(self, session, keep_running=False):
+        """The call ended: nobody can answer its questions any more. With keep_running a task at work finishes."""
+        ends = {"planning", "awaiting"} if keep_running else {"planning", "running", "awaiting"}
         with self.lock:
             runs = [run["id"] for run in self.runs.values()
-                    if run.get("voiceSession") == session and run["status"] in {"planning", "running", "awaiting"}]
+                    if run.get("voiceSession") == session and (run["status"] in ends or run["status"] in {"running"} and run.get("paused"))]
         for run_id in runs:
             self.cancel(run_id)
 
