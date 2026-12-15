@@ -11,6 +11,18 @@ NVIDIA, AMD, Intel or no graphics card
 
 ---
 
+## Coming in 1.5
+
+- **A real download manager.** Every model download shows its progress, size, speed and time left, and can be paused,
+  resumed or cancelled. Downloads continue after a restart, and models can be deleted from the app.
+- **A much larger model library.** More chat models, image-generation models, and a Hugging Face browser that marks
+  what runs on your PC.
+- **A calmer first start.** The welcome no longer flickers and recommends the models each feature needs.
+- **Voice works right after installing.** The installer includes the "Hey Studio" and Whisper large-v3 turbo models.
+- **Answers in the model's own words.** Fixed refusal sentences and answer templates are gone.
+- **An online setup that opens at once**, downloads the app with a progress bar and checks it.
+- Offline Studio stands alone: the Ollama and LM Studio section is gone.
+
 ## What's new in 1.4
 
 1.4 is the biggest update since the first release. Offline Studio now makes real PowerPoint, Excel, Word and PDF
@@ -107,10 +119,8 @@ The model writes plain text; code does the layout, the maths and the checks.
   engines, graphics driver, disk space, database, runtimes, log size) and says only when something needs a look.
 - **Offline really means offline.** In the Offline mode, every connection to anything other than this PC is refused,
   from any part of the app, and each attempt is counted so you can see it.
-- **Use the models you already have.** Settings ▸ Model library ▸ From Ollama & LM Studio lists the models those apps downloaded and
-  uses them in place. Nothing is copied, and nothing in their folders is changed.
 - **Local API for coding tools** (off by default; Settings ▸ Desktop & startup). Editors and coding tools on this PC
-  can use your local model through a chat-completions or Ollama-style address on 127.0.0.1. Tool calls are checked
+  can use your local model through an address on 127.0.0.1 that accepts the common chat-completions format. Tool calls are checked
   against each tool's schema. It never listens on your network and refuses requests from web pages.
 - **See how full the context is.** A meter beside Send shows how much of the model's window the chat uses. When older
   messages had to be left out, the answer says so.
@@ -183,7 +193,7 @@ The full list is in the [release notes](https://github.com/saket3106/Offline-Stu
 
 | Area | What it does |
 |---|---|
-| **Chat** | Streaming answers from local models (Qwen3.5, Gemma 4, GPT-OSS 20B and any GGUF file, or the models Ollama and LM Studio already downloaded, used in place), projects, conversation history and file attachments |
+| **Chat** | Streaming answers from local models (Qwen3.5, Gemma 4, GPT-OSS 20B and many more from the library, or any GGUF file), projects, conversation history and file attachments |
 | **Documents** | Reads PDF, Word and text files and answers with page-level citations; analyses CSV and Excel sheets with exact calculations |
 | **Office files** | Makes PowerPoint decks, Excel workbooks with live formulas and charts, Word documents and PDFs from one sentence, and exports any answer as a file |
 | **PDF editor** | Changes text on normal and scanned pages, places photos and signatures in their boxes, and fills fillable, flat and scanned forms; every edit is a version you can undo, and the original is never changed |
@@ -195,7 +205,7 @@ The full list is in the [release notes](https://github.com/saket3106/Offline-Stu
 | **PC actions** | In chat or Live Voice: "Email my father at 7:30 tomorrow saying …", "send this on WhatsApp", "open Spotify": it drafts, shows you a card and acts once you confirm |
 | **Agent mode** | Carries out multi-step tasks in a folder you choose (from the + menu); it asks before anything risky, or you can grant full access |
 | **This PC** | One-click tuning for your hardware, a self-check at every start, and advice from your last session, all with Undo |
-| **Local API** | An optional chat-completions and Ollama-style API on 127.0.0.1 for editors and coding tools (off by default) |
+| **Local API** | An optional chat-completions API on 127.0.0.1 for editors and coding tools (off by default) |
 | **Run diagnostics** | Records slow operations, freezes and errors on your PC only, with a one-click copy for bug reports |
 
 ## Requirements
@@ -211,8 +221,10 @@ Everything the engines need (CUDA and Vulkan runtimes included) is in the packag
 
 ## Install
 
-**Installer (recommended).** Download `OfflineStudio-<version>-Setup-x64.exe` from the
-[latest release](https://github.com/saket3106/Offline-Studio/releases/latest) and run it. No administrator rights are
+**Installer.** Download `OfflineStudio-<version>-Setup-x64.exe` from the
+[latest release](https://github.com/saket3106/Offline-Studio/releases/latest) and run it. The first time, Windows scans
+the whole file before it opens, which can take from 15 seconds to a minute. From 1.5 on,
+`OfflineStudio-<version>-Online-Setup.exe` (2 MB) opens at once and downloads the rest. No administrator rights are
 needed; it installs to `%LOCALAPPDATA%\Programs\OfflineStudio` and adds a Start menu entry. Windows SmartScreen may warn
 because the app is not code-signed: choose **More info → Run anyway**.
 
@@ -238,9 +250,9 @@ Get-FileHash .\OfflineStudio-1.4.0-Setup-x64.exe -Algorithm SHA256
 
 1. The welcome asks how you like the app to look, then shows **This PC**: your processor, memory, graphics card and
    which engine chat will use.
-2. Pick the recommended models. Each download asks first, shows its size, and keeps going if you close the welcome.
-3. Start chatting. You can change or add models any time in **Settings → Model library**, including any GGUF file you
-   already have (**Add a model file**).
+2. Pick the recommended models for the features you want. Each one shows its size, and downloads keep going if you
+   close the welcome.
+3. Start chatting. You can change or add models any time in **Models**, including any GGUF file you already have.
 
 ## Privacy
 
@@ -307,7 +319,7 @@ The source checkout does not include the native engines. For a complete working 
 
 Every push runs the unit suite on GitHub Actions ([`ci.yml`](.github/workflows/ci.yml)). Pushing a version tag such as
 `v1.2.0` runs [`release-windows.yml`](.github/workflows/release-windows.yml): it builds the app with PyInstaller, adds
-the pinned engine bundle (`build/runtime.lock.json`) and the OCR models (`tools/ocr_models.py`, hash-checked), builds the installer with Inno Setup
+the pinned engine bundle (`build/runtime.lock.json`) and the OCR and speech models (`tools/ocr_models.py`, `tools/voice_models.py`, hash-checked), builds the installer with Inno Setup
 ([`build/installer.iss`](build/installer.iss)) and the portable zip, and uploads both with `SHA256SUMS.txt` to a draft
 release for review before publishing.
 

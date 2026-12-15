@@ -1,5 +1,10 @@
 # Offline Studio — checkpoint (2026-12-12, Claude session)
 
+## Side session 2026-12-15 evening: second-laptop report (DECISIONS same date) = COMMITTED LOCALLY, NOT PUSHED, NOT BUILT, NOT INSTALLED
+Done: download manager, bigger library + Hugging Face search, Ollama/LM Studio section removed, welcome without flicker, canned answers removed, opening window (startup_splash.py), online setup (build/installer-online.iss), speech models in the installer (tools/voice_models.py).
+Not checked: new models never run (multi-GB downloads); the real app with these changes (owner's app was open); online setup only silently, from a local server; the second laptop.
+Next (owner yes needed): build and install, then release 1.5 (bump APP_VERSION). Separate: delete the unreachable LM Studio backend; put the runtime bundle release back for tag builds.
+
 ## Side session 2026-12-15: release v1.4.0 (owner: "push and upload the v1.4 with all the readme what changed improved") = main PUSHED (e9c6ff2), release v1.4.0 BUILT HERE and uploaded (DECISIONS 2026-12-15)
 frontend-css MERGED as 1dd36dc. 263ef20 releases ship Models\OCR (tools/ocr_models.py, pinned wheel). e9c6ff2 README 1.4 + APP_VERSION 1.4.0; suite 3787 OK, CI green. The workflow cannot build tags now: release runtime-6715446f2a71 is gone from GitHub (tag only). Built per its steps in scratchpad rel/ from the installed app's runtime files (= v1.3.0 engines), installer ff1f0316..., zip b558fa6a...; portable smoke test OK. Installed Application NOT rebuilt; no second PC tested.
 
@@ -111,10 +116,3 @@ Phases A-C committed (db056e6, suite 2806/0) and installed as 20261127d. Phase D
 - app.py has 3-blank-line padding in places (around the whisper worker): anchor patches on exact text.
 - Many assistant templates (outside music + WhatsApp) still answer in English for Hindi/Marathi requests.
 - Unknown WhatsApp names open WhatsApp's chat picker (no safe way to pick the chat); a number typed once is remembered.
-
-## Pre-existing notes
-- Vite >500 kB chunk advisory (non-blocking).
-- Mock-only: the Projects count in mock data doesn't match the list.
-
-## Concurrency notes
-- Up to 3 implementers at once, file-disjoint.
