@@ -1,8 +1,9 @@
+import {pageSource} from './pageSource.testutil.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 const css=readFileSync(new URL('./premium.css',import.meta.url),'utf8');
-const app=readFileSync(new URL('./main.jsx',import.meta.url),'utf8');
+const app=pageSource();
 test('Premium stylesheet is included after prior design layers',()=>{
   assert.match(app,/import "\.\/upgrade\.css";\s*import "\.\/premium\.css";/);
   assert.match(app,/className="chat-editorial-subtitle"/);

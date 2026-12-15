@@ -1,4 +1,5 @@
 """Run diagnostics (DECISIONS 2026-12-01): every run writes summary.md + events.jsonl under UserData/diagnostics."""
+from tests.page_source import page_source
 import json
 import logging
 import sys
@@ -182,7 +183,7 @@ class WiringTests(unittest.TestCase):
         self.assertEqual(seen, [('getDiagnostics', '{"ok": false, "error": "x"}')])
 
     def test_settings_section_and_page_collector_exist(self):
-        main = (SOURCE / 'frontend-source' / 'src' / 'main.jsx').read_text(encoding='utf-8')
+        main = page_source()
         self.assertIn('"Diagnostics", "Run diagnostics"', main)
         self.assertIn('<DiagnosticsPreferences bridge={bridge} />', main)
         self.assertIn('installDiagnostics(bridge)', main)

@@ -1,4 +1,5 @@
 // A6: one clean error card for chat, image and tool errors.
+import {pageSource} from './pageSource.testutil.js';
 import React from 'react';
 import {readFileSync} from 'node:fs';
 import {describe,it,expect,afterEach,vi} from 'vitest';
@@ -43,7 +44,7 @@ describe('ErrorCard',()=>{
     expect(screen.getByLabelText('Copy diagnostic ID')).toBeTruthy();
   });
   it('is the one component used by chat failures and workspace/tool panels',()=>{
-    const main = readFileSync('src/main.jsx','utf8'), ws = readFileSync('src/workspaceCore.jsx','utf8');
+    const main = pageSource(), ws = readFileSync('src/workspaceCore.jsx','utf8');
     expect(main).toMatch(/isFailure && <ErrorCard text=\{message\.content\}/);
     expect(main).not.toMatch(/task-error-card|Task could not finish/);
     expect(ws).toMatch(/<ErrorCard text=\{friendlyError\(message\)\} kind="tool"/);

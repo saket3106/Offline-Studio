@@ -1,12 +1,13 @@
 // The Assistant page merged into chat and Live Voice (owner pick 2026-12-13). What stays: the run card the task
 // tray shows for PC actions, the run merge, and the one setting (Settings › Voice).
+import {pageSource} from './pageSource.testutil.js';
 import React from 'react';
 import {describe,it,expect,vi,afterEach} from 'vitest';
 import {render,screen,fireEvent,cleanup} from '@testing-library/react';
 import {readFileSync} from 'node:fs';
 import {RunCard,mergeRun} from './assistantWorkspace.jsx';
 afterEach(cleanup);
-const main=readFileSync('src/main.jsx','utf8'),shell=readFileSync('src/shell.jsx','utf8');
+const main=pageSource(),shell=readFileSync('src/shell.jsx','utf8');
 
 describe('PC actions after the Assistant page merge',()=>{
  it('a waiting step offers Allow and Skip; found files open on click',()=>{

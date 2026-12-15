@@ -1,4 +1,5 @@
 """Image editor ▸ Select & edit: painted selections become FLUX inpaint masks (white = change, black = keep)."""
+from tests.page_source import page_source
 import base64, io, tempfile, unittest
 from pathlib import Path
 
@@ -61,7 +62,7 @@ class EditMaskTests(unittest.TestCase):
         self.assertIn("mode not in ('same','new','reference','edit')", source)
         self.assertIn("if keep_canvas:self.backend.variation_resolution=self._source_canvas(image['path'])", source)
         self.assertEqual(source.count("self._source_canvas(image['path'])"), 2)  # whole-image and region edits
-        ui = (Path(__file__).resolve().parents[1] / 'frontend-source' / 'src' / 'main.jsx').read_text(encoding='utf-8')
+        ui = page_source()
         self.assertIn('"imageVariation",image.id,request.prompt,"edit"', ui)
 
 

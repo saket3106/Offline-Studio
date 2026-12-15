@@ -1,3 +1,4 @@
+import {pageSource} from './pageSource.testutil.js';
 import React from 'react';
 import {describe,it,expect,vi,afterEach} from 'vitest';
 import {render,screen,fireEvent,waitFor,cleanup,act} from '@testing-library/react';
@@ -105,7 +106,7 @@ describe('Settings ▸ This PC',()=>{
   });
 
   it('is a Settings section and the launch review toast opens it',()=>{
-    const main=readFileSync('src/main.jsx','utf8');
+    const main=pageSource();
     expect(main).toContain('["This PC", "This PC", Gauge,');
     expect(main).toContain('["Application & data", ["Appearance", "Desktop", "This PC", "Data", "Backup & Diagnostics"]]');
     expect(main).toContain('event.op === "review" && event.state === "done" ? selfCheckNotice(event.value)');

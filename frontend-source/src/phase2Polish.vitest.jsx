@@ -1,4 +1,5 @@
 // Phase 2 polish (owner 2026-12-14): live context meter, Strict Offline line.
+import {pageSource} from './pageSource.testutil.js';
 import React from 'react';
 import {describe,it,expect,afterEach} from 'vitest';
 import {render,screen,cleanup,fireEvent} from '@testing-library/react';
@@ -33,7 +34,7 @@ describe('live context meter',()=>{
   expect([compactTokens(812),compactTokens(3200),compactTokens(16384),compactTokens(131072)]).toEqual(['812','3.1k','16k','128k']);
  });
  it('sits beside the send button and changes with every keystroke',()=>{
-  const main=readFileSync(path.resolve(process.cwd(),'src','main.jsx'),'utf8');
+  const main=pageSource();
   expect(main).toContain('<ContextMeter estimate={contextEstimate({ history: contextHistory, draft: text, attachments: attachment, context: contextWindow })} />');
   expect(main).toContain('contextHistory: historyTokens(messages), contextWindow: Number(modelHealth?.effectiveContext || modelHealth?.context || 0)');
  });

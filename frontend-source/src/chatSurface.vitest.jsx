@@ -1,9 +1,10 @@
 // E2: the chat surface (image card, lightbox, thought row, tables, jump to latest).
+import {pageSource} from './pageSource.testutil.js';
 import {readFileSync} from 'node:fs';
 import {describe,it,expect} from 'vitest';
 import {humanImageTitle,imageMetaLine} from './presentation.js';
 
-const main = readFileSync('src/main.jsx','utf8'), css = readFileSync('src/chat-surface.css','utf8');
+const main = pageSource(), css = readFileSync('src/chat-surface.css','utf8');
 
 describe('image naming and meta line',()=>{
   it('gives a human title from the request',()=>{

@@ -1,9 +1,10 @@
 // E1: the new-chat home screen.
+import {pageSource} from './pageSource.testutil.js';
 import {readFileSync} from 'node:fs';
 import {describe,it,expect} from 'vitest';
 import {homeGreeting} from './product.jsx';
 
-const main = readFileSync('src/main.jsx','utf8'), css = readFileSync('src/home.css','utf8');
+const main = pageSource(), css = readFileSync('src/home.css','utf8');
 const evening = new Date(2026,10,18,19,30);
 
 describe('home greeting',()=>{

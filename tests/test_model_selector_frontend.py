@@ -1,4 +1,5 @@
 """Run the canonical selector's real async handlers; no React/model mocks prove inference."""
+from tests.page_source import page_source
 import json,re,shutil,subprocess,unittest
 from pathlib import Path
 S=Path(__file__).resolve().parents[1]
@@ -6,7 +7,7 @@ NODE=shutil.which('node') or str(Path.home()/'.cache/codex-runtimes/codex-primar
 
 class SelectorTests(unittest.TestCase):
  def test_acknowledgement_navigation_and_stale_reply_rules(self):
-  source=(S/'frontend-source/src/main.jsx').read_text(encoding='utf-8')
+  source=page_source()
   functions=[]
   for name,args in [('handleSelectModel','modelId'),('handleNewChatWithModel','modelId'),('fetchModels','')]:
    functions.append(re.search(r'  const '+name+r' = async \('+args+r'\) => \{.*?\n  \};',source,re.S).group())
@@ -30,7 +31,7 @@ function make(reply,{busy=false,chat='chat-a'}={}){
 '''.replace('HANDLERS',json.dumps(functions))
   result=subprocess.run([NODE,'-e',script],capture_output=True,text=True,timeout=12);self.assertEqual(result.returncode,0,result.stderr)
  def test_voice_events_are_bound_even_when_one_chat_id_is_empty(self):
-  source=(S/'frontend-source/src/main.jsx').read_text(encoding='utf-8')
+  source=page_source()
   line=next(x.strip() for x in source.splitlines() if x.strip().startswith('if (!ownDictation && event.type?.startsWith("voice")'))
   code="const accept=new Function('event','currentChatRef',"+json.dumps('const ownDictation=false;'+line+';return true')+");const a=require('assert/strict');"
   code+="for(const [event,current,expected] of [[{type:'voiceText',chatId:'a'},'b',false],[{type:'voiceText',chatId:'a'},'',false],[{type:'voiceText',chatId:''},'b',false],[{type:'voiceText',chatId:''},'',true],[{type:'voiceText',chatId:'b'},'b',true],[{type:'voiceError'},'b',true]])a.equal(accept(event,{current})!==undefined,expected);"

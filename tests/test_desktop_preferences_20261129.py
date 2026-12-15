@@ -1,5 +1,6 @@
 """Desktop preferences (2026-11-29): summon shortcut, start at sign-in (opt-in), long-reply notification switch.
 No test registers a real hotkey, writes the registry or presses keys: Win32 and winreg are replaced."""
+from tests.page_source import page_source
 import io
 import json
 import re
@@ -181,7 +182,7 @@ class DesktopPreferenceTests(unittest.TestCase):
         self.assertIn("app.installNativeEventFilter(_summon_shortcut)", source)
         self.assertIn("'--minimized' in sys.argv", source)
         self.assertIn('AllowSetForegroundWindow(-1)', source)
-        main = (SRC / 'frontend-source' / 'src' / 'main.jsx').read_text(encoding='utf-8')
+        main = page_source()
         self.assertIn('event.type === "summon"', main)
         self.assertRegex(main, r'activeSection === "Desktop" && <DesktopPreferences')
         self.assertNotIn('setNotifyDone', main)  # the switch lives in Settings now, read when a reply ends

@@ -1,4 +1,5 @@
 """Owner video 2026-11-29 (second pass): dictation after New chat, voice turns stuck on Searching/Preparing voice."""
+from tests.page_source import page_source
 import re, sys, unittest
 from pathlib import Path
 
@@ -7,7 +8,7 @@ sys.path.insert(0, str(ROOT))
 
 import intelligence_host
 
-MAIN = (ROOT / "frontend-source" / "src" / "main.jsx").read_text(encoding="utf-8")
+MAIN = page_source()
 SESSION = (ROOT / "frontend-source" / "src" / "VoiceSession.jsx").read_text(encoding="utf-8")
 HOST = (ROOT / "intelligence_host.py").read_text(encoding="utf-8")
 RUNTIME = (ROOT / "integrated_runtime.py").read_text(encoding="utf-8")

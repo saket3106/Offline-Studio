@@ -1,5 +1,6 @@
 """Navigation while answering (2026-11-29): a reply stays bound to the chat it started in, other chats can be
 opened and read meanwhile, and reopening the answering chat shows the reply so far."""
+from tests.page_source import page_source
 import json
 import unittest
 from pathlib import Path
@@ -113,7 +114,7 @@ class NavigationTests(unittest.TestCase):
     def test_review_fixes(self):
         # Review 2026-11-29: queued stream events are filtered again when drawn (a switch inside one frame drew the
         # other chat's empty reply bubble), and Esc no longer stops a reply that is being written in another chat.
-        main = (SRC / 'frontend-source' / 'src' / 'main.jsx').read_text(encoding='utf-8')
+        main = page_source()
         self.assertIn('const events = pendingEvents.filter(e => !e.chatId || !currentChatRef.current || e.chatId === currentChatRef.current)', main)
         self.assertIn('busy && !(busyChatId && chatId && busyChatId !== chatId) && !voiceMode', main)
         titles = []

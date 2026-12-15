@@ -1,4 +1,5 @@
 """Execute actual frontend handlers against independent microphone/draft invariants."""
+from tests.page_source import page_source
 import json, re, shutil, subprocess, unittest
 from pathlib import Path
 S=Path(__file__).resolve().parents[1]
@@ -10,7 +11,7 @@ class FrontendVoiceTests(unittest.TestCase):
         self.assertEqual(result.returncode,0,result.stderr)
 
     def test_only_acknowledged_enable_opens_microphone_and_reentry_is_coalesced(self):
-        source=(S/'frontend-source/src/main.jsx').read_text(encoding='utf-8')
+        source=page_source()
         handler=re.search(r'  const toggleLiveVoiceMode = async \(\) => \{.*?\n  \};',source,re.S).group()
         code=r'''
 const assert=require('assert/strict');
@@ -44,7 +45,7 @@ function make(reply,{enabled=false,busy=false}={}){
         self.run_node(code)
 
     def test_live_transcript_never_overwrites_typed_draft_but_dictation_still_inserts(self):
-        source=(S/'frontend-source/src/main.jsx').read_text(encoding='utf-8')
+        source=page_source()
         start=source.index('    if (!voiceEvent || voiceEvent.id === seenVoiceEvent.current) return;')
         end=source.index('  }, [voiceEvent, onVoiceInserted, voiceMode]);',start)
         body=source[start:end]

@@ -1,4 +1,5 @@
 """Owner mic test 2026-11-26: the mic was clean; unfamiliar names and command wording failed."""
+from tests.page_source import page_source
 import json
 import unittest
 from pathlib import Path
@@ -50,7 +51,7 @@ class VocabularyPromptTests(unittest.TestCase):
     def test_setting_has_a_default_and_a_field(self):
         import integrated_runtime
         self.assertIn('"voice_vocabulary": ""', Path(integrated_runtime.__file__).read_text(encoding='utf-8'))
-        ui = (Path(app.__file__).parent / 'frontend-source' / 'src' / 'main.jsx').read_text(encoding='utf-8')
+        ui = page_source()
         self.assertIn('field("Names and words", "voice_vocabulary"', ui)
 
 

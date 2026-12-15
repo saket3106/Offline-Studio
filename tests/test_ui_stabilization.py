@@ -1,4 +1,5 @@
 """Independent helper contracts; actual layout/interaction is checked in Qt."""
+from tests.page_source import page_source
 import json
 import re
 import shutil
@@ -38,7 +39,7 @@ class ImagePresentationContracts(unittest.TestCase):
         node = shutil.which('node')
         if not node:
             self.skipTest('Node is required for actual frontend helper execution')
-        source = (Path(__file__).resolve().parents[1] / 'frontend-source/src/main.jsx').read_text(encoding='utf-8')
+        source = page_source()
         functions = []
         for name in ['imageSizeFromPixels', 'isInspectableModelSetting']:
             match = re.search(r'function ' + name + r'\([^\n]+\) \{.*?\n\}', source, re.S)

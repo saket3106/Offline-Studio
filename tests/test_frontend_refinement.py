@@ -1,4 +1,5 @@
 """Pure presentation boundaries; actual Qt behavior is tested separately. No model loads."""
+from tests.page_source import page_source
 import json, shutil, subprocess, unittest
 from pathlib import Path
 
@@ -33,7 +34,7 @@ console.log('16 presentation boundary checks passed');
         self.assertEqual(r.returncode,0,r.stderr)
 
     def test_existing_bridge_operations_are_preserved_and_no_network_fonts(self):
-        source=(SOURCE/'frontend-source/src/main.jsx').read_text(encoding='utf-8')
+        source=page_source()
         for handler in ['startAgentWithAttachments','sendMessage','saveSettingsConfirmed','toggleLiveVoiceMode','onLiveVoiceToggle','refreshLibrary','ModelSelector','SettingsDialog']:
             self.assertIn(handler,source)
         for name in ['refinement.css','presentation.js','product.jsx']:
@@ -45,7 +46,7 @@ console.log('16 presentation boundary checks passed');
             self.assertNotIn('rgb(var(--'+token+'))',styles)
 
     def test_chat_settings_expose_only_the_bundled_offline_runtime(self):
-        source=(SOURCE/'frontend-source/src/main.jsx').read_text(encoding='utf-8')
+        source=page_source()
         # One engine, so there is nothing to choose: the drop-down with a single entry is gone.
         self.assertNotIn('"chat_backend", {',source)
         self.assertNotIn('LM Studio · optional external engine',source)

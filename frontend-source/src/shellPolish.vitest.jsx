@@ -1,4 +1,5 @@
 // PARITY A2 shell polish: rail indicator, effort chevron, Help me write chip, action row, temporary chat, thought row.
+import {pageSource} from './pageSource.testutil.js';
 import React from 'react';
 import {readFileSync} from 'node:fs';
 import {describe,it,expect,afterEach} from 'vitest';
@@ -6,7 +7,7 @@ import {render,screen,cleanup,fireEvent} from '@testing-library/react';
 import {Rail,COMPOSER_TOOLS,applyComposerTool,ToolChip,EffortMenu} from './shell.jsx';
 afterEach(cleanup);
 
-const main=readFileSync('src/main.jsx','utf8');
+const main=pageSource();
 const css=readFileSync('src/parity.css','utf8');
 
 describe('rail',()=>{

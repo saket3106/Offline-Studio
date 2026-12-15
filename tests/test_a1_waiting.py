@@ -1,4 +1,5 @@
 """PARITY A1: one waiting indicator, real model-load progress, Unload after idle (Never), retrieval decision."""
+from tests.page_source import page_source
 import subprocess
 import sys
 import tempfile
@@ -41,7 +42,7 @@ class SourceContractTests(unittest.TestCase):
         self.app = (ROOT / 'app.py').read_text(encoding='utf-8')
         self.runtime = (ROOT / 'integrated_runtime.py').read_text(encoding='utf-8')
         self.shell = (ROOT / 'frontend-source' / 'src' / 'shell.jsx').read_text(encoding='utf-8')
-        self.main = (ROOT / 'frontend-source' / 'src' / 'main.jsx').read_text(encoding='utf-8')
+        self.main = page_source()
 
     def test_warm_model_starts_with_thinking_not_engine_start(self):
         self.assertIn("first_status='Thinking…' if (getattr(engines,'loaded_model',None)", self.app)

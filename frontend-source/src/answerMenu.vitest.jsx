@@ -1,7 +1,8 @@
+import {pageSource} from './pageSource.testutil.js';
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 
-const main = readFileSync("src/main.jsx", "utf8");
+const main = pageSource();
 
 // 2026-12-12: the answer "..." menu held only Response details; branch and PDF were hidden (PDF only inside details,
 // branch only on stopped answers, where it sent the composite "chat:N" id that branchChat cannot read).

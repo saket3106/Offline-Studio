@@ -1,4 +1,5 @@
 // PARITY D3 motion: undo toast, Send/Stop morph, per-chat scroll restore, chat cross-fade, menu spring.
+import {pageSource} from './pageSource.testutil.js';
 import React from 'react';
 import {readFileSync} from 'node:fs';
 import {describe,it,expect,afterEach,vi} from 'vitest';
@@ -6,7 +7,7 @@ import {render,screen,cleanup,fireEvent,act} from '@testing-library/react';
 import {ToastHost,showToast,pushToast} from './product.jsx';
 afterEach(cleanup);
 
-const main=readFileSync('src/main.jsx','utf8');
+const main=pageSource();
 const css=readFileSync('src/parity.css','utf8');
 
 describe('undo toast',()=>{

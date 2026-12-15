@@ -1,5 +1,6 @@
 """Tray icon (2026-12-01): always there by default, with New chat, Voice conversation and Quit; a setting turns it off.
 No real tray icon is shown: a stand-in window and bridge record what would happen."""
+from tests.page_source import page_source
 import json
 import unittest
 from pathlib import Path
@@ -37,7 +38,7 @@ class TrayPreferenceTests(unittest.TestCase):
         forward.assert_called_once_with(window)
 
     def test_wired_in_the_page_and_settings(self):
-        main = (SOURCE / 'frontend-source' / 'src' / 'main.jsx').read_text(encoding='utf-8')
+        main = page_source()
         self.assertIn('event.type === "trayCommand"', main)
         self.assertIn('voiceConversation:', main)
         product = (SOURCE / 'frontend-source' / 'src' / 'product.jsx').read_text(encoding='utf-8')

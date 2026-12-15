@@ -1,4 +1,5 @@
 """Live voice turn-taking 2026-11-28: the pause choice and sensitivity are real settings with safe defaults."""
+from tests.page_source import page_source
 import sys, unittest
 from pathlib import Path
 
@@ -22,7 +23,7 @@ class VoiceTurnSettingsTests(unittest.TestCase):
         capture = (src / 'voiceCapture.js').read_text(encoding='utf-8')
         self.assertIn('cfg.voice_end_silence', capture)
         self.assertIn('cfg.voice_vad_sensitivity', capture)
-        main = (src / 'main.jsx').read_text(encoding='utf-8')
+        main = page_source()
         self.assertIn('session.endpoint.configure(endpointOptions(cfg))', main)
         self.assertNotIn('a turn ends after 1.5 seconds of silence', main)
 

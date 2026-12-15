@@ -4,6 +4,7 @@
   request (turn_trace ensureMs ~1000 ms on each Live Voice turn).
 - The final transcript starts speculatively after a short pause and is used only if nothing more was said.
 """
+from tests.page_source import page_source
 import math
 import os
 import struct
@@ -97,7 +98,7 @@ class AssistantTranscriptTests(unittest.TestCase):
     def test_the_assistant_page_and_its_voice_bar_are_gone(self):
         # Merged into chat and Live Voice (owner pick 2026-12-13); chat Live Voice shows the live words itself.
         ws = (SRC / 'frontend-source/src/assistantWorkspace.jsx').read_text(encoding='utf-8')
-        main = (SRC / 'frontend-source/src/main.jsx').read_text(encoding='utf-8')
+        main = page_source()
         self.assertNotIn('export function AssistantWorkspace', ws)
         self.assertNotIn('<AssistantWorkspace', main)
 

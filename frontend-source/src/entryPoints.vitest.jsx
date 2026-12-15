@@ -1,5 +1,6 @@
 // F2.1 / B2: every image entry point sends the user's own words and the same structured brief for the same
 // template, aspect and Detail level. The backend (imaging/) composes the FLUX prompt; tests/test_image_brief.py pins it.
+import {pageSource} from './pageSource.testutil.js';
 import { describe, expect, it } from 'vitest';
 import { IMAGE_TEMPLATES, IMAGE_ASPECTS, imageBriefOptions } from './images.jsx';
 import { readFileSync } from 'node:fs';
@@ -19,7 +20,7 @@ describe('image entry points', () => {
     }
   });
   it('no entry point rewrites the text the user typed (source contract)', () => {
-    const main = read('main.jsx'), images = read('images.jsx'), product = read('product.jsx');
+    const main = pageSource(), images = read('images.jsx'), product = read('product.jsx');
     expect(main).toMatch(/imageBriefOptions\(\{ style: imageStyle, level: imageLevel \}\)/);
     expect(main).toMatch(/const value = imageTurn \? text\.trim\(\)/);
     expect(main).toMatch(/function Composer\(\{[^)]*imageLevel = "standard"/);

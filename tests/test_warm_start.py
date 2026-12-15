@@ -1,4 +1,5 @@
 """PARITY A1: the chat model loads in the background after start, so the first answer has no load wait."""
+from tests.page_source import page_source
 import json
 import tempfile
 import threading
@@ -92,7 +93,7 @@ class WarmStartTests(unittest.TestCase):
         root = Path(app.__file__).resolve().parent
         self.assertIn('QTimer.singleShot(2500,self._warm_chat_model)', (root / 'app.py').read_text(encoding='utf-8'))
         self.assertIn('"model_warm_start": "on"', (root / 'integrated_runtime.py').read_text(encoding='utf-8'))
-        self.assertIn('field("Load model at startup", "model_warm_start"', (root / 'frontend-source' / 'src' / 'main.jsx').read_text(encoding='utf-8'))
+        self.assertIn('field("Load model at startup", "model_warm_start"', page_source())
 
 
 if __name__ == '__main__':

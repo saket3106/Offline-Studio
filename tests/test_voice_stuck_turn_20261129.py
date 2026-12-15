@@ -1,11 +1,12 @@
 """Live Voice never sits on "Waiting for the previous microphone turn", and "Hey Studio" recovers an
 errored session (owner report, 2026-11-29). The logic lives in main.jsx; these pin the source contract."""
+from tests.page_source import page_source
 import re
 import unittest
 from pathlib import Path
 
 SRC = Path(__file__).resolve().parents[1] / "frontend-source" / "src"
-MAIN = (SRC / "main.jsx").read_text(encoding="utf-8")
+MAIN = page_source()
 WAKE = (SRC / "wakeWord.js").read_text(encoding="utf-8")
 
 

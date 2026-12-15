@@ -1,12 +1,13 @@
 // Feature clean-up 2026-12-13 (owner's picks): no menu bar, no Workspace context panel, a quiet runtime chip,
 // a + menu without duplicates, no Write or edit tool, and Agent mode as a + menu item with a chip while on.
+import {pageSource} from './pageSource.testutil.js';
 import {describe,it,expect} from 'vitest';
 import {render,cleanup} from '@testing-library/react';
 import {readFileSync,existsSync} from 'node:fs';
 import React from 'react';
 import {StatusChip,COMPOSER_TOOLS} from './shell.jsx';
 
-const main=readFileSync('src/main.jsx','utf8');
+const main=pageSource();
 
 describe('runtime chip',()=>{
   it('shows nothing while idle with no model loaded',()=>{

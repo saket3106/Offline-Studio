@@ -1,3 +1,4 @@
+import {pageSource} from './pageSource.testutil.js';
 import React from 'react';
 import {readFileSync} from 'node:fs';
 import {describe,it,expect,afterEach} from 'vitest';
@@ -7,7 +8,7 @@ afterEach(cleanup);
 
 const health={freeRamBytes:2*1024**3,freeGpuBytes:1024**3,runtimeLoaded:true,effectiveContext:4096};
 const messages=[{role:'assistant',metrics:{tokens_per_second:31.2,prompt_tokens:1000,generated_tokens:200}}];
-const app=readFileSync('src/main.jsx','utf8');
+const app=pageSource();
 
 describe('UI makeover 2026-11-15',()=>{
  it('chat view shows context, speed and one combined memory pill',()=>{

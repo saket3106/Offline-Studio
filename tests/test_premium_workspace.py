@@ -1,3 +1,4 @@
+from tests.page_source import page_source
 import json
 import tempfile
 import time
@@ -194,7 +195,7 @@ class ModelIdentityPresentationTests(unittest.TestCase):
         import subprocess
         node=shutil.which('node')
         if not node:self.skipTest('Node required to run the real frontend helper')
-        source=(Path(__file__).resolve().parents[1]/'frontend-source/src/main.jsx').read_text(encoding='utf-8')
+        source=page_source()
         helper=re.search(r'function composerKeyAction\(event\) \{.*?\n\}',source,re.S)
         self.assertIsNotNone(helper)
         cases=[({'key':'Enter'},'send'),({'key':'Enter','shiftKey':True},'native'),
@@ -233,7 +234,7 @@ class ModelIdentityPresentationTests(unittest.TestCase):
         import subprocess
         node=shutil.which('node')
         if not node:self.skipTest('Node is required for actual frontend helper execution')
-        source=(Path(__file__).resolve().parents[1]/'frontend-source/src/main.jsx').read_text(encoding='utf-8')
+        source=page_source()
         functions=[]
         for name in ('modelDisplayName','modelHealthSummary'):
             match=re.search(r'function '+name+r'\([^\n]+\) \{.*?\n\}',source,re.S)
@@ -258,8 +259,9 @@ class SettingsConfirmationRegression(unittest.TestCase):
         node = shutil.which('node')
         if not node:
             self.skipTest('Node required for real settings helper execution')
-        source = (Path(__file__).resolve().parents[1] / 'frontend-source/src/main.jsx').read_text(encoding='utf-8')
-        helpers = source[source.index('const parse ='):source.index('const SETTINGS_SECTIONS =')]
+        source = page_source().replace('\nexport ', '\n')
+        helpers = (source[source.index('const parse ='):source.index('const copyLocalText =')]
+                   + source[source.index('async function readLocalSettings('):source.index('const SETTINGS_SECTIONS =')])
         script = r"""
 const assert = require('assert/strict');
 const activeTimers = new Set();

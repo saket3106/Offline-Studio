@@ -1,10 +1,11 @@
 // Settings clean-up 2026-12-13 (owner: "apply all my suggestions", Email kept): 15 sections became 11, settings that
 // repeated another control or changed little are gone, and every old section id still opens the right page.
+import {pageSource} from './pageSource.testutil.js';
 import {describe,it,expect} from 'vitest';
 import {readFileSync} from 'node:fs';
 import {keepLoadedOptions,keepLoadedValue} from './settingsLogic.js';
 
-const main=readFileSync('src/main.jsx','utf8');
+const main=pageSource();
 const product=readFileSync('src/product.jsx','utf8');
 const groups=main.slice(main.indexOf('const SETTINGS_GROUPS'),main.indexOf('const SETTINGS_OPTIONS'));
 

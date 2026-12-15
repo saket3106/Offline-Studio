@@ -5,6 +5,7 @@
 - The user browsing the file picker or reading a confirm box was counted as an 806 ms freeze and 1-2.5 s bridge blocks.
 - A closing menu set aria-hidden while its clicked item still had focus (Chromium warning).
 - getModelResidency was polled every 2 s all session (1,676 calls)."""
+from tests.page_source import page_source
 import json
 import logging
 import sys
@@ -153,8 +154,8 @@ class PageTests(unittest.TestCase):
         self.assertNotIn('"aria-hidden": true', presence)
 
     def test_model_residency_poll_backs_off_when_steady(self):
-        main = (SOURCE / 'frontend-source' / 'src' / 'main.jsx').read_text(encoding='utf-8')
-        self.assertIn('if (Date.now() - lastChange > 20000 && tick % 3) return;', main)
+        main = page_source()
+        self.assertIn('if (Date.now() - lastChange > 20000 && !answering.current && tick % 10) return;', main)
 
 
 if __name__ == '__main__':

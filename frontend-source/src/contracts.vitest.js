@@ -1,5 +1,6 @@
 // F0: the frontend checks every outgoing bridge call and incoming event against contracts.generated.js.
 // Vitest runs as a development build, so a contract break throws here; the shipped path is covered by reportContract.
+import {pageSource} from './pageSource.testutil.js';
 import {readFileSync} from 'node:fs';
 import {describe, it, expect, vi} from 'vitest';
 import {METHODS, EVENTS, checkCall, checkEvent} from './contracts.generated.js';
@@ -47,7 +48,7 @@ describe('dataAccess boundary (development build)', () => {
     expect(checkEvent({type: 'intelligenceProgress', runId: 'r1', chatId: '7', stage: 'LOCAL_RETRIEVAL', detail: 'Searching', counts: {}, elapsedMs: 1.5})).toBeNull();
   });
   it('shows a toast in the shipped app only when the backend refuses a call, naming it, with Retry', () => {
-    const main = readFileSync('src/main.jsx', 'utf8');
+    const main = pageSource();
     expect(main).toMatch(/addEventListener\(CONTRACT_ERROR_EVENT, \(e\) => showToast\(`Couldn’t \$\{actionLabel\(/);
     expect(main).toMatch(/label: "Retry", run: e\.detail\.retry/);
     expect(main).not.toMatch(/internal mismatch/);

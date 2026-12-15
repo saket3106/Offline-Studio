@@ -232,8 +232,8 @@ class IntelligenceLayerTests(unittest.TestCase):
         self.assertNotIn("\nsvgCopy\n", "\n" + finalized)
 
     def test_frontend_code_copy_uses_markdown_ast_text_not_element_coercion(self):
-        source_path = Path(__file__).resolve().parents[1] / "frontend-source" / "src" / "main.jsx"
-        source = source_path.read_text(encoding="utf-8")
+        from tests.page_source import page_source
+        source = page_source()
         self.assertIn("function markdownAstText(node)", source)
         self.assertIn("const source = markdownAstText(node) || reactText(children);", source)
         self.assertNotIn("String(child?.props?.children || \"\")", source)

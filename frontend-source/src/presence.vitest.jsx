@@ -1,4 +1,5 @@
 // POLISH 2: conditional menus fade out (presence.js) and the model popover is not clipped by the header.
+import {pageSource} from './pageSource.testutil.js';
 import React, {useState} from 'react';
 import {readFileSync} from 'node:fs';
 import {describe, it, expect, afterEach, vi} from 'vitest';
@@ -42,7 +43,7 @@ describe('menu exit wiring', () => {
   const css = readFileSync('src/parity.css', 'utf8');
   it('plays parity-menu-out on the three conditional menus', () => {
     expect(css).toMatch(/:is\(\.plus-menu-panel, \.model-popover, \.mode-chip-menu\)\.is-closing \{ animation: parity-menu-out 150ms/);
-    const main = readFileSync('src/main.jsx', 'utf8'), intel = readFileSync('src/Intelligence.jsx', 'utf8');
+    const main = pageSource(), intel = readFileSync('src/Intelligence.jsx', 'utf8');
     expect(main).toMatch(/modelPresence\.mounted && <section className=\{"model-popover"/);
     expect(main).toMatch(/attachPresence\.mounted &&/);
     expect(intel).toMatch(/presence\.mounted&&/);

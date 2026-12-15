@@ -1,4 +1,5 @@
 // E5: Library captions, Projects empty state, Knowledge menus, Assistant switch row.
+import {pageSource} from './pageSource.testutil.js';
 import React from 'react';
 import {readFileSync} from 'node:fs';
 import {describe,it,expect,vi,afterEach} from 'vitest';
@@ -64,7 +65,7 @@ describe('Library captions',()=>{
     expect(libraryMetaLine({finalDimensions:'1024x1024',parentId:3,created:(now-86400000)/1000},now)).toBe('1K · Edited · Yesterday');
   });
   it('the Library has no Refresh button and a New menu',()=>{
-    const main=readFileSync('src/main.jsx','utf8');
+    const main=pageSource();
     expect(main).not.toMatch(/<span>Refresh<\/span>/);
     expect(main).toMatch(/className="library-new" label="New"/);
     expect(main).toMatch(/window\.addEventListener\('focus', onFocus\)/);
@@ -96,7 +97,7 @@ describe('Projects empty state',()=>{
     fireEvent.change(screen.getByRole('dialog',{name:'New project'}).querySelector('input'),{target:{value:'QA kitchen'}});
     fireEvent.click(screen.getByRole('button',{name:'Create project'}));await flush();await flush();
     expect(seen).toHaveBeenCalledTimes(1);window.removeEventListener('studio:projects-changed',seen);
-    const main=readFileSync('src/main.jsx','utf8');
+    const main=pageSource();
     expect(main).toMatch(/useEffect\(\(\) => \{ loadSidebarProjects\(\); \}, \[loadSidebarProjects\]\);/);
   });
 });
@@ -122,7 +123,7 @@ describe('Settings de-engineering',()=>{
     cleanup();localStorage.setItem('offlinegpt-ui-developer','true');
     render(<SettingsDisclosure title="Diagnostics"><p>diag</p></SettingsDisclosure>);
     expect(screen.getByText('diag')).toBeTruthy();localStorage.removeItem('offlinegpt-ui-developer');
-    const main=readFileSync('src/main.jsx','utf8');
+    const main=pageSource();
     expect(main).toMatch(/SettingsDisclosure title="Diagnostics"[^\n]*<ModelStatusSection/);
     // 2026-12-13 clean-up: the Performance profile is one choice inside "Unload after idle".
     expect(main).toMatch(/field\("Unload after idle", "model_keepalive_seconds", \{ options: keepLoadedOptions/);
