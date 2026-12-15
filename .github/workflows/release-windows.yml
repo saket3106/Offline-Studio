@@ -137,6 +137,12 @@ jobs:
           python tools/ocr_models.py check $env:ROOT
           if ($LASTEXITCODE) { throw 'OCR models missing' }
 
+      - name: Speech models (whisper.cpp, pinned in the app's catalog, hash-checked)
+        run: |
+          python tools/voice_models.py install $env:ROOT
+          python tools/voice_models.py check $env:ROOT
+          if ($LASTEXITCODE) { throw 'Speech models missing' }
+
       - name: Free disk space before packaging
         run: |
           Remove-Item -Recurse -Force "$env:RUNNER_TEMP\bundle", "$env:RUNNER_TEMP\pyi", "$env:RUNNER_TEMP\dist" -ErrorAction SilentlyContinue
@@ -167,11 +173,19 @@ jobs:
         env:
           PFX_PASSWORD: ${{ secrets.WINDOWS_SIGNING_PASSWORD }}
         run: |
-          foreach ($name in 'Setup-x64', 'Updater') {
+          function Sign($name) {
             $exe = "$env:RUNNER_TEMP\out\OfflineStudio-$env:VERSION-$name.exe"
             & $env:SIGNTOOL sign /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 /f "$env:RUNNER_TEMP\signing.pfx" /p $env:PFX_PASSWORD $exe
             if ($LASTEXITCODE) { throw "Signing $name failed" }
           }
+          Sign 'Setup-x64'; Sign 'Updater'
+          # The online setup carries the installer's SHA-256, and signing just changed the installer: build it again.
+          $full = Get-Item "$env:RUNNER_TEMP\out\OfflineStudio-$env:VERSION-Setup-x64.exe"
+          $hash = (Get-FileHash $full.FullName -Algorithm SHA256).Hash.ToLower()
+          $iscc = python -c "import sys; sys.path.insert(0, 'tools'); import build_installer; print(build_installer.find_iscc())"
+          & $iscc /Q "/DAppVersion=$env:VERSION" "/DOutputDir=$env:RUNNER_TEMP\out" "/DFullHash=$hash" "/DFullSize=$($full.Length)" build\installer-online.iss
+          if ($LASTEXITCODE) { throw 'Building the online setup failed' }
+          Sign 'Online-Setup'
           Remove-Item "$env:RUNNER_TEMP\signing.pfx" -Force
 
       - name: Disk after packaging
@@ -194,5 +208,5 @@ jobs:
           gh release create $env:TAG --repo "${{ github.repository }}" --draft --target "${{ github.sha }}" `
             --title "Offline Studio $env:VERSION" `
             --notes "Draft built by the release workflow from ${{ github.sha }}. Review, then publish." `
-            "OfflineStudio-$env:VERSION-Setup-x64.exe" "OfflineStudio-$env:VERSION-win64.zip" `
+            "OfflineStudio-$env:VERSION-Online-Setup.exe" "OfflineStudio-$env:VERSION-Setup-x64.exe" "OfflineStudio-$env:VERSION-win64.zip" `
             "OfflineStudio-$env:VERSION-files.json" "OfflineStudio-$env:VERSION-Updater.exe" SHA256SUMS.txt

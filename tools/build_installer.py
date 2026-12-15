@@ -8,7 +8,8 @@ Usage:  python tools/build_installer.py 1.2.0 [out_dir] [--root DIR] [--compress
                  OfflineStudio-<version>-files.json (tools/release_manifest.py), which in-app updates read
 
 Also compiles build/updater.iss into OfflineStudio-<version>-Updater.exe (about 2 MB): the program an in-app update
-starts to swap in the changed files once the app has closed (app_update.py).
+starts to swap in the changed files once the app has closed (app_update.py); and build/installer-online.iss into
+OfflineStudio-<version>-Online-Setup.exe (about 2 MB), which opens at once and downloads, checks and runs the installer.
 
 Stages the files (hard links where possible) with tools/make_release_zip.py --stage into a new short-named folder inside
 out_dir (or the temp folder when out_dir's path is long: ISCC cannot read paths over 260 characters), compiles build/installer.iss
@@ -80,6 +81,11 @@ def main(argv):
         updater = [str(iscc), '/Q', f'/DAppVersion={version}', f'/DOutputDir={out_dir}', str(SOURCE / 'build' / 'updater.iss')]
         if subprocess.run(updater, cwd=SOURCE / 'build').returncode:
             raise SystemExit('ISCC failed for the updater')
+        full = out_dir / f'OfflineStudio-{version}-Setup-x64.exe'
+        online = [str(iscc), '/Q', f'/DAppVersion={version}', f'/DOutputDir={out_dir}', f'/DFullHash={sha256(full)}',
+                  f'/DFullSize={full.stat().st_size}', str(SOURCE / 'build' / 'installer-online.iss')]
+        if subprocess.run(online, cwd=SOURCE / 'build').returncode:
+            raise SystemExit('ISCC failed for the online setup')
     finally:
         shutil.rmtree(stage, ignore_errors=True)  # only the staging folder made above
     exe = out_dir / f'OfflineStudio-{version}-Setup-x64.exe'

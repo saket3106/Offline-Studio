@@ -43,6 +43,8 @@ def runtime_rows(dist, rows):
     for path, name in rows:
         if name.startswith('Application/') and name[len('Application/'):].lower() in built:
             continue
+        if name.startswith('Models/Whisper/'):
+            continue  # the workflow adds the speech models itself (tools/voice_models.py)
         keep.append((path, name))
     return keep
 

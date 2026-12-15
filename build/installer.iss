@@ -4,7 +4,7 @@
 ;
 ; Layout under {app} (default %LOCALAPPDATA%\Programs\OfflineStudio, no administrator prompt):
 ;   Application\   program files: replaced on every upgrade
-;   Models\        Engines\ ships here; downloaded models are the user's and are never replaced or uninstalled
+;   Models\        Engines\, OCR\ and the two speech models in Whisper\ ship here; downloaded models are the user's and are never replaced or uninstalled
 ;   UserData\      chats, settings, images, logs, diagnostics: never written by setup, never uninstalled
 ; The app keeps its data in UserData whenever that folder sits beside Application (integrated_runtime.default_data_dir).
 
@@ -78,6 +78,8 @@ Type: filesandordirs; Name: "{app}\Application\ui"
 Source: "{#SourceDir}\Application\*"; DestDir: "{app}\Application"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "{#SourceDir}\Models\Engines\*"; DestDir: "{app}\Models\Engines"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "{#SourceDir}\Models\OCR\*"; DestDir: "{app}\Models\OCR"; Flags: ignoreversion
+; Speech models are already packed data, so they are stored as they are. A copy that is there already is kept.
+Source: "{#SourceDir}\Models\Whisper\*"; DestDir: "{app}\Models\Whisper"; Flags: onlyifdoesntexist nocompression
 Source: "{#SourceDir}\Models\README.txt"; DestDir: "{app}\Models"; Flags: ignoreversion
 Source: "{#SourceDir}\START HERE.txt"; DestDir: "{app}"; Flags: ignoreversion
 

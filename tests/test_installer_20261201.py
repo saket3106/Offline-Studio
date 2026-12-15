@@ -145,6 +145,38 @@ class WorkflowTests(unittest.TestCase):
                 ocr.WHEEL_SHA256 = saved
             self.assertEqual(sorted(ocr.missing(root)), sorted(ocr.MODELS))
 
+    def test_the_speech_models_ship_pinned_and_checked(self):
+        # Owner, 2026-12-15: "Hey Studio" and voice input work right after installing.
+        voice, package = tool('voice_models'), tool('make_release_zip')
+        self.assertEqual(set(voice.MODELS), {'ggml-tiny.en-q8_0.bin', 'ggml-large-v3-turbo-q5_0.bin'})
+        iss = (SOURCE / 'build' / 'installer.iss').read_text(encoding='utf-8')
+        self.assertIn('Source: "{#SourceDir}\\Models\\Whisper\\*"; DestDir: "{app}\\Models\\Whisper"; Flags: onlyifdoesntexist', iss)
+        flow = (SOURCE / '.github' / 'workflows' / 'release-windows.yml').read_text(encoding='utf-8')
+        self.assertLess(flow.index('python tools/voice_models.py check $env:ROOT'), flow.index('tools/build_installer.py'))
+        with tempfile.TemporaryDirectory() as folder:
+            self.assertEqual(sorted(voice.missing(Path(folder))), sorted(voice.MODELS))
+            (Path(folder) / 'Models' / 'Whisper').mkdir(parents=True)
+            (Path(folder) / 'Models' / 'Whisper' / 'ggml-tiny.en-q8_0.bin').write_bytes(b'not the model')
+            self.assertEqual(sorted(voice.missing(Path(folder))), sorted(voice.MODELS))
+        # In-app updates from 1.4 refuse a list that names any other folder, so the models stay out of that list.
+        self.assertFalse(tool('release_manifest').updated('Models/Whisper/ggml-tiny.en-q8_0.bin'))
+        if package.APP.is_dir() and not voice.missing(package.ROOT):
+            names = lambda **options: {name for _, name in package.files(**options)[0]}
+            self.assertIn('Models/Whisper/ggml-large-v3-turbo-q5_0.bin', names())
+            portable = names(large_speech=False)  # the zip would pass GitHub's 2 GiB with it
+            self.assertIn('Models/Whisper/ggml-tiny.en-q8_0.bin', portable)
+            self.assertNotIn('Models/Whisper/ggml-large-v3-turbo-q5_0.bin', portable)
+
+    def test_the_online_setup_runs_only_the_checked_full_installer(self):
+        iss = (SOURCE / 'build' / 'installer-online.iss').read_text(encoding='utf-8')
+        self.assertIn("Download.Add('{#BaseUrl}/{#FullName}', '{#FullName}', '{#FullHash}')", iss)
+        self.assertIn('https://github.com/saket3106/Offline-Studio/releases/download/v', iss)
+        self.assertIn('Uninstallable=no', iss)
+        self.assertNotIn('820AD2CC', iss)  # the app's own registration belongs to the full installer
+        flow = (SOURCE / '.github' / 'workflows' / 'release-windows.yml').read_text(encoding='utf-8')
+        self.assertIn('-Online-Setup.exe', flow)
+        self.assertLess(flow.index("Sign 'Setup-x64'"), flow.index('/DFullHash=$hash'))  # the hash of the signed file
+
     def test_release_only_from_tags_or_by_hand_and_only_as_a_draft(self):
         text = (SOURCE / '.github' / 'workflows' / 'release-windows.yml').read_text(encoding='utf-8')
         self.assertIn("tags: ['v*']", text); self.assertIn('workflow_dispatch:', text)

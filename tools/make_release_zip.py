@@ -18,6 +18,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this repository 
 from model_library import NVIDIA_PACK  # noqa: E402  the app checks the same list
 sys.path.insert(1, str(Path(__file__).resolve().parent))  # tools/, however this file is loaded
 from ocr_models import MODELS as OCR_MODELS, missing as ocr_missing  # noqa: E402
+import voice_models  # noqa: E402
 
 TOP = 'OfflineStudio'
 MODEL_GROUPS = ('Chat', 'Vision', 'Image', 'Whisper', 'Engines')
@@ -32,14 +33,15 @@ EXCLUDE_FILES = ['chat.db', 'offline_gpt.sqlite3*', 'offline_gpt_config.json*', 
 
 APP_FILES = {'assistant_system_prompt.md'}  # bundled by the build (spec datas); always shipped
 
-MODELS_README = """Offline Studio downloads models for you: open Settings > Models (or the welcome's "This PC" step) and
-it suggests the ones that suit this computer. Each download asks first and is checked against its published checksum.
+MODELS_README = """Offline Studio downloads models for you: open Models (or the Models step of the welcome) and it
+suggests the ones that suit this computer. Every download is checked against its published checksum.
 
 You can also put model files in these folders yourself; Offline Studio finds them by file name.
 Chat\\     chat models (GGUF), e.g. Qwen3.5-9B-Q4_K_M.gguf
 Vision\\   image-understanding models with their mmproj file
 Image\\    image-generation models
-Whisper\\  speech recognition, e.g. ggml-large-v3-turbo-q5_0.bin
+Whisper\\  speech recognition; the "Hey Studio" model comes with Offline Studio, and the installer adds
+           ggml-large-v3-turbo-q5_0.bin for voice input (the zip leaves that one to a download in the app)
 Engines\\  chat engines (the Vulkan engine for AMD and Intel graphics comes with Offline Studio)
 
 More: https://github.com/saket3106/Offline-Studio
@@ -95,8 +97,9 @@ def skipped(rel: Path) -> bool:
     return any(fnmatch.fnmatch(rel.name, pattern) for pattern in EXCLUDE_FILES) and len(rel.parts) == 1
 
 
-def files(root=ROOT):
-    """(source, path inside OfflineStudio/) for everything in the download, and the bytes of Qt parts left out."""
+def files(root=ROOT, large_speech=True):
+    """(source, path inside OfflineStudio/) for everything in the download, and the bytes of Qt parts left out.
+    large_speech=False leaves out Whisper large-v3 turbo (the zip would pass GitHub's 2 GiB; the app offers it)."""
     app, vulkan = root / 'Application', root / VULKAN.relative_to(ROOT)
     rows, trim = [], 0
     for path in sorted(app.rglob('*')):
@@ -127,6 +130,14 @@ def files(root=ROOT):
     if ocr_missing(root):
         raise SystemExit(f'The OCR models are missing or changed in {ocr}: run python tools/ocr_models.py install {root}')
     rows += [(ocr / name, f'Models/OCR/{name}') for name in (*OCR_MODELS, 'README.txt') if (ocr / name).is_file()]
+    # Speech (owner, 2026-12-15): "Hey Studio" and voice input work right after installing.
+    speech = root / 'Models' / 'Whisper'
+    left = voice_models.missing(root)
+    if left:
+        raise SystemExit(f'Speech models missing or changed in {speech}: {", ".join(left)}. '
+                         f'Run python tools/voice_models.py install {root}')
+    rows += [(speech / name, f'Models/Whisper/{name}') for name in voice_models.MODELS
+             if large_speech or name not in voice_models.LARGE]
     return rows, trim
 
 
@@ -142,7 +153,7 @@ def main(argv):
     out_dir = Path(args[1]) if len(args) > 1 else ROOT / 'Releases'
 
     START_HERE = START_HERE_TEMPLATE.replace('<version>', version)
-    rows, trim = files(root)
+    rows, trim = files(root, large_speech=STAGE is not None)  # the installer (--stage) has room for it, the zip has not
     group = lambda test: sum(p.stat().st_size for p, name in rows if test(name)) / 1e9
     nvidia = lambda name: name.lower().removeprefix('application/') in PACK
     print(f'{len(rows)} files {group(lambda n: True):.2f} GB (NVIDIA {group(nvidia):.2f} GB, '
@@ -162,6 +173,7 @@ def main(argv):
         for group_name in MODEL_GROUPS:
             (top / 'Models' / group_name).mkdir(parents=True, exist_ok=True)
         (top / 'UserData').mkdir(exist_ok=True)
+        (top / 'Models' / 'Whisper' / 'README.txt').write_text(voice_models.README, encoding='utf-8')
         (top / 'Models' / 'README.txt').write_text(MODELS_README, encoding='utf-8')
         (top / 'START HERE.txt').write_text(START_HERE, encoding='utf-8')
         print(f'staged at {top}')
@@ -176,6 +188,7 @@ def main(argv):
         z.writestr(f'{TOP}/UserData/', '')  # chats, settings and images go here, never inside Application
         for group_name in MODEL_GROUPS:
             z.writestr(f'{TOP}/Models/{group_name}/.keep', '')
+        z.writestr(f'{TOP}/Models/Whisper/README.txt', voice_models.README)
         z.writestr(f'{TOP}/Models/README.txt', MODELS_README)
         z.writestr(f'{TOP}/START HERE.txt', START_HERE)
     if target.stat().st_size >= 2**31:
