@@ -634,6 +634,8 @@ class PCControl:
                  known_folders=None, now_fn=None, power_status_fn=None, reminder_engine=None,
                  close_window=None, is_window=None, player=None, screen_look=None, screen_switch=None):
         self.windows_fn, self.focus_fn = windows or win_list_windows, focus or win_focus_window
+        # After opening something, look for its window. Not with an injected starter: nothing real was started then.
+        self.checks_windows = starter is None
         self.close_window_fn = close_window or win_close_window
         self.is_window_fn = is_window or win_is_window
         self.clipboard_get, self.clipboard_set = clipboard_get or win_clipboard_get, clipboard_set or win_clipboard_set
@@ -668,10 +670,57 @@ class PCControl:
         user32, _ = _win32()
         user32.keybd_event(vk, 0, 0, 0); user32.keybd_event(vk, 0, 2, 0)
 
+    _turn = threading.local()
+
+    def bind_cancel(self, event):
+        """The running request's cancel switch, for the thread that carries it out."""
+        self._turn.cancel = event
+
+    def _go(self):
+        """Called right before something happens on the PC."""
+        event = getattr(self._turn, "cancel", None)
+        if event is not None and event.is_set():
+            raise RuntimeError("Cancelled.")
+
     def _start(self, target: str):
         if self.starter is None:
             raise RuntimeError("Opening items is only supported on Windows.")
+        self._go()
         self.starter(target)
+
+    WINDOW_WAIT_S = 2.5
+
+    def _handles(self):
+        """Handles of the open windows before something is opened; None when windows are not checked here."""
+        if not self.checks_windows:
+            return None
+        try:
+            return {w["handle"] for w in self.windows_fn() or []}
+        except Exception:
+            return None
+
+    def _window_came(self, before, names, wait=None):
+        """True when a window for `names` is in front or a new one appeared, False when none did, None when unknown."""
+        if before is None:
+            return None
+        ends = time.monotonic() + (self.WINDOW_WAIT_S if wait is None else wait)
+        while True:
+            try:
+                windows = [w for w in self.windows_fn() or [] if not w.get("minimized")]
+            except Exception:
+                return None
+            if any(w["handle"] not in before for w in windows):
+                return True
+            if windows and any(match_window(windows[:1], name) for name in names if name):
+                return True
+            if time.monotonic() >= ends:
+                return False
+            event = getattr(self._turn, "cancel", None)
+            if event is not None:
+                if event.wait(.08):
+                    return False
+            else:
+                time.sleep(.08)
 
     # ------------------------------------------------------------------ tools
     def media(self, action: str):
@@ -844,15 +893,19 @@ Write-Output 'Unverified'
             # "Open YouTube" / "open Gmail": no installed app, so open the site instead of failing.
             site = KNOWN_SITES.get(re.sub(r"\s+", " ", (name or "").strip().lower()))
             if site is not None:
-                self._start(site)
-                return {"ok": True, "message": f"Opened {site.split('//', 1)[-1].removeprefix('www.')}.", "url": site}
+                return self._open_site(site, site.split('//', 1)[-1].removeprefix('www.'))
             match = self._repaired_app(name)
             if match is None:
                 raise
+        before = self._handles()
+        self._go()
         launch_app(match, starter=self.starter)
         if match.get("name") and match["name"] not in RECENT_APP_NAMES:
             RECENT_APP_NAMES.append(match["name"])
-        return {"ok": True, "message": f"Opened {match['name']}."}
+        came = self._window_came(before, [match["name"], name])
+        if came is False:
+            return {"ok": True, "message": f"I started {match['name']}, but I don't see its window yet.", "confirmed": False}
+        return {"ok": True, "message": f"Opened {match['name']}.", **({"confirmed": True} if came else {})}
 
     def _repair(self, kind: str, heard: str, candidates: list[str]) -> str:
         if not self.name_repair or not (heard or "").strip():
@@ -984,6 +1037,7 @@ Write-Output 'Unverified'
         if targets and not closeable:
             raise RuntimeError("No closeable app windows matched that request.")
         targets = closeable
+        self._go()
         if targets:
             for w in targets:
                 h = w.get("handle")
@@ -1146,7 +1200,17 @@ Write-Output 'Unverified'
             if not re.fullmatch(r"[a-z0-9.-]+\.[a-z]{2,}(?:/\S*)?", url, re.I):
                 raise ValueError("Give me a web address like youtube.com.")
             url = "https://" + url
-        self._start(url); return {"ok": True, "message": f"Opened {url}."}
+        return self._open_site(url, url)
+
+    BROWSERS = ("chrome", "msedge", "firefox", "brave", "opera", "vivaldi", "arc", "iexplore")
+
+    def _open_site(self, url, shown):
+        before = self._handles()
+        self._start(url)
+        came = self._window_came(before, self.BROWSERS)
+        if came is False:
+            return {"ok": True, "message": f"I asked your browser to open {shown}, but I don't see it yet.", "url": url, "confirmed": False}
+        return {"ok": True, "message": f"Opened {shown}.", "url": url, **({"confirmed": True} if came else {})}
 
     def lock(self):
         _win32()[0].LockWorkStation(); return {"ok": True, "message": "PC locked."}
@@ -1268,6 +1332,7 @@ Write-Output 'Unverified'
                 top = None
             if top and top.get("source") in {"steam", "epic"} and top.get("score", 0) >= 1.3:
                 from assistant_actions import launch_app
+                self._go()
                 launch_app(top, starter=self.starter)
                 return {"ok": True, "message": f"Launching {top['name']}."}
         normalized_q = aa.normalize_music_query(query)
@@ -1279,7 +1344,11 @@ Write-Output 'Unverified'
                 normalized_q = aa.normalize_music_query(fixed)
         intel_mode = getattr(self, "intelligence_mode", "hybrid")
         player = getattr(self, "player", None)
-        start = player.open if player is not None and source == "youtube" else self.starter
+        opener = player.open if player is not None and source == "youtube" else self.starter
+        def open_song(target):
+            self._go()
+            return opener(target)
+        start = open_song if opener is not None else None
         announce = getattr(self, "announce", None)
         result = aa.play_music_action(normalized_q, source=source, starter=start, intelligence_mode=intel_mode, announce=announce)
         if result.get("ok") and (result.get("video_id") or source == "local"):

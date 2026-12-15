@@ -17,6 +17,7 @@ import uuid
 
 import assistant_actions as aa
 import pc_control as pc
+from live_controller import READ_ONLY, LiveController
 from tool_registry import (AssistantActionAdapter, CapabilityDispatcher, CapabilityRegistry, ExecutionContext,
                            model_content)
 
@@ -42,6 +43,8 @@ class AssistantAgent:
         self._announce_gates: dict[str, threading.Event] = {}
         self._music_lock = threading.Lock()
         self.lock = threading.RLock()
+        # Studio Live: one run acts on the PC at a time; pause, resume and cancel reach the run while it works.
+        self.live = LiveController(emit)
         # Shared capability contract: every action runs through the same validated dispatcher as chat tools.
         self.capabilities = CapabilityRegistry.build(agent=False, specialists=False, assistant_control=control)
         adapter = AssistantActionAdapter(control, self._host_call)
@@ -145,6 +148,7 @@ class AssistantAgent:
             run["revision"] = run.get("revision", 0) + 1
             snapshot = json.loads(json.dumps(run))
         self.emit({"type": "assistantRun", "run": snapshot})
+        self.live.update(run)
 
     def catalog(self) -> list[dict]:
         tools = [{"name": t.name, "risk": t.risk, "summary": t.summary, "params": t.params} for t in self.control.tools.values()]
@@ -294,8 +298,9 @@ class AssistantAgent:
         with self.lock:
             self.runs[run["id"]] = run
             self._prune_runs_locked()
+        task = self.live.track(run)
         self._publish(run)
-        threading.Thread(target=self._run, args=(run, planned), name="assistant-run", daemon=True).start()
+        threading.Thread(target=self._run, args=(run, planned, task), name="assistant-run", daemon=True).start()
         return run
 
     MAX_FINISHED_RUNS = 200
@@ -316,7 +321,8 @@ class AssistantAgent:
             on_done(*result)
         threading.Thread(target=work, name="assistant-plan", daemon=True).start()
 
-    def _run(self, run, planned=None):
+    def _run(self, run, planned=None, task=None):
+        task = task or self.live.track(run)
         try:
             t0 = time.perf_counter()
             again = self.last_reply(run["source"]) if planned is None and self.REPEAT_REQUEST.fullmatch(run["request"].strip()) else ""
@@ -347,13 +353,20 @@ class AssistantAgent:
                 self._publish(run)
                 return
             self._publish(run)
-            context = self._context(run["steps"], run.get("source", "assistant"))
+            context = self._context(run["steps"], run.get("source", "assistant"), task)
             voice = run.get("source") in {"voice", "assistant-voice"} and bool(run.get("voiceSession"))
             for index, step in enumerate(new_steps):
                 self._local.announce = (lambda text, r=run, s=step: self._announce(r, s, text)) if voice else None
                 with self.lock:
                     cancelled = run["status"] == "cancelled"
                 if cancelled:
+                    break
+                if any(s["status"] == "error" for s in new_steps[:index]):
+                    # What comes after a failed step may depend on it ("open Notepad and type..."): stop and say so.
+                    with self.lock:
+                        step.update(status="skipped", message="Not started.", notStarted=True)
+                    continue
+                if not self.live.ready(task, acts=False):  # paused: wait here
                     break
                 if step["risk"] != "low" or not self.auto_low():
                     event = threading.Event()
@@ -368,7 +381,7 @@ class AssistantAgent:
                         self._publish(run)
                         with self.lock:
                             wait_for = max(0, step["expiresAt"] - time.time())
-                        event.wait(timeout=wait_for)
+                        self.live.rest(task, lambda: event.wait(timeout=wait_for))
                     finally:
                         with self.lock:
                             self.decisions.pop(key, None)
@@ -383,21 +396,33 @@ class AssistantAgent:
                         self._audit(step["tool"], step["args"], step["risk"], "skipped", step["message"], source=run.get("source", ""))
                         self._publish(run)
                         continue
+                try:
+                    if not self.live.ready(task, acts=step["tool"] not in READ_ONLY):
+                        break
+                except TimeoutError as busy:
+                    with self.lock:
+                        step.update(status="error", message=str(busy))
+                    self._publish(run)
+                    continue
+                context.deadline = task.deadline
                 with self.lock:
                     if run["status"] == "cancelled":
                         break
                     step["status"] = "running"
                 self._publish(run)
                 started = time.perf_counter()
+                run.setdefault("actionMs", round((started - t0) * 1000, 1))
                 try:
                     result = self._dispatch(step, context, approved=step.get("decision") == "allow")
                     with self.lock:
                         step.update(status="done", message=result.get("message", "Done."), ms=round((time.perf_counter() - started) * 1000))
+                        if "confirmed" in result: step["confirmed"] = bool(result["confirmed"])
                         if result.get("files"): step["files"] = result["files"]
                         if result.get("card"): step["card"] = result["card"]
                 except Exception as exc:
                     with self.lock:
-                        step.update(status="error", message=str(exc)[:300])
+                        if task.cancel.is_set(): step.update(status="skipped", message="Cancelled while it was running.")
+                        else: step.update(status="error", message=str(exc)[:300])
                 self._audit(step["tool"], step["args"], step["risk"], step["status"], step["message"], step.get("ms"), run.get("source", ""))
                 self._publish(run)
             with self.lock:
@@ -409,7 +434,10 @@ class AssistantAgent:
                         question = next(s["message"] for s in run["steps"] if s["status"] == "error")
                         run.update(status="done", reply=question.split(":")[0].strip() + "?", choices=choices)
                     elif failed:
-                        run.update(status="error", error=failed[0], reply=f"That didn't work: {failed[0]}")
+                        before = [s["message"] for s in run["steps"] if s["status"] == "done" and s["message"]]
+                        rest = any(s.get("notStarted") for s in run["steps"])
+                        run.update(status="error", error=failed[0], reply=" ".join(
+                            before[-2:] + [f"That didn't work: {failed[0]}"] + (["I didn't do the rest."] if rest else [])))
                     else:
                         done = [s["message"] for s in run["steps"] if s["status"] == "done" and s["message"]]
                         skipped = [s["message"] for s in run["steps"] if s["status"] == "skipped"]
@@ -418,6 +446,8 @@ class AssistantAgent:
             with self.lock:
                 if run["status"] != "cancelled":
                     run.update(status="error", error=str(exc)[:300], reply="Sorry, that didn't work.")
+        finally:
+            self.live.release(task)
         with self.lock:
             run["totalMs"] = round((time.time() - run["startedAt"]) * 1000)
             self._prune_runs_locked()
@@ -437,11 +467,12 @@ class AssistantAgent:
                     return [f"{verb} {name}" for name in names[:4]]
         return []
 
-    def _context(self, steps, source):
+    def _context(self, steps, source, task=None):
         """Per-run execution context: the catalog is the planned steps; the user's own command authorizes them."""
         names = {s["tool"] for s in steps}
         ids = frozenset(spec.id for spec in self.capabilities.specs("assistant") if spec.name in names)
-        return ExecutionContext("assistant", ids, turn_id=source, user_requested=ids, trace=self.traces)
+        return ExecutionContext("assistant", ids, turn_id=source, user_requested=ids, trace=self.traces,
+                                cancel=task.cancel if task else None, deadline=task.deadline if task else None)
 
     def _dispatch(self, step, context, approved=False) -> dict:
         spec = self.capabilities.find("assistant", step["tool"])
@@ -516,14 +547,18 @@ class AssistantAgent:
         return self.control.run(tool, args)
 
     def conversation_context(self, current):
-        """Use only bounded prior dialogue from the same surface and voice call."""
+        """Use only bounded prior dialogue from the same surface and voice call. What was done on the PC counts too
+        ("open Spotify" ... "now close it"); what was read from the screen or the clipboard does not."""
         with self.lock:
             recent = [r for r in reversed(self.runs.values()) if r is not current
                       and r["startedAt"] <= current["startedAt"] and r["source"] == current["source"]
-                      and r.get("voiceSession") == current.get("voiceSession") and r["status"] == "done"
-                      and not r["steps"] and r["reply"]][:4]
+                      and r.get("voiceSession") == current.get("voiceSession") and r["status"] in {"done", "error"}
+                      and r["reply"] and not any(s["tool"] in self._PRIVATE_TOOLS for s in r["steps"])][:4]
             return [message for r in reversed(recent) for message in
                     ({"role": "user", "content": r["request"][:240]}, {"role": "assistant", "content": r["reply"][:280]})]
+
+    _PRIVATE_TOOLS = frozenset({"look_at_screen", "read_clipboard", "copy_to_clipboard", "list_windows", "switch_window",
+                                "find_files", "open_file", "email"})
 
     def contextual_media(self, text, source, session=""):
         match = re.fullmatch(r"pause (?:the )?(.+?) (?:song|track|video)[.!]?", text.strip(), re.I)
@@ -601,12 +636,34 @@ class AssistantAgent:
             event.set()
         return {"ok": True}
 
+    def pause(self, run_id: str | None = None) -> dict:
+        """Wait before the next step. The step that is running finishes."""
+        return self._steer(run_id, self.live.pause, True, "There is no running task to pause.")
+
+    def resume(self, run_id: str | None = None) -> dict:
+        return self._steer(run_id, self.live.resume, False, "No task is paused.")
+
+    def _steer(self, run_id, action, paused, missing):
+        task = self.live.task(run_id) if run_id else self.live.current()
+        if task is None or not action(task.id):
+            return {"ok": False, "error": missing}
+        with self.lock:
+            task.run["paused"] = paused
+        self._publish(task.run)
+        return {"ok": True, "id": task.id}
+
     def cancel(self, run_id: str) -> dict:
         with self.lock:
             run = self.runs.get(run_id)
             if not run or run["status"] not in {"planning", "running", "awaiting"}:
                 return {"ok": False, "error": "That task is no longer active."}
-            run.update(status="cancelled", reply="Stopped. Actions already started may finish.")
+            # First: from here on no new action starts, and a tool that is still working is refused its effect
+            # (PCControl._go). Its thread may take a moment to end; nobody waits for it.
+            self.live.cancel(run_id)
+            run.update(status="cancelled", paused=False, reply="Stopped. Actions already started may finish.")
+            gate = self._announce_gates.get(run_id)
+            if gate is not None:
+                gate.set()
             for (rid, idx), event in list(self.decisions.items()):
                 if rid == run_id:
                     run["steps"][idx]["decision"] = "skip"; event.set()

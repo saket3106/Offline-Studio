@@ -1203,6 +1203,9 @@ class AssistantActionAdapter:
         return {k: v for k, v in arguments.items() if k in known}, None
 
     def execute(self, spec, arguments, context):
+        bind = getattr(self.control, "bind_cancel", None)
+        if bind is not None:
+            bind(context.cancel)  # a cancelled run starts nothing more on the PC
         return self.call(spec.name, arguments) if self.call else self.control.run(spec.name, arguments)
 
     def normalize(self, spec, raw):
