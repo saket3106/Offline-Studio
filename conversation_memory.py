@@ -4,7 +4,7 @@ No network, embedding service, arbitrary SQL, or model ownership. SQLite FTS5
 is derived data; exclusions and deletion are checked again at retrieval time.
 """
 from __future__ import annotations
-import datetime,hashlib,json,re,sqlite3,time,uuid,math
+import datetime,hashlib,json,os,re,sqlite3,time,uuid,math
 from pathlib import Path
 
 STOP=set("a an the this that it its is are was were be been to of in on for and or with from as at by me my we our you your please tell explain what which how did does do have has had about all everything previous earlier before now then again done until since beginning conversations conversation chats chat history summarize summary recall remember discuss discussed project development latest yesterday".split())
@@ -1053,6 +1053,16 @@ def reasoning_profile(text,analysis=None,configured='auto'):
         elif analysis.get('multi_task') or re.search(r'\b(?:debug|architect|engineering|recovery|failure cases|trade.?offs|step.by.step|complex|deep)\b',text,re.I) or (re.search(r'\b(?:transactions?|database)\b',text,re.I) and re.search(r'\b(?:fails?|failure|rollback|crash|atomicity)\b',text,re.I)):mode='deep'
         else:mode='standard'
     return {'mode':mode,'effort':{'quick':'low','standard':'medium','deep':'high'}[mode]}
+
+SHORT_QUESTION_THINKING=int(os.environ.get('OFFLINE_STUDIO_SHORT_THINKING') or 480)
+
+def short_question_cap(text):
+    """Thinking tokens for a short question that only its numbers or comparison made 'hard'; None = the usual limit.
+
+    A one-step question used the whole 1,280 tokens (about 30 s) to check itself again and again (measured 2026-12-16)."""
+    t=str(text or '').strip()
+    if len(t)>220 or '\n' in t or not needs_reasoning(t) or re.search(r'\b(?:university|graduate|undergraduate|prove|proof|derive|theorem|integral|step.by.step|why)\b',t,re.I):return None
+    return SHORT_QUESTION_THINKING
 
 def selective_review_required(text,analysis,mode):
     """One extra consistency check for consequential designs, never routine chat."""

@@ -3179,6 +3179,7 @@ class ChatWorker(CancelableWorker):
                             top_p=request_top_p if retry_temperature[0] is None else 0.95,allowed_tools=allowed,
                             model=self.model,
                             **({'reasoning_effort':'high'} if thinking_retry[0] else {'reasoning_effort':('low' if recovered or final_stage and not effort_override else effort_override or self.analysis.get('reasoning_effort'))} if effort_override or self.analysis.get('reasoning_effort') else {}),
+                            **({'thinking_cap':self.analysis['thinking_cap']} if self.analysis.get('thinking_cap') and not thinking_retry[0] else {}),
                         )
                         runtime=getattr(self.engine,'runtime',None)
                         runtime_diag=dict(getattr(runtime,'last_generation_diagnostics',{}) or {})
@@ -4436,7 +4437,9 @@ class DocumentWorker(CancelableWorker):
             self.document_metrics.update(pdf_parse_ms=extraction_ms,parse_cache_hit=meta.get('parse_cache_hit',False))
             scanned_pages=meta.get('scanned_pages',[]) if Path(self.path).suffix.lower()=='.pdf' else []
             scanned_only=bool(scanned_pages and int(meta.get('text_characters',0))<80)
-            has_chat_override = any(re.search(pat, self.text, re.I) for pat in CHAT_OVERRIDE_PATTERNS)
+            followup=bool(getattr(self,'followup',False));history=getattr(self,'history',None) or []
+            # A follow-up that names no file is always a question about it, never an edit of it.
+            has_chat_override = followup or any(re.search(pat, self.text, re.I) for pat in CHAT_OVERRIDE_PATTERNS)
             # Handle precise, common edits locally before loading the chat model or OCR only if chat mode is NOT requested.
             if not has_chat_override:
                 try:
@@ -4576,16 +4579,19 @@ class DocumentWorker(CancelableWorker):
                 self.progress.emit('Searching the document…' if sum(len(text) for _,text,_ in documents)>budget else 'Reading with the local chat model…')
                 rag_started=time.perf_counter()
                 initial_route=route_request(self.text,has_document=True)
+                if followup and not initial_route.get('multi_task'):initial_route={**initial_route,'route_target':'DOCUMENT_RAG'}
+                from document_followup import history_messages,search_queries
                 if initial_route.get('multi_task'):
                     rag_queries=[str(task.get('text') or '') for task in initial_route.get('task_analyses') or []
                                  if task.get('route_target')=='DOCUMENT_RAG']
                     doc_context=document_evidence(documents,rag_queries,budget,self.document_metrics) if rag_queries else ''
                 else:
-                    doc_context=(document_evidence(documents,self.text,budget,self.document_metrics)
+                    doc_context=(document_evidence(documents,search_queries(self.text,history) if history else self.text,budget,self.document_metrics)
                                  if initial_route.get('route_target')=='DOCUMENT_RAG' else '')
                 rag_search_ms=round((time.perf_counter()-rag_started)*1000,2)
                 route_started=time.perf_counter()
                 analysis = analyze_request(self.text, has_document=True, rag_context=doc_context)
+                if followup and not analysis.get('multi_task'):analysis.update(route_target='DOCUMENT_RAG',factual_grounding_state='SUPPORTED')
                 analysis['routing_duration_ms']=round((time.perf_counter()-route_started)*1000,2)
                 analysis['document_extraction_ms']=extraction_ms
                 analysis['rag_search_ms']=rag_search_ms
@@ -4615,8 +4621,11 @@ class DocumentWorker(CancelableWorker):
                 if table is not None:
                     doc_system+='\n\n'+table_prompt(table)
                     if table_question(self.text):analysis['calculator_first']=True
+                window=self.engine.expected_chat_context() if hasattr(self.engine,'expected_chat_context') else 4096
+                window=window if type(window) is int else 4096
                 messages = [
                     {'role': 'system', 'content': doc_system},
+                    *([] if analysis.get('multi_task') else history_messages(history,int(window*.15),estimate_tokens)),
                     {'role': 'user', 'content': self.text}
                 ]
                 logger.info('Request route: target=%s category=%s file_detected=true source=%s source_chars=%s context_chars=%s',
@@ -5495,6 +5504,17 @@ class ImageTurnWorker(QThread):
         try:route=classify_image_turn(self.engine,self.text,self.attached,self.previous_prompt,self.cancel_event)
         except Exception:route=None
         self.result.emit(route)
+class DocumentTurnWorker(QThread):
+    """Does this message go on about the chat's document? Outside the window's thread: a long file may have to be read again."""
+    result=Signal(bool)
+    def __init__(self,text,path,rows,parent=None):
+        super().__init__(parent);self.text=text;self.path=path;self.rows=rows
+    def run(self):
+        from document_followup import about_document
+        try:yes,why=about_document(self.text,self.rows,extract_document_cached(self.path)[0])
+        except Exception as exc:yes,why=False,type(exc).__name__
+        logger.info('Follow-up on the document: %s (%s)',yes,why)
+        self.result.emit(yes)
 class VoiceIntentWorker(QThread):
     result=Signal(dict)
     def __init__(self,engine,text,parent=None):
@@ -6109,7 +6129,7 @@ class App(QMainWindow):
             if intent['action'] in ('file','files'):self.create_document(text,intent['formats'][0],extra=intent['formats'][1:]);return
             if intent['action']=='image':image_intent='generate'
             elif intent['action']=='text':
-                self.answer(text,document_unavailable=True) if has_document_reference(text) else self.answer(text)
+                self.answer(text,document_unavailable=True) if has_document_reference(text) else self._answer_or_document(text)
                 return
         # P0: STRUCTURED IMAGE OPERATION SELECTOR
         from image_pipeline import select_image_operation, ImageOperation
@@ -6289,7 +6309,22 @@ class App(QMainWindow):
             # prevent it from inventing document contents.
             self.answer(text,document_unavailable=True)
             return
-        self.answer(text)
+        self._answer_or_document(text)
+    def _answer_or_document(self,text):
+        """A question that goes on about the chat's document is answered from the document, any other one from the chat."""
+        from document_followup import active_documents
+        rows=self.store.messages(self.current)[:-1]
+        documents=[] if getattr(self,'voice_mode_active',False) else active_documents(rows,attachment_paths,is_document)
+        if not documents:self.answer(text);return
+        worker=DocumentTurnWorker(text,documents[0],rows,self);self.document_turn_worker=worker;chat=self.current
+        worker.result.connect(lambda yes,w=worker,c=chat:self._document_turn_done(w,c,text,documents,yes))
+        worker.finished.connect(worker.deleteLater);worker.start()
+    def _document_turn_done(self,worker,chat,text,documents,yes):
+        if worker is not getattr(self,'document_turn_worker',None):return
+        self.document_turn_worker=None
+        if self.current!=chat or not self.busy or self.stopping:return
+        if not yes:self.answer(text);return
+        self.request_files=list(documents);self.document(text,documents[0],documents[1] if len(documents)>1 else '',followup=True)
     def route_done(self,text,att,obj):
         action=obj.get('action','chat');prompt=obj.get('prompt',text);cands=obj.get('memory_candidates',[])
         if AUTO_MEMORY and self.current not in self.store.temporary_ids():
@@ -6317,7 +6352,7 @@ class App(QMainWindow):
             self.set_busy(False,'Local model missing');message='Choose a local chat GGUF file in Settings. Offline Studio runs the model directly inside this application.';self.bubble('assistant',message);self.store_notice(message);return
         assembly_started=time.perf_counter()
         rows=self.store.messages(self.current)
-        from conversation_memory import memory_intent,evidence_prompt,reasoning_profile,selective_review_required,apply_history_task_context,time_zone_hint
+        from conversation_memory import memory_intent,evidence_prompt,reasoning_profile,short_question_cap,selective_review_required,apply_history_task_context,time_zone_hint
         recent=[{'role':r[0],'content':r[1],'metrics':r[3] if len(r)>3 else {}} for r in rows[-11:-1]]
         intent=memory_intent(text,recent)
         # PARITY A1: record why memory retrieval ran or was skipped (Response details, developer mode).
@@ -6382,7 +6417,10 @@ class App(QMainWindow):
         profile=reasoning_profile(text,analysis,configured_effort)
         # A percentage the app has already computed needs no deep reasoning (17 s -> one short answer, measured 2026-11-14).
         computed=' '.join(part for part in (percent_facts(text),finance_facts(text),statistics_facts(text)) if part)
-        if computed and profile['mode']=='deep' and configured_effort not in ('deep','standard') and not analysis.get('multi_task') and len(text)<300:
+        from quick_facts import quick_facts
+        settled=bool(configured_effort=='auto' and not analysis.get('multi_task') and quick_facts(text))
+        if settled:profile={'mode':'quick','effort':'low'}  # "Convert 72 km/h to m/s": 32.8 s of hidden thinking, measured 2026-12-16
+        elif computed and profile['mode']=='deep' and configured_effort not in ('deep','standard') and not analysis.get('multi_task') and len(text)<300:
             profile={'mode':'quick','effort':'low'}
         # Arithmetic word problems: the calculator carries the numbers and the model writes a short visible setup
         # instead of ~2000 hidden thinking tokens (54 s for a two-step speed problem, measured on 15y).
@@ -6391,7 +6429,7 @@ class App(QMainWindow):
         elif configured_effort=='auto' and not analysis.get('multi_task') and ((profile['mode'] in ('deep','standard') and numeric_word_problem(text)) or numeric_follow_up(text,[m['content'] for m in recent if m['role']=='user' and isinstance(m['content'],str)])):
             profile={'mode':'standard','effort':'medium'};analysis['calculator_first']=True
         # What can be computed or tested is computed or tested before the answer (DECISIONS 2026-12-03, answer checking).
-        if configured_effort=='auto' and not analysis.get('multi_task') and not compact:
+        if configured_effort=='auto' and not analysis.get('multi_task') and not compact and not settled:
             from document_tools import pasted_table
             if not getattr(self,'voice_mode_active',False):
                 analysis['run_program']=program_to_run(text)
@@ -6415,6 +6453,7 @@ class App(QMainWindow):
         if getattr(self,'voice_mode_active',False) and effort_level=='auto' and profile.get('mode')!='quick':
             profile={**profile,'mode':'quick','effort':'low'}
         analysis['reasoning_mode']=profile['mode'];analysis['reasoning_effort']=profile['effort']
+        if profile['mode']=='deep' and configured_effort=='auto':analysis['thinking_cap']=short_question_cap(text)
         # A1/A2: the routing decision and the effort choice, with reasons, for Response details.
         try:
             from router import route_decision
@@ -7690,14 +7729,26 @@ class App(QMainWindow):
         message='Recording error: '+error;b=self.operation_bubble or self.find_bubble_last();self.set_busy(False,'Recording error')
         if b:b.setText(message)
         self.store_notice(message)
-    def document(self,text,path,replacement='',event_id=''):
+    def document(self,text,path,replacement='',event_id='',followup=False):
         # Exact local edits can run without loading the chat model. The worker only
         # asks the model for ambiguous edits and document questions.
         self.operation_event_id=event_id or str(uuid.uuid4());self.emit_frontend({'type':'chat','id':self.operation_event_id,'message':{'id':self.operation_event_id,'role':'assistant','status':'Reading the attached document…'}})
         b=self.bubble('assistant','Reading the attached document…');self.operation_bubble=b;self.response_started=False
         active_model=(self.store.get_chat_model(self.current) if getattr(self,'current','') else '') or self.model
-        thr=QThread();w=DocumentWorker(active_model,text,path,replacement,self.engines);w.extra_paths=[f for f in getattr(self,'request_files',[]) if f and f!=path];w.retry_task_results=getattr(self.store,'retry_task_results',{});w.moveToThread(thr);thr.started.connect(w.run);w.progress.connect(self.on_worker_progress);w.modelReady.connect(self.model_ready);w.token.connect(self.on_chat_token);w.partial.connect(self.on_chat_partial);w.activity.connect(self.on_chat_activity);w.metrics.connect(self.on_chat_metrics)
+        thr=QThread();w=DocumentWorker(active_model,text,path,replacement,self.engines);w.extra_paths=[f for f in getattr(self,'request_files',[]) if f and f!=path];w.followup=followup;w.history=[] if event_id else self._document_history();w.retry_task_results=getattr(self.store,'retry_task_results',{});w.moveToThread(thr);thr.started.connect(w.run);w.progress.connect(self.on_worker_progress);w.modelReady.connect(self.model_ready);w.token.connect(self.on_chat_token);w.partial.connect(self.on_chat_partial);w.activity.connect(self.on_chat_activity);w.metrics.connect(self.on_chat_metrics)
         self.register_worker('document',thr,w,[(w.done,self.document_done),(w.failed,self.document_failed),(w.cancelled,self.worker_cancelled)]);thr.start()
+    def _document_history(self):
+        """The chat before this question, as the model may read it."""
+        rows=[]
+        for row in self.store.messages(self.current)[:-1] if getattr(self,'current','') else []:
+            content=str(row[1] or '')
+            if row[0]=='assistant':
+                content=message_visible_text(content,row[3] if len(row)>3 else None) or ''
+                if len(row)>3 and '"marks"' in str(row[3]):
+                    from research_evidence import strip_marks
+                    content=strip_marks(content)
+            rows.append((row[0],content,*row[2:]))
+        return rows
     def previous_answer_for(self,text):
         """The answer before this request when the request points back at it ("export this table to Excel"), else ''."""
         if not getattr(self,'current','') or not refers_to_previous_answer(text):return ''

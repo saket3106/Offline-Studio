@@ -2233,6 +2233,8 @@ class _LocalLlamaServer:
         is closed and the answer is written from the notes so far, with its own guaranteed answer reserve."""
         from model_runtime import reasoning_cap,answer_reserve,capped_answer_messages
         self._reasoning_cap=reasoning_cap(reasoning_effort,max_tokens)
+        asked,self.thinking_cap=getattr(self,'thinking_cap',None),None
+        if asked and self._reasoning_cap:self._reasoning_cap=min(self._reasoning_cap,int(asked))
         self._capped_reasoning=None
         try:
             return self._complete_once(messages, context, max_tokens, temperature, cancel_event, on_token, progress, memory_profile, connection_callback, top_p, allowed_tools, reasoning_effort, response_schema)
@@ -3928,7 +3930,7 @@ class EngineManager:
             yield
         finally:self.resource_lock.release()
     def chat_completion(self, messages, progress=lambda _s: None, on_token=lambda _t: None,
-                        cancel_event=None, max_tokens=1200, temperature=0.2, connection_callback=None, top_p=None, allowed_tools=None, reasoning_effort=None, model=None, response_schema=None):
+                        cancel_event=None, max_tokens=1200, temperature=0.2, connection_callback=None, top_p=None, allowed_tools=None, reasoning_effort=None, model=None, response_schema=None, thinking_cap=None):
         # Where the time before the request goes (turn_trace): waiting for another model user, then load/swap.
         requested=time.monotonic()
         with self.resource_lease(cancel_event):
@@ -3985,6 +3987,7 @@ class EngineManager:
                         self.last_completion_identity['firstVisibleTokenMs']=round((first_visible[0]-generation_started)*1000,2)
                     on_token(text)
                 structured_options={'response_schema':response_schema} if response_schema is not None else {}
+                if backend=='bundled':self.runtime.thinking_cap=thinking_cap  # a lower limit for this request only
                 result = adapter.complete(
                     messages, max_tokens=max_tokens, temperature=temperature,
                     cancel_event=cancel_event, on_token=attributed_token, progress=progress,

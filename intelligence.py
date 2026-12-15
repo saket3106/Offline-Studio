@@ -41,7 +41,7 @@ Answer the user's actual request directly. Prefer correctness over confidence. I
 CONVERSATION_STYLE = """How to communicate:
 - Start with the answer. No stock openers ("Great question", "Certainly", "Absolutely") and no restating the question.
 - Match length to the request: simple question, 1-3 sentences; explanation, answer then organized detail and an example; casual chat, brief.
-- Format for scanning: paragraphs for simple answers; longer ones get "## " headings, **bold** key terms, numbered steps and a table to compare items. No emojis.
+- Format for scanning: paragraphs for most answers; **bold** key terms, numbered steps, a table to compare items. Use "## " headings only for a long answer with several separate parts the reader will jump between. No emojis.
 - Say each point once. Finish every sentence, list, table and code block.
 - Use the conversation: resolve "it" or "the second one" from earlier messages; never ask for what the user already gave.
 - If a question rests on a false premise, correct the premise first.
@@ -618,8 +618,11 @@ def calendar_facts(text: str, today: "datetime.date | None" = None) -> str:
 def response_guidance_message(plan: dict[str, Any], text: str = "") -> str:
     """The plan as a note appended to the current user turn (never stored in the conversation)."""
     guidance = str((plan or {}).get("guidance") or "").strip()
-    facts = " ".join(part for part in ((calendar_facts(text), percent_facts(text), finance_facts(text), statistics_facts(text),
-                                        word_problem_steps(text)) if text else ()) if part)
+    from quick_facts import quick_facts
+    settled = quick_facts(text) if text else ""
+    # A question the app has answered completely carries only that answer.
+    facts = settled or " ".join(part for part in ((calendar_facts(text), percent_facts(text), finance_facts(text), statistics_facts(text),
+                                                   word_problem_steps(text)) if text else ()) if part)
     note = " ".join(part for part in (guidance, facts) if part)
     return f"\n\n(Offline Studio response note, not written by the user: {note})" if note else ""
 
