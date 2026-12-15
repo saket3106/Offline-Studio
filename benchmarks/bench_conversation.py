@@ -111,8 +111,8 @@ class Runner:
         self.trace = self.profile / 'logs' / 'turn_trace.jsonl'
         self.seen = 0
 
-    def ask(self, text, limit=240):
-        self.backend.send(text, [])
+    def ask(self, text, limit=240, files=()):
+        self.backend.send(text, list(files))
         started = time.perf_counter()
         while time.perf_counter() - started < limit:
             self.qt.processEvents()
