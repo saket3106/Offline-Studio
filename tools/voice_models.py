@@ -1,12 +1,12 @@
 """The speech models that come with Offline Studio (owner, 2026-12-15: voice works right after installing).
 
 Usage:  python tools/voice_models.py install ROOT    put them in ROOT/Models/Whisper (the release workflow's build root)
-        python tools/voice_models.py check ROOT      exit 1 unless both are there with the catalog's hashes
+        python tools/voice_models.py check ROOT      exit 1 unless all are there with the catalog's hashes
 
-"Hey Studio" wake word: whisper.cpp tiny.en (44 MB). Dictation and Live Voice: whisper.cpp large-v3 turbo (574 MB).
-Both are OpenAI Whisper weights under the MIT licence, converted by whisper.cpp. Name, size, address and sha256 come
+"Hey Studio" wake word: whisper.cpp tiny.en (44 MB). Dictation and Live Voice: whisper.cpp large-v3 turbo (574 MB)
+on an NVIDIA card, whisper.cpp small (190 MB) on every other PC. All are OpenAI Whisper weights under the MIT licence, converted by whisper.cpp. Name, size, address and sha256 come
 from the app's own catalog (model_library.CATALOG), so the package and the in-app download can never differ. Only the
-build downloads anything here. The installer carries both; the portable zip has no room for the large one under
+build downloads anything here. The installer carries all three; the portable zip has no room for turbo under
 GitHub's 2 GiB limit, so there the app offers it as a download.
 """
 import hashlib
@@ -18,12 +18,12 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from model_library import CATALOG  # noqa: E402
 
-WAKE, SPEECH = 'whisper-tiny-en', 'whisper-large-v3-turbo'
-MODELS = {entry['file']: entry for entry in CATALOG if entry['id'] in (WAKE, SPEECH)}
+WAKE, SPEECH, SMALL = 'whisper-tiny-en', 'whisper-large-v3-turbo', 'whisper-small'
+MODELS = {entry['file']: entry for entry in CATALOG if entry['id'] in (WAKE, SPEECH, SMALL)}
 LARGE = {entry['file'] for entry in MODELS.values() if entry['id'] == SPEECH}
 README = ('Speech recognition models, converted by whisper.cpp from OpenAI Whisper (MIT licence).\n'
-          'ggml-tiny.en-q8_0.bin listens for "Hey Studio"; ggml-large-v3-turbo-q5_0.bin turns speech into text.\n'
-          'Both run on this PC only.\n')
+          'ggml-tiny.en-q8_0.bin listens for "Hey Studio"; ggml-large-v3-turbo-q5_0.bin turns speech into text on an\n'
+          'NVIDIA graphics card and ggml-small-q5_1.bin on the processor. They run on this PC only.\n')
 
 
 def digest(path: Path) -> str:

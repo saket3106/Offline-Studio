@@ -23,21 +23,23 @@ def pc(ram, gpus=(), cores=8, cuda=None, vulkan=True):
 class TierTests(unittest.TestCase):
     def test_simulated_pcs(self):
         cases = [
-            ('owner RTX 4060 laptop', pc(15.7, [('RTX 4060', 'NVIDIA', 7.77), ('UHD', 'Intel', 0.125)], 16), 'gpu-mid', 'cuda', 'qwen3.5-9b', 'whisper-large-v3', True),
-            ('no graphics card, 8 GB', pc(8, [('UHD', 'Intel', 0.125)], 4), 'cpu-low', 'cpu', 'qwen3.5-4b', 'whisper-base-en', False),
-            ('no graphics card, 32 GB', pc(32, [], 8), 'cpu', 'cpu', 'gpt-oss-20b', 'whisper-small-en', False),
-            ('no graphics card, 16 GB', pc(16, [], 8), 'cpu', 'cpu', 'qwen3.5-4b', 'whisper-small-en', False),
-            ('AMD 16 GB card', pc(32, [('RX 7800 XT', 'AMD', 16)], 8), 'gpu-high', 'vulkan', 'gpt-oss-20b', 'whisper-small-en', False),
-            ('Intel Arc 8 GB, 12 GB RAM', pc(12, [('Arc A750', 'Intel', 8)], 6), 'gpu-mid', 'vulkan', 'qwen3.5-9b', 'whisper-small-en', False),
+            ('owner RTX 4060 laptop', pc(15.7, [('RTX 4060', 'NVIDIA', 7.77), ('UHD', 'Intel', 0.125)], 16), 'gpu-mid', 'cuda', 'qwen3.5-9b', 'whisper-large-v3-turbo', True),
+            ('second laptop, RTX 4050 6 GB', pc(15.7, [('RTX 4050', 'NVIDIA', 6)], 16), 'gpu-mid', 'cuda', 'qwen3.5-4b', 'whisper-large-v3-turbo', True),
+            ('no graphics card, 8 GB', pc(8, [('UHD', 'Intel', 0.125)], 4), 'cpu-low', 'cpu', 'qwen3.5-4b', 'whisper-small', False),
+            ('no graphics card, 32 GB', pc(32, [], 8), 'cpu', 'cpu', 'gpt-oss-20b', 'whisper-small', False),
+            ('no graphics card, 16 GB', pc(16, [], 8), 'cpu', 'cpu', 'qwen3.5-4b', 'whisper-small', False),
+            ('AMD 16 GB card', pc(32, [('RX 7800 XT', 'AMD', 16)], 8), 'gpu-high', 'vulkan', 'gpt-oss-20b', 'whisper-small', False),
+            ('Intel Arc 8 GB, 12 GB RAM', pc(12, [('Arc A750', 'Intel', 8)], 6), 'gpu-mid', 'vulkan', 'qwen3.5-9b', 'whisper-small', False),
             ('NVIDIA 4 GB, 8 GB RAM', pc(8, [('GTX 1650', 'NVIDIA', 4)], 4), 'gpu-small', 'cuda', 'qwen3.5-4b', 'whisper-large-v3-turbo', False),
-            ('old PC, 4 GB', pc(4, [], 2), 'minimal', 'cpu', 'qwen3.5-2b', 'whisper-base-en', False),
-            ('AMD card without a Vulkan driver', pc(16, [('RX 6600', 'AMD', 8)], 6, vulkan=False), 'cpu', 'cpu', 'qwen3.5-4b', 'whisper-small-en', False),
+            ('old PC, 4 GB', pc(4, [], 2), 'minimal', 'cpu', 'qwen3.5-2b', 'whisper-small', False),
+            ('AMD card without a Vulkan driver', pc(16, [('RX 6600', 'AMD', 8)], 6, vulkan=False), 'cpu', 'cpu', 'qwen3.5-4b', 'whisper-small', False),
         ]
         for label, hw, tier, accel, chat, voice, image in cases:
             with self.subTest(label):
                 t = ml.hardware_tier(hw)
                 self.assertEqual((t['tier'], t['accelerator'], t['chat'], t['voice'], t['image']['ok']), (tier, accel, chat, voice, image))
                 self.assertEqual(t['needsVulkanEngine'], accel == 'vulkan')
+                self.assertEqual(t['voiceChat'], t['chat'], 'one model for chat, Live Voice and the Assistant')
 
     def test_recommendations_mark_installed_files_and_only_offer_the_engine_when_needed(self):
         with tempfile.TemporaryDirectory() as d:
@@ -46,7 +48,7 @@ class TierTests(unittest.TestCase):
             rec = ml.recommendations(pc(15.7, [('RTX', 'NVIDIA', 8)]), root)
             rows = {m['id']: m for m in rec['models']}
             self.assertTrue(rows['gpt-oss-20b']['installed'] and not rows['gpt-oss-20b']['recommended'])
-            self.assertTrue(rows['qwen3.5-9b']['recommended'] and rows['gemma-4-e4b']['recommended'])
+            self.assertTrue(rows['qwen3.5-9b']['recommended'] and not rows['gemma-4-e4b']['recommended'])
             self.assertEqual(rows['qwen3.5-9b']['fit']['level'], 'gpu')
             self.assertEqual((rows['gpt-oss-20b']['fit']['level'], rows['gpt-oss-20b']['fit']['speed']), ('hybrid', 'Good speed'))
             self.assertEqual(rows['qwen3.5-35b-a3b']['fit']['level'], 'too-large')

@@ -148,7 +148,7 @@ class WorkflowTests(unittest.TestCase):
     def test_the_speech_models_ship_pinned_and_checked(self):
         # Owner, 2026-12-15: "Hey Studio" and voice input work right after installing.
         voice, package = tool('voice_models'), tool('make_release_zip')
-        self.assertEqual(set(voice.MODELS), {'ggml-tiny.en-q8_0.bin', 'ggml-large-v3-turbo-q5_0.bin'})
+        self.assertEqual(set(voice.MODELS), {'ggml-tiny.en-q8_0.bin', 'ggml-large-v3-turbo-q5_0.bin', 'ggml-small-q5_1.bin'})
         iss = (SOURCE / 'build' / 'installer.iss').read_text(encoding='utf-8')
         self.assertIn('Source: "{#SourceDir}\\Models\\Whisper\\*"; DestDir: "{app}\\Models\\Whisper"; Flags: onlyifdoesntexist', iss)
         flow = (SOURCE / '.github' / 'workflows' / 'release-windows.yml').read_text(encoding='utf-8')
@@ -165,6 +165,7 @@ class WorkflowTests(unittest.TestCase):
             self.assertIn('Models/Whisper/ggml-large-v3-turbo-q5_0.bin', names())
             portable = names(large_speech=False)  # the zip would pass GitHub's 2 GiB with it
             self.assertIn('Models/Whisper/ggml-tiny.en-q8_0.bin', portable)
+            self.assertIn('Models/Whisper/ggml-small-q5_1.bin', portable)
             self.assertNotIn('Models/Whisper/ggml-large-v3-turbo-q5_0.bin', portable)
 
     def test_the_online_setup_runs_only_the_checked_full_installer(self):

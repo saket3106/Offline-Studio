@@ -89,8 +89,14 @@ describe('This PC step', () => {
     expect(setupAction(chat, {})).toEqual({op: 'useChat', label: 'Use'});
     expect(setupAction(live, {})).toEqual({op: 'download', label: 'Download'});
     expect(setupAction({...live, installed: true, extrasMissing: []}, {assistant_model: 'D:/x/gemma-4-E4B-it-Q4_K_M.gguf'})).toEqual({label: 'Ready'});
-    expect(setupAction({...live, installed: true, extrasMissing: []}, {})).toEqual({op: 'useAssistant', label: 'Use'});
+    expect(setupAction({...live, installed: true, extrasMissing: []}, {assistant_model: 'D:/x/other.gguf'})).toEqual({op: 'useAssistant', label: 'Use'});
+    // No separate voice model chosen: the chat model talks too, so one download is enough (owner 2026-12-15).
+    const both = {...chat, roles: ['chat', 'voiceChat']};
+    expect(setupAction(both, {gpt_oss_gguf: 'C:/Models/Qwen3.5-9B-Q4_K_M.gguf', assistant_model: ''})).toEqual({label: 'Ready'});
+    expect(setupAction(both, {})).toEqual({op: 'useChat', label: 'Use'});
     expect(setupAction(voice, {voice_model_path: 'ggml-large-v3-turbo-q5_0.bin'})).toEqual({label: 'Ready'});
+    // No NVIDIA card: small ships too and takes over by itself, so there is nothing to press.
+    expect(setupAction({...voice, id: 'whisper-small', file: 'ggml-small-q5_1.bin'}, {voice_model_path: 'ggml-large-v3-turbo-q5_0.bin'})).toEqual({label: 'Ready'});
     expect(setupAction({...info.models[3], role: 'chat'}, {})).toEqual({label: 'Not enough disk space'});
     expect(setupAction({kind: 'engine', role: 'engine', installed: true, extrasMissing: []})).toEqual({label: 'Ready'});
   });

@@ -9,8 +9,8 @@ const base = p => String(p || "").split(/[\\/]/).pop().toLowerCase();
 const ROLE = {
   engine: ["Graphics support", "Runs chat on this PC's graphics card", Cpu],
   chat: ["Chat", "Answers, writing, code and documents", MessageSquare],
-  voiceChat: ["Live Voice and Assistant", "Hears you, talks back and works on this PC", AudioLines],
-  voice: ["Dictation", "Turns speech into text", Mic],
+  voiceChat: ["Live Voice and Assistant", "Talks back and works on this PC", AudioLines],
+  voice: ["Speech", "Hears you in Live Voice, Assistant and dictation", Mic],
   images: ["Images", "Makes and edits pictures", ImageIcon],
 };
 
@@ -34,7 +34,12 @@ const USE = { chat: "useChat", voiceChat: "useAssistant", voice: "useVoice", ima
 /** What the row's button does now. A feature already served by another working model counts as ready. */
 export function setupAction(m, settings = {}, files = []) {
   const roles = (m.roles || [m.role]).filter(r => r !== "engine");
-  const served = r => { const file = base(settings[SETTING[r]]); return !!file && (file === String(m.file || "").toLowerCase() && m.installed || files.some(f => base(f.path) === file)); };
+  // Live Voice and the Assistant share the chat model unless a separate one is chosen.
+  const served = r => {
+    // The app uses Whisper small by itself wherever turbo, the default, would run on the processor.
+    if (r === "voice" && m.installed && m.id === "whisper-small" && ["", "ggml-large-v3-turbo-q5_0.bin"].includes(base(settings.voice_model_path))) return true;
+    if (r === "voiceChat" && !settings.assistant_model) return served("chat"); const file = base(settings[SETTING[r]]); return !!file && (file === String(m.file || "").toLowerCase() && m.installed || files.some(f => base(f.path) === file));
+  };
   if (roles.length && roles.every(served)) return { label: "Ready" };
   if (!m.installed || m.extrasMissing?.length) return m.enoughDisk ? { op: "download", label: "Download" } : { label: "Not enough disk space" };
   if (m.role === "engine") return { label: "Ready" };
@@ -66,6 +71,7 @@ export function FeatureSetup({ info, settings, jobs, act, onUse, disabled = fals
           : <span className="feature-state">{m.action.label === "Ready" && <Check size={14} aria-hidden="true" />}{m.action.label}</span>)}
       </li>;
     })}</ul>
+    <p className="models-hint">Spoken replies and “Hey Studio” come with the app. Nothing to download.</p>
     {info?.tier?.image && !info.tier.image.ok && <p className="models-hint">{info.tier.image.reason}</p>}
     {error && <p className="settings-feedback is-error" role="alert">{error}</p>}
   </section>;

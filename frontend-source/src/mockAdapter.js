@@ -622,14 +622,15 @@ export function createMockAdapter({
           value = {
             hardware: { cpu: { name: "Synthetic 8-core CPU", cores: 8 }, ram: { total: 16 * GB, available: 7 * GB }, disk: { free: 120 * GB },
               gpus: [{ name: "Synthetic GPU", vendor: "NVIDIA", vramBytes: 8 * GB, integrated: false }] },
-            tier: { label: "Mid-range graphics card", engine: "NVIDIA graphics card (CUDA)", chat: "qwen3.5-9b", voiceChat: "gemma-4-e4b", imageModel: "flux2-klein-4b", voice: "whisper-large-v3", image: { ok: true, reason: "Your NVIDIA graphics card can make images." } },
+            tier: { label: "Mid-range graphics card", engine: "NVIDIA graphics card (CUDA)", chat: "qwen3.5-9b", voiceChat: "qwen3.5-9b", imageModel: "flux2-klein-4b", voice: "whisper-large-v3-turbo", image: { ok: true, reason: "Your NVIDIA graphics card can make images." } },
             models: [
               row("qwen3.5-4b", "chat", "Qwen3.5 4B", 2.6, ["chat", "vision", "reasoning"], gpu),
               row("qwen3.5-9b", "chat", "Qwen3.5 9B", 5.3, ["chat", "vision", "reasoning", "coding"], gpu, { installed: true, path: "fixture://0", extrasMissing: [], downloadBytes: 0, recommended: true }),
-              row("gemma-4-e4b", "chat", "Gemma 4 E4B", 4.6, ["chat", "vision", "hearing"], gpu, { installed: true, path: "fixture://1", downloadBytes: 0.9 * GB, recommended: true }),
+              row("gemma-4-e4b", "chat", "Gemma 4 E4B", 4.6, ["chat", "vision", "hearing"], gpu, { installed: true, path: "fixture://1", downloadBytes: 0.9 * GB }),
               row("gpt-oss-20b", "chat", "gpt-oss 20B", 11.3, ["chat", "reasoning", "coding"], { level: "hybrid", label: "Splits between graphics card and memory", speed: "Good speed" }, { moe: true, extrasMissing: [], downloadBytes: 11.3 * GB }),
               row("qwen3.5-35b-a3b", "chat", "Qwen3.5 35B A3B", 20.5, ["chat", "vision", "reasoning", "coding"], { level: "too-large", label: "Too large for this PC", speed: "" }, { moe: true }),
-              row("whisper-large-v3", "voice", "Whisper large-v3", 1, ["voice"], null, { file: "ggml-large-v3-q5_0.bin", recommended: true }),
+              row("whisper-large-v3-turbo", "voice", "Whisper large-v3 turbo", 0.53, ["voice"], null, { file: "ggml-large-v3-turbo-q5_0.bin", installed: true, recommended: true }),
+              row("whisper-large-v3", "voice", "Whisper large-v3", 1, ["voice"], null, { file: "ggml-large-v3-q5_0.bin" }),
               row("flux2-klein-4b", "image", "FLUX.2 klein 4B", 2.6, ["image"], { level: "gpu", label: "Runs fully on your graphics card", speed: "About 10 s a picture" }, { recommended: true, extrasMissing: ["text encoder", "picture decoder"], downloadBytes: 5.3 * GB }),
               row("z-image-turbo", "image", "Z-Image Turbo", 5.1, ["image"], gpu, { extrasMissing: ["text encoder", "picture decoder"], downloadBytes: 8 * GB }),
             ],

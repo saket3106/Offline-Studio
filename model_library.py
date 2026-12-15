@@ -142,11 +142,13 @@ class ModelLibrary:
             return {'voiceModel':entry['file'],'committed':True}
         if op=='useAssistant':
             # U6 (2026-12-01): Live Voice and the Assistant use a model that hears speech (setting assistant_model).
+            if not callable(save_settings):raise RuntimeError('Settings persistence unavailable.')
+            if not args.get('id'):  # back to one model for everything
+                save_settings({'assistant_model':''});return {'assistantModel':'','committed':True}
             entry=catalog_entry(args.get('id',''))
             path=installed_path(entry)
             if entry['kind']!='chat' or 'hearing' not in (entry.get('caps') or ()):raise ValueError('This model cannot hear speech.')
             if not path or not all(extra_installed(x) for x in extra_entries(entry)):raise ValueError('Download this model first.')
-            if not callable(save_settings):raise RuntimeError('Settings persistence unavailable.')
             save_settings({'assistant_model':str(path)})
             return {'assistantModel':str(path),'committed':True}
         if op=='useImages':
@@ -342,7 +344,9 @@ CATALOG=(
     {'id':'whisper-large-v3','kind':'voice','name':'Whisper large-v3','file':'ggml-large-v3-q5_0.bin','url':HF+'ggerganov/whisper.cpp/resolve/main/ggml-large-v3-q5_0.bin',
      'bytes':1081140203,'sha256':'d75795ecff3f83b5faa89d1900604ad8c780abd5739fae406de19f23ecd98ad1','ram':3,'vram':2,'blurb':'Most accurate voice input, also across the room; needs an NVIDIA graphics card'},
     {'id':'whisper-large-v3-turbo','kind':'voice','name':'Whisper large-v3 turbo','file':'ggml-large-v3-turbo-q5_0.bin','url':HF+'ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo-q5_0.bin',
-     'bytes':574041195,'sha256':'394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2','ram':2,'vram':2,'blurb':'Fast, accurate voice input; needs an NVIDIA graphics card to be quick'},
+     'bytes':574041195,'sha256':'394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2','ram':2,'vram':2,'blurb':'Fast, accurate voice input on an NVIDIA graphics card; comes with the installer'},
+    {'id':'whisper-small','kind':'voice','name':'Whisper small','file':'ggml-small-q5_1.bin','url':HF+'ggerganov/whisper.cpp/resolve/main/ggml-small-q5_1.bin',
+     'bytes':190085487,'sha256':'ae85e4a935d7a567bd102fe55afc16bb595bdb618e11b2fc7591bc08120411bb','ram':1,'vram':0,'blurb':'Quick voice input without an NVIDIA graphics card; understands Hindi and other languages; comes with the app'},
     {'id':'whisper-small-en','kind':'voice','name':'Whisper small (English)','file':'ggml-small.en-q5_1.bin','url':HF+'ggerganov/whisper.cpp/resolve/main/ggml-small.en-q5_1.bin',
      'bytes':190098681,'sha256':'bfdff4894dcb76bbf647d56263ea2a96645423f1669176f4844a1bf8e478ad30','ram':1,'vram':0,'blurb':'Accurate English voice input on the processor alone'},
     {'id':'whisper-base-en','kind':'voice','name':'Whisper base (English)','file':'ggml-base.en-q5_1.bin','url':HF+'ggerganov/whisper.cpp/resolve/main/ggml-base.en-q5_1.bin',
@@ -566,14 +570,13 @@ def finish_download(job,paths,library,config,save,choose_chat=True):
         details=library.import_file(paths[0] if entry is None or installed_path(entry)=='' else installed_path(entry))['details']
         if not details.get('selectable'):return 'Downloaded. This version of Offline Studio cannot chat with it yet.'
         if choose_chat and not ready('gpt_oss_gguf'):
-            chosen.update(chat_backend='bundled',gpt_oss_gguf=paths[0] if entry is None else installed_path(entry),chat_model=details['name']);uses.append('chat')
-        if entry and 'hearing' in entry['caps'] and not ready('assistant_model'):chosen['assistant_model']=installed_path(entry);uses.append('Live Voice and the Assistant')
+            chosen.update(chat_backend='bundled',gpt_oss_gguf=paths[0] if entry is None else installed_path(entry),chat_model=details['name']);uses.append('chat, Live Voice and the Assistant')
     elif job['kind']=='voice' and entry and not ready('voice_model_path'):chosen['voice_model_path']=entry['file'];uses.append('voice input')
     elif job['kind']=='image' and not all(ready(k) for k in ('flux_model','flux_encoder','flux_vae')):
         chosen.update(image_settings(entry or catalog_entry(job['use'])));uses.append('images')
         if not entry:chosen['flux_model']=Path(paths[0]).name
     if chosen:save(chosen)
-    return 'Ready. Now used for '+' and '.join(uses)+'.' if uses else 'Ready to use.'
+    return 'Ready. Now used for '+uses[0]+'.' if uses else 'Ready to use.'
 
 
 def model_files(path,root=None):
@@ -663,13 +666,13 @@ def hardware_tier(hw):
     # which is what the owner chose for typed chat. gpt-oss 20B stays the pick for big-RAM PCs without a strong card.
     if tier=='minimal':chat='qwen3.5-2b'
     elif tier=='gpu-high':chat='qwen3.5-27b' if vram_gb>=18 else 'gpt-oss-20b'
-    elif tier=='gpu-mid':chat='qwen3.5-9b'
+    # The 9B needs 6.2 GB of graphics memory on its own, before speech (measured 2026-12-01): a 6 GB card gets the 4B.
+    elif tier=='gpu-mid':chat='qwen3.5-9b' if vram_gb>=7.5 else 'qwen3.5-4b'
     elif accelerator=='cpu' and ram_gb>=23:chat='gpt-oss-20b'
     else:chat='qwen3.5-4b'
-    # Live Voice / Assistant: Gemma 4 hears the speech itself (DECISIONS 2026-11-28).
-    voice_chat='gemma-4-e2b' if tier in ('minimal','cpu-low','gpu-small') else 'gemma-4-e4b'
-    cores=(hw.get('cpu') or {}).get('cores') or 2
-    voice=('whisper-large-v3' if vram_gb>=7.5 else 'whisper-large-v3-turbo') if accelerator=='cuda' else ('whisper-small-en' if cores>=6 else 'whisper-base-en')
+    # Live Voice and the Assistant use the chat model, with the speech models that ship with the app (owner
+    # 2026-12-15: a second 5 GB voice model is too heavy for most laptops). Gemma 4 stays a choice in the catalog.
+    voice='whisper-large-v3-turbo' if accelerator=='cuda' else 'whisper-small'
     if accelerator=='cuda' and vram_gb>=5.5:image={'ok':True,'reason':'Your NVIDIA graphics card can make images.'}
     elif accelerator=='cuda':image={'ok':False,'reason':'Image generation needs an NVIDIA graphics card with about 6 GB of video memory.'}
     elif hw.get('cuda') and not hw.get('nvidiaPack',True):image={'ok':False,'reason':'Some of Offline Studio’s NVIDIA files are missing; download it again to make images on your graphics card.'}
@@ -678,7 +681,7 @@ def hardware_tier(hw):
     gpu_name=next((g['name'] for g in gpus if g['vramBytes']==vram),'') if vram else ''
     engine={'cuda':'NVIDIA graphics card (CUDA)','vulkan':'AMD or Intel graphics card (Vulkan)','cpu':'Processor'}[accelerator]
     return {'tier':tier,'label':label,'accelerator':accelerator,'engine':engine,'gpu':gpu_name,'vramBytes':vram,'ramBytes':ram,
-            'chat':chat,'voiceChat':voice_chat,'voice':voice,'image':image,'imageModel':image_model,'needsVulkanEngine':accelerator=='vulkan',
+            'chat':chat,'voiceChat':chat,'voice':voice,'image':image,'imageModel':image_model,'needsVulkanEngine':accelerator=='vulkan',
             'needsCpuEngine':(hw.get('cpu') or {}).get('avx2') is False,
             'needsNvidiaPack':bool(hw.get('cuda')) and not hw.get('nvidiaPack',True)}
 

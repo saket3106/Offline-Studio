@@ -2040,9 +2040,31 @@ def whisper_min_vram(model):
 def lighter_whisper_model(model):
     name=WHISPER_LIGHTER.get(_whisper_name(model))
     return Path(str(model)).parent/name if name and (Path(str(model)).parent/name).is_file() else None
+# Whisper small (multilingual, ships with the app) takes over wherever the large models would run on the processor.
+# Measured 2026-12-15, 8 threads, 3.6 s clips: turbo 17 s a sentence, small 1.5 s with a shorter audio window, and the
+# same English accuracy close to the microphone (0.7% of words wrong). Only small may get the shorter window: turbo
+# repeats itself endlessly with one.
+WHISPER_CPU_MODEL='ggml-small-q5_1.bin'
+WHISPER_TOO_HEAVY_FOR_CPU={'ggml-large-v3-turbo-q5_0.bin',*WHISPER_LIGHTER}
+def processor_whisper_model(model):
+    path=Path(str(model)).parent/WHISPER_CPU_MODEL
+    return path if _whisper_name(model) in WHISPER_TOO_HEAVY_FOR_CPU and path.is_file() else None
+def present_whisper_model(model):
+    """The chosen speech model, or the small one beside it when that file is not on this PC (the portable zip has no
+    room for turbo)."""
+    return model if Path(str(model)).is_file() else processor_whisper_model(model) or model
+def whisper_audio_ctx(model, backend, seconds):
+    """Audio window for one utterance (50 steps a second, Whisper's own is 1500), or None for the full window."""
+    if backend!='cpu' or _whisper_name(model)!=WHISPER_CPU_MODEL:return None
+    window=max(768,math.ceil((seconds+1)*50/64)*64)
+    return window if window<1500 else None
 def choose_whisper(model, requested, free_vram):
-    """(model, backend, reason): the configured model on the GPU when it fits, else its lighter sibling
-    (on the GPU when that fits), else the configured rules unchanged."""
+    """(model, backend, reason): the configured model on the GPU when it fits, else its lighter sibling there, else
+    the small model on the processor when it is installed, else the configured model on the processor."""
+    model,backend,reason=_choose_whisper(model,requested,free_vram)
+    small=processor_whisper_model(model) if backend=='cpu' else None
+    return (small,backend,reason+'_small_model') if small else (model,backend,reason)
+def _choose_whisper(model, requested, free_vram):
     lighter=lighter_whisper_model(model)
     try:
         backend,reason=select_whisper_backend(requested,free_vram,min_vram_bytes=whisper_min_vram(model),allow_cuda_fallback=False)
@@ -2179,7 +2201,7 @@ class WhisperTranscriptionWorker(QThread):
         """True when the warm CUDA whisper-server for this model is already running (no load, no new memory)."""
         if getattr(self,'prewarm_only',False):return False
         try:
-            backend,_reason,_threads=reuse_warm_cuda_whisper(self._path('voice_server_path'),self._path('voice_model_path'),str(self.cfg.get('voice_backend','auto')).strip().lower())
+            backend,_reason,_threads=reuse_warm_cuda_whisper(self._path('voice_server_path'),present_whisper_model(self._path('voice_model_path')),str(self.cfg.get('voice_backend','auto')).strip().lower())
             return backend is not None
         except Exception:
             return False
@@ -2198,7 +2220,7 @@ class WhisperTranscriptionWorker(QThread):
             wav_data=self.wav_data=pcm_to_wav_16k(self.pcm,self.sample_rate,enhance=True)
             stages['AUDIO_RESAMPLING_MS']=round((time.perf_counter()-pre)*1000,2)
             if len(wav_data)<8000:raise RuntimeError('No speech was captured. Hold the microphone button and try again.')
-            server=self._path('voice_server_path');model=self._path('voice_model_path')
+            server=self._path('voice_server_path');model=present_whisper_model(self._path('voice_model_path'))
             if not server.is_file():raise RuntimeError(f'The bundled local Whisper runtime was not found: {server}')
             if not model.is_file():raise RuntimeError(f'The speech recognition model {model.name} was not found. Fix in Settings ▸ Voice input.')
             self.state.emit('loading')
@@ -2294,7 +2316,7 @@ class WhisperTranscriptionWorker(QThread):
                             available=physical_memory_status().get('available')
                             if available is None:break
                         gpu_free = available_cuda_memory()
-                        model, backend, _ = choose_whisper(self._path('voice_model_path'), cfg_backend, gpu_free)
+                        model, backend, _ = choose_whisper(present_whisper_model(self._path('voice_model_path')), cfg_backend, gpu_free)
                         if backend == 'cpu':threads = whisper_cpu_threads(threads)
                         key = (str(server), str(model), threads, backend)
                     self.metrics['resourceAtLoad']={'availableRam':available,'freeVram':gpu_free,'backend':backend}
@@ -2330,6 +2352,8 @@ class WhisperTranscriptionWorker(QThread):
                         self.metrics.update(selectedBackend='cpu',backendReason='cuda_start_failed_cpu')
                         command=[c for c in command if c not in ('--flash-attn','--no-fallback')]+['--no-gpu']
                         command[command.index('--threads')+1]=str(threads)
+                        model=processor_whisper_model(model) or model  # turbo takes about 20 s a sentence there
+                        command[command.index('--model')+1]=str(model);self.metrics['model']=str(model)
                         with _WARM_WHISPER['lock']:
                             with bounded_log(logs/'whisper-runtime.log').open('a',encoding='utf-8') as runtime_log:
                                 process=subprocess.Popen(command,cwd=str(server.parent),env=env,stdin=subprocess.DEVNULL,stdout=runtime_log,stderr=subprocess.STDOUT,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0));tie_child_to_app(process)
@@ -2382,6 +2406,8 @@ class WhisperTranscriptionWorker(QThread):
             if prompt:fields['prompt']=prompt  # the previous reply, then the person's names and words; see live_voice.py
             if keep:fields['no_timestamps']='false'  # the shared server starts with --no-timestamps (voice latency)
             if self.metrics.get('selectedBackend')=='cuda':fields.update(beam_size=str(DECODE_BEAM),best_of=str(DECODE_BEAM))
+            window=None if keep else whisper_audio_ctx(model,backend,max(0,len(wav_data)-44)/32000)
+            if window:fields['audio_ctx']=str(window)
             self.metrics['decode']={'beam':DECODE_BEAM if 'beam_size' in fields else 1,'context':bool(context)}
             body=self._multipart(fields,wav_data,boundary)
             inference_started=time.perf_counter()

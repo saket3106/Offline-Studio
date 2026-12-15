@@ -40,8 +40,8 @@ You can also put model files in these folders yourself; Offline Studio finds the
 Chat\\     chat models (GGUF), e.g. Qwen3.5-9B-Q4_K_M.gguf
 Vision\\   image-understanding models with their mmproj file
 Image\\    image-generation models
-Whisper\\  speech recognition; the "Hey Studio" model comes with Offline Studio, and the installer adds
-           ggml-large-v3-turbo-q5_0.bin for voice input (the zip leaves that one to a download in the app)
+Whisper\\  speech recognition; the "Hey Studio" and Whisper small models come with Offline Studio, and the
+           installer adds ggml-large-v3-turbo-q5_0.bin for NVIDIA cards (the zip leaves it to a download in the app)
 Engines\\  chat engines (the Vulkan engine for AMD and Intel graphics comes with Offline Studio)
 
 More: https://github.com/saket3106/Offline-Studio

@@ -257,10 +257,10 @@ class SetUpTests(Base):
         path, saved = 'C:/M/Chat/gemma-4-E4B-it-Q4_K_M.gguf', {}
         with patch.object(ml, 'installed_path', return_value=path):
             note = ml.finish_download({'key': 'gemma-4-e4b', 'kind': 'chat'}, [path], self.library(), {}, saved.update)
-            self.assertEqual((saved['gpt_oss_gguf'], saved['assistant_model'], saved['chat_model']), (path, path, 'Gemma 4 E4B'))
-            self.assertIn('chat and Live Voice', note)
+            self.assertEqual((saved['gpt_oss_gguf'], saved.get('assistant_model'), saved['chat_model']), (path, None, 'Gemma 4 E4B'))
+            self.assertIn('chat, Live Voice and the Assistant', note)
             saved.clear()
-            config = {'gpt_oss_gguf': __file__, 'assistant_model': __file__}
+            config = {'gpt_oss_gguf': __file__}
             self.assertEqual(ml.finish_download({'key': 'gemma-4-e4b', 'kind': 'chat'}, [path], self.library(), config, saved.update), 'Ready to use.')
         self.assertEqual(saved, {})
 
