@@ -18,7 +18,10 @@ NVIDIA, AMD, Intel or no graphics card
 - **A much larger model library.** More chat models, image-generation models, and a Hugging Face browser that marks
   what runs on your PC.
 - **A calmer first start.** The welcome no longer flickers and recommends the models each feature needs.
-- **Voice works right after installing.** The installer includes the "Hey Studio" and Whisper large-v3 turbo models.
+- **One download and everything works.** Chat, Live Voice and the Assistant share the chat model you pick. The installer
+  includes "Hey Studio", the Kokoro voices and speech recognition: Whisper large-v3 turbo for NVIDIA graphics cards and
+  the quicker Whisper small for every other PC, chosen by itself.
+- **Clearer settings.** Memory and Backup are rebuilt in the same style as the other pages, in plain words.
 - **Answers in the model's own words.** Fixed refusal sentences and answer templates are gone.
 - **An online setup that opens at once**, downloads the app with a progress bar and checks it.
 - Offline Studio stands alone: the Ollama and LM Studio section is gone.

@@ -1,5 +1,9 @@
 # Offline Studio — checkpoint (2026-12-12, Claude session)
 
+## Side session 2026-12-15 night: one chat model for everything + Settings polish (DECISIONS same date) = COMMITTED LOCALLY, NOT PUSHED, NOT BUILT, NOT INSTALLED
+Done: Gemma no longer recommended; Whisper small takes over on the processor (app.py choose_whisper, whisper_audio_ctx; model_library.py hardware_tier); installer = wake + turbo + small, 2.07 GB test build; Memory/Backup pages rebuilt; Image studio shapes; Ctrl+K Live Voice.
+Not checked: real microphone with small, a PC without NVIDIA, the real app (mock only). Left to polish: Projects saves by button, not by itself; 28 CSS layers; "Copy diagnostics for Claude" label; Hindi from a distance.
+
 ## Side session 2026-12-15 evening: second-laptop report (DECISIONS same date) = COMMITTED LOCALLY, NOT PUSHED, NOT BUILT, NOT INSTALLED
 Done: download manager, bigger library + Hugging Face search, Ollama/LM Studio section removed, welcome without flicker, canned answers removed, opening window (startup_splash.py), online setup (build/installer-online.iss), speech models in the installer (tools/voice_models.py).
 Not checked: new models never run (multi-GB downloads); the real app with these changes (owner's app was open); online setup only silently, from a local server; the second laptop.
@@ -113,6 +117,3 @@ Phases A-C committed (db056e6, suite 2806/0) and installed as 20261127d. Phase D
 - `assistant_actions.py:203` — "Which app did you mean: A or B?" text parsed by `assistant_agent._clarifying_choices`; keep formats in sync.
 - Email detect falls back to the clock regex: a past "today at 5 pm" schedules tomorrow (visible on the card).
 - Bash heredocs collapse `\\` (broke twice on 2026-11-27): write patch scripts with the Write tool.
-- app.py has 3-blank-line padding in places (around the whisper worker): anchor patches on exact text.
-- Many assistant templates (outside music + WhatsApp) still answer in English for Hindi/Marathi requests.
-- Unknown WhatsApp names open WhatsApp's chat picker (no safe way to pick the chat); a number typed once is remembered.
