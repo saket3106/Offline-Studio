@@ -52,6 +52,31 @@ describe('A project saves by itself',()=>{
   });
 });
 
+describe('A project with files',()=>{
+  const open=async(answers={})=>{
+    const b=bridgeWith((action,a)=>answers[action]?.(a)??(action==='projectsList'?{projects:[{id:'p1',name:'Lease',instructions:'',chatCount:1}]}:action==='projectDetails'?{chats:[],notes:[],documents:[],images:[],outputs:['C:/x/letter.docx'],files:[{path:'C:/x/lease.pdf',name:'lease.pdf',searchable:true}],research:[],brief:'Project: Lease'}:{deleted:true,chatsKept:1,restored:true,detached:true,attached:true,searchable:false,reason:'No selectable text'}));
+    const toasts=[];const on=e=>toasts.push(e.detail);window.addEventListener('studio:toast',on);
+    render(<ProjectWorkspace bridge={b}/>);await flush();await flush();await flush();
+    return {b,toasts,did:name=>b.calls.filter(c=>c[0]===name).map(c=>c[1])};
+  };
+  it('deletes at once and Undo brings it back',async()=>{
+    const {toasts,did}=await open();
+    await act(async()=>{fireEvent.click(screen.getByText('Delete'));});await flush();await flush();
+    expect(did('projectDelete')).toEqual([{id:'p1'}]);expect(toasts[0].text).toContain('1 chat kept');
+    await act(async()=>{await toasts[0].action.run();});expect(did('projectRestore')).toEqual([{id:'p1'}]);
+  });
+  it('lists added files, removes one, and says when a file cannot be searched',async()=>{
+    const {b,toasts,did}=await open();fireEvent.click(screen.getByText('Files (2)'));
+    expect(screen.getByText('Chats here can read it')).toBeTruthy();expect(screen.getByText('letter.docx')).toBeTruthy();
+    fireEvent.click(screen.getByLabelText('Remove lease.pdf from this project'));await flush();await flush();
+    expect(did('projectDetach')).toEqual([{projectId:'p1',path:'C:/x/lease.pdf'}]);
+    b.pickAttachment=(kind,cb)=>cb(JSON.stringify(['C:/x/scan.pdf']));
+    fireEvent.click(screen.getByText('Add file'));await flush();await flush();await flush();
+    expect(did('projectAttach')).toEqual([{projectId:'p1',path:'C:/x/scan.pdf'}]);expect(toasts.at(-1).text).toContain('No selectable text');
+  });
+  it('shows what its chats are told',async()=>{await open();fireEvent.click(screen.getByText('What chats know'));expect(screen.getByText('Project: Lease')).toBeTruthy();});
+});
+
 describe('Library captions',()=>{
   it('uses the stored title, else the first clause in sentence case, at most 40 characters',()=>{
     expect(libraryTitle({displayName:'Acrylic forest'})).toBe('Acrylic forest');

@@ -1012,3 +1012,12 @@
 /* A message waiting for the current answer (Enter while busy). */
 .queued-message { display: flex; align-items: center; gap: 10px; margin: 0 0 8px; padding: 8px 10px; border: 1px solid var(--border, rgba(127,127,127,.25)); border-radius: 12px; font-size: 13px; }
 .queued-message-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-secondary, inherit); }
+
+/* Projects: added files, saved research, what chats are told (2026-12-16) */
+.project-file-list, .project-file-group { display: flex; flex-direction: column; gap: 8px; }
+.project-file-group h3 { margin: 6px 0 0; font-size: 12px; font-weight: 500; color: var(--text-secondary); }
+.project-chat-info small { flex-shrink: 0; font-size: 12px; color: var(--text-secondary); }
+.project-file-actions { display: flex; gap: 6px; flex-shrink: 0; }
+.project-research-sources { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; font-size: 12px; }
+.project-research-sources a { color: var(--text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.project-brief { margin: 0; white-space: pre-wrap; font-size: 13px; line-height: 1.55; color: var(--text-primary); }

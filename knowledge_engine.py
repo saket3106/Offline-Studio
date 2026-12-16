@@ -159,6 +159,8 @@ class KnowledgeStore:
                 online_backup(self.con,self.directory/'backups','pre-knowledge')
         with self.lock,self.con:
             self.con.execute('CREATE TABLE IF NOT EXISTS studio_knowledge(document_id TEXT PRIMARY KEY,project_id TEXT NOT NULL DEFAULT "",kind TEXT,title TEXT,url TEXT,license TEXT,expires REAL,metadata TEXT)')
+            from project_space import create_tables
+            create_tables(self.con)
             self.con.execute('CREATE TABLE IF NOT EXISTS studio_vectors(chunk_id TEXT PRIMARY KEY,model_hash TEXT,dimensions INTEGER,vector BLOB)')
             self.con.execute('CREATE TABLE IF NOT EXISTS studio_research(id TEXT PRIMARY KEY,chat_id TEXT,project_id TEXT,query TEXT,state TEXT,created REAL,packet TEXT,saved INTEGER DEFAULT 0)')
             self.con.execute('CREATE TABLE IF NOT EXISTS studio_memories(id TEXT PRIMARY KEY,kind TEXT,project_id TEXT,title TEXT,content TEXT,provenance TEXT,created REAL,updated REAL,expires REAL,version INTEGER DEFAULT 1)')
@@ -171,7 +173,7 @@ class KnowledgeStore:
             if new_index:self.con.execute('INSERT INTO studio_chunks_fts SELECT id,document_id,text FROM document_chunks WHERE id NOT IN (SELECT chunk_id FROM studio_chunks_fts)')
     def documents(self,project=None):
         query='SELECT d.id,d.path,d.hash,d.size,d.mtime_ns,d.metadata,d.indexed,k.project_id,k.kind,k.title,k.url,k.expires,k.metadata FROM workspace_documents d LEFT JOIN studio_knowledge k ON k.document_id=d.id';args=[]
-        if project is not None:query+=' WHERE coalesce(k.project_id,"")=?';args.append(project)
+        if project is not None:query+=' WHERE (coalesce(k.project_id,"")=? OR d.id IN (SELECT document_id FROM project_files WHERE project_id=?))';args+=[project,project]
         with self.lock:rows=self.con.execute(query+' ORDER BY d.indexed DESC',args).fetchall();chunks=self.con.execute('SELECT count(*) FROM document_chunks').fetchone()[0];vectors=self.con.execute('SELECT count(*) FROM studio_vectors').fetchone()[0]
         items=[]
         for row in rows:
@@ -218,8 +220,8 @@ class KnowledgeStore:
     def semantic_status(self,project=None):
         sql='SELECT k.metadata FROM studio_knowledge k'
         with self.lock:
-            rows=self.con.execute(sql+(' WHERE k.project_id=?' if project is not None else ''),(project,) if project is not None else ()).fetchall()
-            counts=self.con.execute('SELECT v.model_hash,v.dimensions,count(*) FROM studio_vectors v JOIN document_chunks c ON c.id=v.chunk_id LEFT JOIN studio_knowledge k ON k.document_id=c.document_id'+(' WHERE coalesce(k.project_id,"")=?' if project is not None else '')+' GROUP BY v.model_hash,v.dimensions',(project,) if project is not None else ()).fetchall()
+            rows=self.con.execute(sql+(' WHERE (coalesce(k.project_id,"")=? OR k.document_id IN (SELECT document_id FROM project_files WHERE project_id=?))' if project is not None else ''),(project,project) if project is not None else ()).fetchall()
+            counts=self.con.execute('SELECT v.model_hash,v.dimensions,count(*) FROM studio_vectors v JOIN document_chunks c ON c.id=v.chunk_id LEFT JOIN studio_knowledge k ON k.document_id=c.document_id'+(' WHERE (coalesce(k.project_id,"")=? OR c.document_id IN (SELECT document_id FROM project_files WHERE project_id=?))' if project is not None else '')+' GROUP BY v.model_hash,v.dimensions',(project,project) if project is not None else ()).fetchall()
         records=[json.loads(row[0] or '{}').get('embedding') for row in rows];records=[r for r in records if r]
         return {'indexVersion':LocalEmbedding.VERSION,'models':[{'fingerprint':r[0],'dimensions':r[1],'vectors':r[2]} for r in counts],'vectorCount':sum(r[2] for r in counts),'lastSuccessfulIndexing':max((r.get('lastIndexedAt',0) for r in records),default=None),'lastIndexDurationMs':max(records,key=lambda r:r.get('lastIndexedAt',0)).get('durationMs') if records else None,'cachedSessions':LocalEmbedding.cached()['sessions']}
     def search(self,query,project='',limit=6,embedding=None):
@@ -227,8 +229,8 @@ class KnowledgeStore:
         terms=[term for term in dict.fromkeys(tokens(query)) if term not in stopwords][:24]
         if not terms:return []
         expression=' OR '.join('"'+t.replace('"','""')+'"' for t in terms)
-        sql='SELECT c.id,c.document_id,c.page,c.section,c.start,c.end,c.text,d.path,d.hash,k.title,k.url,k.kind,k.metadata FROM studio_chunks_fts f JOIN document_chunks c ON c.id=f.chunk_id JOIN workspace_documents d ON d.id=c.document_id LEFT JOIN studio_knowledge k ON k.document_id=d.id WHERE studio_chunks_fts MATCH ? AND coalesce(k.project_id,"")=? AND (k.expires IS NULL OR k.expires>?) ORDER BY bm25(studio_chunks_fts) LIMIT 40'
-        with self.lock:lexical=self.con.execute(sql,(expression,project,time.time())).fetchall()
+        sql='SELECT c.id,c.document_id,c.page,c.section,c.start,c.end,c.text,d.path,d.hash,k.title,k.url,k.kind,k.metadata FROM studio_chunks_fts f JOIN document_chunks c ON c.id=f.chunk_id JOIN workspace_documents d ON d.id=c.document_id LEFT JOIN studio_knowledge k ON k.document_id=d.id WHERE studio_chunks_fts MATCH ? AND (coalesce(k.project_id,"")=? OR d.id IN (SELECT document_id FROM project_files WHERE project_id=?)) AND (k.expires IS NULL OR k.expires>?) ORDER BY bm25(studio_chunks_fts) LIMIT 40'
+        with self.lock:lexical=self.con.execute(sql,(expression,project,project,time.time())).fetchall()
         scores={row[0]:1/(61+i) for i,row in enumerate(lexical)};records={row[0]:row for row in lexical};lexical_ranks={row[0]:i+1 for i,row in enumerate(lexical)};semantic_scores={}
         if embedding:
             # Weak one-word lexical overlap must not outrank a strong paraphrase.
@@ -236,7 +238,7 @@ class KnowledgeStore:
             # semantic confidence rather than treating every ranked hit equally.
             for ident,row in records.items():scores[ident]*=max(.25,len(set(terms).intersection(tokens(row[6])))/len(terms))
             query_vector=embedding.encode(query)
-            with self.lock:rows=self.con.execute('SELECT v.chunk_id,v.dimensions,v.vector FROM studio_vectors v JOIN document_chunks c ON c.id=v.chunk_id LEFT JOIN studio_knowledge k ON k.document_id=c.document_id WHERE v.model_hash=? AND coalesce(k.project_id,"")=? AND (k.expires IS NULL OR k.expires>?) LIMIT 10000',(embedding.fingerprint,project,time.time())).fetchall()
+            with self.lock:rows=self.con.execute('SELECT v.chunk_id,v.dimensions,v.vector FROM studio_vectors v JOIN document_chunks c ON c.id=v.chunk_id LEFT JOIN studio_knowledge k ON k.document_id=c.document_id WHERE v.model_hash=? AND (coalesce(k.project_id,"")=? OR c.document_id IN (SELECT document_id FROM project_files WHERE project_id=?)) AND (k.expires IS NULL OR k.expires>?) LIMIT 10000',(embedding.fingerprint,project,project,time.time())).fetchall()
             ranking=[]
             for ident,dimensions,raw in rows:
                 if dimensions==len(query_vector):ranking.append((sum(a*b for a,b in zip(query_vector,struct.unpack('<'+'f'*dimensions,raw))),ident))
@@ -274,7 +276,7 @@ class KnowledgeStore:
     def remove(self,doc_id):
         # Remove the index and metadata, never the original document.
         self.ws.remove(doc_id)
-        with self.lock,self.con:self.con.execute('DELETE FROM studio_knowledge WHERE document_id=?',(doc_id,))
+        with self.lock,self.con:self.con.execute('DELETE FROM studio_knowledge WHERE document_id=?',(doc_id,));self.con.execute('DELETE FROM project_files WHERE document_id=?',(doc_id,))
     def save_run(self,packet):
         audit={k:v for k,v in packet.items() if k!='pages'}
         with self.lock,self.con:
@@ -308,6 +310,16 @@ class KnowledgeStore:
             saved.append(doc)
         with self.lock,self.con:self.con.execute('UPDATE studio_research SET saved=1 WHERE id=?',(run_id,))
         return {'savedDocuments':saved,'scope':'Fetched evidence excerpts; no model retraining.'}
+    def save_to_project(self,run_id,project,days=365):
+        """The sources of a web search kept in a project the user chose: what was read is saved, and only that project reads it."""
+        from project_space import ProjectSpace
+        with self.lock:row=self.con.execute('SELECT project_id,saved FROM studio_research WHERE id=?',(run_id,)).fetchone()
+        if not row:raise ValueError('Research record is unavailable.')
+        saved=self.retain_research(run_id,row[0] or '',days)['savedDocuments']
+        if not row[0] and not row[1]:
+            # Found in a chat without a project and not kept before: the project becomes its home, so no other chat reads it.
+            with self.lock,self.con:self.con.executemany("UPDATE studio_knowledge SET project_id=? WHERE document_id=? AND project_id=''",[(project,document) for document in saved])
+        return ProjectSpace(self.con,self.lock).keep_research(project,run_id,saved)
     @staticmethod
     def unified_memory():
         from integrated_runtime import load_config

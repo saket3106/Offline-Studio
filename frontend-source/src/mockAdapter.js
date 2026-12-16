@@ -726,7 +726,15 @@ export function createMockAdapter({
         else if (action === "memorySearch") value = { total: 0, sources: [], coverageComplete: true };
         else if (action === "memoryEpisodes") value = [];
         else if (action === "documents") value = { documents: [], collections: [] };
-        else if (action === "projectDetails") value = { id: JSON.parse(raw || "{}").id, name: "Synthetic research", instructions: "", chats: [], notes: [] };
+        else if (action === "projectDetails") value = { id: JSON.parse(raw || "{}").id, name: "Synthetic research", instructions: "", chats: [],
+          notes: [{ id: "n1", title: "Deposit agreed: 73,500", body: "Deposit agreed: 73,500", state: "VERIFIED" }, { id: "n2", title: "Ask about parking", body: "Ask about parking", state: "REQUESTED" }],
+          files: [{ path: "C:/mock/lease.pdf", name: "lease.pdf", searchable: true, missing: false }, { path: "C:/mock/plan.png", name: "plan.png", searchable: false, missing: false }], documents: ["C:/mock/offer.docx"], outputs: ["C:/mock/summary.docx"], images: [],
+          research: [{ id: "r1", query: "Average rent for two rooms", created: Date.now() / 1000, sources: [{ title: "Rent index", url: "https://example.org/rent" }] }],
+          brief: "Project: Synthetic research\nInstructions: Answer about the flat only.\nOpen work:\n- Ask about parking\nNotes and decisions:\n- Deposit agreed: 73,500\nFiles: lease.pdf, plan.png" };
+        else if (action === "projectDelete") value = { deleted: true, chatsKept: 2 };
+        else if (action === "projectRestore") value = { restored: true };
+        else if (action === "projectAttach") value = { attached: true, searchable: true };
+        else if (action === "projectDetach") value = { detached: true };
         else if (action === "diagnostics") value = { ok: true, checks: [] };
         else if (action === "libraryCheck") value = { images: 24, issues: 2, missing_files: 2, missing_thumbnails: 0, broken_parent_links: 0, images_with_missing_chat: 0, orphan_files: 0, orphan_versions: 0, orphan_messages: 0 };
         else if (action === "libraryRepair") value = { movedToTrash: 2, thumbnailsCleared: 0, linksCut: 0, before: { images: 24, issues: 2, missing_files: 2 }, after: { images: 22, issues: 0 } };

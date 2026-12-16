@@ -32,7 +32,7 @@ class ProjectDeleteTests(unittest.TestCase):
 
         result = memory_action(self.mem, 'projectDelete', {'id': temp})
 
-        self.assertEqual(result, {'deleted': True, 'chatsKept': 2})
+        self.assertEqual((result['deleted'], result['chatsKept']), (True, 2))
         self.assertEqual([p['name'] for p in memory_action(self.mem, 'projectsList', {})], ['Keep me'])
         self.assertEqual(self.db.execute('SELECT count(*) FROM chats').fetchone()[0], 3)
         self.assertEqual(self.db.execute('SELECT count(*) FROM assistant_notes WHERE project_id=?', (temp,)).fetchone()[0], 0)

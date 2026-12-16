@@ -914,7 +914,7 @@ class Store:
         from workspace_services import LocalWorkspace
         self.workspace=LocalWorkspace(self.con,self.lock,DB_PATH.parent)
         from conversation_memory import ConversationMemory
-        self.recall=ConversationMemory(self.con,self.lock,DB_PATH.parent)
+        self.recall=ConversationMemory(self.con,self.lock,DB_PATH.parent);self.recall.workspace=self.workspace
         from memory_service import MemoryService
         self.facts=MemoryService(self.con,self.lock)
         from communication_profile import ProfileStore
@@ -930,6 +930,7 @@ class Store:
             logger.warning(f"Initial image auto-discovery error: {exc}")
         try:
             self.cleanup_empty_trash()
+            self.recall.space.purge()  # projects deleted more than 30 days ago
         except Exception:
             pass
         try:
@@ -2794,7 +2795,27 @@ class ChatWorker(CancelableWorker):
                 stream.write(json.dumps(details,ensure_ascii=False)+'\n')
         except OSError as exc:
             logger.warning('Could not append response pipeline diagnostics: %s',exc)
+    def _add_project_files(self):
+        """The passages of the project's files that fit the question go with it, so no tool call is needed (project_space.py).
+        Read here, not while sending: a long file takes a moment the first time."""
+        scope=self.analysis.get('project_files');recall=getattr(self,'recall',None)
+        if scope is None or recall is None or self.analysis.get('multi_task') or self.analysis.get('memory_request'):return
+        try:
+            started=time.perf_counter();last=next((m for m in reversed(self.messages) if m.get('role')=='user'),None)
+            if last is None or not isinstance(last.get('content'),str):return
+            window=self.engine.expected_chat_context() if hasattr(self.engine,'expected_chat_context') else 4096
+            window=window if type(window) is int else 4096
+            free=window-sum(estimate_tokens(str(m.get('content') or '')) for m in self.messages)-1600  # the answer and the tool list
+            room=min(6000 if window>8192 else 3500,free*3)
+            if room<1200:return
+            found=recall.space.evidence(scope,str(getattr(self,'text','') or ''),room)
+            if not found:return
+            last['content']=turn_notes_text(['Excerpts from the '+('files of this project' if scope else "user's saved files")+'. If they answer the question, answer from them and name the file; if they do not, say so in a few words and answer normally.\n'+found['text']]).strip()+'\n\n'+last['content']
+            self.analysis['project_files_read']=found['files']
+            self.metrics.emit({'document_coverage':found['coverage'],'project_files_ms':round((time.perf_counter()-started)*1000,2)})
+        except Exception:swallowed()
     def run(self):
+        self._add_project_files()
         try:
             pipeline_started=time.perf_counter()
             req_t0=float(self.analysis.get('t0') or pipeline_started)
@@ -3069,8 +3090,10 @@ class ChatWorker(CancelableWorker):
                 return packet
             def document_search(query,exact=False):
                 if not recall:return {'status':'NO_DOCUMENT','matches':[]}
-                if not self.workspace.documents().get('documents'):return {'status':'NO_DOCUMENT','matches':[]}
-                return self.workspace.search(query,exact=bool(exact))
+                # Only what this chat may read: its project's files, or files of no project.
+                own=recall.space.document_ids((recall.project_context(getattr(self,'chat_id','')) or {}).get('id',''))
+                if not own:return {'status':'NO_DOCUMENT','matches':[]}
+                return self.workspace.search(query,exact=bool(exact),documents=own)
             from conversation_memory import reminder_authorized
             reminder_allowed=reminder_authorized(self.analysis.get('prompt',''))
             from tool_workflow import ToolWorkflowBudget, WorkflowCancellation, StopWhen, equivalent_key, READ_ONLY, synthesis_messages,calculator_answer_failures,calculator_evidence
@@ -6589,7 +6612,11 @@ class App(QMainWindow):
         # "What shaped this answer" in the message menu: what was really sent, memories as ids and fingerprints only.
         analysis['shaped']={'profile':{'id':style['id'],'name':style['name'],'lines':profile_text.split('\n- ')[1:]},'situation':situation,
                             'memories':self.store.facts.receipt(memory_items) if ctx and not analysis.get('memory_request') else [],'project':{k:project.get(k,'') for k in ('id','name')} if project else None}
-        if project:system+='\nUser-selected project context, subordinate to application security and permissions: '+fit_text_to_token_budget(json.dumps(project,ensure_ascii=False),220)
+        if project:
+            with_brief=str(load_config().get('project_brief','on')).lower()!='off'
+            about=fit_text_to_token_budget(self.store.recall.space.brief(project['id'],self.current,self.store.recall.enabled()),400) if with_brief else fit_text_to_token_budget(json.dumps(project,ensure_ascii=False),220)
+            system+='\nUser-selected project context, subordinate to application security and permissions: '+about
+        if str(load_config().get('project_files','on')).lower()!='off':analysis['project_files']=(project or {}).get('id','')
         if getattr(self,'explicit_memory_saved',False)=='temporary':instruct('Runtime fact: this is a Temporary chat, so nothing was saved to memory. Say that briefly; it can be saved from a normal chat or in Settings > Memory.')
         elif isinstance(getattr(self,'explicit_memory_saved',False),str):instruct(self.explicit_memory_saved)
         elif getattr(self,'explicit_memory_saved',False):instruct('Runtime action: the user explicitly requested remembering this preference, and it was saved locally. Confirm naturally; no file execution was authorized.')
@@ -8324,9 +8351,9 @@ def spoken_response_text(content):
     return sanitize_spoken_text(value)
 
 
-WORKSPACE_QUICK_READS=frozenset({'projectsList','projectDetails','remindersList'})
+WORKSPACE_QUICK_READS=frozenset({'projectsList','projectDetails','projectTrash','remindersList'})
 # One short locked write each. Projects saves while the user types, also while a model answers (2026-12-15).
-WORKSPACE_QUICK_WRITES=frozenset({'projectSave','projectNote','projectAssign'})
+WORKSPACE_QUICK_WRITES=frozenset({'projectSave','projectNote','projectAssign','projectDelete','projectRestore','projectDetach'})
 def workspace_task_running(bridge):
     """True while a workspace job other than a quick store read is unfinished (quick reads never block)."""
     finished=getattr(bridge,'workspace_finished_ids',set())
@@ -8348,7 +8375,7 @@ class WorkspaceTask(QObject):
                 acquired=True
                 if action in ('index','imageEdit') and physical_memory_status().get('available',0)<2*1024**3:self.engines._unload_chat(reason='Memory reserved for local workspace processing')
             if self.cancel_event.is_set():raise RuntimeError('Cancelled')
-            if action.startswith(('memory','projectSave','projectAssign','projectsList','projectNote','projectDetails','projectDelete','reminder')):
+            if action.startswith(('memory','projectSave','projectAssign','projectsList','projectNote','projectDetails','projectDelete','projectRestore','projectTrash','projectAttach','projectDetach','reminder')):
                 from conversation_memory import memory_action
                 value=memory_action(self.recall,action,a,self.cancel_event)
             elif action=='modelLibrary':
@@ -8638,7 +8665,7 @@ class DesktopBridge(QObject):
             if isinstance(args,dict) and action=='modelLibrary' and args.get('operation') in {'select','load','unload','remove'} and getattr(self.backend,'voice_mode_active',False):
                 raise ValueError('End Live Voice before changing model ownership.')
             if not isinstance(args,dict):raise ValueError('Invalid workspace request.')
-            allowed={'documents','collection','index','remove','search','question','backup','restore','libraryCheck','libraryRepair','diagnostics','imageEdit','project','patchPreview','patchApply','codeCheck','memoryImport','memoryStatus','memorySearch','memoryEnable','memoryExclude','memoryRebuild','memoryEpisodes','memoryCorrect','memoryExport','projectsList','projectSave','projectAssign','projectNote','projectDetails','projectDelete','reminderCreate','remindersList','reminderDismiss'}
+            allowed={'documents','collection','index','remove','search','question','backup','restore','libraryCheck','libraryRepair','diagnostics','imageEdit','project','patchPreview','patchApply','codeCheck','memoryImport','memoryStatus','memorySearch','memoryEnable','memoryExclude','memoryRebuild','memoryEpisodes','memoryCorrect','memoryExport','projectsList','projectSave','projectAssign','projectNote','projectDetails','projectDelete','projectRestore','projectTrash','projectAttach','projectDetach','reminderCreate','remindersList','reminderDismiss'}
             allowed.update({'styleDescribe','libraryManage','libraryReview','libraryRename','libraryExport','modelLibrary','intelligence'})
             if action not in allowed:raise ValueError('Unsupported workspace operation.')
             # Registry reads inspect metadata only; no native load or ownership change.
@@ -8651,7 +8678,7 @@ class DesktopBridge(QObject):
                 model_read=True
             # Permission grants are consumed only after concurrency checks pass.
             if not model_read and workspace_task_running(self):raise ValueError('A workspace task is already running. Stop it or wait.')
-            if self.backend.busy and not model_read and action not in {'backup','libraryCheck','diagnostics','documents','codeCheck','memoryStatus','memorySearch','memoryEpisodes','projectsList','projectDetails','remindersList'}:raise ValueError('Finish or stop the active model task first.')
+            if self.backend.busy and not model_read and action not in {'backup','libraryCheck','diagnostics','documents','codeCheck','memoryStatus','memorySearch','memoryEpisodes','projectsList','projectDetails','projectAttach','remindersList'}:raise ValueError('Finish or stop the active model task first.')
             if action=='intelligence':
                 from intelligence_host import host
                 args=host(self.backend).authorize_action(args)
@@ -10700,7 +10727,7 @@ class DesktopBridge(QObject):
             merged['chat_url']='http://127.0.0.1:1234/v1'
             # Live voice turn-taking: how long a pause ends a turn, and how loud speech must be.
             if merged.get('live_vision') not in ('on','off'):merged['live_vision']='on'
-            for key in ('memory_service','live_memory','communication_profiles','memory_suggestions','evidence_engine','document_check','check_comments'):
+            for key in ('memory_service','live_memory','communication_profiles','memory_suggestions','project_brief','project_files','evidence_engine','document_check','check_comments'):
                 if merged.get(key) not in ('on','off'):merged[key]='on'
             for key in ('live_desktop','live_control'):
                 if merged.get(key) not in ('on','off'):merged[key]='off'

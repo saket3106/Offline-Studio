@@ -941,14 +941,19 @@ class ConversationMemory:
         return {'id':row[0],'name':row[1],'instructions':row[2],'notes':[dict(zip(('title','body','state'),r)) for r in notes]}
     def delete_project(self,pid):
         """Remove a project, its notes and its chat links. The chats themselves are kept (they return to the chat list)."""
-        if not pid:raise ValueError('Project not found.')
-        with self.lock,self.con:
-            if not self.con.execute('SELECT 1 FROM assistant_projects WHERE id=?',(pid,)).fetchone():raise ValueError('Project not found.')
-            chats=self.con.execute('SELECT count(*) FROM assistant_project_chats WHERE project_id=?',(pid,)).fetchone()[0]
-            self.con.execute('DELETE FROM assistant_project_chats WHERE project_id=?',(pid,))
-            self.con.execute('DELETE FROM assistant_notes WHERE project_id=?',(pid,))
-            self.con.execute('DELETE FROM assistant_projects WHERE id=?',(pid,))
-        return {'deleted':True,'chatsKept':chats}
+        return self.space.delete(pid)
+    @property
+    def space(self):
+        """Files, brief, delete and restore of projects (project_space.py), on the same database."""
+        if getattr(self,'_space',None) is None:
+            from project_space import ProjectSpace
+            self._space=ProjectSpace(self.con,self.lock)
+        return self._space
+    def index_document(self,path):
+        if getattr(self,'workspace',None) is None:raise ValueError('The document index is not available.')
+        from knowledge_engine import KnowledgeStore
+        KnowledgeStore(self.workspace)  # its search table comes first
+        return self.workspace.index([path])[0]['id']
     def projects(self):
         with self.lock:
             return [{'id':r[0],'name':r[1],'instructions':r[2],'chatCount':r[3]} for r in self.con.execute('SELECT p.id,p.name,p.instructions,count(pc.chat_id) FROM assistant_projects p LEFT JOIN assistant_project_chats pc ON pc.project_id=p.id GROUP BY p.id ORDER BY p.created')]
@@ -1240,19 +1245,25 @@ def memory_action(recall,action,args,cancel=None):
     if action=='projectSave':return recall.project(a['name'],a.get('instructions',''),a.get('id',''))
     if action=='projectAssign':return recall.assign(a['chatId'],a.get('projectId',''))
     if action=='projectDelete':return recall.delete_project(a.get('id',''))
+    if action=='projectRestore':return recall.space.restore(a.get('id',''))
+    if action=='projectTrash':return recall.space.trash()
+    if action=='projectAttach':return recall.space.attach(a['projectId'],a['path'],recall.index_document)
+    if action=='projectDetach':return recall.space.detach(a['projectId'],a['path'])
     if action=='projectNote':return recall.note(a.get('projectId',''),a['title'],a.get('body',''),a.get('state','NOTE'))
     if action=='projectDetails':
         with recall.lock:
             chats=[dict(zip(('id','title'),r)) for r in recall.con.execute('SELECT c.id,c.title FROM chats c JOIN assistant_project_chats p ON p.chat_id=c.id WHERE p.project_id=? AND c.id NOT IN (SELECT chat_id FROM chat_trash)',(a['id'],))]
             notes=[dict(zip(('id','title','body','state'),r)) for r in recall.con.execute('SELECT id,title,body,state FROM assistant_notes WHERE project_id=? ORDER BY created',(a['id'],))]
             images=[dict(zip(('id','path','prompt'),r)) for r in recall.con.execute('SELECT l.id,l.path,l.user_prompt FROM library_images l JOIN assistant_project_chats p ON p.chat_id=l.chat_id WHERE p.project_id=? AND l.deleted=0',(a['id'],))]
-            attachments=[r[0] for r in recall.con.execute("SELECT m.attachment FROM messages m JOIN assistant_project_chats p ON p.chat_id=m.chat_id WHERE p.project_id=? AND m.attachment<>''",(a['id'],))]
-        files=[]
-        for raw in attachments:
+            attachments=recall.con.execute("SELECT m.attachment,m.role FROM messages m JOIN assistant_project_chats p ON p.chat_id=m.chat_id WHERE p.project_id=? AND m.attachment<>''",(a['id'],)).fetchall()
+        files=[];outputs=[]  # what the user gave, what the app made
+        for raw,role in attachments:
             try:paths=json.loads(raw) if raw.startswith('[') else [raw]
             except ValueError:paths=[raw]
-            files.extend(str(p) for p in paths if Path(str(p)).suffix.lower() in {'.pdf','.docx','.txt','.md','.pptx','.xlsx'})
-        return {'chats':chats,'notes':notes,'images':images,'documents':list(dict.fromkeys(files))}
+            made=[str(p) for p in paths if Path(str(p)).suffix.lower() in {'.pdf','.docx','.txt','.md','.pptx','.xlsx','.csv','.html'}]
+            (outputs if role=='assistant' else files).extend(path for path in made if path not in outputs)
+        more=recall.space.details(a['id']);own={item['path'] for item in more['files']}
+        return {'chats':chats,'notes':notes,'images':images,'documents':[path for path in dict.fromkeys(files) if path not in own],'outputs':outputs,**more}
     if action=='reminderCreate':return recall.reminder(a['title'],a['due'])
     if action=='remindersList':return recall.reminders()
     if action=='reminderDismiss':return recall.dismiss_reminder(a['id'])

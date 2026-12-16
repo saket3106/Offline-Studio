@@ -37,7 +37,9 @@ const fileUrl=p=>'file:///'+String(p).replace(/\\/g,'/').split('/').map((v,i)=>i
 
 
 // Project edits the sidebar must show (it no longer reloads on every view change).
-const PROJECT_CHANGES = new Set(['projectSave', 'projectAssign', 'projectDelete']);
+const PROJECT_CHANGES = new Set(['projectSave', 'projectAssign', 'projectDelete', 'projectRestore']);
+const NOTE_STATES = { NOTE: 'Note', REQUESTED: 'To do', PARTIAL: 'Partly done', UNRESOLVED: 'Open problem', IMPLEMENTED_ACCORDING_TO_REPORT: 'Reported done', USER_TESTED: 'Tested by me', VERIFIED: 'Verified' };
+const fileName = path => String(path).split(/[\\/]/).at(-1);
 
 
 
@@ -352,20 +354,20 @@ export function ProjectWorkspace({bridge, chatId, onSelectChat, requestedProject
     if (r) { setCreating(false); await refresh(); setSelected(r.id); setName(draft.name.trim()); setInstructions(draft.instructions.trim()); }
   };
 
-  // Delete asks twice (the button turns into "Delete for good?" for 4 s); the project's chats are kept.
-  const [deleteArmed, setDeleteArmed] = useState(false);
-  useEffect(() => { if (!deleteArmed) return undefined; const t = setTimeout(() => setDeleteArmed(false), 4000); return () => clearTimeout(t); }, [deleteArmed]);
-  useEffect(() => { setDeleteArmed(false); }, [selected]);
+  // Delete needs no second question: the toast puts everything back, and for 30 days nothing is really gone.
+  const restoreProject = async (id) => {
+    const r = await run('projectRestore', { id });
+    if (r?.restored) { await refresh(); setSelected(id); }
+  };
   const handleDeleteProject = async () => {
     if (!selected) return;
-    if (!deleteArmed) { setDeleteArmed(true); return; }
-    setDeleteArmed(false);
-    clearTimeout(saveTimer.current); draft.current = { id: '', name: '', instructions: '' }; // an edit still waiting must not bring it back
-    await saving.current;
-    const r = await run('projectDelete', { id: selected });
+    clearTimeout(saveTimer.current);
+    await save();
+    draft.current = { id: '', name: '', instructions: '' }; // an edit still waiting must not bring it back
+    const id = selected, r = await run('projectDelete', { id });
     if (r?.deleted) {
       setSelected(''); setName(''); setInstructions(''); setDetails(null);
-      showToast(r.chatsKept ? `Project deleted · ${r.chatsKept} ${r.chatsKept === 1 ? 'chat' : 'chats'} kept` : 'Project deleted');
+      showToast(r.chatsKept ? `Project deleted · ${r.chatsKept} ${r.chatsKept === 1 ? 'chat' : 'chats'} kept` : 'Project deleted', { label: 'Undo', run: () => restoreProject(id) });
       await refresh();
     }
   };
@@ -396,10 +398,18 @@ export function ProjectWorkspace({bridge, chatId, onSelectChat, requestedProject
       : files?.path ? [files.path] : [];
     if (pathList.length && selected) {
       for (const p of pathList) {
-        if (p) await run('projectAttach', { projectId: selected, path: p }).catch(() => {});
+        const r = p && await run('projectAttach', { projectId: selected, path: p });
+        if (r?.attached) showToast(r.searchable ? `${fileName(p)} added` : `${fileName(p)} added, but its text can’t be searched${r.reason ? `: ${r.reason}` : ''}`);
+        else if (p) break; // the reason is on the page; the next file would hide it
       }
       setDetails(await run('projectDetails', { id: selected }));
     }
+  };
+
+  const handleDetachFile = async (path) => {
+    const r = await run('projectDetach', { projectId: selected, path });
+    if (r?.detached) showToast(`${fileName(path)} removed from this project`, { label: 'Undo', run: async () => { await run('projectAttach', { projectId: selected, path }); setDetails(await run('projectDetails', { id: selected })); } });
+    setDetails(await run('projectDetails', { id: selected }));
   };
 
   const filteredProjects = useMemo(() => {
@@ -581,12 +591,12 @@ export function ProjectWorkspace({bridge, chatId, onSelectChat, requestedProject
                   </button>
                   <button
                     type="button"
-                    className={`secondary-button project-delete-btn${deleteArmed ? ' is-armed' : ''}`}
+                    className="secondary-button project-delete-btn"
                     disabled={busy || !selected}
                     onClick={handleDeleteProject}
-                    title="Delete this project. Its chats are kept."
+                    title="Delete this project. Its chats and files are kept."
                   >
-                    <Trash2 size={14}/> {deleteArmed ? 'Delete for good?' : 'Delete'}
+                    <Trash2 size={14}/> Delete
                   </button>
                 </div>
               </div>
@@ -624,7 +634,7 @@ export function ProjectWorkspace({bridge, chatId, onSelectChat, requestedProject
                   aria-selected={activeTab === 'documents'}
                   onClick={() => setActiveTab('documents')}
                 >
-                  <FileText size={14}/> Files ({(details?.documents?.length ?? 0) + (details?.images?.length ?? 0)})
+                  <FileText size={14}/> Files ({['files', 'documents', 'images', 'outputs'].reduce((n, key) => n + (details?.[key]?.length ?? 0), 0)})
                 </button>
                 <button
                   type="button"
@@ -633,6 +643,22 @@ export function ProjectWorkspace({bridge, chatId, onSelectChat, requestedProject
                   onClick={() => setActiveTab('notes')}
                 >
                   <CheckCircle2 size={14}/> Notes ({details?.notes?.length ?? 0})
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={activeTab === 'research'}
+                  onClick={() => setActiveTab('research')}
+                >
+                  <Search size={14}/> Research ({details?.research?.length ?? 0})
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={activeTab === 'known'}
+                  onClick={() => setActiveTab('known')}
+                >
+                  <Layers size={14}/> What chats know
                 </button>
                 <button
                   type="button"
@@ -687,38 +713,72 @@ export function ProjectWorkspace({bridge, chatId, onSelectChat, requestedProject
                       <Plus size={14}/> Add file
                     </button>
                   </div>
-                  <div className="project-files-strip">
-                    {details?.documents?.map(path => (
-                      <button
-                        key={path}
-                        type="button"
-                        className="project-file-card"
-                        onClick={() => bridge?.openFile?.(path)}
-                        title={`Open ${path}`}
-                      >
-                        <FileText size={18}/>
-                        <span className="project-file-name">{path.split(/[\\/]/).at(-1)}</span>
-                      </button>
-                    ))}
-                    {details?.images?.map(image => (
-                      <button
-                        key={image.id}
-                        type="button"
-                        className="project-file-card"
-                        onClick={() => bridge?.openImage?.(image.path)}
-                        title={`Open ${image.path}`}
-                      >
-                        <ImageIcon size={18}/>
-                        <span className="project-file-name">{image.path.split(/[\\/]/).at(-1)}</span>
-                      </button>
+                  <div className="project-file-list">
+                    {details?.files?.map(file => (
+                      <div className="project-chat-item" key={file.path}>
+                        <div className="project-chat-info">
+                          <FileText size={16} className="project-chat-icon"/>
+                          <span className="project-chat-title" title={file.path}>{file.name}</span>
+                          <small>{file.missing ? 'File not found' : file.searchable ? 'Chats here can read it' : 'Can’t be searched'}</small>
+                        </div>
+                        <span className="project-file-actions">
+                          <button type="button" className="secondary-button" disabled={file.missing} onClick={() => bridge?.openFile?.(file.path)}>Open</button>
+                          <button type="button" className="secondary-button" disabled={busy} aria-label={`Remove ${file.name} from this project`} onClick={() => handleDetachFile(file.path)}>Remove</button>
+                        </span>
+                      </div>
                     ))}
                   </div>
-                  {!details?.documents?.length && !details?.images?.length && (
+                  {[['From its chats', details?.documents, details?.images], ['Made in its chats', details?.outputs]].map(([label, paths, images]) => (paths?.length || images?.length) ? (
+                    <section key={label} className="project-file-group" aria-label={label}>
+                      <h3>{label}</h3>
+                      <div className="project-files-strip">
+                        {paths?.map(path => (
+                          <button key={path} type="button" className="project-file-card" onClick={() => bridge?.openFile?.(path)} title={`Open ${path}`}>
+                            <FileText size={18}/><span className="project-file-name">{fileName(path)}</span>
+                          </button>
+                        ))}
+                        {images?.map(image => (
+                          <button key={image.id} type="button" className="project-file-card" onClick={() => bridge?.openImage?.(image.path)} title={`Open ${image.path}`}>
+                            <ImageIcon size={18}/><span className="project-file-name">{fileName(image.path)}</span>
+                          </button>
+                        ))}
+                      </div>
+                    </section>
+                  ) : null)}
+                  {!['files', 'documents', 'images', 'outputs'].some(key => details?.[key]?.length) && (
                     <div className="project-empty-tab">
-                      <p>No files or images attached to this project.</p>
-                      <small>Attached documents provide source context for your project workflows.</small>
+                      <p>No files in this project yet.</p>
+                      <small>Every chat in this project can answer from the files you add. Other chats can’t read them.</small>
                     </div>
                   )}
+                </div>
+              )}
+
+              {activeTab === 'research' && (
+                <div className="project-pane">
+                  {details?.research?.map(item => (
+                    <article className="project-note-card" key={item.id}>
+                      <strong className="project-note-title">{item.query}</strong>
+                      <p className="project-note-body">{new Date(item.created * 1000).toLocaleDateString()} · {item.sources.length} {item.sources.length === 1 ? 'source' : 'sources'}</p>
+                      <div className="project-research-sources">{item.sources.map(source => <a key={source.url} href={source.url} target="_blank" rel="noreferrer">{source.title}</a>)}</div>
+                    </article>
+                  ))}
+                  {!details?.research?.length && (
+                    <div className="project-empty-tab">
+                      <p>No saved web research.</p>
+                      <small>Open the sources of a researched answer and choose “Save to project”.</small>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {activeTab === 'known' && (
+                <div className="project-pane">
+                  <div className="project-card-heading">
+                    <strong>What every chat here is told</strong>
+                    <span className="project-card-sub">Made from the instructions, notes, files and other chats of this project. Change those to change this.</span>
+                  </div>
+                  <p className="project-brief">{details?.brief}</p>
                 </div>
               )}
 
@@ -731,7 +791,7 @@ export function ProjectWorkspace({bridge, chatId, onSelectChat, requestedProject
                         <div className="project-note-header">
                           <strong className="project-note-title">{n.title}</strong>
                           <span className={`note-state-badge state-${(n.state || 'note').toLowerCase()}`}>
-                            {n.state}
+                            {NOTE_STATES[n.state] || n.state}
                           </span>
                         </div>
                         <p className="project-note-body">{n.body}</p>
@@ -739,8 +799,8 @@ export function ProjectWorkspace({bridge, chatId, onSelectChat, requestedProject
                     ))}
                     {!details?.notes?.length && (
                       <div className="project-empty-tab">
-                        <p>No notes or milestones logged yet.</p>
-                        <small>Use notes to track decisions, verified tests, and pending engineering items.</small>
+                        <p>No notes yet.</p>
+                        <small>Decisions, results and open work. Chats in this project know them.</small>
                       </div>
                     )}
                   </div>
@@ -750,7 +810,7 @@ export function ProjectWorkspace({bridge, chatId, onSelectChat, requestedProject
                       aria-label="Project note"
                       value={note}
                       onChange={e => setNote(e.target.value)}
-                      placeholder="Add a milestone, decision, or outstanding work item…"
+                      placeholder="A decision, a result or something still to do…"
                       rows={2}
                     />
                     <div className="workspace-toolbar">
@@ -759,8 +819,8 @@ export function ProjectWorkspace({bridge, chatId, onSelectChat, requestedProject
                         value={noteState}
                         onChange={e => setNoteState(e.target.value)}
                       >
-                        {['NOTE', 'REQUESTED', 'IMPLEMENTED_ACCORDING_TO_REPORT', 'USER_TESTED', 'VERIFIED', 'PARTIAL', 'UNRESOLVED'].map(x => (
-                          <option key={x} value={x}>{x}</option>
+                        {Object.entries(NOTE_STATES).map(([value, label]) => (
+                          <option key={value} value={value}>{label}</option>
                         ))}
                       </SelectField>
                       <button

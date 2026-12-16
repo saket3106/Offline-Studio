@@ -675,7 +675,7 @@ class LocalWorkspace:
             result.append({'chunkId':r[0],'documentId':r[1],'filename':Path(r[7]).name,'page':r[2],'section':r[3],'start':start,'end':end,'snippet':''.join(chars)})
         return result
 
-    def search(self,query,collection_id='',document_id='',exact=False,limit=8):
+    def search(self,query,collection_id='',document_id='',exact=False,limit=8,documents=None):
         from rag_engine import BM25Index,DocumentChunk
         if not str(query).strip():raise ValueError('Enter a search or question.')
         with self.lock:
@@ -683,6 +683,7 @@ class LocalWorkspace:
             args=[];where=[]
             if collection_id:where.append('c.document_id IN (SELECT document_id FROM collection_documents WHERE collection_id=?)');args.append(collection_id)
             if document_id:where.append('c.document_id=?');args.append(document_id)
+            if documents is not None:where.append('c.document_id IN (SELECT value FROM json_each(?))');args.append(json.dumps(list(documents)))
             selection=sql+(' WHERE '+' AND '.join(where) if where else '')
             count_sql=selection.replace('SELECT c.id,c.document_id,c.page,c.section,c.start,c.end,c.text,d.path','SELECT coalesce(sum(length(c.text)),0)')
             if self.con.execute(count_sql,args).fetchone()[0]>2_000_000:raise ValueError('Selected index exceeds the local retrieval memory limit. Choose a smaller collection or source.')

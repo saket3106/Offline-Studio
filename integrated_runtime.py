@@ -232,6 +232,8 @@ DEFAULT_CONFIG = {
     "live_memory": "on",  # the PC assistant plans with saved facts, "remember that ...", "open the usual"; needs memory_service
     "communication_profiles": "on",  # answer styles and the one-line situation rule; off = the standard style everywhere
     "communication_profile": "standard",  # the style of chats without their own (communication_profile.py)
+    "project_brief": "on",  # a project chat knows the project's notes, open work, files and other chats, not only its instructions
+    "project_files": "on",  # project files that match the question are read with it, without a tool call
     "memory_suggestions": "on",  # offers to remember what the user says about themselves, learns repeated style wishes; nothing is used before a yes
     "evidence_engine": "on",  # long files: every part of a question is searched for, with whole sections (evidence_engine.py)
     "document_check": "on",  # figures and names of an answer about a file are looked up in the file

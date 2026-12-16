@@ -1194,3 +1194,11 @@ Owner: "Phase 0, then 1". Measured with the new benchmarks/quality.py (188 grade
 - `document_check.py` (after the answer, no model): figures and names of the answer that no file contains are named in one line under the answer. Sums and shares the answer works out are recognised. Titles, page numbers and "not mentioned" are left alone. Nothing is rewritten.
 - A wrong result written as a comment in code ("print(sq(3))  # 8") is corrected by running the block; values that change from run to run and prose are left alone.
 - Switches: `evidence_engine`, `document_check`, `check_comments`. The search for meaning and the reranker (R10b 5-6) need downloads and wait for the owner.
+
+## 2026-12-16 Projects that know their files
+- "Add file" on the Projects page never worked: the page called an action that did not exist, and the error was hidden. Now `project_space.py` links files to a project. One file can be in several projects and is indexed once; removing it or deleting the project never touches the file itself.
+- Isolation: a chat in a project reads that project's files, every other chat only files that belong to no project. The `document_search` tool used to search every indexed document, whatever the project; it follows the same rule now.
+- Passages of the project's files that fit the question go along with it (same search as for attached files, at most 6,000 characters, 3,500 in a window up to 8k), so no tool call and no second model round is needed. A question gets nothing unless most of its words stand in one passage or it points at the files. Chats outside projects only when the user names their saved files.
+- Every chat in a project is told its instructions, open work, notes, files and what its other chats were about, in at most 400 tokens; the page shows that text ("What chats know").
+- Delete asks no second question: the toast has Undo, and for 30 days everything can be put back (`project_trash`). After that only database rows are removed.
+- Switches: `project_brief`, `project_files`.
