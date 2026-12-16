@@ -102,6 +102,8 @@ export interface BridgeMethods {
   inspectAgentArtifact(identifier: string, done?: (result: string) => void): void;
   inspectModel(path: string, done?: (result: string) => void): void;
   interruptVoice(done?: (result: string) => void): void;
+  /** Dictation: the words shown so far were corrected by hand and stay; only what is said from here on is written, as this part. */
+  keepDictatedWords(part: number, done?: () => void): void;
   listLocalModels(done?: (result: string) => void): void;
   listSystemFonts(done?: (result: string) => void): void;
   /** pause | resume | cancel the PC task that is running; speech and microphone are not touched. The task arrives as a studioLive event. */
@@ -259,7 +261,7 @@ export interface Event_updateProgress { type: "updateProgress"; status: Record<s
 export interface Event_voiceError { type: "voiceError"; message: string; chatId?: string | number; }
 export interface Event_voiceHold { type: "voiceHold"; turnId?: unknown; ms: number; }
 export interface Event_voiceLiveState { type: "voiceLiveState"; value: string; }
-export interface Event_voicePartial { type: "voicePartial"; text: string; turnId?: unknown; chatId?: string | number; }
+export interface Event_voicePartial { type: "voicePartial"; text: string; part?: number; turnId?: unknown; chatId?: string | number; }
 export interface Event_voiceState { type: "voiceState"; value: string; turnId?: unknown; chatId?: string | number; }
 export interface Event_voiceText { type: "voiceText"; text: string; alternatives?: unknown; turnId?: unknown; chatId?: string | number; liveSessionId?: unknown; emittedEpochMs?: number; releasedEpochMs?: number; }
 export interface Event_wakeResult { type: "wakeResult"; id: string; wake: boolean; command: string; ready: boolean; engine?: string; ms?: number; error?: string; }

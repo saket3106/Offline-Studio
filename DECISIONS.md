@@ -1256,3 +1256,11 @@ Owner: the assistant should use the real mouse pointer and keyboard, not a drawn
 - Weak: long goals on unfamiliar pages. The same three-part sentence failed in the first 3 of 5 runs (twice it went in circles, once it ran in the wrong window, next line) and went right in the 2 runs after the fixes; that is too few to call it reliable.
 - Test mistake: in one run the test browser was not in front and the goal was carried out in the owner's Claude window (a search typed, arrow keys, Enter, a few clicks). Since then voice tests run with a fence that lets desktop control see only the test browser (scratch `fenced.py`). Never run one without it.
 - `tools/release_inplace.py` NEW_FILES lacked 20 root modules (memory, projects, Studio Live); added.
+
+## 2026-12-17 Looks before it acts; dictation with live words; version 1.5.0
+Owner test of Studio Live: error 10054, only fixed commands, no look at the screen; dictation must work as in Claude Code.
+- Speech server: when it goes away during a recognition it is started once more and the sound is sent again (app.py).
+- live_screen.py: a request that points at the screen is answered from a fresh picture plus the list of controls before every step. With a picture up to 160 controls are offered (60 without): on Wikipedia's main page 4 of 9 unscripted requests were right with 60, 12 of 14 with all and with the model naming the thing before its number. Weak: things below the visible part ("on this day"), "longest/most viewed".
+- dictation_live.py: the sentence being spoken is read again every 0.35 s; corrections by hand stay (part numbers); text under 12 s is re-read as a whole; language asked once per stretch; DICTATION_HINT improves names. The sound of the owner's recording stays partly misheard live; the final pass is better.
+- The grey layer over the text box copied the CSS "font" shorthand, which reads back empty: 14 px words over 16 px text, hidden lines, caret in the wrong place. Each property is copied now; 487 looks during speech, 0 differences (97 before).
+- Constant live video is not used: 8 GB of graphics memory; one look takes 1 to 4 s.

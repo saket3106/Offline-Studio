@@ -1,4 +1,4 @@
-import sys, os, json, sqlite3, threading, time, uuid, random, urllib.request, urllib.parse, mimetypes, base64, math, re, subprocess, queue, http.client, traceback, wave, struct, io, socket, array, logging, html
+import sys, os, json, sqlite3, threading, time, uuid, random, urllib.request, urllib.parse, mimetypes, base64, math, re, subprocess, queue, http.client, traceback, wave, struct, io, socket, array, logging, html, contextlib
 
 
 from pathlib import Path
@@ -84,7 +84,7 @@ def schedule_warm_whisper_stop(seconds):
         if process is None or process.poll() is not None:return False
         timer=_WARM_WHISPER.get('timer')
         if timer:timer.cancel()
-        timer=threading.Timer(seconds,stop_warm_whisper,args=(process,));timer.daemon=True;_WARM_WHISPER['timer']=timer;timer.start()
+        timer=threading.Timer(seconds,release_warm_whisper,args=(process,));timer.daemon=True;_WARM_WHISPER['timer']=timer;timer.start()
         return True
 
 
@@ -143,6 +143,27 @@ def ensure_wake_whisper(cfg,server,timeout=20):
     with _WAKE_WHISPER['lock']:
         if _WAKE_WHISPER.get('process') is process:stop_wake_whisper()
     raise RuntimeError('The wake word model did not start in time.')
+
+# Recognitions at work on the warm server. A model load or an idle timer waits for them (release_warm_whisper): stopping the
+# server under a running request was the "[WinError 10054] connection was forcibly closed" the owner saw (2026-12-17).
+_WHISPER_AT_WORK={'count':0,'free':threading.Condition()}
+
+
+@contextlib.contextmanager
+def whisper_at_work():
+    with _WHISPER_AT_WORK['free']:_WHISPER_AT_WORK['count']+=1
+    try:yield
+    finally:
+        with _WHISPER_AT_WORK['free']:
+            _WHISPER_AT_WORK['count']-=1;_WHISPER_AT_WORK['free'].notify_all()
+
+
+def release_warm_whisper(expected=None,wait=8):
+    """Stop the warm Whisper server once the sentence it is working on is finished (at most `wait` seconds)."""
+    with _WHISPER_AT_WORK['free']:
+        _WHISPER_AT_WORK['free'].wait_for(lambda:_WHISPER_AT_WORK['count']<=0,timeout=wait)
+        stop_warm_whisper(expected)
+
 
 def stop_warm_whisper(expected=None):
     with _WARM_WHISPER['lock']:
@@ -2145,12 +2166,14 @@ def reuse_warm_cuda_whisper(server, model, requested):
 class WhisperTranscriptionWorker(QThread):
     completed=Signal(str);failed=Signal(str);state=Signal(str)
     def __init__(self,pcm,sample_rate,cfg,parent=None,prewarm_only=False):
-        super().__init__(parent);self.engine=getattr(parent,"engines",None);self.pcm=pcm;self.sample_rate=sample_rate;self.cfg=dict(cfg);self.cancel_event=threading.Event();self.process=None;self.process_lock=threading.Lock();self.metrics={};self.succeeded=False;self.prewarm_only=prewarm_only
+        super().__init__(parent);self.engine=getattr(parent,"engines",None);self.pcm=pcm;self.sample_rate=sample_rate;self.cfg=dict(cfg);self.cancel_event=threading.Event();self.process=None;self.process_lock=threading.Lock();self.metrics={};self.succeeded=False;self.keep_server=False;self.prewarm_only=prewarm_only
     def cancel(self):
         if self.succeeded:return
         self.cancel_event.set()
         with self.process_lock:process=self.process
-        if process:stop_warm_whisper(process)
+        # A short sentence on the graphics card is over in a moment: only the request is dropped. Stopping the server cost the
+        # next sentence 7 s, and broke one that another recording had already sent to it.
+        if process and not self.keep_server:stop_warm_whisper(process)
     def _path(self,key):
         raw=str(self.cfg.get(key,'')).strip()
         if not raw:
@@ -2215,7 +2238,12 @@ class WhisperTranscriptionWorker(QThread):
         except Exception:
             return False
     def run(self):
-        process=None; acquired=False;started=time.perf_counter()
+        """One recognition. When the speech server goes away under it, it is started again and the same recording is sent once
+        more: nothing had been delivered yet."""
+        if self._recognize(last=False)=='again':
+            self._recognize(last=True);self.metrics['restarted']=True
+    def _recognize(self,last):
+        process=None; acquired=False;started=time.perf_counter();busy=contextlib.ExitStack();self.keep_server=False
         self.metrics={'stages':{},'model':str(self.cfg.get('voice_model_path','')),'engine':'whisper.cpp','warmSession':False,'modelCalls':0}
         stages=self.metrics['stages']
         try:
@@ -2223,6 +2251,7 @@ class WhisperTranscriptionWorker(QThread):
                 while not self.engine.resource_lock.acquire(timeout=.2):
                     if self.cancel_event.is_set():return
                 acquired=True
+            if not self.prewarm_only:busy.enter_context(whisper_at_work())
             if self.cancel_event.is_set():return
             stages['RESOURCE_WAIT_MS']=round((time.perf_counter()-started)*1000,2)
             pre=time.perf_counter()
@@ -2409,7 +2438,8 @@ class WhisperTranscriptionWorker(QThread):
             except Exception:
                 automatic=[]
             vocabulary='' if keep else whisper_prompt(self.cfg,automatic)
-            from live_voice import decode_prompt,DECODE_BEAM
+            from live_voice import decode_prompt,DECODE_BEAM,DICTATION_HINT
+            if getattr(self,'dictated',False):vocabulary=DICTATION_HINT+vocabulary
             context=str(getattr(self,'context','') or '')
             prompt=decode_prompt(context,vocabulary)
             if prompt:fields['prompt']=prompt  # the previous reply, then the person's names and words; see live_voice.py
@@ -2423,6 +2453,7 @@ class WhisperTranscriptionWorker(QThread):
             from voice_transport import transcribe_request
             # One POST, no proxy/TLS initialization and no ambiguous replay.
             duration=max(0,len(wav_data)-44)/32000
+            self.keep_server=backend=='cuda' and duration<=40
             raw=transcribe_request(port,body,f'multipart/form-data; boundary={boundary}',
                                    self.cancel_event,timeout=min(1200 if keep else 180,max(30,duration*8)))
             if self.cancel_event.is_set():return
@@ -2451,13 +2482,21 @@ class WhisperTranscriptionWorker(QThread):
             if not text and isinstance(result.get('segments'),list):text=' '.join(str(part.get('text','')).strip() for part in result['segments']).strip()
             if vocabulary or context:
                 from live_voice import echoes_prompt,echoes_context
-                if echoes_prompt(text,vocabulary) or echoes_context(text,context):text=''
-            if not text:raise RuntimeError('Whisper did not detect speech. Try speaking closer to the microphone.')
+                if echoes_prompt(text,vocabulary) or echoes_context(text,context) or echoes_context(text,DICTATION_HINT):text=''
+            if getattr(self,'dictated',False):text=' '.join(text.split())  # Whisper starts a new line every 30 s
+            if not text:
+                self.keep_server=True  # the server works; there was nothing to hear
+                raise RuntimeError('Whisper did not detect speech. Try speaking closer to the microphone.')
             stages['TRANSCRIPT_POSTPROCESS_MS']=round((time.perf_counter()-post_started)*1000,2)
             stages['WORKER_TOTAL_MS']=round((time.perf_counter()-started)*1000,2)
             self.succeeded=True;self.completed.emit(text)
         except Exception as exc:
             import traceback
+            lost=isinstance(exc,ConnectionError)
+            if lost:
+                self.keep_server=False
+                logger.warning('The speech server went away during a recognition (%s)%s',type(exc).__name__,'' if last else '; starting it again')
+                if not last and not self.cancel_event.is_set():return 'again'
             try:
                 debug_info = {
                     "exc_type": type(exc).__name__,
@@ -2477,16 +2516,17 @@ class WhisperTranscriptionWorker(QThread):
                 dbg_file.write_text(json.dumps(debug_info, indent=2), encoding='utf-8')
             except Exception:
                 pass
-            if not self.cancel_event.is_set():self.failed.emit(str(exc))
+            if not self.cancel_event.is_set():self.failed.emit('Speech recognition stopped for a moment. Please say that again.' if lost else str(exc))
         finally:
+            busy.close()
             if process:
-                if not self.succeeded or self.cancel_event.is_set():stop_warm_whisper(process)
+                if (not self.succeeded or self.cancel_event.is_set()) and not self.keep_server:stop_warm_whisper(process)
                 else:
                     with _WARM_WHISPER['lock']:
                         if _WARM_WHISPER.get('process') is process:
                             p=getattr(self,'parent',lambda:None)()
-                            keep_warm=None if getattr(p,'voice_mode_active',False) else 60  # Live Voice: kept until voice ends
-                            if keep_warm is not None:timer=threading.Timer(keep_warm,stop_warm_whisper,args=(process,));timer.daemon=True;_WARM_WHISPER['timer']=timer;timer.start()
+                            keep_warm=None if getattr(p,'voice_mode_active',False) else 300 if time.monotonic()-getattr(p,'_dictated_at',-1e9)<300 else 60  # Live Voice: kept until voice ends
+                            if keep_warm is not None:timer=threading.Timer(keep_warm,release_warm_whisper,args=(process,));timer.daemon=True;_WARM_WHISPER['timer']=timer;timer.start()
             with self.process_lock:self.process=None
             if acquired:self.engine.resource_lock.release()
 
@@ -5672,13 +5712,15 @@ class App(QMainWindow):
         # A model load frees Whisper's memory. In Live Voice that left Whisper on the CPU for the
         # rest of the session (11 s per turn vs 0.2-0.4 s on the GPU), so re-warm it after the load.
         # Live Voice: a GPU Whisper stays resident and llama.cpp --fit sizes the chat model around it.
-        if purpose in ('chat','speech') and getattr(self,'voice_mode_active',False) and warm_whisper_backend()=='cuda':return
-        stop_warm_whisper()
+        if purpose in ('chat','speech') and (getattr(self,'voice_mode_active',False) or App._just_dictated(self)) and warm_whisper_backend()=='cuda':return
+        release_warm_whisper()
         if getattr(self,'voice_mode_active',False):
             self._whisper_rewarm=True
             timer=getattr(self,'whisper_rewarm_timer',None)
             if timer is not None and not timer.isActive():timer.start()
 
+    def _just_dictated(self):
+        return time.monotonic()-getattr(self,'_dictated_at',-1e9)<300
     def _maybe_rewarm_whisper(self):
         if not getattr(self,'_whisper_rewarm',False) or not getattr(self,'voice_mode_active',False):
             self._whisper_rewarm=False
@@ -5763,14 +5805,14 @@ class App(QMainWindow):
             if done:done()
         self.emit_frontend(event)
         return event
-    def prewarm_whisper(self,make_room=False):
+    def prewarm_whisper(self,make_room=False,dictation=False):
         worker=getattr(self,'voice_prewarm_worker',None)
         if worker is not None and worker.isRunning():return
         # Construct the QObject in its owning GUI thread; do not run a QThread
         # manually inside an anonymous Python thread with no cancellation owner.
         worker=WhisperTranscriptionWorker(b'\0'*16000,16000,load_config(),self,prewarm_only=True)
-        worker.make_room=bool(make_room)
-        worker.early_chat=(lambda limit:self.preload_voice_chat(fit_limit_mb=limit)) if make_room and getattr(self,'voice_chat_after_whisper',False) else None
+        worker.make_room=bool(make_room);worker.dictation=bool(dictation)
+        worker.early_chat=(lambda limit:self.preload_voice_chat(fit_limit_mb=limit)) if make_room and (dictation or getattr(self,'voice_chat_after_whisper',False)) else None
         worker.chat_id=self.current
         self.voice_prewarm_worker=worker
         worker.failed.connect(self._voice_prewarm_failed)
@@ -5789,7 +5831,8 @@ class App(QMainWindow):
     def _voice_prewarm_finished(self):
         worker=self.sender()
         if worker is getattr(self,'voice_prewarm_worker',None):self.voice_prewarm_worker=None
-        if getattr(self,'voice_mode_active',False) and (getattr(self,'voice_chat_after_whisper',False) or getattr(worker,'unloaded_chat',False)) and not getattr(worker,'chat_started_early',False):self.preload_voice_chat()
+        unloaded=getattr(worker,'unloaded_chat',False);live=getattr(self,'voice_mode_active',False)
+        if (live and (getattr(self,'voice_chat_after_whisper',False) or unloaded) or unloaded and getattr(worker,'dictation',False) is True) and not getattr(worker,'chat_started_early',False):self.preload_voice_chat()
         self.voice_chat_after_whisper=False
         if worker is not None:worker.deleteLater()
 
@@ -7140,7 +7183,34 @@ class App(QMainWindow):
         with self.voice_lock:
             self.voice_audio.clear();self.voice_sample_rate=16000;self.voice_recording=True
         self.emit_frontend({'type':'voiceState','value':'listening','turnId':self.voice_turn_id,'chatId':self.voice_chat_id})
+        self.dictation=None
+        if live is None:self._show_dictated_words()
         return {'ok':True,'turnId':self.voice_turn_id,'chatId':self.voice_chat_id}
+    def _show_dictated_words(self):
+        """Dictation: the words appear while they are spoken (dictation_live); the final text replaces them."""
+        cfg=load_config();turn=self.voice_turn_id
+        if str(cfg.get('voice_transcription_mode','streaming') or 'streaming')!='streaming':return
+        from dictation_live import LiveDictation
+        from live_voice import DICTATION_HINT,whisper_prompt
+        language=str(cfg.get('voice_language','auto')).strip().lower();language='' if language in {'','auto','detect'} else language
+        vocabulary=DICTATION_HINT+whisper_prompt(cfg,());heard={}
+        from integrated_runtime import EngineManager,total_cuda_memory
+        # Speech on the graphics card, the chat model fitted around it, as Live Voice does it (both fit in 8 GB).
+        room=(total_cuda_memory() or 0)>=EngineManager.EYES_MIN_GPU
+        self._dictated_at=time.monotonic()
+        if warm_whisper_backend() is None or room and warm_whisper_backend()!='cuda':self.prewarm_whisper(make_room=room,dictation=True)
+        def audio():
+            with self.voice_lock:
+                return (bytes(self.voice_audio),self.voice_sample_rate) if self.voice_recording and self.voice_turn_id==turn else None
+        def decode(pcm,rate,before,piece):
+            # One stretch of speech is in one language: found on its first second and a half, then not asked again (0.1 s a look).
+            spoken=[]
+            try:found=self._quick_words(pcm,rate,language or heard.get(piece) or 'auto',vocabulary,before,processor=True,spoken=spoken)
+            except Exception:return None
+            if spoken and len(pcm)>=3*rate:heard[piece]=spoken[0]
+            if found:self._dictated_at=time.monotonic();schedule_warm_whisper_stop(300)  # not while someone is dictating
+            return found and found[0]
+        self.dictation=LiveDictation(audio,decode,lambda text,part:self.voicePartialReady.emit({'turn':turn,'text':text,'part':part,'ms':None,'rate':0,'bytes':0,'dictation':True})).begin()
     def push_voice_audio(self,encoded,sample_rate):
         try:
             chunk=base64.b64decode(encoded,validate=True);rate=int(sample_rate)
@@ -7249,19 +7319,19 @@ class App(QMainWindow):
         spec['finished']=True
         if spec['adopted']:self._voice_worker_finished(worker)
         elif spec['discarded']:worker.deleteLater()
-    def _run_voice_partial(self,pcm,rate,turn,ended=False):
-        """One greedy decode on the warm GPU Whisper server, off the main thread. Never starts a server."""
-        text='';ms=None
-        try:
+    def _quick_words(self,pcm,rate,language,vocabulary,context,processor=False,spoken=None):
+        """(text, ms) of one greedy decode on the warm GPU Whisper server, off the main thread; None without one. Never starts a server."""
+        with whisper_at_work():
             with _WARM_WHISPER['lock']:
                 process=_WARM_WHISPER.get('process');port=_WARM_WHISPER.get('port');key=_WARM_WHISPER.get('key') or ()
-            if not process or process.poll() is not None or not port or len(key)<4 or key[3]!='cuda':return
-            from live_voice import decode_prompt,echoes_prompt,echoes_context,phantom_transcript
+            if not process or process.poll() is not None or not port or len(key)<4 or key[3]!='cuda' and not processor:return None
+            from live_voice import DICTATION_HINT,decode_prompt,echoes_prompt,echoes_context,phantom_transcript
             from voice_transport import transcribe_request
-            vocabulary=getattr(self,'_partial_vocabulary','');context=getattr(self,'_partial_context','')
-            fields={'response_format':'json','temperature':'0.0','language':self._partial_language or getattr(self,'_partial_session_language','') or 'auto'}
+            fields={'response_format':'json' if spoken is None or language!='auto' else 'verbose_json','temperature':'0.0','language':language}
             prompt=decode_prompt(context,vocabulary)
             if prompt:fields['prompt']=prompt
+            window=whisper_audio_ctx(key[1],key[3],len(pcm)/2/max(1,rate))
+            if window:fields['audio_ctx']=str(window)
             boundary='----OfflinePartial'+uuid.uuid4().hex
             body=WhisperTranscriptionWorker._multipart(fields,pcm_to_wav_16k(pcm,rate,enhance=True),boundary)
             started=time.perf_counter()
@@ -7269,12 +7339,28 @@ class App(QMainWindow):
             ms=(time.perf_counter()-started)*1000
             try:result=json.loads(raw)
             except Exception:result={'text':raw}
-            text=str((result or {}).get('text','') if isinstance(result,dict) else result).strip()
-            if phantom_transcript(text) or echoes_prompt(text,vocabulary) or echoes_context(text,context):text=''
+            if fields['response_format']=='verbose_json':
+                from live_voice import choose_language,whisper_language_code
+                guess=whisper_language_code(result.get('language') or result.get('detected_language'));chosen=choose_language(result) or guess
+                if chosen:spoken.append(chosen)
+                if chosen and chosen!=guess:return App._quick_words(self,pcm,rate,chosen,vocabulary,context,processor)
+            text=' '.join(str((result or {}).get('text','') if isinstance(result,dict) else result).split())
+            if phantom_transcript(text) or echoes_prompt(text,vocabulary) or echoes_context(text,context) or echoes_context(text,DICTATION_HINT):text=''
+            return text,ms
+    def _run_voice_partial(self,pcm,rate,turn,ended=False):
+        text='';ms=None
+        try:
+            found=App._quick_words(self,pcm,rate,self._partial_language or getattr(self,'_partial_session_language','') or 'auto',
+                                   getattr(self,'_partial_vocabulary',''),getattr(self,'_partial_context',''))
+            if found:text,ms=found
         except Exception:text=''
         finally:self.voicePartialReady.emit({'turn':turn,'text':text,'ms':ms,'rate':rate,'bytes':len(pcm) if ended else 0})
     @Slot(object)
     def _voice_partial_ready(self,info):
+        if info.get('dictation'):
+            if self.voice_recording and info.get('turn')==self.voice_turn_id:
+                self.emit_frontend({'type':'voicePartial','text':info['text'],'part':info.get('part',0),'turnId':info['turn'],'chatId':self.voice_chat_id})
+            return
         if self.voice_partials:self.voice_partials.finished(info.get('ms'))
         if info.get('text') and self.voice_recording and self._partial_live and info.get('turn')==self.voice_turn_id:
             self.emit_frontend({'type':'voicePartial','text':info['text'],'turnId':info['turn'],'chatId':self.voice_chat_id})
@@ -7289,6 +7375,12 @@ class App(QMainWindow):
             if not self.voice_recording:return
             self.voice_recording=False;pcm=bytes(self.voice_audio);rate=self.voice_sample_rate;self.voice_audio.clear()
         overlapped=bool(self._partial_live and self.voice_partials and self.voice_partials.final_started());self._partial_live=False
+        dictation=getattr(self,'dictation',None);self.dictation=None
+        if dictation is not None:
+            pcm=dictation.rest(pcm,rate)
+            if pcm is None:  # everything said was corrected by hand and stays as it is
+                self.voice_profiles[self.voice_turn_id]['status']='success'
+                self.emit_frontend({'type':'voiceState','value':'completed','turnId':self.voice_turn_id,'chatId':self.voice_chat_id});return
         if len(pcm)<8000:
             self.emit_frontend({'type':'voiceState','value':'error'});self.emit_frontend({'type':'voiceError','message':'No speech was captured. Hold the microphone button and try again.'});return
         self.store.workspace.begin(self.voice_turn_id,'speech_recognition')
@@ -7299,7 +7391,7 @@ class App(QMainWindow):
         if self._adopt_spec(pcm,rate):return
         worker=WhisperTranscriptionWorker(pcm,rate,load_config(),self);self.voice_worker=worker
         worker.turn_id=self.voice_turn_id;worker.chat_id=self.voice_chat_id
-        worker.context=self._voice_reply_context()
+        worker.context=self._voice_reply_context();worker.dictated=dictation is not None
         worker.state.connect(self._voice_state_received);worker.completed.connect(self._voice_text_received);worker.failed.connect(self._voice_error_received)
         worker.finished.connect(self._voice_thread_finished);worker.start()
     def _voice_reply_context(self):
@@ -7317,6 +7409,7 @@ class App(QMainWindow):
     @Slot(str)
     def _voice_state_received(self,state):
         worker=self._voice_sender_active()
+        if state=='loading':state='transcribing'  # the microphone is off by now; the page calls 'loading' starting it
         if worker:self.emit_frontend({'type':'voiceState','value':state,'turnId':worker.turn_id,'chatId':worker.chat_id})
     @Slot(str)
     def _voice_text_received(self,text,worker=None):
@@ -7533,7 +7626,7 @@ class App(QMainWindow):
             # Hindi and Marathi, in Devanagari or Latin letters, become the English sentence the command rules know.
             from voice_commands_hi import command_text as as_command
             command_text=as_command(text)
-            steps=(agent.desktop_steps(text) or agent.desktop_steps(command_text) or pc_control.quick_command(command_text) or agent.contextual_media(text,source,sid)
+            steps=(agent.desktop_steps(text) or agent.desktop_steps(command_text) or agent.look_before_guessing(text,pc_control.quick_command(command_text)) or agent.contextual_media(text,source,sid)
                    or agent.contextual_radio(text,source,sid))
             if steps and steps[0].get('tool')=='look_at_screen':
                 steps=[{'tool':'look_at_screen','args':{'question':text}}]  # the words as spoken, not romanized
@@ -9778,6 +9871,11 @@ class DesktopBridge(QObject):
     @Slot()
     @checked
     def cancelVoiceInput(self):self.backend.cancel_voice_input()
+    @Slot(int)
+    @checked
+    def keepDictatedWords(self,part):
+        dictation=getattr(self.backend,'dictation',None)
+        if dictation is not None:dictation.keep(int(part))
     @Slot()
     @checked
     def stopVoiceInput(self):self.backend.stop_voice_input()

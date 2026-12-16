@@ -136,6 +136,7 @@ METHODS = (
     M('startVoiceInput', (), returns='none'),
     M('recordVoiceTiming', (P('raw', 'str', json=True),), returns='none'),
     M('cancelVoiceInput', (), returns='none'),
+    M('keepDictatedWords', (P('part', 'int'),), returns='none', doc='Dictation: the words shown so far were corrected by hand and stay; only what is said from here on is written, as this part.'),
     M('stopVoiceInput', (), returns='none'),
     M('pushVoiceAudio', (P('encoded', 'str'), P('sample_rate', 'int')), returns='none'),
     M('startLiveVoiceInput', (P('sid', 'str'), P('generation', 'int')), returns='json'),
@@ -276,7 +277,7 @@ EVENTS = (
     E('suggestion', {'kind': 'str', 'id': 'str', 'text': 'str'}, 'An offer after an answer: kind memory (remember this?) or style (make a repeated wish the default?).'),
     E('liveScreen', {'enabled': 'bool'}),
     E('voiceState', {'value': 'str', 'turnId': 'any?', 'chatId': 'id?'}),
-    E('voicePartial', {'text': 'str', 'turnId': 'any?', 'chatId': 'id?'}),  # Live Voice words while the person speaks
+    E('voicePartial', {'text': 'str', 'part': 'int?', 'turnId': 'any?', 'chatId': 'id?'}),  # Live Voice words while the person speaks
     E('voiceHold', {'turnId': 'any?', 'ms': 'int'}),  # the sentence is not finished: wait longer before ending the turn
     E('voiceText', {'text': 'str', 'alternatives': 'any?', 'turnId': 'any?', 'chatId': 'id?', 'liveSessionId': 'any?',
                     'emittedEpochMs': 'number?', 'releasedEpochMs': 'number?'}),

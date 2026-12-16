@@ -326,6 +326,7 @@ class DelegatingMethods(unittest.TestCase):
     def test_voice_input_methods_forward_to_the_backend(self):
         backend = Mock(voice_mode_active=False)
         bridge = SimpleNamespace(backend=backend)
+        B.keepDictatedWords(bridge, 2); backend.dictation.keep.assert_called_once_with(2)
         B.startVoiceInput(bridge); B.stopVoiceInput(bridge); B.cancelVoiceInput(bridge)
         backend.start_voice_input.assert_called_once(); backend.stop_voice_input.assert_called_once(); backend.cancel_voice_input.assert_called_once()
 

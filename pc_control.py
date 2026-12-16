@@ -1417,11 +1417,12 @@ Write-Output 'Unverified'
     def _desktop_catalog(self):
         d = self.desktop
         where = {"window": "leave empty"}
+        spot = {key: "leave empty" for key in ("x", "y", "near", "open")}  # a place found in the picture of the window (live_screen)
         return [
             Tool("active_app", "low", "Say which app is in front", {}, lambda a: d.active_app()),
             Tool("read_screen_text", "low", "Read out the selected text, or the text of the window in front", {"part": "selection | all"},
                  lambda a: d.read_screen_text(a.get("part", "all"))),
-            Tool("click_control", "low", "Press one button, link, tab or menu in the app in front", {"name": "its exact label", "number": "leave empty", **where},
+            Tool("click_control", "low", "Press one button, link, tab or menu in the app in front", {"name": "its exact label", "number": "leave empty", **where, **spot},
                  lambda a: d.click(a)),
             Tool("type_text", "low", "Type text into the app in front", {"text": "the exact text", "field": "name of the field (optional)", **where},
                  lambda a: d.type_text(a)),
@@ -1434,7 +1435,7 @@ Write-Output 'Unverified'
             Tool("use_app", "low", "Reach a goal inside the app in front that needs several clicks or fields",
                  {"goal": "everything the user wants done there, in their words"}, lambda a: {"ok": True, "message": "Done."}),
             # The same three actions after the user's yes; never offered to the model (AssistantAgent.catalog).
-            Tool("click_confirmed", "confirm", "Press a button after the user said yes", {"name": "label", "number": "", "target": "what was confirmed", **where},
+            Tool("click_confirmed", "confirm", "Press a button after the user said yes", {"name": "label", "number": "", "target": "what was confirmed", **where, **spot},
                  lambda a: d.click(a, confirmed=True)),
             Tool("type_confirmed", "confirm", "Type text after the user said yes", {"text": "text", "field": "", "target": "what was confirmed", **where},
                  lambda a: d.type_text(a, confirmed=True)),

@@ -54,7 +54,7 @@ function make(reply,{enabled=false,busy=false}={}){
         code=r'''
 const assert=require('assert/strict');const body=BODY;
 for(const mode of [true,false]){
- let draft='Unfinished typed draft',consumed=0;const deps={voiceEvent:{id:1,text:'Recognized speech',alternatives:[]},seenVoiceEvent:{current:0},voiceMode:mode,onVoiceInserted:()=>consumed++,setText:fn=>draft=fn(draft),voiceRange:{current:null},setTranscriptOptions:()=>{},requestAnimationFrame:()=>{},input:{current:null},bridge:{}};
+ let draft='Unfinished typed draft',consumed=0;const deps={voiceEvent:{id:1,text:'Recognized speech',alternatives:[]},seenVoiceEvent:{current:0},finalDone:{current:false},sendWhenHeard:{current:false},sendNow:{current:null},putSpoken:words=>{draft=`${draft} ${words}`},voiceMode:mode,onVoiceInserted:()=>consumed++,setText:fn=>draft=fn(draft),voiceRange:{current:null},setTranscriptOptions:()=>{},requestAnimationFrame:()=>{},input:{current:null},bridge:{}};
  new Function(...Object.keys(deps),body)(...Object.values(deps));assert.equal(consumed,1);assert.equal(draft,mode?'Unfinished typed draft':'Unfinished typed draft Recognized speech');
 }
 console.log('Live Voice draft preservation and ordinary dictation passed');

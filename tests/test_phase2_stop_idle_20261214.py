@@ -138,7 +138,7 @@ class SpeculativeDecoding(unittest.TestCase):
 
     def test_launch_command_uses_it(self):
         import inspect
-        self.assertIn('self._speculative_args(projector or audio, not alternate)', inspect.getsource(_LocalLlamaServer._start_once))
+        self.assertIn("self._speculative_args(projector or audio and not getattr(self, 'companion_sees', False), not alternate)", inspect.getsource(_LocalLlamaServer._start_once))
 
 
 if __name__ == '__main__':

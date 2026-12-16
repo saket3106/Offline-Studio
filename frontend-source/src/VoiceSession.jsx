@@ -53,6 +53,37 @@ export function VoiceInputMeter({active}) {
  return <meter ref={meter} className="voice-input-meter" min="0" max="1" defaultValue="0" aria-label="Measured microphone level"/>;
 }
 
+/** The sound of the last seconds as a row of bars, right to left, while dictating. */
+export function DictationWave() {
+ const canvas=useRef(null);
+ useEffect(()=>{
+  const c=canvas.current,g=c?.getContext?.('2d');
+  if(!g)return;
+  const bars=[];let peak=0,raf=0,last=0;
+  const onLevel=event=>{peak=Math.max(peak,Math.min(1,Math.max(0,Number(event.detail)||0)*5));};
+  window.addEventListener('offline-voice-level',onLevel);
+  const draw=now=>{
+   raf=requestAnimationFrame(draw);
+   if(document.hidden||now-last<45)return;
+   last=now;
+   const dpr=Math.min(2,window.devicePixelRatio||1),w=Math.round(c.clientWidth*dpr),h=Math.round(c.clientHeight*dpr);
+   if(!w||!h)return;
+   if(c.width!==w||c.height!==h){c.width=w;c.height=h;}
+   const step=4*dpr,most=Math.ceil(w/step);
+   bars.push(peak);peak*=.35;
+   while(bars.length>most)bars.shift();
+   g.clearRect(0,0,w,h);g.fillStyle=getComputedStyle(c).color;
+   for(let i=0;i<most;i++){
+    const level=bars[bars.length-1-i]||0,tall=Math.max(2*dpr,Math.sqrt(level)*h*.92);
+    g.globalAlpha=level>.02?.9:.35;g.fillRect(w-(i+1)*step+dpr,(h-tall)/2,2*dpr,tall);
+   }
+  };
+  raf=requestAnimationFrame(draw);
+  return()=>{cancelAnimationFrame(raf);window.removeEventListener('offline-voice-level',onLevel);};
+ },[]);
+ return <canvas ref={canvas} className="dictation-wave" role="img" aria-label="Microphone sound"/>;
+}
+
 // Level sources for the orb. The page's speech output registers its playback level here (0..1 RMS, or null
 // when speech plays through Qt); the microphone level arrives as the `offline-voice-level` event.
 export const voiceLevels={speech:()=>0};

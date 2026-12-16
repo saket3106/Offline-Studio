@@ -76,7 +76,9 @@ class Control:
         return (self.type, self.name, self.hint)
 
     def line(self) -> str:
-        return f"[{self.index}] {self.type} \"{self.name[:80]}\"" + (" " + self.note if self.note else "") + ("" if self.enabled else " (greyed out)")
+        # The end of a long name says how long, how old and how often watched: "the shortest one", "the newest one".
+        name = self.name if len(self.name) <= 110 else self.name[:55] + " … " + self.name[-50:]
+        return f"[{self.index}] {self.type} \"{name}\"" + (" " + self.note if self.note else "") + ("" if self.enabled else " (greyed out)")
 
 
 @dataclass

@@ -94,7 +94,7 @@ class ProjectSpace:
 
     def files(self, project):
         with self.lock:
-            rows = self.con.execute("SELECT path,document_id,added FROM project_files WHERE project_id=? ORDER BY added", (project,)).fetchall()
+            rows = self.con.execute("SELECT path,document_id,added FROM project_files WHERE project_id=? ORDER BY added, rowid", (project,)).fetchall()
         return [{"path": path, "name": Path(path).name, "searchable": bool(document), "missing": not Path(path).is_file(), "added": added} for path, document, added in rows]
 
     def document_ids(self, project):

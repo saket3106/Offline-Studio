@@ -147,7 +147,7 @@ class Routing(unittest.TestCase):
     def test_for_the_window(self):
         for text in ("archive it", "sort these files by size", "turn on the sound in this app", "search mail for library", "write a new message here"):
             with self.subTest(text): self.assertEqual([s["tool"] for s in self.agent.plan(text)[0]], ["use_app"])
-        self.assertEqual(self.agent.plan("open the invoice")[0], [{"tool": "click_control", "args": {"name": "Ravi: Invoice for March"}}])
+        self.assertEqual(self.agent.plan("open the invoice")[0], [{"tool": "click_control", "args": {"name": "Ravi: Invoice for March", "number": "2", "open": "1"}}])
 
     def test_not_for_the_window(self):
         for text in ("open notepad", "open youtube", "open downloads", "play some jazz", "set the volume to 30", "what is this archive about?", "tell me a joke", "how do I sort a list",
@@ -247,13 +247,22 @@ class Runs(unittest.TestCase):
         agent, run, seen = self.goal(w, [{"action": "type", "number": 3, "text": "rent"}, self.number("Save"), {"action": "done"}])
         self.assertEqual((run["status"], w.typed, w.pressed, run["reply"]), ("done", ["rent"], ["Save"], run["reply"]))
         self.assertEqual([s["tool"] for s in run["steps"]], ["type_text", "click_control", "use_app"])
-        self.assertEqual(seen[2], ['type "rent": worked', 'click "Save": worked'])
+        self.assertEqual(seen[2], ['type "rent": worked', 'click "Save": worked, the window is now "Window"'])
 
     def test_the_model_sees_what_fields_hold_but_never_secrets(self):
         w = self.window(); w.add("text box", "Card number"); w.add("text box", "Login", password=True)
         w.values.update({"Search": "rent", "Dark mode": 1, "Card number": "4111"}); shot = w.see.look()
         lines = " ".join(c.line() for c in w.control.choices(shot))
         self.assertIn('text box "Search" = "rent"', lines); self.assertIn('checkbox "Dark mode" (on)', lines); self.assertNotIn("4111", lines); self.assertNotIn("Login", lines)
+
+    def test_with_a_picture_every_link_of_a_long_page_can_be_chosen(self):
+        w = self.window()
+        for i in range(150): w.add("link", f"Article {i}")
+        shot = w.see.look(); names = lambda **k: {c.name for c in w.control.choices(shot, "open the news about the chess match", **k)}
+        self.assertEqual(len(names()), 60); self.assertNotIn("Article 149", names()); self.assertIn("Article 149", names(everything=True))
+        for c in shot.actionable: c.name += " long name" * 30
+        few = w.control.choices(shot, "x", everything=True)
+        self.assertLess(len(few), 160); self.assertGreaterEqual(len(few), 60)   # it has to fit into what the model can read
 
     def test_the_same_text_is_not_typed_twice(self):
         w = self.window(); agent, run, seen = self.goal(w, [{"action": "type", "number": 3, "text": "rent"}, {"action": "type", "number": 3, "text": "rent"}, {"action": "done"}])

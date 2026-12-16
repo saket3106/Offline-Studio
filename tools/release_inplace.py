@@ -61,7 +61,7 @@ NEW_FILES = [
     'app_update.py', 'assistant_memory.py', 'memory_service.py', 'communication_profile.py', 'project_space.py', 'learning.py', 'evidence_engine.py',
     'document_check.py', 'document_followup.py', 'quick_facts.py', 'idle_work.py', 'task_run.py',
     # Studio Live: turn taking, tasks, seeing and using the app in front, web search by mouse (root modules).
-    'live_controller.py', 'live_tasks.py', 'live_web.py', 'voice_turns.py', 'voice_commands_hi.py', 'desktop_awareness.py', 'desktop_control.py', 'desktop_vision.py',
+    'live_controller.py', 'live_screen.py', 'dictation_live.py', 'live_tasks.py', 'live_web.py', 'voice_turns.py', 'voice_commands_hi.py', 'desktop_awareness.py', 'desktop_control.py', 'desktop_vision.py',
 ]
 
 

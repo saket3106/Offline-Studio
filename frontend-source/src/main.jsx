@@ -48,7 +48,7 @@ import "./libraryView.js";
 import { ImagesPage, imageBriefOptions, warmTemplateThumbs } from "./images.jsx";
 import "./errorCard.jsx";
 import { WorkspaceMenu, PresentationContext, usePresentation, preferenceRequest, readNotifyDone, ContextInspector, CommandPalette, ImageStudio, ToastHost, showToast, ShortcutsDialog, homeGreeting } from "./product.jsx";
-import { SpeechEndpoint, acceptsSession, voiceDeadline, endpointOptions } from "./voiceCapture.js";
+import { DICTATION_IDLE_MS, SpeechEndpoint, acceptsSession, voiceDeadline, endpointOptions } from "./voiceCapture.js";
 import { voiceLevels } from "./VoiceSession.jsx";
 import { ArtifactPane, toggleSidePanel } from "./ArtifactPane.jsx";
 import {startBargeInMonitor,smoothLiveState,PcmCarry,resampleInt16} from "./bargeIn.js";
@@ -532,9 +532,8 @@ function App() {
   const liveSessionRef=useRef({state:"idle",active:false});
   const warmMicRef=useRef(null), bargeInRef=useRef(null), bargeTimingRef=useRef(null), spokeThisTurnRef=useRef(false), speechOutputRef=useRef(null), pushToTalkRef=useRef(false);
 
-  const [autoEnd,setAutoEnd]=useState(true);
 
-  const voiceOptions=useRef({enabled:false,autoEnd:true,pending:false,spoken:new Set()});
+  const voiceOptions=useRef({enabled:false,pending:false,spoken:new Set()});
 
   const voiceModeTransition = useRef(false);
   // "Hey Studio": a background listener while Live Voice is off; see wakeWord.js.
@@ -546,9 +545,10 @@ function App() {
   const wakeRef=useRef({listener:null,starting:false,inFlight:null,pending:[],carry:null,seq:0,inSession:false,followTimer:null,flightTimer:null});
   const wakeResultRef=useRef(null);
 
-  voiceOptions.current.enabled=voiceMode; voiceOptions.current.autoEnd=autoEnd;
+  voiceOptions.current.enabled=voiceMode;
 
   const [voicePartial, setVoicePartial] = useState(null);
+  const [voicePart, setVoicePart] = useState(0);  // dictation: goes up when the words so far were corrected by hand
 
   const [voiceEvent, setVoiceEvent] = useState(null);
 
@@ -715,7 +715,7 @@ function App() {
 
     const token = ++voiceStartToken.current;
 
-    setVoiceError(""); setVoicePartial(""); setVoiceState("loading");
+    setVoiceError(""); setVoicePartial(""); setVoicePart(0); setVoiceState("loading");
 
     const session = { live, endpoint:new SpeechEndpoint(), token, activated:performance.now(),timings:{MIC_BUTTON_ACTIVATED_MS:0},starting: true, submitted: false, stream: null, context: null, node: null, source: null, silent: null, workletUrl: null };
 
@@ -864,7 +864,9 @@ function App() {
         }
         session.preRoll = [];
         // Short-noise rejection happens before buffering below.
-        if (!session.stopping && endpoint?.finish && (session.live || voiceOptions.current.autoEnd)) {
+        // Dictation goes on through pauses for thought until the person stops it; a forgotten microphone turns itself off.
+        if (endpoint?.voiced || !session.heardAt) session.heardAt = performance.now();
+        if (!session.stopping && (session.live ? endpoint?.finish : performance.now() - session.heardAt > DICTATION_IDLE_MS)) {
           if (session.live && session.carryUnconfirmed && (session.timings.LIVE_VOICED_MS || 0) < 250) {
             // The "speech" was only the carried read-aloud audio: listen again instead of sending it.
             bridge?.liveVoiceControl?.(session.live.sessionId,"silence",()=>{});
@@ -1591,13 +1593,14 @@ function App() {
       }
 
       if (event.type === "voiceHold") { const open = voiceCaptureRef.current; if (open?.live && !open.stopping && open.turnId === event.turnId) open.endpoint.wait(event.ms); return; }
-      if (event.type === "voicePartial" && voiceOptions.current.enabled) setVoicePartial(event.text || "");
+      // Live Voice shows it in its bar, dictation writes it into the message box while the person speaks.
+      if (event.type === "voicePartial" && (voiceOptions.current.enabled || voiceCaptureRef.current && !voiceCaptureRef.current.stopping)) { setVoicePart(event.part || 0); setVoicePartial(event.text || ""); }
 
       if(event.type === "recolorRequested"){setRequestedRecolor(event.image);setActiveView("library");loadLibrary();}
 
-      if (event.type === "voiceText") { if (voiceOptions.current.enabled) setVoicePartial(null); setVoiceEvent({ ...event,id: ++voiceSequence.current,receivedEpochMs:Date.now(),text: event.text || "", alternatives: event.alternatives || [] }); setVoiceError(""); }
+      if (event.type === "voiceText") { setVoicePartial(null); setVoiceEvent({ ...event,id: ++voiceSequence.current,receivedEpochMs:Date.now(),text: event.text || "", alternatives: event.alternatives || [] }); setVoiceError(""); }
 
-      if (event.type === "voiceError") { window.clearTimeout(voiceResetTimer.current); setVoiceState("error"); setVoiceError(event.message || "Offline Whisper input failed."); }
+      if (event.type === "voiceError") { setVoicePartial(null); window.clearTimeout(voiceResetTimer.current); setVoiceState("error"); setVoiceError(event.message || "Offline Whisper input failed."); }
 
     };
 
@@ -2396,7 +2399,7 @@ function App() {
     // Keep the message the person was reading in place while older ones appear above it.
     requestAnimationFrame(() => { if (viewport) viewport.scrollTop = viewport.scrollHeight - height + top; });
   };
-  const composerProps = { contextHistory: historyTokens(messages), contextWindow: Number(modelHealth?.effectiveContext || modelHealth?.context || 0), liveScreenOn, onLiveScreenToggle: toggleLiveScreen, autoRead, onAutoReadChange: setAutoRead, bridge, chatId, busy, busyElsewhere: !!(busy && busyChatId && chatId && busyChatId !== chatId), onSend: send, attachment, setAttachment, voiceState, voicePartial, voiceEvent, voiceError, voiceMode, liveVoiceState, liveSession, onLiveControl:liveControl, studioTask, onTaskControl:controlTask, onLiveVoiceToggle:toggleLiveVoiceMode, clearVoiceError: () => setVoiceError(""), onVoiceInserted: () => setVoiceEvent(null), onVoiceToggle: toggleVoiceCapture, dragActive, reasoningModel: supportsThinking(modelHealth?.modelName || modelHealth?.modelPath || ""), onEditLast: () => { if (busy || voiceMode) return false; const index = lastEditableUserIndex(shownMessages); if (index < 0) return false; setEditRequest(r => ({ id: shownMessages[index].id, nonce: r.nonce + 1 })); return true; }, initialText: composerPrefill, autoSendPrefill: composerAutoSend, onPrefillConsumed: () => { setComposerPrefill(""); setComposerAutoSend(false); }, showImageStrip: !messages.length, imageLevel: imageDetail?.level || "standard", agentMode, agentInfo, onAgentModeChange: on => { autoAgentRef.current = false; setAgentMode(!!on); if (on && agentInfo?.available !== true) setAgentMode(false); }, toolbarExtras: null };
+  const composerProps = { contextHistory: historyTokens(messages), contextWindow: Number(modelHealth?.effectiveContext || modelHealth?.context || 0), liveScreenOn, onLiveScreenToggle: toggleLiveScreen, autoRead, onAutoReadChange: setAutoRead, bridge, chatId, busy, busyElsewhere: !!(busy && busyChatId && chatId && busyChatId !== chatId), onSend: send, attachment, setAttachment, voiceState, voicePartial, voicePart, voiceEvent, voiceError, voiceMode, liveVoiceState, liveSession, onLiveControl:liveControl, studioTask, onTaskControl:controlTask, onLiveVoiceToggle:toggleLiveVoiceMode, clearVoiceError: () => setVoiceError(""), onVoiceInserted: () => setVoiceEvent(null), onVoiceToggle: toggleVoiceCapture, dragActive, reasoningModel: supportsThinking(modelHealth?.modelName || modelHealth?.modelPath || ""), onEditLast: () => { if (busy || voiceMode) return false; const index = lastEditableUserIndex(shownMessages); if (index < 0) return false; setEditRequest(r => ({ id: shownMessages[index].id, nonce: r.nonce + 1 })); return true; }, initialText: composerPrefill, autoSendPrefill: composerAutoSend, onPrefillConsumed: () => { setComposerPrefill(""); setComposerAutoSend(false); }, showImageStrip: !messages.length, imageLevel: imageDetail?.level || "standard", agentMode, agentInfo, onAgentModeChange: on => { autoAgentRef.current = false; setAgentMode(!!on); if (on && agentInfo?.available !== true) setAgentMode(false); }, toolbarExtras: null };
 
   const openDownloads=()=>{setModelsTab({tab:"downloads"});setActiveView("models");};
   const renderProfile = expanded => <><DownloadIndicator bridge={bridge} expanded={expanded} onOpen={openDownloads}/><ProfileMenu theme={theme} onTheme={setThemeTo} onSettings={()=>openSettings("Chat")} onModels={()=>openSettings("Model Manager")} onShortcuts={()=>setShortcutsOpen(true)} onAbout={()=>setAboutOpen(true)} onMcp={()=>setMcpManagerOpen(true)} onRuntime={()=>openSettings("Model Status")} onAgentDesk={openAgentDesk} agentAvailable={agentInfo?.available===true} name={userName||""} expanded={expanded}/></>;

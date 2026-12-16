@@ -36,7 +36,7 @@ Detailed notes per area live in `docs/` (MAIN_APPLICATION.md, MODEL_RUNTIME.md, 
   disagree, or when a method or event is missing here.
 
 <!-- BEGIN GENERATED BRIDGE CONTRACT -->
-### Methods (168)
+### Methods (169)
 
 | Method | Arguments | Returns | Notes |
 |---|---|---|---|
@@ -120,6 +120,7 @@ Detailed notes per area live in `docs/` (MAIN_APPLICATION.md, MODEL_RUNTIME.md, 
 | `inspectAgentArtifact` | identifier: str | json |  |
 | `inspectModel` | path: str | json |  |
 | `interruptVoice` | - | json |  |
+| `keepDictatedWords` | part: int | none | Dictation: the words shown so far were corrected by hand and stay; only what is said from here on is written, as this part. |
 | `listLocalModels` | - | json |  |
 | `listSystemFonts` | - | json |  |
 | `liveTaskControl` | action: str | json | pause / resume / cancel the PC task that is running; speech and microphone are not touched. The task arrives as a studioLive event. |
@@ -257,7 +258,7 @@ send raised the "internal mismatch" toast (recording 2026-11-18, frames 03 and 0
 | `voiceError` | message: str, chatId: id? |  |
 | `voiceHold` | turnId: any?, ms: int |  |
 | `voiceLiveState` | value: str |  |
-| `voicePartial` | text: str, turnId: any?, chatId: id? |  |
+| `voicePartial` | text: str, part: int?, turnId: any?, chatId: id? |  |
 | `voiceState` | value: str, turnId: any?, chatId: id? |  |
 | `voiceText` | text: str, alternatives: any?, turnId: any?, chatId: id?, liveSessionId: any?, emittedEpochMs: number?, releasedEpochMs: number? |  |
 | `wakeResult` | id: str, wake: bool, command: str, ready: bool, engine: str?, ms: number?, error: str? | Outcome of one wake-word check; command is what followed the wake phrase in the same breath. |

@@ -11,6 +11,9 @@ export const PAUSE_OF_PEAK = 0.2;
 export function endpointOptions(cfg = {}) {
   return { endSilenceMs: END_SILENCE_CHOICES[cfg.voice_end_silence] || END_SILENCE_MS, thresholdScale: SENSITIVITY_SCALE[cfg.voice_vad_sensitivity] || 1 };
 }
+// Dictation: this long without a word and the microphone is switched off.
+export const DICTATION_IDLE_MS = 30000;
+
 export class SpeechEndpoint {
   constructor(options = {}) { this.noise = .002; this.onset = 0; this.voiced = 0; this.lastVoice = null; this.speech = false; this.held = false; this.released = false; this.peak = 0; this.speechStart = null; this.holdMs = 0; this.configure(options); }
   configure({ endSilenceMs = END_SILENCE_MS, thresholdScale = 1 } = {}) {

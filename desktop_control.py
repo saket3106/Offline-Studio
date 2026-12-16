@@ -17,7 +17,7 @@ import ctypes
 import re
 import time
 
-from desktop_awareness import (ACTIONABLE, TEXT_FIELDS, DesktopAwareness, DesktopOff, Excluded, _norm, app_label, find_controls,
+from desktop_awareness import (ACTIONABLE, TEXT_FIELDS, Control, DesktopAwareness, DesktopOff, Excluded, _norm, app_label, find_controls,
                                user_input_tick)
 
 # ---------------------------------------------------------------- what needs a yes
@@ -272,10 +272,27 @@ class DesktopControl:
             process = str(window.get("process") or "").casefold()
             return {"window": window, "app": app, "control": control, "confirm": process in TERMINALS, "shot": shot,
                     "label": f"Type “{str(args.get('text') or '')[:60]}” in {app}"}
-        control = self._pick(shot, args)
+        control = self._at(shot, args) if str(args.get("x") or "") and str(args.get("y") or "") else self._pick(shot, args)
         around = [c.name for c in shot.controls if c is not control and c.type in ("text", "window", "other", "group", "pane")][:40]
         return {"window": window, "app": app, "control": control, "confirm": click_needs_yes(control, window, around), "shot": shot,
                 "label": f"Press {control.name[:60]} in {app}"}
+
+    def _at(self, shot, args):
+        """What lies at this place of the window (the model saw it in the picture). The control there, when Windows knows one;
+        otherwise the bare spot, under all the names that are written there: they decide whether it needs a yes."""
+        x, y = int(args["x"]), int(args["y"])
+        size = lambda c: max(1, (c.rect[2] - c.rect[0]) * (c.rect[3] - c.rect[1]))
+        frame = next((c for c in shot.controls if c.type == "window"), None)
+        whole = size(frame) if frame is not None else max(map(size, shot.controls), default=1)
+        here = sorted((c for c in shot.controls if c.rect[0] <= x < c.rect[2] and c.rect[1] <= y < c.rect[3] and size(c) < whole * .25), key=size)
+        known = next((c for c in here if c.type in ACTIONABLE and c.name and not c.password), None)
+        if known is not None:
+            return known
+        if any(c.password for c in here):
+            raise RuntimeError("I don't fill in passwords, codes or card details. Please type that yourself.")
+        said = [str(args.get("name") or "").strip(), str(args.get("near") or "").strip(), *(c.name for c in here[:4] if c.name)]
+        name = " · ".join(dict.fromkeys(s[:80] for s in said if s)) or "that spot"
+        return Control(-1, name, "spot", (x, y, x, y))
 
     def _pick(self, shot, args):
         number = str(args.get("number") or "")
@@ -347,6 +364,15 @@ class DesktopControl:
         target = self.resolve("click_control", args)
         self._guard(target["window"], confirmed, target, args)
         control, window, shot = target["control"], target["window"], target["shot"]
+        if control.type == "spot":
+            self._in_front(window)
+            if self.by_mouse():
+                self.inputs.glide(*control.rect[:2], self.cancelled)
+            if self.cancelled():
+                raise RuntimeError("Cancelled.")
+            self.inputs.click(*control.rect[:2], window["handle"])
+            name, changed = str(args.get("name") or "").strip() or "it", self._changed(shot)
+            return self._done(f"Clicked {name}." if changed else f"I clicked {name}, but I don't see a change.", changed)
         if not control.enabled:
             raise RuntimeError(f"{control.name} is greyed out right now.")
         key = control.key
@@ -398,11 +424,19 @@ class DesktopControl:
             self.inputs.click((control.rect[0] + control.rect[2]) // 2, (control.rect[1] + control.rect[3]) // 2, window["handle"])
         if how == "toggle":
             return self._done(f"{control.name} is now {'on' if after == 1 else 'off'}." if after != before else f"I pressed {control.name}, but it did not change.", after != before)
+        if how == "select" and str(args.get("open") or "") and control.type in ("item", "row") and str(window.get("process") or "").casefold() == "explorer":
+            self._in_front(window)  # a click only chooses a file; asked was to open it
+            self.inputs.keys(["enter"])
+            return self._done(f"Opened {control.name}.", self._changed(shot, 3))
         if how == "select":
             return self._done(f"{control.name} is selected." if after else f"I chose {control.name}, but it isn't selected.", bool(after))
         if how == "focus":
             return self._done(f"The cursor is in {control.name}.", True)
         changed = self._changed(shot)
+        if control.type == "link" and len(control.name) > 40 or str(args.get("open") or "") and control.type in ("link", "item", "row"):
+            from live_screen import short_title
+            title = short_title(control.name)
+            return self._done(f"Opened {title}." if changed else f"I clicked {title}, but I don't see a change.", changed)
         return self._done(f"Pressed {control.name}." if changed else f"I pressed {control.name}, but I don't see a change.", changed)
 
     @staticmethod
@@ -724,9 +758,8 @@ class DesktopControl:
                 break
         else:
             raise RuntimeError(missing)
-        title = re.split(r"\s[|·‧•]\s|\s+\d+ (?:hours?|minutes?|seconds?)\b", re.sub(r"^Sponsored Ad - ", "", control.name))[0].strip()
-        title = title if len(title) <= 60 else title[:60].rsplit(" ", 1)[0]  # it is spoken
-        return self._done(f"Opened {title}.", self._changed(shot, 5))
+        from live_screen import short_title
+        return self._done(f"Opened {short_title(control.name)}.", self._changed(shot, 5))
 
     # ---- looking
     def active_app(self):
@@ -749,15 +782,22 @@ class DesktopControl:
 
     # ---- several steps: what the model may choose from
     MAX_CHOICES = 60
+    # With a picture everything on the page counts: a page full of links has 150, and what is not offered cannot be chosen
+    # (Wikipedia 2026-12-17: 4 of 9 requests right with 60, 8 of 9 with all; 1 s more for the first look, none after that).
+    ALL_CHOICES, ALL_LETTERS = 160, 15000
 
-    def choices(self, shot, goal="") -> list:
-        """At most 60 usable controls with what they hold now; when there are more, the goal's own words come first."""
+    def choices(self, shot, goal="", only=None, everything=False) -> list:
+        """At most 60 usable controls (160 with everything) with what they hold now; when there are more, the goal's own words come first."""
         usable = [c for c in shot.actionable if c.enabled]
-        if len(usable) > self.MAX_CHOICES:
+        usable = only(usable) if only is not None else usable
+        most = self.ALL_CHOICES if everything else self.MAX_CHOICES
+        if everything:  # the model reads 8,192 tokens
+            most = min(most, max(self.MAX_CHOICES, self.ALL_LETTERS * len(usable) // max(1, sum(len(c.line()) + 14 for c in usable))))
+        if len(usable) > most:
             words = {w[:5] for w in re.findall(r"[^\W_]{3,}", str(goal).casefold())}
             order = {"button": 0, "text box": 0, "split button": 0, "menu item": 1, "tab": 1, "link": 2}
             said = lambda c: bool(words & {w[:5] for w in re.findall(r"[^\W_]{3,}", c.name.casefold())})
-            keep = sorted(usable, key=lambda c: (not c.focused, not said(c), order.get(c.type, 3), c.index))[:self.MAX_CHOICES]
+            keep = sorted(usable, key=lambda c: (not c.focused, not said(c), order.get(c.type, 3), c.index))[:most]
             usable = sorted(keep, key=lambda c: c.index)
         fields = [c for c in usable if c.type == "text box" and not _SECRET_FIELD.search(c.name)][:12]
         ticks = [c for c in usable if "toggle" in c.can][:30]

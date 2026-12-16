@@ -785,6 +785,17 @@ export const METHODS = {
   "required": 0,
   "returns": "json"
  },
+ "keepDictatedWords": {
+  "params": [
+   [
+    "part",
+    "int",
+    false
+   ]
+  ],
+  "required": 1,
+  "returns": "none"
+ },
  "listLocalModels": {
   "params": [],
   "required": 0,
@@ -1984,6 +1995,7 @@ export const EVENTS = {
  },
  "voicePartial": {
   "chatId": "id?",
+  "part": "int?",
   "text": "str",
   "turnId": "any?"
  },

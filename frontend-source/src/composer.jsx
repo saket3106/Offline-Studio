@@ -2,11 +2,11 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { contextMeterTitle, compactTokens, contextEstimate, attachmentOnlyPrompt, isLongPaste, canQueueMessage } from "./uiLogic.js";
 import { usePresence } from "./presence.js";
-import { AudioLines, ArrowUp, Mic, MicOff, Plus, ShieldCheck, Square, X, Volume2 } from "lucide-react";
+import { AudioLines, ArrowUp, Mic, Plus, ShieldCheck, Square, X, Volume2 } from "lucide-react";
 import { quoteForComposer } from "./askSelection.jsx";
 import { ImageTemplateStrip, StyleChip, imageBriefOptions } from "./images.jsx";
 import { showToast } from "./product.jsx";
-import { VoiceBar, VoiceInputMeter, VoiceOrb, useVoiceSessionCues } from "./VoiceSession.jsx";
+import { DictationWave, VoiceBar, VoiceOrb, useVoiceSessionCues } from "./VoiceSession.jsx";
 import { ToolChip, COMPOSER_TOOLS, applyComposerTool, PlusMenuList, PLUS_ICONS, EffortMenu } from "./shell.jsx";
 import { FilePill, IconButton, call, parse, unwrapOuterPromptEnvelope, useDismissiblePanel } from "./appCore.jsx";
 
@@ -242,6 +242,7 @@ function convertHtmlToMarkdown(html, fallbackText = "") {
 
 }
 
+const LETTERS = ["fontFamily", "fontSize", "fontWeight", "fontFeatureSettings", "fontVariationSettings", "fontKerning", "lineHeight", "letterSpacing", "wordSpacing", "textRendering", "textAlign", "padding"];
 function composerKeyAction(event) {
 
   if (event.isComposing || event.nativeEvent?.isComposing || event.keyCode === 229) return "native";
@@ -265,7 +266,7 @@ function composerTextWidth(text,style){
   }catch{return null;}
 }
 
-export function Composer({ autoRead = false, onAutoReadChange, bridge, chatId, busy, busyElsewhere = false, onSend, attachment, setAttachment, voiceState, voicePartial, voiceEvent, voiceError, clearVoiceError, onVoiceInserted, onVoiceToggle, dragActive = false, className = "", initialText = "", onPrefillConsumed, agentMode = false, agentInfo, onAgentModeChange, voiceMode = false, liveVoiceState = "idle", onLiveVoiceToggle, liveSession = {state:"idle"}, onLiveControl, studioTask = null, onTaskControl, toolbarExtras = null, onEditLast = null, reasoningModel = true, autoSendPrefill = false, showImageStrip = false, imageLevel = "standard", liveScreenOn = false, onLiveScreenToggle = null, contextHistory = 0, contextWindow = 0 }) {
+export function Composer({ autoRead = false, onAutoReadChange, bridge, chatId, busy, busyElsewhere = false, onSend, attachment, setAttachment, voiceState, voicePartial, voicePart = 0, voiceEvent, voiceError, clearVoiceError, onVoiceInserted, onVoiceToggle, dragActive = false, className = "", initialText = "", onPrefillConsumed, agentMode = false, agentInfo, onAgentModeChange, voiceMode = false, liveVoiceState = "idle", onLiveVoiceToggle, liveSession = {state:"idle"}, onLiveControl, studioTask = null, onTaskControl, toolbarExtras = null, onEditLast = null, reasoningModel = true, autoSendPrefill = false, showImageStrip = false, imageLevel = "standard", liveScreenOn = false, onLiveScreenToggle = null, contextHistory = 0, contextWindow = 0 }) {
   // Attachments still being read or saved (pasted pictures, long pasted text): shown with progress, never sent.
   const [uploads, setUploads] = useState([]);
   const cancelledUploads = useRef(new Set());
@@ -282,6 +283,7 @@ export function Composer({ autoRead = false, onAutoReadChange, bridge, chatId, b
   const submitting = useRef(false);
 
   const [text, setText] = useState("");
+  const textNow = useRef(text); textNow.current = text;
 
   const [attachMenuOpen, setAttachMenuOpen] = useState(false);
   const attachPresence = usePresence(attachMenuOpen);
@@ -413,10 +415,32 @@ export function Composer({ autoRead = false, onAutoReadChange, bridge, chatId, b
   }, [attachMenuOpen]);
 
   const voiceRange = useRef(null);
+  const sendWhenHeard = useRef(false), sendNow = useRef(null);
+  // Dictation: which part of it belongs to the page (a correction by hand starts the next part), where new words go, and the caret to keep.
+  const spokenPart = useRef(0), insertAt = useRef(null), caretNext = useRef(null), finalDone = useRef(false);
 
   const seenVoiceEvent = useRef(0);
 
   const voiceActive = ["loading", "listening", "transcribing"].includes(voiceState);
+  const dictating = !voiceMode && voiceState === "listening";
+  // The words not yet confirmed are grey and italic. A text field has one style, so a layer with the same letters lies over it.
+  const spoken = !voiceMode && voiceActive && voiceRange.current?.partial && voiceRange.current.end <= text.length ? voiceRange.current : null;
+  const ghost = useRef(null);
+  useLayoutEffect(() => {
+    const field = input.current, layer = ghost.current;
+    if (field && caretNext.current) {
+      field.setSelectionRange(...caretNext.current);
+      if (caretNext.current[1] >= field.value.length) field.scrollTop = field.scrollHeight;  // the newest words stay in view
+      caretNext.current = null;
+    }
+    if (!field || !layer) return;
+    const style = getComputedStyle(field);
+    // One by one: the "font" shorthand reads back empty here, and the words were then drawn smaller than the real text.
+    for (const name of LETTERS) layer.style[name] = style[name];
+    Object.assign(layer.style, { left: field.offsetLeft + "px", top: field.offsetTop + "px", width: field.clientWidth + "px", height: field.clientHeight + "px" });
+    layer.scrollTop = field.scrollTop;
+  });
+  useEffect(() => { if (dictating) input.current?.focus(); }, [dictating]);
 
   useEffect(() => {
 
@@ -475,41 +499,40 @@ export function Composer({ autoRead = false, onAutoReadChange, bridge, chatId, b
     return () => { window.removeEventListener("studio:composer-tool", onTool); window.removeEventListener("studio:composer-quote", onQuote); window.removeEventListener("studio:effort-menu", onEffortKey); };
   }, []);
 
+  // Writes the spoken words where the person is dictating. The caret follows them only if it was there; elsewhere it stays.
+  const putSpoken = (words, partial) => {
+    const el = input.current, range = voiceRange.current, value = textNow.current;
+    const at = range ? range.start : Math.min(value.length, insertAt.current ?? el?.selectionEnd ?? value.length), end = range ? range.end : at;
+    const before = value.slice(0, at), after = value.slice(end);
+    const gap = !range && before && !/\s$/.test(before) ? " " : "", tail = !range && after && !/^[\s.,!?;:)]/.test(after) ? " " : "";
+    const start = at + gap.length, stop = start + words.length, next = before + gap + words + tail + after;
+    if (el && document.activeElement === el) {
+      const from = el.selectionStart, to = el.selectionEnd;
+      const moved = (p) => p >= end ? p + next.length - value.length : Math.min(p, stop);
+      caretNext.current = to === end && from === to ? [stop, stop] : [moved(from), moved(to)];
+    }
+    voiceRange.current = { start, end: stop, partial };
+    insertAt.current = null; textNow.current = next;
+    setText(next);
+  };
+
   useEffect(() => {
 
-    if (voiceMode || typeof voicePartial !== "string") return;
+    if (voiceMode || typeof voicePartial !== "string" || !voicePartial || voicePart !== spokenPart.current) return;
+    putSpoken(voicePartial, true);
 
-    setText((value) => {
+  }, [voicePartial, voicePart, voiceMode]);
 
-      const range = voiceRange.current;
-
-      if (range?.partial) {
-
-        const next = value.slice(0, range.start) + voicePartial + value.slice(range.end);
-
-        voiceRange.current = { start: range.start, end: range.start + voicePartial.length, partial: true };
-
-        return next;
-
-      }
-
-      if (!voicePartial) return value;
-
-      const spacer = value && !value.endsWith(" ") ? " " : "";
-
-      const start = value.length + spacer.length;
-
-      const next = `${value}${spacer}${voicePartial}`;
-
-      voiceRange.current = { start, end: next.length, partial: true };
-
-      return next;
-
-    });
-
-    requestAnimationFrame(() => { if (input.current) { input.current.style.height = "auto"; input.current.style.height = `${Math.min(input.current.scrollHeight, 200)}px`; } });
-
-  }, [voicePartial, voiceMode]);
+  // Cancelled while speaking: the words that were only shown so far go again. (After an error they stay: better than nothing.)
+  useEffect(() => {
+    const range = voiceRange.current;
+    if (voiceState === "loading") { spokenPart.current = 0; insertAt.current = null; finalDone.current = false; }
+    if (voiceState === "completed" && sendWhenHeard.current) window.setTimeout(() => { if (sendWhenHeard.current) { sendWhenHeard.current = false; sendNow.current?.(); } }, 150);
+    if (voiceMode || voiceState !== "idle" || !range?.partial) return;
+    voiceRange.current = null; sendWhenHeard.current = false;
+    setText(value => value.slice(0, range.start).trimEnd() + value.slice(range.end));
+  }, [voiceState, voiceMode]);
+  useEffect(() => { if (voiceState === "error") { sendWhenHeard.current = false; voiceRange.current = null; } }, [voiceState]);
 
   useEffect(() => {
 
@@ -519,39 +542,19 @@ export function Composer({ autoRead = false, onAutoReadChange, bridge, chatId, b
 
     if (voiceMode || voiceEvent.liveSessionId) { onVoiceInserted?.(voiceEvent.id); return; }
 
-    setText((value) => {
-
-      const range = voiceRange.current;
-
-      if (range) {
-
-        const next = value.slice(0, range.start) + voiceEvent.text + value.slice(range.end);
-
-        voiceRange.current = { start: range.start, end: range.start + voiceEvent.text.length, partial: false };
-
-        return next;
-
-      }
-
-      const spacer = value && !value.endsWith(" ") ? " " : "";
-
-      const next = `${value}${spacer}${voiceEvent.text}`;
-
-      voiceRange.current = { start: value.length + spacer.length, end: next.length, partial: false };
-
-      return next;
-
-    });
+    if (!finalDone.current && voiceEvent.text) putSpoken(voiceEvent.text, false);
+    finalDone.current = false;
 
     setTranscriptOptions((voiceEvent.alternatives || []).filter((option) => option && option !== voiceEvent.text).slice(0, 4));
 
-    requestAnimationFrame(() => { if (input.current) { input.current.style.height = "auto"; input.current.style.height = `${Math.min(input.current.scrollHeight, 200)}px`; input.current.focus(); } });
+    requestAnimationFrame(() => { if (input.current) { input.current.focus(); } });
 
     const timing=voiceEvent;
 
     requestAnimationFrame(()=>requestAnimationFrame(()=>bridge?.recordVoiceTiming?.(JSON.stringify({turnId:timing.turnId,stages:{BACKEND_TO_FRONTEND_MS:timing.receivedEpochMs-timing.emittedEpochMs,TEXT_VISIBLE_MS:Date.now()-timing.emittedEpochMs,TOTAL_POST_SPEECH_LATENCY_MS:Date.now()-timing.releasedEpochMs}}))));
 
     onVoiceInserted?.(voiceEvent.id);
+    if (sendWhenHeard.current) { sendWhenHeard.current = false; window.setTimeout(() => sendNow.current?.(), 0); }
 
   }, [voiceEvent, onVoiceInserted, voiceMode]);
 
@@ -608,6 +611,9 @@ export function Composer({ autoRead = false, onAutoReadChange, bridge, chatId, b
     if (busy) { bridge?.stop?.(); return; }
 
     if (submitting.current) return;
+    // Sent while still speaking: finish the recording first, so that the last words are in the message too.
+    if (!voiceMode && voiceState === "listening") { sendWhenHeard.current = true; onVoiceToggle?.(); return; }
+    if (!voiceMode && voiceState === "transcribing") { sendWhenHeard.current = true; return; }
     if (uploads.length) { showToast("Wait for the attachment to finish."); return; }
     // Image requests keep the user's words; the chips and template travel as a structured brief (B2).
     const imageTurn = tool === "image" && !attachment.length;
@@ -641,6 +647,21 @@ export function Composer({ autoRead = false, onAutoReadChange, bridge, chatId, b
 
     if (input.current) input.current.style.height = "auto";
 
+  };
+
+  sendNow.current = send;
+
+  // A correction while the words are still coming in: what stands there is the person's now, speech goes on after it.
+  const typedWhileSpeaking = (next, caret) => {
+    const grew = next.length - text.length, range = voiceRange.current, end = range?.end ?? insertAt.current;
+    if (end == null) return;
+    if (range && caret - grew <= range.start && caret <= range.start + Math.max(grew, 0)) { voiceRange.current = { ...range, start: range.start + grew, end: range.end + grew }; return; }
+    insertAt.current = caret - grew >= end ? caret : Math.max(caret, end + grew);
+    if (!voiceRange.current) return;
+    voiceRange.current = null;
+    if (voiceState === "transcribing") { finalDone.current = true; return; }  // the recording ended: what stands here now is final
+    spokenPart.current += 1;
+    bridge?.keepDictatedWords?.(spokenPart.current);
   };
 
   const chooseFile = async (kind = "all") => {
@@ -780,12 +801,13 @@ export function Composer({ autoRead = false, onAutoReadChange, bridge, chatId, b
 
   return <div className={`composer-wrap ${className}`}>
 
-    <div className={`composer-shell ${expanded?"is-expanded":"is-compact"}${attachment.length?" has-attachments":""}`}>
+    <div className={`composer-shell ${expanded||dictating?"is-expanded":"is-compact"}${dictating?" is-dictating":""}${attachment.length?" has-attachments":""}`}>
 
       {(attachment.length > 0 || uploads.length > 0) && <div className="attachment-strip">{attachment.map((file) => <FilePill key={file.path} file={file} onRemove={() => setAttachment((files) => files.filter((old) => old.path !== file.path))} />)}{uploads.map((file) => <FilePill key={file.id} file={file} onRemove={() => { if (file.preview) URL.revokeObjectURL(file.preview); cancelledUploads.current.add(file.id); setUploads(items => items.filter(item => item.id !== file.id)); }} />)}</div>}
 
       {queued && <div className="queued-message" role="status"><span className="queued-message-text">Sends when this answer finishes: {queued.value}</span><button type="button" className="secondary-button" onClick={() => { setText(queued.value); setQueued(null); }}>Edit</button></div>}
-      <textarea ref={input} value={text} onChange={(e) => { clearVoiceError?.(); if (!voiceActive) voiceRange.current = null; setTranscriptOptions([]); draftDirty.current=true;setText(e.target.value); }} onPaste={handlePaste} onKeyDown={(e) => { if (e.key === "Escape" && tool === "image" && showImageStrip && !stripHidden) { e.preventDefault(); setStripHidden(true); return; } if (e.key === "Backspace" && tool && !text && !e.ctrlKey) { e.preventDefault(); setTool(null); return; } if (e.key === "ArrowUp" && !text && !attachment.length && !uploads.length && !e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey && !e.nativeEvent.isComposing && onEditLast?.()) { e.preventDefault(); return; } const action = composerKeyAction(e); if (action === "send") { e.preventDefault(); if (!busy) send(); else queueMessage(); } else if (action === "indent") { e.preventDefault(); const textarea = input.current; if (textarea) { const start = textarea.selectionStart ?? 0; const end = textarea.selectionEnd ?? 0; const nextVal = text.substring(0, start) + "    " + text.substring(end); setText(nextVal); requestAnimationFrame(() => { textarea.selectionStart = textarea.selectionEnd = start + 4; }); } } }} placeholder={(tool === "image" && imageStyle ? (attachment.length ? "Add a note for the restyle (optional)…" : "Subject…") : "") || COMPOSER_TOOLS[tool]?.placeholder || (attachment.length ? "Tell Offline Studio what to do with this file…" : "Ask anything")} rows={1} aria-label="Message input" aria-describedby="composer-shortcuts" />
+      <textarea ref={input} className={spoken ? "is-dictating" : undefined} value={text} onChange={(e) => { clearVoiceError?.(); if (!voiceActive) voiceRange.current = null; else typedWhileSpeaking(e.target.value, e.target.selectionEnd ?? e.target.value.length); setTranscriptOptions([]); draftDirty.current=true;setText(e.target.value); }} onPaste={handlePaste} onScroll={(e) => { if (ghost.current) ghost.current.scrollTop = e.target.scrollTop; }} onKeyDown={(e) => { if (e.key === "Escape" && dictating) { e.preventDefault(); bridge?.cancelVoiceInput?.(); return; } if (e.key === "Escape" && tool === "image" && showImageStrip && !stripHidden) { e.preventDefault(); setStripHidden(true); return; } if (e.key === "Backspace" && tool && !text && !e.ctrlKey) { e.preventDefault(); setTool(null); return; } if (e.key === "ArrowUp" && !text && !attachment.length && !uploads.length && !e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey && !e.nativeEvent.isComposing && onEditLast?.()) { e.preventDefault(); return; } const action = composerKeyAction(e); if (action === "send") { e.preventDefault(); if (!busy) send(); else queueMessage(); } else if (action === "indent") { e.preventDefault(); const textarea = input.current; if (textarea) { const start = textarea.selectionStart ?? 0; const end = textarea.selectionEnd ?? 0; const nextVal = text.substring(0, start) + "    " + text.substring(end); setText(nextVal); requestAnimationFrame(() => { textarea.selectionStart = textarea.selectionEnd = start + 4; }); } } }} placeholder={dictating ? "Listening…" : (tool === "image" && imageStyle ? (attachment.length ? "Add a note for the restyle (optional)…" : "Subject…") : "") || COMPOSER_TOOLS[tool]?.placeholder || (attachment.length ? "Tell Offline Studio what to do with this file…" : "Ask anything")} rows={1} aria-label="Message input" aria-describedby="composer-shortcuts" />
+      {spoken && <div ref={ghost} className="dictation-words" aria-hidden="true">{text.slice(0, spoken.start)}<i>{text.slice(spoken.start, spoken.end)}</i>{text.slice(spoken.end) + "\u200b"}</div>}
 
       <div className="composer-toolbar">
 
@@ -820,15 +842,16 @@ export function Composer({ autoRead = false, onAutoReadChange, bridge, chatId, b
 
         </div>
 
+        {dictating && <DictationWave/>}
         <div className="composer-actions">
-          {!voiceMode && <ContextMeter estimate={contextEstimate({ history: contextHistory, draft: text, attachments: attachment, context: contextWindow })} />}
-          {!voiceMode && reasoningModel && <EffortMenu value={effort.level} own={effort.own} defaultLevel={effort.default} onChange={chooseEffort} disabled={busy} />}
+          {!voiceMode && !dictating && <ContextMeter estimate={contextEstimate({ history: contextHistory, draft: text, attachments: attachment, context: contextWindow })} />}
+          {!voiceMode && !dictating && reasoningModel && <EffortMenu value={effort.level} own={effort.own} defaultLevel={effort.default} onChange={chooseEffort} disabled={busy} />}
           {!voiceMode && onAutoReadChange && autoRead && <button type="button" className="auto-read-toggle is-on" aria-pressed={true} onClick={() => onAutoReadChange(false)} title="Answers are read aloud — click to stop" aria-label="Read answers aloud automatically"><Volume2 size={17}/></button>}
-          {!voiceMode && <IconButton title={voiceState === "transcribing" ? "Transcribing locally…" : voiceState === "loading" ? "Starting the microphone…" : voiceActive ? "Stop and transcribe" : "Dictate locally with Whisper"} className={voiceState === "listening" ? "voice-active" : "voice-button"} disabled={voiceMode || (busy && !voiceActive) || voiceState === "transcribing"} onClick={() => { clearVoiceError?.(); onVoiceToggle?.(); }}>{voiceState === "listening" ? <MicOff size={18} /> : <Mic size={18} />}</IconButton>}
+          {!voiceMode && <IconButton title={voiceState === "transcribing" ? "Transcribing locally…" : voiceState === "loading" ? "Starting the microphone…" : voiceActive ? "Stop and transcribe" : "Dictate locally with Whisper"} className={voiceState === "listening" ? "voice-active" : "voice-button"} disabled={voiceMode || (busy && !voiceActive) || voiceState === "transcribing"} onClick={() => { clearVoiceError?.(); onVoiceToggle?.(); }}><Mic size={18} /></IconButton>}
 
           {!voiceMode && <button type="button" className="voice-entry" onClick={onLiveVoiceToggle} disabled={busy || voiceActive} title="Start continuous Live Voice" aria-label="Start live voice"><AudioLines size={19} strokeWidth={2.5}/><span className="sr-only">Voice</span></button>}
 
-        <button className={"send-button " + (busy && !busyElsewhere ? "stop-button" : "")} onClick={send} aria-label={busyElsewhere ? "Answering in another chat" : busy ? "Stop generation" : "Send message"} disabled={busyElsewhere || (!busy && !text.trim() && !attachment.length)} title={busyElsewhere ? "Answering in another chat. Send when it finishes." : busy ? "Stop current task" : "Send"}>
+        <button className={"send-button " + (busy && !busyElsewhere ? "stop-button" : "")} onClick={send} aria-label={busyElsewhere ? "Answering in another chat" : busy ? "Stop generation" : "Send message"} disabled={busyElsewhere || (!busy && !dictating && !text.trim() && !attachment.length)} title={busyElsewhere ? "Answering in another chat. Send when it finishes." : busy ? "Stop current task" : "Send"}>
 
           <span key={busy && !busyElsewhere ? "stop" : "send"} className="send-icon-morph" aria-hidden="true">{busy && !busyElsewhere ? <Square size={15} fill="currentColor" /> : <ArrowUp size={18} />}</span>
 
@@ -840,7 +863,7 @@ export function Composer({ autoRead = false, onAutoReadChange, bridge, chatId, b
 
     </div>
 
-    {!voiceMode && voiceActive && <div className="voice-hint" aria-live="polite">{voiceState === "listening" ? <VoiceInputMeter active/> : <span className="listening-mark" />} {voiceState === "loading" ? "Starting the microphone…" : voiceState === "transcribing" ? "Transcribing locally…" : "Listening locally · select the microphone to finish"} <button type="button" onClick={()=>bridge?.cancelVoiceInput?.()}>Cancel</button></div>}
+    {!voiceMode && voiceActive && !dictating && <div className="voice-hint" aria-live="polite"><span className="listening-mark" /> {voiceState === "loading" ? "Starting the microphone…" : "Transcribing locally…"} <button type="button" onClick={()=>bridge?.cancelVoiceInput?.()}>Cancel</button></div>}
 
     {!voiceMode && voiceState === "completed" && <div className="voice-hint" aria-live="polite">Transcription added to the message field.</div>}
 

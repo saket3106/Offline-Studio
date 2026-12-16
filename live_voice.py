@@ -170,6 +170,10 @@ def whisper_prompt(cfg,extra=(),common=None):
     names=common_names() if common is None else list(common)
     terms=vocabulary_terms(own+'\n'+'\n'.join(str(t) for t in [*(extra or ()),*names]))
     return (', '.join(terms)+'.') if terms else ''
+# Dictation only. Measured 2026-12-17 on the owner's recorded voice with a video playing behind it: with this sentence, the
+# language fixed after the first words and up to 15 s of sound at a time, "my off-hand short application" became "my Offline Studio
+# application" and "Again, I get this" became "Can I get this".
+DICTATION_HINT='A message typed by voice in the Offline Studio application: '
 def echoes_prompt(text,prompt):
     """True when Whisper only repeated its prompt (it can, on a breath or near-silence): two or more
     pieces of the list and nothing else, even cut mid-name. Owner test 2026-11-26: quiet gaps came back

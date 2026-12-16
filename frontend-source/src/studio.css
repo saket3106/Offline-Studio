@@ -545,3 +545,13 @@ select.brief-chip { padding-right:6px; cursor:pointer; }
 .folder-offer-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
 .folder-offer-close { position: absolute; top: 10px; right: 10px; display: grid; place-items: center; width: 26px; height: 26px; border: 0; border-radius: 8px; background: transparent; color: var(--text-muted); cursor: pointer; }
 .folder-offer-close:hover { color: var(--text-primary); background: var(--bg-hover, rgba(128, 128, 128, .15)); }
+
+/* Dictation in the message box: new words grey and italic until they are final, the sound in the button row, a lit microphone. */
+.composer-wrap > .composer-shell { position: relative; }
+.composer-wrap > .composer-shell.is-dictating > textarea, .composer-wrap > .composer-shell > textarea.is-dictating { transition: none !important; }
+.composer-wrap > .composer-shell > textarea.is-dictating { color: transparent !important; }
+.composer-shell > .dictation-words { position: absolute; box-sizing: border-box; overflow: hidden; pointer-events: none; white-space: pre-wrap; overflow-wrap: break-word; color: var(--text-primary); }
+.composer-shell > .dictation-words i { font-style: italic; color: var(--text-muted); }
+.composer-shell .dictation-wave { order: 1; flex: 1 1 0; min-width: 60px; height: 26px; align-self: center; margin: 0 8px; color: var(--text-secondary); }
+.composer-shell.is-dictating .composer-actions { order: 2; }
+.composer-shell .voice-active { background: #2F6BEB !important; color: #FFFFFF !important; border-color: transparent !important; }

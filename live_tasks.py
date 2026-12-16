@@ -16,6 +16,8 @@ import logging
 import re
 import time
 
+import live_screen
+
 from PySide6.QtCore import QTimer
 
 from live_controller import change_command, same_command, steering_command
@@ -317,6 +319,8 @@ def complete_command(text, app_index=None):
     if "?" in spoken and not re.match(r"(?:can|could|would|will) you\b|what", spoken, re.I):
         return None
     spoken = command_text(spoken)
+    if live_screen.page_key(live_screen.said(spoken)):
+        return None  # "go back" is the page in a browser and the song elsewhere: the whole sentence decides
     steps = pc_control.quick_command(spoken)
     if not steps or len(steps) != 1 or steps[0]["tool"] not in EARLY_TOOLS:
         return None

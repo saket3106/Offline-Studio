@@ -11,8 +11,18 @@ NVIDIA, AMD, Intel or no graphics card
 
 ---
 
-## Coming in 1.5
+## What's new in 1.5
 
+- **Studio Live can use your PC for you.** Say "open the video with the red pepper", "search for black holes here" or
+  "scroll down" and Offline Studio looks at the window in front, moves the real mouse, clicks and types, one checked step
+  after another. It pauses when you take the mouse, asks before it sends or deletes something, and works on your PC only.
+  It is off until you switch it on in Settings. Best with an 8 GB NVIDIA card: one look takes about 1 to 4 seconds.
+- **Dictation you can watch and correct.** Words appear while you speak, new ones in grey. Fix a word while you talk: the
+  correction stays and your speech goes on after it. A short pause no longer ends it.
+- **Live Voice that keeps up.** Change, add to or cancel a running task by voice; natural pauses; Hindi and Marathi commands.
+- **Better answers about your documents**, projects that know their files with undo for delete, research that shows what
+  it found for each part, and one memory for chat, voice and the Assistant.
+- **Updates inside the app** that download only the files that changed.
 - **A real download manager.** Every model download shows its progress, size, speed and time left, and can be paused,
   resumed or cancelled. Downloads continue after a restart, and models can be deleted from the app.
 - **A much larger model library.** More chat models, image-generation models, and a Hugging Face browser that marks
@@ -250,7 +260,7 @@ OfflineStudio\
 To check a download, compare its SHA-256 with `SHA256SUMS.txt` on the release page:
 
 ```powershell
-Get-FileHash .\OfflineStudio-1.4.0-Setup-x64.exe -Algorithm SHA256
+Get-FileHash .\OfflineStudio-1.5.0-Setup-x64.exe -Algorithm SHA256
 ```
 
 ## First run

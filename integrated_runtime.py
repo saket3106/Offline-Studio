@@ -162,7 +162,7 @@ def default_data_dir() -> Path:
 CONFIG_PATH = default_data_dir() / "offline_gpt_config.json"
 # The released version. release-windows.yml refuses to build a version tag that differs from it, so the installer,
 # the zip and the app's own update check always agree.
-APP_VERSION = "1.4.0"
+APP_VERSION = "1.5.0"
 RELEASES_API = "https://api.github.com/repos/saket3106/Offline-Studio/releases/latest"
 RELEASES_PAGE = "https://github.com/saket3106/Offline-Studio/releases/"
 
@@ -1402,6 +1402,24 @@ def _audio_projector_uncached(model_file):
     return ''
 
 
+_GPU_TOTAL = []
+
+
+def total_cuda_memory():
+    """Size of the largest CUDA device in bytes, asked once; None without one."""
+    if not _GPU_TOTAL:
+        executable, total = shutil.which("nvidia-smi"), None
+        try:
+            if executable:
+                said = subprocess.run([executable, "--query-gpu=memory.total", "--format=csv,noheader,nounits"], capture_output=True,
+                                      text=True, timeout=3, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+                total = int(max(float(v) for v in said.stdout.split()) * 1024**2)
+        except (OSError, ValueError, subprocess.SubprocessError):
+            total = None
+        _GPU_TOTAL.append(total)
+    return _GPU_TOTAL[0]
+
+
 def chat_fit_target_mb(projector=False, reserve_mb=0):
 
     """MiB llama.cpp --fit leaves free on the GPU: the base margin plus any reservation (Live Voice)."""
@@ -1870,7 +1888,7 @@ class _LocalLlamaServer:
             # active-slot prompt reuse, but bound extra snapshots on laptops.
             cache_ram=max(0,min(4096,int((memory_profile or {}).get('cache_ram_mb',128))))
             command.extend(['--cache-ram',str(cache_ram)])
-            command.extend(self._speculative_args(projector or audio, not alternate))
+            command.extend(self._speculative_args(projector or audio and not getattr(self, 'companion_sees', False), not alternate))
             command.extend(self._kv_cache_args((target, projector or audio), self.context, layers, fit_target,
                                                getattr(descriptor, "metadata", None)))
             if self.kv_cache_type != "f16" or self.kv_cache_reason == "gpu_short":
@@ -2284,7 +2302,7 @@ class _LocalLlamaServer:
             tools = _local_tool_schemas(allowed_tools)
             response_format=structured_agent_format(response_schema,self.behavior,tools)
             self._active_template_tools=tools;self._active_template_effort=reasoning_effort if reasoning_effort in {'low','medium','high'} else 'low'
-            voice_audio = staged_voice_audio(messages) if getattr(self, 'audio_projector_path', '') else None
+            voice_audio = staged_voice_audio(messages) if getattr(self, 'audio_projector_path', '') and not getattr(self, 'companion_sees', False) else None
             audio_tokens = voice_audio_tokens(voice_audio[1]) if voice_audio else 0
             fitted, prompt_tokens, output_tokens, shortened = self._fit_messages(messages, max_tokens + audio_tokens, progress, cancel_event)
             if audio_tokens: output_tokens = max(1, int(output_tokens) - audio_tokens)
@@ -2561,9 +2579,10 @@ class _LocalLlamaServer:
             elif stream_error:
                 _runtime_logger.warning("Local GPT-OSS stream ended after producing %d safe visible characters: %s", len(answer), stream_error[:240])
             return answer
-    def complete_vision(self, messages, max_tokens, cancel_event=None):
-        """Send image content to the app-owned Qwen3-VL server, never to a text-only model."""
-        if not self.projector_path or not self._is_healthy():
+    def complete_vision(self, messages, max_tokens, cancel_event=None, response_schema=None, eyes=False):
+        """Send image content to the app-owned Qwen3-VL server, never to a text-only model. eyes: the chat model itself, with
+        its picture part loaded (EngineManager.sees); a cancelled look leaves it running."""
+        if not (self.projector_path or eyes and self.audio_projector_path) or not self._is_healthy():
             raise RuntimeError("Offline Studio's local Qwen3-VL vision engine is not ready.")
         payload = {
             "model": Path(self.model_path).stem,
@@ -2574,6 +2593,8 @@ class _LocalLlamaServer:
             # Hybrid thinking models (Qwen3.5) answer image questions directly; templates without the switch ignore it.
             "chat_template_kwargs": {"enable_thinking": False},
         }
+        if response_schema is not None:
+            payload["response_format"] = {"type": "json_schema", "json_schema": {"name": "answer", "schema": response_schema}}
         result_queue = queue.Queue(maxsize=1)
         def request():
             try:
@@ -2585,10 +2606,11 @@ class _LocalLlamaServer:
             reader.start()
             while True:
                 if cancel_event is not None and cancel_event.is_set():
-                    self.stop()
+                    if not eyes:
+                        self.stop()
                     raise RuntimeError("Cancelled")
                 try:
-                    success, value = result_queue.get(timeout=0.25)
+                    success, value = result_queue.get(timeout=0.05 if eyes else 0.25)
                     break
                 except queue.Empty:
                     if not self.ready:
@@ -2834,6 +2856,8 @@ class EngineManager:
             if self.runtime is not None:self.runtime.vram_reserve_mb=reserve;self.runtime.fit_device_limit_mb=getattr(self,'voice_fit_limit_mb',None)
 
             audio_projector = '' if self.cfg.get('voice_engine', 'auto') == 'whisper_chat' else audio_projector_for(model_file)
+            hears = bool(audio_projector)
+            audio_projector = audio_projector or self._eyes_for(model_file, gpu_layers)
             if (self.runtime and self.runtime.model_path == str(model_file.resolve())
                     and (lambda v: v if isinstance(v, str) else '')(getattr(self.runtime, 'audio_projector_path', '')) == audio_projector
 
@@ -2867,7 +2891,16 @@ class EngineManager:
                     "memory_mapped": profile.get("load_mode", "mmap") == "mmap",
                 })
                 self.chat_memory_profile = profile
-                self.runtime.start(model_path, context, gpu_layers, progress, cancel_event, profile, audio_projector_path=audio_projector or None)
+                self.runtime.companion_sees = bool(audio_projector) and not hears
+                try:
+                    self.runtime.start(model_path, context, gpu_layers, progress, cancel_event, profile, audio_projector_path=audio_projector or None)
+                except RuntimeError as exc:
+                    if not self.runtime.companion_sees or cancel_event is not None and cancel_event.is_set():
+                        raise
+                    # It does not start with its picture part (no memory left): chat matters more. Pictures then take the old way.
+                    self._eyes_off, self.runtime.companion_sees = True, False
+                    _runtime_logger.warning('The chat model did not start with its picture part: %s', str(exc)[:200])
+                    self.runtime.start(model_path, context, gpu_layers, progress, cancel_event, profile)
                 if type(getattr(self.runtime,'context',None)) is int:profile['context']=self.runtime.context
                 self.active_gpu_layers = gpu_layers
                 self.loaded_model = self.cfg.get("chat_model", "gpt-oss-20b-local")
@@ -3002,6 +3035,35 @@ class EngineManager:
             "visionTestAnswer": self.vision_test_answer,
             "visionTestTime": self.vision_test_time,
         }
+    EYES_MIN_GPU = 7.5 * 1024**3  # measured on 8 GB with Whisper turbo beside it: 7.6 GB in all, chat as fast as before (41 tokens/s)
+
+    def _eyes_for(self, model_file, gpu_layers='auto'):
+        """The picture part that stays loaded with the chat model while Studio may use apps and look at them, else ''.
+        A look then takes 1-2 s; loading a model for every picture took 16 s."""
+        cfg = self.cfg
+        on = lambda key, default: str(cfg.get(key, default)).strip().lower() == 'on'
+        if getattr(self, '_eyes_off', False) or gpu_layers == 0 or not (on('live_desktop', 'off') and on('live_control', 'off') and on('live_vision', 'on')):
+            return ''
+        if (total_cuda_memory() or 0) < self.EYES_MIN_GPU:
+            return ''
+        try:
+            stat = Path(model_file).stat()
+            key = (str(Path(model_file).resolve()), stat.st_mtime_ns, stat.st_size, str(cfg.get('vision_projector')), str(cfg.get('vision_use_chat_model')))
+            if getattr(self, '_eyes_cache', (None, ''))[0] != key:
+                own = self._chat_own_vision()
+                same = own and Path(own[0]).resolve() == Path(model_file).resolve()
+                self._eyes_cache = (key, str(Path(own[1]).resolve()) if same else '')
+            return self._eyes_cache[1]
+        except Exception:
+            return ''
+
+    def sees(self) -> bool:
+        """The loaded chat model can look at a picture right now, without loading anything."""
+        runtime = self.runtime
+        companion = getattr(runtime, 'audio_projector_path', '') if runtime is not None else ''
+        return bool(isinstance(companion, str) and companion and getattr(runtime, 'ready', False) is True
+                    and companion == self._eyes_for(getattr(runtime, 'model_path', '')))
+
     def _chat_own_vision(self):
         """(chat model, its own projector) when the bundled chat model is natively multimodal and a projector made
         for it is installed; else None (the separate vision model is used). Setting vision_use_chat_model=false opts out."""
@@ -3034,8 +3096,24 @@ class EngineManager:
             raise RuntimeError(status["visionMessage"])
         return status["visionModelKey"], status["visionProjectorPath"]
     def vision_completions(self, requests, progress=lambda _s: None, cancel_event=None,
-                           max_tokens=900, context=None):
+                           max_tokens=900, context=None, response_schema=None):
         """Run local visual/OCR requests sequentially with one model loaded at a time."""
+        if self.sees():
+            with self.resource_lease(cancel_event):
+                if self.sees():
+                    with self.lock:
+                        self._cancel_idle_timer(); self._active_inference_count += 1
+                    try:
+                        answers = []
+                        for messages in requests:
+                            self._raise_if_cancelled(cancel_event)
+                            answers.append(self.runtime.complete_vision(messages, int(max_tokens), cancel_event, response_schema, eyes=True))
+                        return answers
+                    finally:
+                        with self.lock:
+                            self._active_inference_count = max(0, self._active_inference_count - 1)
+                            self._last_request_time = time.monotonic()
+                            self._schedule_idle_unload()
         with self.resource_lock, self.lock:
             self.last_vision_identity={}
             if self.shutting_down:
@@ -3095,7 +3173,7 @@ class EngineManager:
                 for index, messages in enumerate(requests, start=1):
                     self._raise_if_cancelled(cancel_event)
                     progress(f"{vision_name} analyzing attachment{f' · page {index}' if index > 1 else ''}…")
-                    outputs.append(self.runtime.complete_vision(messages, int(max_tokens), cancel_event))
+                    outputs.append(self.runtime.complete_vision(messages, int(max_tokens), cancel_event, response_schema))
                     self.last_vision_identity['completedImageCount']=len(outputs)
                 self.last_vision_identity['completionState']='COMPLETED'
             except Exception as exc:
