@@ -7625,7 +7625,7 @@ class App(QMainWindow):
             QTimer.singleShot(40,lambda:App._voice_assistant_follow(self,turn,chat,sid,agent,run_id,waited+40));return
         if status=='awaiting':
             step=next((s for s in run.get('steps',[]) if s.get('status')=='awaiting'),{})
-            if step.get('decision'):
+            if step.get('decision') or not step:  # answered: for a moment the run still waits while its step has gone on
                 if waited<4000:
                     QTimer.singleShot(40,lambda:App._voice_assistant_follow(self,turn,chat,sid,agent,run_id,waited+40))
                 else:
@@ -7633,6 +7633,7 @@ class App(QMainWindow):
                 return
             live.speaking_run=run_id;step['asked']=True
             App._speak_voice_assistant(self,turn,chat,sid,App._voice_step_question(step));return
+        if studio and run.get('spoken'):live.retry();return  # live_tasks.watch has its result already
         run['spoken']=True
         reply=('Still working. Check the conversation for the result.' if status in {'planning','running'}
                else run.get('reply') or 'This task has no confirmed result.')

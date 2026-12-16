@@ -1226,3 +1226,7 @@ Owner: "Phase 0, then 1". Measured with the new benchmarks/quality.py (188 grade
 - Not done: moving `Store` and the workers out of `app.py`. It is large and risky and changes nothing the user can see.
 - Toasts now sit above the message box (or the voice bar) when that is at the bottom of the window. "Remember ...?" stays 9 seconds and covered what was being typed. A question no longer carries a tick.
 - Full suite found 8 tests still describing the old behaviour (LM Studio count, new project actions, Wikipedia pacing shared between tests, prompt length 2213 of 2200); the tests were corrected, no app code was at fault. New: `tests/test_kept_replies_20261217.py` for the replies that are made ahead of time.
+
+## 2026-12-17 A confirmed voice task no longer asks twice or repeats its result on a busy PC
+- Found by running the voice tests twenty at a time: 34 of 80 runs failed. After "Yes" a job still counts as waiting for a moment while its step has gone on; `_voice_assistant_follow` took that for a new question and asked "Should I do that? Say yes or no.". The result could also be said twice, by the turn and by `live_tasks.watch`.
+- Now the turn waits while no step is waiting, and stays silent when the result has been said. Same load: 80 of 80 runs pass.

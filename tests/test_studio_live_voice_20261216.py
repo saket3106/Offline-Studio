@@ -135,7 +135,7 @@ class ListeningWhileWorking(VoiceCase):
         self.wait(lambda: self.live.capture_requested); self.gates['spotify'].set()
         self.wait(lambda: self.said); self.assertEqual(self.said, ['Should I close notepad? Say yes or no.'])
         self.say('Yes.'); self.wait(lambda: 'notepad' in self.started); self.wait(lambda: len(self.said) == 2)
-        self.idle(.3); self.assertEqual(len(self.said), 2)
+        self.idle(.3); self.assertEqual(len(self.said), 2, self.said)
 
     def test_the_buttons(self):
         run = self.start_task('spotify', 'chrome'); control = lambda a: json.loads(self.bridge.liveTaskControl(a))
