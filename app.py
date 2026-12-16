@@ -10120,6 +10120,11 @@ class DesktopBridge(QObject):
             # Exit cleanup must run even if one audio component failed to initialize.
             DesktopBridge.setLiveVoiceMode(self,False)
             return json.dumps({'ok':False,'active':False,'error':str(exc),'session':live.snapshot()})
+    @Slot(result=str)
+    @checked
+    def researchAnswerNow(self):
+        from intelligence_host import host
+        return json.dumps({'ok':True,'value':host(self.backend).answer_now()})
     @Slot(str,result=str)
     @checked
     def liveTaskControl(self,action):

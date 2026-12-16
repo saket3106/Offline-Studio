@@ -524,3 +524,16 @@ select.brief-chip { padding-right:6px; cursor:pointer; }
 .error-card-id { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .error-card-id code { font-family: var(--font-mono, ui-monospace, monospace); font-size: 12px; user-select: all; }
 @media (prefers-reduced-motion: reduce) { .error-card-button { transition: none; } }
+
+.research-asked { margin: 10px 0 6px; }
+.research-asked ul { display: grid; gap: 8px; margin: 4px 0 0; padding: 0; list-style: none; }
+.research-asked li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 1px 12px; }
+.research-asked small { color: var(--text-secondary); white-space: nowrap; }
+.research-asked .is-missing small { color: var(--text-primary); }
+.research-asked p { grid-column: 1 / -1; margin: 0; color: var(--text-muted); overflow-wrap: anywhere; }
+.research-save { margin-top: 12px; max-width: 280px; }
+.research-save > button, .research-now { padding: 5px 12px; border: 1px solid var(--border-subtle); border-radius: 999px; background: transparent; color: var(--text-secondary); font-size: 12px; cursor: pointer; }
+.research-save > button:hover, .research-now:hover { color: var(--text-primary); background: var(--bg-surface-1); }
+.research-now { justify-self: start; }
+.research-now:disabled { opacity: .6; cursor: default; }
+.research-saved { margin: 12px 0 0; color: var(--text-secondary); }

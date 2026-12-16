@@ -2526,6 +2526,7 @@ function App() {
           {busy && research && (research.queries.length > 0 || research.sites.length > 0) && !messages.some((m) => m.status || (m.streaming && String(m.content || "").trim())) && <div className="research-live" aria-live="polite">
             {research.queries.length > 0 && <div className="research-live-query"><Search size={13} aria-hidden="true" /><span>{research.queries[research.queries.length - 1]}</span></div>}
             {research.sites.length > 0 && <ul className="research-live-sites" aria-label="Sources being read">{research.sites.map((site) => <li key={site}><Globe size={12} aria-hidden="true" />{site}</li>)}</ul>}
+            {research.read > 0 && research.stage !== "writing" && bridge?.researchAnswerNow && <button type="button" className="research-now" disabled={research.hurried} onClick={() => { setResearch((r) => r && { ...r, hurried: true }); bridge.researchAnswerNow(() => {}); }}>{research.hurried ? "Finishing…" : "Answer now"}</button>}
           </div>}
 
         </div></div></div>

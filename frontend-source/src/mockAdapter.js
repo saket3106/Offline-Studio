@@ -594,6 +594,7 @@ export function createMockAdapter({
         setTimeout(() => event.emit(encode({ type: "studioLive", task: studioTask, revision: ++studioRevision })), 50);
       }
     },
+    researchAnswerNow: (cb) => cb?.(encode({ ok: true, value: { hurried: true } })),
     liveTaskControl: (action, cb) => {
       studioTask = action === "cancel" ? null : studioTask && { ...studioTask, state: action === "pause" ? "paused" : "running" };
       reply(cb, { ok: true });

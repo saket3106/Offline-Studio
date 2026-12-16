@@ -876,6 +876,8 @@ def warm_local_search():
 
 COMPOSITE={'web','brave','searxng'}  # providers searched together with encyclopedia and news
 WIKI_COOLDOWN_SECONDS=60
+WIKI_GAP_SECONDS=(.3,1.0)  # least time between the starts of two requests to Wikipedia: normally, and in the minutes after it refused one
+_WIKI_LAST=[0.0,0.0]  # last start, time until which the longer gap is kept
 _WIKI_COOLDOWN=[0.0]  # monotonic time until which Wikipedia's API is not asked again after it kept refusing
 
 
@@ -932,9 +934,13 @@ class SearchProviders:
             with self._WIKI_LOCK:
                 for pause in (1,None):
                     if time.monotonic()<_WIKI_COOLDOWN[0]:raise ResearchError('Wikipedia is limiting requests; skipped for now (HTTP 429).')
+                    now=time.monotonic();gap=_WIKI_LAST[0]+WIKI_GAP_SECONDS[now<_WIKI_LAST[1]]-now
+                    if gap>0:time.sleep(min(gap,WIKI_GAP_SECONDS[1]));self.client.check()
+                    _WIKI_LAST[0]=time.monotonic()
                     try:response=self.client.fetch(url,headers=headers,robots=False,limit=limit);break
                     except ResearchError as exc:
                         if 'HTTP 429' not in str(exc):raise
+                        _WIKI_LAST[1]=time.monotonic()+300
                         if pause is None:_WIKI_COOLDOWN[0]=time.monotonic()+WIKI_COOLDOWN_SECONDS;raise
                         time.sleep(pause);self.client.check()
         else:response=self.client.fetch(url,headers=headers,robots=False,limit=limit)

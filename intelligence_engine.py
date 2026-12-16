@@ -4,7 +4,7 @@ from urllib.parse import urlsplit
 import ctypes,base64,hashlib,json,re,threading,time,uuid
 from research_network import NetworkGrant,SafeWebClient,SearchProviders,ResearchError,canonical_url,extract_page,FRESH,PAGES,_WIKI_COOLDOWN
 from knowledge_engine import KnowledgeStore,tokens
-from research_evidence import (check_counted,counted_back,last_editions,list_pages,edition_line,edition_note,edition_rows,source_conflicts,asked_conflicts,newest_counts,clean_link,page_key,rank_pages,unique_pages,source_kind,without_instructions,
+from research_evidence import (coverage_rows,check_counted,counted_back,last_editions,list_pages,edition_line,edition_note,edition_rows,source_conflicts,asked_conflicts,newest_counts,clean_link,page_key,rank_pages,unique_pages,source_kind,without_instructions,
     part_covered,unmentioned,place_marks,check_diagram,strip_marks)
 
 MODES={'offline','web','hybrid'}
@@ -633,7 +633,7 @@ GAP_MIN_SECONDS=12.0  # the gap round starts only with this much research time l
 READ_GRACE=1.5  # once enough pages are in, a better-ranked page still loading gets this long
 
 
-def read_pages(read,urls,*,enough,budget,cancel=None,workers=6):
+def read_pages(read,urls,*,enough,budget,cancel=None,workers=6,hurry=None):
     """[(url, page, error)] in the order of urls. Stops waiting when the first `enough` readable pages in that
     order are known, `READ_GRACE` after enough pages are in, or after `budget` seconds."""
     from concurrent.futures import ThreadPoolExecutor,wait,FIRST_COMPLETED
@@ -652,6 +652,7 @@ def read_pages(read,urls,*,enough,budget,cancel=None,workers=6):
         futures={pool.submit(read,url):url for url in urls};pending=set(futures)
         while pending and not settled():
             if cancel is not None and cancel.is_set():break
+            if hurry is not None and hurry.is_set() and any(value[1] is None for value in done.values()):break  # "Answer now": one page is enough
             if grace is None and sum(1 for value in done.values() if value[1] is None)>=enough:grace=time.monotonic()+READ_GRACE
             limit=min(end,grace or end);now=time.monotonic()
             if now>=limit:break
@@ -1717,10 +1718,12 @@ class IntelligenceEngine:
             sources.append({'id':ident,'url':row['url'],'title':row['title'],'domain':urlsplit(row['url']).hostname,'sourceType':'licensed_image_metadata','fetchStatus':'FETCHED_API_METADATA','excerpt':row.get('alt','')[:1000],'contentFingerprint':fingerprint,'retrievedAt':time.time(),'images':[image]})
         packet={'id':uuid.uuid4().hex,'chatId':chat,'projectId':project,'query':query,'created':time.time(),'mode':self.config['intelligence_mode'],'state':'REFERENCES_READY','sources':sources,'counts':{'queries':provider.query_count,'discovered':len(rows),'fetched':0,'analyzed':len(rows),'cited':0},'provider':self.config['research_provider'],'providerBreadth':provider.capabilities(self.config['research_provider'])['breadth'],'metadataResponses':provider.responses,'networkRequests':client.requests,'errors':[],'events':[]}
         self.knowledge.save_run(packet);return packet
-    def prepare(self,query,*,mode=None,project='',chat='',grant=None,cancel=None,emit=lambda _:None,request=None,subject='',force_web=False,planner=None):
+    def prepare(self,query,*,mode=None,project='',chat='',grant=None,cancel=None,emit=lambda _:None,request=None,subject='',force_web=False,planner=None,hurry=None):
         """query: the text researched. request: the user's own message when query had an earlier subject written in
         (follow-ups); subject: that subject; force_web: continue the web research of this conversation; planner: the chat
-        model as plan(query, limit) and more(query, notes, limit, known), or None for the search rules alone."""
+        model as plan(query, limit) and more(query, notes, limit, known), or None for the search rules alone. hurry: an event the
+        user sets with "Answer now": no further round, page or wait is started and the answer comes from what was read."""
+        hurry=hurry or threading.Event()
         cfg=self.config;mode=mode or cfg['intelligence_mode'];cancel=cancel or threading.Event()
         # Internet access = Never is the owner's setting: no caller argument can turn the web back on.
         if cfg.get('intelligence_mode')=='offline':mode='offline'
@@ -1868,7 +1871,7 @@ class IntelligenceEngine:
                     return page
                 for url in candidates:event('READING',url)
                 packet['counts']['opened']+=len(candidates);read_keys=set();read_texts=set()
-                outcomes=read_pages(read_page,candidates,enough=cfg['research_max_pages'],budget=float(cfg.get('research_read_seconds',READ_SECONDS)),cancel=cancel)
+                outcomes=read_pages(read_page,candidates,enough=cfg['research_max_pages'],budget=float(cfg.get('research_read_seconds',READ_SECONDS)),cancel=cancel,hurry=hurry)
                 timings['read']=round(time.monotonic()-started-timings['search'],1)
                 def searched(url):  # what the page was found for: its own words rank the passages of a multi-part or Hindi question
                     return next((str(row.get('searchQuery') or '') for row in discovered if row['url']==url),'') if plan else ''
@@ -1924,7 +1927,7 @@ class IntelligenceEngine:
                 def read_more(picked,seconds,enough=0):
                     good=0;tried.update(picked);packet['counts']['opened']+=len(picked)
                     for url in picked:event('READING',url)
-                    for url,page,failure in read_pages(read_page,picked,enough=enough or len(picked),budget=seconds,cancel=cancel):
+                    for url,page,failure in read_pages(read_page,picked,enough=enough or len(picked),budget=seconds,cancel=cancel,hurry=hurry):
                         try:
                             if failure:raise failure
                             good+=analyze(page,searched(url))
@@ -1933,17 +1936,19 @@ class IntelligenceEngine:
                             packet['errors'].append(url+': '+str(exc)[:400]);event('SOURCE_FAILED',str(exc))
                     return good
                 # Sites that refuse readers can use up the first candidates: read the next ones instead of answering from snippets.
-                if provider and read<min(3,cfg['research_max_pages']):
+                if provider and read<min(3,cfg['research_max_pages']) and not (read and hurry.is_set()):
                     spare=[url for url in urls if url not in tried][:6]
                     if spare:read+=read_more(spare,GAP_READ_SECONDS)
                 if counts:
                     counted=last_editions(query,listed,today)
-                    if not counted and (more:=[url for url in listing if url not in tried][:3]):read+=read_more(more,GAP_READ_SECONDS);counted=last_editions(query,listed,today)
+                    if not counted and not hurry.is_set() and (more:=[url for url in listing if url not in tried][:3]):read+=read_more(more,GAP_READ_SECONDS);counted=last_editions(query,listed,today)
                     refused=[url for url in listing[:3] if 'wikipedia.org' in url and any(url in error and '429' in error for error in packet['errors'])]
                     wait=_WIKI_COOLDOWN[0]-time.monotonic()
-                    if not counted and refused and 0<wait<=WIKI_RETRY_WAIT and getattr(client,'deadline',0)-time.monotonic()>wait+GAP_READ_SECONDS+20:
+                    if not counted and not hurry.is_set() and refused and 0<wait<=WIKI_RETRY_WAIT and getattr(client,'deadline',0)-time.monotonic()>wait+GAP_READ_SECONDS+20:
                         event('WAITING','Wikipedia asked for a pause; reading the list again in '+str(round(wait))+' s')
-                        if cancel.wait(wait+.5):raise InterruptedError('Research cancelled.')
+                        until=time.monotonic()+wait+.5
+                        while time.monotonic()<until and not hurry.is_set():
+                            if cancel.wait(.2):raise InterruptedError('Research cancelled.')
                         tried.difference_update(refused);read+=read_more(refused[:2],GAP_READ_SECONDS);counted=last_editions(query,listed,today)
                 round_done(dict.fromkeys(row[0] for row in planned) if provider else [],begun,'search' if provider else 'links')
                 # Further rounds: the chat model names what the pages do not state yet ("<laureate's name> date of birth"), until
@@ -1955,7 +1960,9 @@ class IntelligenceEngine:
                     if counted and _question_parts(query)<2 and not (DEEP.search(str(query)) or _detail_asked(query)):check=bool(counted['lacking'] or counted['unsure'])  # the list states what is asked
                     packet['followUp']={'queries':[],'pagesRead':0};number=1
                     record['stopped']='' if check else 'one round was enough for this question'
+                    barren=0  # follow-up rounds in a row that brought no new page
                     while check:
+                        if hurry.is_set():record['stopped']='you asked for the answer now';break
                         if number>=rounds_allowed:record['stopped']='round limit';break
                         now=time.monotonic()
                         if getattr(client,'deadline',now+GAP_MIN_SECONDS)-now<GAP_MIN_SECONDS:record['stopped']='time limit';break
@@ -1969,6 +1976,7 @@ class IntelligenceEngine:
                             +(' Not stated yet for them: '+', '.join(counted['lacking'])+'. Search for it with their names.' if counted['lacking'] else '')+'\n\n')+notes
                         found=planner.more(query,notes,3,searched_for)
                         if cancel.is_set():raise InterruptedError('Research cancelled.')
+                        if hurry.is_set():record['stopped']='you asked for the answer now';break
                         if not found:record['stopped']='the pages were not checked again';break
                         record['missing']=list(found['missing'])
                         if not found['missing']:record['stopped']='nothing more was missing';break
@@ -1990,13 +1998,15 @@ class IntelligenceEngine:
                         packet['followUp']['pagesRead']+=good;packet['counts']['queries']=provider.query_count
                         if counts and good:counted=last_editions(query,listed,today) or counted
                         round_done(follow,before,'follow-up')
-                        if not good:record['stopped']='the last searches brought no new page';break
+                        barren=0 if good else barren+1
+                        # One empty round can be bad luck with the words: deep research tries once more with others.
+                        if barren>=(2 if depth=='deep' else 1):record['stopped']='the last searches brought no new page';break
                     timings['followUp']=round(time.monotonic()-second,1)
                 # Gap round: rows of the comparison table still empty get targeted searches ("<item> <attribute> India"),
                 # bounded by research_gap_searches searches and research_gap_pages pages, and stopped by cancel.
                 # It runs only while enough of the research time budget is left for a search and a page read.
                 gap_started=time.monotonic()
-                if provider and len(compared)>=2 and not urls_given and getattr(client,'deadline',gap_started+GAP_MIN_SECONDS)-gap_started>=GAP_MIN_SECONDS:
+                if provider and len(compared)>=2 and not urls_given and not hurry.is_set() and getattr(client,'deadline',gap_started+GAP_MIN_SECONDS)-gap_started>=GAP_MIN_SECONDS:
                     found=[fact for source in packet['sources'] for fact in source.get('facts') or []]
                     wanted=wanted_attributes(query,found)
                     gaps=missing_cells(compared,build_fact_table(compared,packet['sources'],wanted),wanted)
@@ -2015,7 +2025,7 @@ class IntelligenceEngine:
                         picked=picked[:int(cfg.get('research_gap_pages',4))]
                         for url in picked:event('READING',url)
                         packet['counts']['opened']+=len(picked)
-                        for url,page,failure in read_pages(read_page,picked,enough=len(picked),budget=float(cfg.get('research_gap_read_seconds',GAP_READ_SECONDS)),cancel=cancel):
+                        for url,page,failure in read_pages(read_page,picked,enough=len(picked),budget=float(cfg.get('research_gap_read_seconds',GAP_READ_SECONDS)),cancel=cancel,hurry=hurry):
                             try:
                                 if failure:raise failure
                                 if analyze(page):packet['gapSearch']['pagesRead']+=1;urls.append(url)
@@ -2039,9 +2049,9 @@ class IntelligenceEngine:
                 timings['research']=round(time.monotonic()-started,1);record['seconds']=timings['research'];record['retried']=int(getattr(client,'retried',0))
                 # Which parts of the request the evidence covers; the answer and the sources panel both say what is missing.
                 web_sources=[source for source in packet['sources'] if source.get('url')]
-                for part in record['parts']:part['status']='covered' if part_covered(part['question'],web_sources) else 'not found'
                 if record['stopped']!='nothing more was missing':record['unanswered']=[item for item in record['missing'] if not part_covered(item,web_sources)]
                 record['unanswered']=list(dict.fromkeys(record['unanswered']+unmentioned(query,web_sources)))
+                record['parts']=coverage_rows(query,record['parts'],web_sources,record['unanswered'])
                 if provider:packet['searchTrace']=list(getattr(provider,'trace',[]))[:60]
                 packet['networkRequests']=client.requests
                 if not packet['sources']:raise ResearchError('; '.join(packet['errors']) or 'No readable sources were found. Configure a provider or supply public source URLs.')

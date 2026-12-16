@@ -204,6 +204,9 @@ class CacheTests(unittest.TestCase):
         self.assertIsNone(cache.get('a', 600))
 
 
+real_providers = research_network.SearchProviders
+
+
 class Provider:
     """One page per search; `texts` overrides a page by a part of its address, `refuse` fails it."""
     CAPABILITIES = research_network.SearchProviders.CAPABILITIES
@@ -243,11 +246,11 @@ class LoopTests(unittest.TestCase):
         migrate_database(con, root); self.ws = LocalWorkspace(con, threading.RLock(), root); Provider.reset()
         patch = mock.patch.object(ie, 'SearchProviders', Provider); patch.start(); self.addCleanup(patch.stop)
 
-    def prepare(self, planner, query=None, cancel=None, deadline=1e12, cache=None, **settings):
+    def prepare(self, planner, query=None, cancel=None, deadline=1e12, cache=None, hurry=None, **settings):
         query = query or self.QUERY
         engine = IntelligenceEngine(self.ws, {'intelligence_mode': 'hybrid', 'research_provider': 'web', **settings}, page_cache=cache,
                                     client_factory=lambda grant, *a, **k: SimpleNamespace(deadline=deadline, requests=0, bytes=0, retried=0))
-        return engine.prepare(query, chat='c', grant=NetworkGrant.issue('t', query), planner=planner, cancel=cancel)
+        return engine.prepare(query, chat='c', grant=NetworkGrant.issue('t', query), planner=planner, cancel=cancel, hurry=hurry)
 
     def test_rounds_continue_until_nothing_is_missing(self):
         packet = self.prepare(Planner(['Basalt Prize winner'], [['Maria Example birthday'], ['Maria Example school']]), research_max_rounds=4)
@@ -267,6 +270,44 @@ class LoopTests(unittest.TestCase):
         # No page of the fixture gives an age or a birthday either, and the request asks how old the winner is.
         self.assertEqual(packet['research']['unanswered'], ['zeppelin licence fee', 'date or place of birth'])
         self.assertIn('Not found in any page read', packet['context'])
+
+    def test_answer_now_ends_the_search_with_what_was_read(self):
+        hurry = threading.Event(); planner = Planner(['Basalt Prize winner'], [['Maria Example birthday'], ['Maria Example school']])
+        Provider.during = hurry.set; packet = self.prepare(planner, hurry=hurry, research_max_rounds=4)
+        self.assertEqual(packet['research']['stopped'], 'you asked for the answer now'); self.assertEqual(packet['state'], 'READY_FOR_SYNTHESIS')
+        self.assertEqual(Provider.searches, ['Basalt Prize winner']); self.assertGreaterEqual(packet['counts']['analyzed'], 1)
+
+    def test_deep_research_survives_one_empty_round(self):
+        real = Provider.search
+        def search(provider, query, engines=None, **kw): found = real(provider, query, engines, **kw); return [] if 'dud' in query else found
+        def run(query, rounds):
+            Provider.reset()
+            with mock.patch.object(Provider, 'search', search): return self.prepare(Planner(['Basalt Prize winner'], rounds), query, research_max_rounds=4)['research']
+        deep = 'Search the web: give me a detailed report on the Basalt Prize winner'
+        self.assertEqual(ie.research_depth(deep), 'deep')
+        rounds = run(deep, [['dud birthday'], ['Maria Example school']]); self.assertEqual([row['analyzed'] > 0 for row in rounds['rounds']], [True, False, True])
+        self.assertEqual(run(deep, [['dud a'], ['dud b'], ['Maria Example school']])['stopped'], 'the last searches brought no new page')
+        self.assertEqual(len(run(self.QUERY, [['dud a'], ['Maria Example school']])['rounds']), 2)
+
+    def test_each_part_names_its_pages_and_its_sentence(self):
+        from research_evidence import coverage_rows
+        sources = [{'id': 'K1', 'title': 'Tower', 'excerpt': 'The Ember tower was finished late. The height of the Ember tower is 310 metres.'}, {'id': 'K2', 'title': 'Other', 'excerpt': 'Nothing here fits.'}]
+        rows = coverage_rows('q', [{'question': 'height of the Ember tower'}, {'question': 'cost of the Ember lighthouse'}], sources)
+        self.assertEqual(rows[0], {'question': 'height of the Ember tower', 'status': 'covered', 'sourceIds': ['K1'], 'evidence': 'The height of the Ember tower is 310 metres.'})
+        self.assertEqual((rows[1]['status'], rows[1]['sourceIds'], rows[1]['evidence']), ('not found', [], ''))
+        self.assertEqual(coverage_rows('How high is the Ember tower?', [], sources), [])
+
+    def test_requests_to_wikipedia_keep_a_distance_and_more_after_a_refusal(self):
+        from types import SimpleNamespace as NS
+        starts = []; refuse = [True]
+        def fetch(url, **_):
+            starts.append(time.monotonic())
+            if refuse: refuse.pop(); raise ResearchError('HTTP 429')
+            return {'url': url, 'body': b'{}', 'sha256': '', 'headers': {'content-type': 'application/json'}}
+        provider = real_providers(NS(fetch=fetch, check=lambda: None), {'research_provider': 'web'})
+        with mock.patch.object(research_network, 'WIKI_GAP_SECONDS', (.05, .2)), mock.patch.object(research_network, '_WIKI_LAST', [0.0, 0.0]), mock.patch.object(research_network, '_WIKI_COOLDOWN', [0.0]):
+            for _ in range(2): provider._json('https://en.wikipedia.org/w/api.php?x=1')
+        self.assertGreaterEqual(starts[2] - starts[1], .19)
 
     def test_the_time_limit_ends_the_loop(self):
         packet = self.prepare(Planner(['Basalt Prize winner'], [['Maria Example birthday']]), deadline=time.monotonic() + 3)

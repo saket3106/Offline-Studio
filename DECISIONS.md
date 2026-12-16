@@ -1202,3 +1202,12 @@ Owner: "Phase 0, then 1". Measured with the new benchmarks/quality.py (188 grade
 - Every chat in a project is told its instructions, open work, notes, files and what its other chats were about, in at most 400 tokens; the page shows that text ("What chats know").
 - Delete asks no second question: the toast has Undo, and for 30 days everything can be put back (`project_trash`). After that only database rows are removed.
 - Switches: `project_brief`, `project_files`.
+
+## 2026-12-16 Research: what was found for each part, answer now, save to project
+- For a request with several parts the panel under the answer lists each part: where it was found, with the sentence, or that it was not found. Rule: two thirds of the part's words in one source (`coverage_rows`). It is a word check, not a proof.
+- "Answer now" while the search runs: no new round, page or wait is started and the answer comes from the pages read so far (`hurry` in `prepare`). It is not a cancel.
+- Deep research stops after two follow-up rounds in a row without a new page, not after the first; other research still after one.
+- Requests to Wikipedia start at least 0.3 s apart, 1 s for five minutes after it refused one. Refusals were the main reason for missing lists.
+- "Save to project" keeps the pages read in a project the user picks, for 365 days; only that project's chats read them.
+- The check of every row of a counted table ("the last five ...") existed already (`check_counted`); nothing was added.
+- Not run against the live web in this round; tested with recorded and made-up providers.

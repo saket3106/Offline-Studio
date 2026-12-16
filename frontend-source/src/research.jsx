@@ -3,12 +3,23 @@
 import React,{useCallback,useEffect,useState} from 'react';
 import {Globe,ExternalLink,WifiOff} from 'lucide-react';
 import {desktopCall} from './dataAccess.js';
-import {InlineError} from './workspaceCore.jsx';
-import './controls.jsx';
+import {InlineError,workspaceCall} from './workspaceCore.jsx';
+import {SelectField} from './controls.jsx';
 import './intelligence.css';
 
 export const parse=value=>{try{return typeof value==='string'?JSON.parse(value):value}catch{return null}};
 export async function native(bridge,method,...args){const value=parse(await desktopCall(bridge,method,...args));if(!value?.ok)throw new Error(value?.error||'This build does not expose Intelligence services.');return value.value??value;}
+
+/** Keeps the pages of one search in a project: its chats can answer from them later, other chats cannot. */
+function SaveToProject({bridge,runId}){
+  const [projects,setProjects]=useState(null),[saved,setSaved]=useState(''),[error,setError]=useState(''),[busy,setBusy]=useState(false);
+  const load=async()=>{setError('');try{const value=(await workspaceCall(bridge,'projectsList',{})).value;setProjects(Array.isArray(value)?value:value?.projects||[])}catch(e){setError(e.message)}};
+  const save=async id=>{if(!id)return;setBusy(true);setError('');try{const value=(await workspaceCall(bridge,'intelligence',{operation:'saveToProject',runId,targetProject:id})).value;
+    const name=projects.find(p=>p.id===id)?.name||'the project';setSaved(value?.sources?`Saved to ${name} · ${plural(value.sources,'page')}`:`Saved to ${name}. No page text was kept, only the list of sources.`)}catch(e){setError(e.message)}finally{setBusy(false)}};
+  if(saved)return <p className="research-saved" role="status">{saved}</p>;
+  return <div className="research-save">{projects===null?<button type="button" onClick={load}>Save to project</button>:projects.length===0?<span>You have no projects yet. Make one on the Projects page.</span>
+    :<SelectField aria-label="Save to project" value="" disabled={busy} onChange={e=>save(e.target.value)}><option value="">Choose a project</option>{projects.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</SelectField>}<InlineError message={error}/></div>;
+}
 
 /** Research ran when something was actually searched, fetched or retrieved. */
 export function researchRan(packet){
@@ -75,7 +86,9 @@ export function ResearchPanel({packet,bridge,live=false,onPrefill=null}){
     <p>{source.excerpt?.slice(0,360)}{source.excerpt?.length>360?'…':''}</p></div>;
   const failed=(packet.errors||[]).map(failureReason),unsupported=check.unsupported||[],partly=(check.marks||[]).filter(mark=>mark.support==='partly').length;
   const drawn=(check.diagrams||[]).flatMap(diagram=>diagram.unmatched||[]),orders=(packet.removedInstructions||[]).length;
-  const open=[...new Set([...(record.parts||[]).filter(part=>part.status==='not found').map(part=>part.question),...(record.unanswered||[])])];
+  // One line for each thing that was asked: where it was found, or that it was not.
+  const asked=(record.parts||[]).filter(part=>part.status&&part.question),covered=asked.length>1?asked:[],listed=new Set(covered.map(part=>part.question));
+  const open=[...new Set([...(record.parts||[]).filter(part=>part.status==='not found').map(part=>part.question),...(record.unanswered||[])])].filter(text=>!listed.has(text));
   const conflicts=(packet.potentialConflicts||[]).map(item=>`${item.unit}: `+(item.values||[]).map(value=>typeof value==='object'?`${value.value} ${(value.sourceIds||[]).map(number).filter(Boolean).map(n=>`[${n}]`).join('')}${value.asOf?` (${value.asOf})`:value.published?` (${day(value.published)})`:''}`:value).join(' · '));
   const notes=[
     open.length>0&&['Not found in the pages read',open.join('; ')],
@@ -92,11 +105,13 @@ export function ResearchPanel({packet,bridge,live=false,onPrefill=null}){
     {packet.detail&&<p role="status">{packet.detail}</p>}
     {packet.mode==='offline'&&<p>From your saved files and research. Nothing was looked up on the web.</p>}
     {rounds.length>0&&<div className="research-rounds">{rounds.map((round,index)=><div key={index}><strong>{index===0?'Searched for':'Then searched for what was missing'}</strong><ul>{round.queries.map(query=><li key={query}>{query}</li>)}</ul></div>)}</div>}
+    {covered.length>0&&<div className="research-asked"><strong className="research-heading">What you asked</strong><ul>{covered.map(part=>{const marks=(part.sourceIds||[]).map(number).filter(Boolean);return <li key={part.question} className={part.status==='covered'?'':'is-missing'}><span>{part.question}</span><small>{part.status==='covered'?`Found ${marks.map(n=>`[${n}]`).join('')}`:'Not found in the pages read'}</small>{part.evidence&&<p>“{part.evidence}”</p>}</li>})}</ul></div>}
     {numbers.length>0&&<div className="research-counts">{numbers.join(' · ')}</div>}
     {used.length>0&&<><strong className="research-heading">Used in the answer</strong>{used.map(row)}</>}
     {other.length>0&&(used.length?<details className="research-other"><summary>{plural(other.length,'more source')} found, not used in the answer</summary>{other.map(row)}</details>:other.map(row))}
     {notes.length>0&&<dl className="research-notes">{notes.map(([title,text])=><div key={title}><dt>{title}</dt><dd>{text}</dd></div>)}</dl>}
     {packet.providerBreadth&&<p className="dev-only">{packet.providerBreadth}{record.stopped?` Stopped: ${record.stopped}.`:''}</p>}
+    {!live&&packet.id&&packet.mode!=='offline'&&sources.some(source=>source.fetchStatus==='FETCHED')&&bridge?.workspaceRequest&&<SaveToProject bridge={bridge} runId={packet.id}/>}
     <InlineError message={error}/>
   </details></>;
 }

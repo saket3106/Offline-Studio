@@ -98,13 +98,14 @@ class SearchPlanner:
 class PreparationWorker(QObject):
     done=Signal(object);failed=Signal(str);progress=Signal(str)
     def __init__(self,workspace,config,text,chat,project,grant,engines=None,research=None,judge=False,plan=False,model=''):
-        super().__init__();self.workspace=workspace;self.config=config;self.text=text;self.chat_id=chat;self.project=project;self.grant=grant;self.cancel_event=threading.Event()
+        super().__init__();self.workspace=workspace;self.config=config;self.text=text;self.chat_id=chat;self.project=project;self.grant=grant;self.cancel_event=threading.Event();self.hurry_event=threading.Event()
         self.engines=engines
         # Automatic mode: the chat model decides the questions the search rules leave open (owner 2026-12-02).
         self.judge=judge;self.plan=plan;self.model=model
         # text stays the user's own message; research carries what is searched when it refers to an earlier subject.
         self.research=research or {'query':text,'subject':'','force_web':False}
     def cancel(self):self.cancel_event.set()
+    def hurry(self):self.hurry_event.set()  # "Answer now": stop searching, keep what was read
     def load_model(self):
         """The model that will write the answer, loaded before the searches: it plans them. The first web question after a start
         was planned by the rules and got no follow-up round (2026-12-04). The answer needs the same load, so no time is lost."""
@@ -127,7 +128,7 @@ class PreparationWorker(QObject):
             if self.plan and self.engines and self.grant and not self.cancel_event.is_set():self.load_model()
             packet=IntelligenceEngine(self.workspace,self.config).prepare(self.research['query'],project=self.project,chat=self.chat_id,grant=self.grant,cancel=self.cancel_event,emit=lambda event:self.progress.emit(json.dumps(event)),
                                                                           request=self.text,subject=self.research.get('subject',''),force_web=bool(self.research.get('force_web')),
-                                                                          planner=SearchPlanner(self.engines,self.cancel_event) if self.plan and self.engines and self.grant else None)
+                                                                          planner=SearchPlanner(self.engines,self.cancel_event) if self.plan and self.engines and self.grant else None,hurry=self.hurry_event)
             if acquired:self.engines.resource_lock.release();acquired=False
             self.done.emit(packet)
         except Exception as exc:self.failed.emit(str(exc))
@@ -293,6 +294,11 @@ class IntelligenceHost(QObject):
         except Exception:pass
         worker=PreparationWorker(backend.store.workspace,cfg,text,backend.current,self.project(),grant,backend.engines,research,judge,plan=not getattr(backend,'voice_mode_active',False),model=backend.store.get_chat_model(backend.current) or backend.model);thread=QThread();worker.moveToThread(thread);thread.started.connect(worker.run);worker.progress.connect(self.progress)
         backend.set_busy(True,'Preparing research and local knowledge…');backend.register_worker('intelligence',thread,worker,[(worker.done,self.prepared),(worker.failed,self.failed)]);thread.start();return True
+    def answer_now(self):
+        """The user does not want to wait: the search running for this chat ends and the answer is written from what was read."""
+        worker=getattr(self.backend,'active_worker',None);running=isinstance(worker,PreparationWorker)
+        if running:worker.hurry()
+        return {'hurried':running}
     @Slot(str)
     def progress(self,raw):
         worker=self.sender()

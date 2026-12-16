@@ -151,6 +151,7 @@ METHODS = (
     M('setLiveScreen', (P('enabled', 'bool'),), returns='json', doc='Live Screen on or off: the Assistant may look at the screen when asked (memory only, never saved; tray icon while on; off at launch).'),
     M('checkWakeWord', (P('request_id', 'str'), P('data', 'str'), P('rate', 'int')), returns='json', doc='One speech burst (base64 16-bit mono PCM, at most 8 s) to check for the wake phrase; answered by a wakeResult event.'),
     M('interruptVoice', (), returns='json'),
+    M('researchAnswerNow', (), returns='json', doc='Ends the web research running for the open chat; the answer is written from the pages read so far.'),
     M('liveTaskControl', (P('action', 'str'),), returns='json', doc='pause | resume | cancel the PC task that is running; speech and microphone are not touched. The task arrives as a studioLive event.'),
     M('pickAttachment', (P('kind', 'str'),), returns='json'),
     M('attachPastedImage', (P('data_url', 'str'),), returns='json', doc="Ctrl V of a picture in the message box: saved under the app's data folder and attached like a picked file."),

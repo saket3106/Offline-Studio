@@ -67,6 +67,7 @@ def execute(workspace,config,args,cancel,emit=lambda _:None,engines=None):
     if operation=='research':
         grant=NetworkGrant(**args['_networkGrant']) if args.get('_networkGrant') else None
         return engine.prepare(str(args.get('query','')),project=project,chat=args.get('_chatId',''),grant=grant,cancel=cancel,emit=emit)
+    if operation=='saveToProject':return knowledge.save_to_project(str(args['runId']),str(args.get('targetProject') or ''))
     if operation=='retain':return knowledge.retain_research(args['runId'],project,engine.config['research_retention_days'])
     if operation=='references':return {'references':engine.reference_candidates(args['runId'])}
     if operation=='downloadReference':

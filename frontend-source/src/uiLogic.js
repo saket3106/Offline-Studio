@@ -332,7 +332,7 @@ export function researchStep(state, event) {
   const s = state || { stage: "", queries: [], sites: [], read: 0 };
   const read = Math.max(s.read, Number(event?.counts?.analyzed) || 0);
   switch (event?.stage) {
-    case "LOCAL_RETRIEVAL": return { ...s, stage: s.stage || "local", read };
+    case "LOCAL_RETRIEVAL": return { ...s, stage: s.stage || "local", read, hurried: false };
     case "SEARCHING": case "GAP_SEARCH": {
       const q = String(event.detail || "").trim();
       const queries = q && !/^Deep research:|table values missing/i.test(q) && !s.queries.includes(q) ? [...s.queries, q].slice(-4) : s.queries;

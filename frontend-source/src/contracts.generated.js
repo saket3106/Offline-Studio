@@ -1225,6 +1225,11 @@ export const METHODS = {
   "required": 1,
   "returns": "json"
  },
+ "researchAnswerNow": {
+  "params": [],
+  "required": 0,
+  "returns": "json"
+ },
  "resetAppearancePreferences": {
   "params": [],
   "required": 0,

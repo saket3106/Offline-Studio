@@ -149,6 +149,8 @@ export interface BridgeMethods {
   renameChat(cid: string, title: string, done?: (result: string) => void): void;
   /** Run diagnostics from the page: screens, button names, long tasks, page errors, bridge timings (never message text). */
   reportDiagnostics(raw: string, done?: (result: string) => void): void;
+  /** Ends the web research running for the open chat; the answer is written from the pages read so far. */
+  researchAnswerNow(done?: (result: string) => void): void;
   resetAppearancePreferences(done?: (result: string) => void): void;
   retryLastMessage(done?: () => void): void;
   /** Regenerate menu: Shorter / Longer answer the same question again as a new version of the latest reply. */

@@ -567,6 +567,15 @@ class WindowAndFiles(unittest.TestCase):
         alert.assert_called_once()
         self.assertEqual(tray.showMessage.call_args.args[:2], ('Offline Studio', 'QA done'))
 
+    def test_researchAnswerNow_reaches_only_a_running_search(self):
+        import intelligence_host as ih
+        worker = ih.PreparationWorker(None, {}, 'q', 'c', '', None); backend = SimpleNamespace(active_worker=worker)
+        host = SimpleNamespace(backend=backend); host.answer_now = lambda: ih.IntelligenceHost.answer_now(host)
+        with patch.object(ih, 'host', return_value=host):
+            self.assertEqual(json.loads(B.researchAnswerNow(SimpleNamespace(backend=backend)))['value'], {'hurried': True}); self.assertTrue(worker.hurry_event.is_set())
+            self.assertFalse(worker.cancel_event.is_set()); backend.active_worker = None
+            self.assertEqual(json.loads(B.researchAnswerNow(SimpleNamespace(backend=backend)))['value'], {'hurried': False})
+
     def test_openRecycleBin_opens_the_windows_recycle_bin(self):
         with patch.object(app.os, 'startfile', create=True) as start, patch.object(app.os, 'name', 'nt'):
             self.assertTrue(json.loads(B.openRecycleBin(SimpleNamespace()))['ok'])

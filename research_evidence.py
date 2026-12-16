@@ -206,6 +206,35 @@ def part_covered(part, sources):
     return any(len(own & _stems(str(source.get("title", "")) + " " + str(source.get("excerpt", "")))) >= need for source in sources)
 
 
+def coverage_rows(query, parts, sources, missing=()):
+    """One row per thing the request asks: {'question','status','sourceIds','evidence'}, read from the pages themselves.
+
+    parts: what the search plan asked for, or nothing; then the request is split by rule, and one question gives no rows.
+    `evidence` is the sentence with most of the part's words, so a row can be checked without opening the page."""
+    rows = [dict(part) for part in parts or () if str(part.get("question") or "").strip()]
+    if not rows:
+        from evidence_engine import split_question
+        asked = [part for part in split_question(str(query)) if len(_stems(part) - _ASKING) >= 2]
+        rows = [{"question": part} for part in asked[:6]] if len(asked) > 1 else []
+    absent = {str(item).casefold() for item in missing}
+    for row in rows:
+        own = _stems(row["question"]) - _ASKING
+        need = max(1, -(-len(own) * 2 // 3)) if own else 0
+        ids, best = [], (0, "")
+        for source in sources:
+            text = str(source.get("title", "")) + ". " + str(source.get("excerpt", ""))
+            if not own or len(own & _stems(text)) < need:
+                continue
+            ids.append(source.get("id"))
+            for sentence in re.split(r"(?<=[.!?])\s+|\n", str(source.get("excerpt", ""))):
+                hits = len(own & _stems(sentence)) + .5 * bool(re.search(r"\d", sentence))
+                if 20 < len(sentence) and hits > best[0]:
+                    best = (hits, sentence.strip())
+        found = bool(ids) and str(row["question"]).casefold() not in absent
+        row.update(status="covered" if found else "not found", sourceIds=ids[:4] if found else [], evidence=best[1][:200] if found else "")
+    return rows
+
+
 # What a request asks about a person, place or thing, with the words a page would use for it.
 _ASKED_FACTS = tuple((re.compile(asked, re.I), re.compile(said, re.I), label) for asked, said, label in (
     (r"\b(?:was|were|is|year|where|when)\b[^?.!]*\bborn\b|\bbirth(?:place|day|\s+(?:year|date|place))\b|\bdate\s+of\s+birth\b|\bhow\s+old\s+(?:is|was)\b(?=[^?.!]*\b(?:who|president|minister|winner|author|architect|founder|director|captain|he|she|they)\b)", r"\bborn\s+(?:[A-Z][\w.'’-]+\s+){0,4}(?:in|on|at|to|\d|[A-Z][a-z]+\s+\d)|\(\s*(?:b\.|born)\s|\bbirth(?:place|day|\s+(?:year|date|place))\b|\bdate\s+of\s+birth\b|\bplace\s+of\s+birth\b|\baged?\s+\d\d\b|\b\d\d[ -]years?[ -]old\b", "date or place of birth"),
