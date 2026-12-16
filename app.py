@@ -6351,7 +6351,8 @@ class App(QMainWindow):
         if not active_model:
             self.set_busy(False,'Local model missing');message='Choose a local chat GGUF file in Settings. Offline Studio runs the model directly inside this application.';self.bubble('assistant',message);self.store_notice(message);return
         assembly_started=time.perf_counter()
-        rows=self.store.messages(self.current)
+        from voice_turns import heard_rows
+        rows=heard_rows(self,self.store.messages(self.current),getattr(self,'voice_mode_active',False))
         from conversation_memory import memory_intent,evidence_prompt,reasoning_profile,short_question_cap,selective_review_required,apply_history_task_context,time_zone_hint
         recent=[{'role':r[0],'content':r[1],'metrics':r[3] if len(r)>3 else {}} for r in rows[-11:-1]]
         intent=memory_intent(text,recent)
@@ -7166,6 +7167,9 @@ class App(QMainWindow):
         spec['result']=('ok',text)
         if spec['adopted']:self._voice_text_received(text,worker)
         elif not spec['discarded'] and App._studio_live(self):App._early_command(self,spec,text)
+        elif not spec['discarded']:
+            import voice_turns
+            voice_turns.hold_open(App,self,spec,text,load_config())
     @Slot(str)
     def _spec_failed(self,error):
         worker=self.sender();spec=getattr(worker,'spec',None)
@@ -7210,8 +7214,9 @@ class App(QMainWindow):
             self.emit_frontend({'type':'voicePartial','text':info['text'],'turnId':info['turn'],'chatId':self.voice_chat_id})
             if info.get('bytes'):App._early_command(self,info,info['text'])
     def _early_command(self,spec,text):
-        import live_tasks
-        try:live_tasks.early_run(App,self,spec,text)
+        import live_tasks,voice_turns
+        try:
+            if not voice_turns.hold_open(App,self,spec,text,load_config()):live_tasks.early_run(App,self,spec,text)
         except Exception:swallowed()  # the sentence is handled when the pause ends
     def stop_voice_input(self):
         with self.voice_lock:
@@ -7458,9 +7463,9 @@ class App(QMainWindow):
                     self.emit_frontend({'type':'assistantAction','card':card,'chatId':chat})
                     App._speak_voice_assistant(self,turn,chat,sid,card.get('spoken') or card.get('summary') or 'Okay.');return True
             source='assistant-voice' if assistant_surface else 'voice'
-            # Hindi and Marathi arrive in Devanagari; the command rules read Hinglish ("gaana bajao").
-            from live_voice import romanize_devanagari
-            command_text=romanize_devanagari(text) if re.search('[ऀ-ॿ]',text) else text
+            # Hindi and Marathi, in Devanagari or Latin letters, become the English sentence the command rules know.
+            from voice_commands_hi import command_text as as_command
+            command_text=as_command(text)
             steps=(agent.desktop_steps(text) or agent.desktop_steps(command_text) or pc_control.quick_command(command_text) or agent.contextual_media(text,source,sid)
                    or agent.contextual_radio(text,source,sid))
             if steps and steps[0].get('tool')=='look_at_screen':
@@ -7622,6 +7627,9 @@ class App(QMainWindow):
             staged=getattr(self,'_voice_turn_wav',None);self._voice_turn_wav=None
             stage_voice_audio(staged[1] if staged and staged[0]==turn else None,text)
             self.send(text_override=text);live.dispatched(self.busy)
+            if self.busy:
+                import voice_turns
+                voice_turns.promise_answer(self,turn,record.get('liveSessionId'),text,load_config())
             # Deterministic chat routes can answer without creating ChatWorker.
             # They still need one spoken response, owned by this exact turn.
             if not self.busy and not live.response_id and not live.error:
@@ -8837,7 +8845,14 @@ class DesktopBridge(QObject):
             def timer_done(message):self.assistantMainCall.emit(lambda:self._assistant_due(message))
             def screen_look(question):
                 # Live Screen: the newest in-memory frame goes to the local vision model; nothing is written to disk.
-                live_screen=DesktopBridge._live_screen(self)
+                live_screen=DesktopBridge._live_screen(self);cfg=load_config()
+                if cfg.get('live_desktop')=='on':
+                    # The window in front answers for itself: its text first, a picture of it only when words are not enough.
+                    import desktop_vision
+                    def as_url(picture):
+                        height,width=picture.shape[:2]
+                        return _vision_image_data_url(QImage(picture.tobytes(),width,height,width*3,QImage.Format_RGB888))
+                    return desktop_vision.answer(question,control.desktop.see,cfg,self.backend.engines,as_url)
                 if not live_screen.enabled:
                     raise RuntimeError('Live Screen is off. Turn it on with the Live Screen button, or say: start Live Screen.')
                 frame,_age=live_screen.latest()
@@ -9912,7 +9927,12 @@ class DesktopBridge(QObject):
     @checked
     def interruptVoice(self):
         live=getattr(self.backend,'live_voice_session',None)
-        if live and live.active:live.interrupt()
+        if live and live.active:
+            try:
+                from voice_turns import note_interruption
+                note_interruption(self.backend,self.speech,load_config())
+            except Exception:swallowed()
+            live.interrupt()
         errors=[]
         actions=[self._cancel_pending_speech]
         if self.speech is not None:actions.append(self.speech.stop)
@@ -10503,6 +10523,7 @@ class DesktopBridge(QObject):
             merged['chat_context']=max(2048,min(16384,int(merged.get('chat_context',16384))))
             merged['chat_url']='http://127.0.0.1:1234/v1'
             # Live voice turn-taking: how long a pause ends a turn, and how loud speech must be.
+            if merged.get('live_vision') not in ('on','off'):merged['live_vision']='on'
             for key in ('live_desktop','live_control'):
                 if merged.get(key) not in ('on','off'):merged[key]='off'
             if merged.get('voice_end_silence') not in ('quick','balanced','patient'):merged['voice_end_silence']='balanced'

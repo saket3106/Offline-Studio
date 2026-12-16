@@ -273,6 +273,7 @@ EVENTS = (
     E('liveScreen', {'enabled': 'bool'}),
     E('voiceState', {'value': 'str', 'turnId': 'any?', 'chatId': 'id?'}),
     E('voicePartial', {'text': 'str', 'turnId': 'any?', 'chatId': 'id?'}),  # Live Voice words while the person speaks
+    E('voiceHold', {'turnId': 'any?', 'ms': 'int'}),  # the sentence is not finished: wait longer before ending the turn
     E('voiceText', {'text': 'str', 'alternatives': 'any?', 'turnId': 'any?', 'chatId': 'id?', 'liveSessionId': 'any?',
                     'emittedEpochMs': 'number?', 'releasedEpochMs': 'number?'}),
     E('workspaceProgress', {'requestId': 'id', 'message': 'str'}),

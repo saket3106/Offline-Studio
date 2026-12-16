@@ -12,12 +12,14 @@ export function endpointOptions(cfg = {}) {
   return { endSilenceMs: END_SILENCE_CHOICES[cfg.voice_end_silence] || END_SILENCE_MS, thresholdScale: SENSITIVITY_SCALE[cfg.voice_vad_sensitivity] || 1 };
 }
 export class SpeechEndpoint {
-  constructor(options = {}) { this.noise = .002; this.onset = 0; this.voiced = 0; this.lastVoice = null; this.speech = false; this.held = false; this.released = false; this.peak = 0; this.speechStart = null; this.configure(options); }
+  constructor(options = {}) { this.noise = .002; this.onset = 0; this.voiced = 0; this.lastVoice = null; this.speech = false; this.held = false; this.released = false; this.peak = 0; this.speechStart = null; this.holdMs = 0; this.configure(options); }
   configure({ endSilenceMs = END_SILENCE_MS, thresholdScale = 1 } = {}) {
     this.endSilenceMs = Math.max(300, Math.min(2000, Number(endSilenceMs) || END_SILENCE_MS));
     this.thresholdScale = Math.max(.5, Math.min(2, Number(thresholdScale) || 1));
     return this;
   }
+  /** The words so far are not a whole sentence: this one pause may last `ms` before it ends the turn. */
+  wait(ms) { if (this.speech) this.holdMs = Math.max(0, Math.min(3000, Number(ms) || 0)); }
   /** Push-to-talk: while held, silence never ends the turn; letting go ends it at once if speech was heard. */
   hold(on) { if (on) { this.held = true; this.released = false; } else if (this.held) { this.held = false; this.released = this.speech; } }
   push(pcm, rate, now) {
@@ -31,7 +33,7 @@ export class SpeechEndpoint {
     if (voiced) this.peak = Math.max(rms, this.peak * .995);
     if (voiced) {
       this.onset += duration;
-      if (this.speech) { this.voiced += duration; this.lastVoice = now; }
+      if (this.speech) { this.voiced += duration; this.lastVoice = now; this.holdMs = 0; }
       else if (this.onset >= (this.held ? 100 : 180)) { this.speech = true; this.voiced = this.onset; this.lastVoice = now; this.speechStart = now; }
     } else {
       if (!this.speech) this.onset = 0;
@@ -42,7 +44,7 @@ export class SpeechEndpoint {
     return { rms, voiced, clipped: clipped / Math.max(1, pcm.length), speech: this.speech,
       discard: !this.held && this.speech && this.voiced < 300 && this.lastVoice !== null && now-this.lastVoice >= 1500,
       // The chosen pause (700 ms by default) ends the turn; a held key keeps it open until it is let go.
-      finish: released || (!this.held && this.speech && this.voiced >= 300 && this.lastVoice !== null && now-this.lastVoice >= this.endSilenceMs)
+      finish: released || (!this.held && this.speech && this.voiced >= 300 && this.lastVoice !== null && now-this.lastVoice >= Math.max(this.endSilenceMs, this.holdMs))
         || (!this.held && this.speech && this.speechStart !== null && now-this.speechStart >= MAX_TURN_MS) };
   }
 }

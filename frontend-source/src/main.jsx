@@ -1583,6 +1583,7 @@ function App() {
         voiceStartToken.current++;releaseVoiceCapture(voiceCaptureRef);
       }
 
+      if (event.type === "voiceHold") { const open = voiceCaptureRef.current; if (open?.live && !open.stopping && open.turnId === event.turnId) open.endpoint.wait(event.ms); return; }
       if (event.type === "voicePartial" && voiceOptions.current.enabled) setVoicePartial(event.text || "");
 
       if(event.type === "recolorRequested"){setRequestedRecolor(event.image);setActiveView("library");loadLibrary();}

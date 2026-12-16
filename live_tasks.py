@@ -236,7 +236,8 @@ def change(App, backend, live, sid, text):
     if base is None:
         return None
     found = change_command(text)
-    command = lambda words: bool(agent.desktop_steps(words) or pc_control.quick_command(words))
+    from voice_commands_hi import command_text
+    command = lambda words: bool(agent.desktop_steps(words) or pc_control.quick_command(command_text(words)))
     working = active is not None and any(s["tool"] == "use_app" and s["status"] in ("pending", "running") for s in active.get("steps", []))
     if working:
         # A goal in an app takes a correction along: the next look at the window already follows it.
@@ -311,12 +312,11 @@ _ONE_WORD = frozenset({"pause", "skip", "mute", "unmute", "louder", "quieter", "
 def complete_command(text, app_index=None):
     """The one step of a sentence that is a whole, harmless command, else None. "Open Visual" is not one: more may follow."""
     import pc_control
-    from live_voice import romanize_devanagari
+    from voice_commands_hi import command_text
     spoken = str(text or "").strip()
     if "?" in spoken and not re.match(r"(?:can|could|would|will) you\b|what", spoken, re.I):
         return None
-    if re.search("[\u0900-\u097f]", spoken):
-        spoken = romanize_devanagari(spoken)
+    spoken = command_text(spoken)
     steps = pc_control.quick_command(spoken)
     if not steps or len(steps) != 1 or steps[0]["tool"] not in EARLY_TOOLS:
         return None
@@ -445,7 +445,7 @@ def settle(App, backend, live, turn, chat, sid) -> None:
 
 KEPT = ("Cancelled.", "Paused. Say continue, or cancel.", "Paused. Should I cancel it?", "Okay, carrying on.", "It was already done.",
         "Okay, cancelled.", "Done.", "Opened Google Chrome.", "Opened Spotify.", "Opened File Explorer.", "Opened Settings.", "Opened WhatsApp.",
-        "Opened youtube.com.", "Volume set to about 50%.", "Volume set to about 30%.", "Volume up ~10%.", "Volume down ~10%.", "Mute toggled.")
+        "Opened youtube.com.", "One moment.", "Volume set to about 50%.", "Volume set to about 30%.", "Volume up ~10%.", "Volume down ~10%.", "Mute toggled.")
 
 
 def prepare(backend, bridge, live) -> None:

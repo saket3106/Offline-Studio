@@ -94,3 +94,14 @@ test('no turn runs longer than 30 s', () => {
   for (let t = 0; t <= 35000; t += 100) { r = held.push(block(0.2), RATE, now); now += 100; if (r.finish) finished = true; }
   assert.equal(finished, false, 'push-to-talk while held is never cut');
 });
+
+test('an unfinished sentence gets one longer pause, and the next one is normal again', () => {
+  const loud = new Int16Array(1600).fill(9000), quiet = new Int16Array(1600), endpoint = new SpeechEndpoint();
+  let now = 0; const feed = (pcm, times) => { let last; for (let i = 0; i < times; i++) { now += 100; last = endpoint.push(pcm, 16000, now); if (last.finish) return true; } return last.finish; };
+  endpoint.wait(1700); assert.equal(endpoint.holdMs, 0, 'nothing was said yet');
+  assert.equal(feed(loud, 8), false); assert.equal(feed(quiet, 4), false);
+  endpoint.wait(1700);
+  assert.equal(feed(quiet, 10), false, 'waits past 0.7 s');
+  assert.equal(feed(loud, 5), false); assert.equal(endpoint.holdMs, 0);
+  assert.equal(feed(quiet, 6), false); assert.equal(feed(quiet, 2), true);
+});

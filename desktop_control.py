@@ -426,7 +426,10 @@ class DesktopControl:
         chosen = self.see.selected_text()
         if not chosen and str(part).strip().lower() == "selection":
             raise RuntimeError("I don't see any selected text.")
-        text = chosen or self.see.text()
+        text = chosen
+        if not text:
+            from desktop_vision import Look
+            text = Look(self.see, self.see.config()).text()[0]
         if not text:
             raise RuntimeError("I can't find readable text in this window.")
         spoken = text if len(text) <= 900 else re.split(r"(?<=[.!?।])\s", text[:900])[0:-1]

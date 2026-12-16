@@ -176,6 +176,8 @@ class AssistantAgent:
         if desktop is None:
             return None
         steps = dc.desktop_command(text) or (self._open_in_front(text) if desktop.allowed() else None)
+        if not steps and desktop.see.allowed() and self._WHERE_HERE.fullmatch(str(text or "").strip()):
+            return [{"tool": "look_at_screen", "args": {"question": str(text).strip()}}]
         if not steps:
             return None
         tool = steps[0]["tool"]
@@ -183,6 +185,7 @@ class AssistantAgent:
             return steps
         return steps if hint and tool in ("active_app", "click_control", "press_keys", "scroll") else None
 
+    _WHERE_HERE = re.compile(r"(?:(?:can you |please )?(?:tell|show) me )?where(?:['’]s| is| are| do i find| can i find) .{2,50} (?:button|icon|link|checkbox|field|menu|tab|option|box)s?(?: (?:here|on this \w+|in this \w+))?[?.!]*", re.I)
     _LOOSE = r"(?:(?:please|now|then|ok|okay|and|can you|could you)\s+)*"
     _UI_VERB = re.compile(_LOOSE + r"(?:click|press|tap|tick|untick|check|uncheck|select|choose|scroll|fill|sort|filter|switch|turn|show|hide|go to|go back|open|close|"
                           r"archive|mark|rename|create|add|make|type|enter|search|write|set|change|move|copy|zoom|expand|collapse|reply)\b", re.I)
@@ -379,7 +382,9 @@ class AssistantAgent:
             return [{"tool": "weather_forecast", "args": {"place": place}}], "", "rules"
         # Direct quick command (e.g. "open youtube and play X", "pause that song"):
         one = not re.search(r"\b(?:and|then)\b|[,;]", text)
-        direct = (self.desktop_steps(text) if one else None) or pc.quick_command(text)
+        from voice_commands_hi import to_english
+        english = to_english(text)  # "क्रोम उघड", "awaaz kam karo"
+        direct = (self.desktop_steps(text) if one else None) or (pc.quick_command(english) if english else None) or pc.quick_command(text)
         if direct:
             return direct, "", "rules"
         # Compound commands ("open spotify and set volume to 30, then lock my pc"): when every

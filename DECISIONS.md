@@ -1156,3 +1156,17 @@ Owner: "Phase 0, then 1". Measured with the new benchmarks/quality.py (188 grade
 - A sentence that changes the last request is read by rules, not by a model: "no, Firefox instead" stops the task and does the new thing, "and also ..." waits its turn, "use the work folder" corrects a goal inside an app (the next look at the window follows it, what was chosen but not done is dropped).
 - A command counts for 30 s after it was done, because most are done at once; a chat answer in between ends that. A bare "no, ..." changes something only when the rest is a command, an app or a site. 37 sentences in the tests, 0 old actions after a change.
 - A plain "no" at a question ends the goal in the app; "no, the other one" lets it go on.
+
+## 2026-12-16 Studio Live phase 5: natural pauses, Hindi and Marathi commands
+- Hindi and Marathi commands are turned into the English sentence the rules already know (`voice_commands_hi.py`), word by word: a sentence counts only when every word is understood or sits where a name belongs. 67 of 69 test commands instead of 15; 0 of 24,187 English strings from the test files is touched.
+- Thinking pauses: the early transcript (after 0.35 s of quiet) decides whether the sentence can be finished. "Set a timer for" gets 1.7 s instead of 0.7 s, once; whole sentences wait exactly as long as before. No speech detector model was needed (Silero stays out).
+- "One moment" is said when nothing has been spoken 1.7 s after the question. It is pushed into the answer's own speech stream, so nothing can talk over the answer.
+- After an interruption the prompt holds only the part of the answer that was spoken (`voice_turns.heard_rows`); the chat keeps the whole text, and a typed question sees the whole text.
+- Switches: `voice_thinking_pause` (also in Settings), `voice_one_moment`, `voice_heard_only`.
+
+## 2026-12-16 Studio Live phase 6: reading windows that draw their own text
+- Order: the window's own text, then text recognition (the OCR models the PDF editor already ships), then the vision model. Words are answered by the loaded chat model: about 1 s. The vision model needs 4 to 16 s because it has to be loaded, so it only gets questions about looks and windows without words.
+- 30 of 30 made-up screens read correctly, p50 265 ms, p90 616 ms (`benchmarks/studio_screens.py`).
+- "Where is the Save button?" is answered from positions, without a model.
+- One picture, of that one window (PrintWindow, so nothing lying over it), in memory only; password fields are painted grey before anything reads it; private apps give none. Nothing is captured in the background, and the voice bar says "Looking at your screen".
+- Switch `live_vision` (Settings > Voice > Studio Live); works only with "See the app in front" on.

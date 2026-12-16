@@ -88,6 +88,14 @@ try:
     out["dialog_seen"] = see.front()["handle"] != handle
     do("ok", act.click, {"name": "OK"})
     do("enter", act.press, {"keys": "escape"}); out["keys"] = Keys.sent
+    import desktop_vision as dv
+    secret = next(c for c in see.look(handle).controls if c.password)
+    front["handle"] = handle
+    picture, rect = dv.capture(handle)
+    box = (secret.rect[0] - rect[0], secret.rect[1] - rect[1], secret.rect[2] - rect[0], secret.rect[3] - rect[1])
+    dv.hide_secrets(picture, rect, see.look(handle).controls)
+    out["picture"] = list(picture.shape); out["secret_grey"] = bool((picture[box[1]:box[3], box[0]:box[2]] == 128).all())
+    t = time.perf_counter(); do("picture_text", lambda: {"message": dv.read_picture(picture)}); out["picture_ms"] = round((time.perf_counter() - t) * 1000)
     cfg["live_control"] = "off"; do("off", act.click, {"name": "Save"})
     cfg["live_desktop"] = "off"; do("off_see", see.describe)
     cfg.update(live_desktop="on", live_control="on", live_excluded_apps="budget"); do("excluded", act.click, {"name": "Save"})

@@ -203,7 +203,7 @@ Detailed notes per area live in `docs/` (MAIN_APPLICATION.md, MODEL_RUNTIME.md, 
 | `windowCommand` | command: str | json | Window menu commands: full screen (F11) and page zoom (Ctrl =, Ctrl -, Ctrl 0). Zoom lasts for this session. |
 | `workspaceRequest` | action: str, raw: str (JSON) | json |  |
 
-### Events (48)
+### Events (49)
 
 | Event | Fields | Notes |
 |---|---|---|
@@ -248,6 +248,7 @@ send raised the "internal mismatch" toast (recording 2026-11-18, frames 03 and 0
 | `updateCheck` | manual: bool, result: object | An update check finished: result has ok, current, latest, newer, url or error. |
 | `updateProgress` | status: object | In-app update: status has state (checking, downloading, ready, verifying, installing, updated, failed, cancelled), version, done, total, files, error; notice marks the start-up report of the last update. |
 | `voiceError` | message: str, chatId: id? |  |
+| `voiceHold` | turnId: any?, ms: int |  |
 | `voiceLiveState` | value: str |  |
 | `voicePartial` | text: str, turnId: any?, chatId: id? |  |
 | `voiceState` | value: str, turnId: any?, chatId: id? |  |

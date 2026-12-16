@@ -1943,6 +1943,10 @@ export const EVENTS = {
   "chatId": "id?",
   "message": "str"
  },
+ "voiceHold": {
+  "ms": "int",
+  "turnId": "any?"
+ },
  "voiceLiveState": {
   "value": "str"
  },

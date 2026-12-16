@@ -84,6 +84,11 @@ class RealWindow(unittest.TestCase):
     def test_a_press_is_quick(self):
         self.assertLess(sorted(self.r["times"])[len(self.r["times"]) * 3 // 4], 900)  # checking included; "no change" waits 1.6 s
 
+    def test_a_picture_of_the_window_is_read_without_its_password(self):
+        self.assertTrue(self.r["secret_grey"]); self.assertGreater(self.r["picture"][1], 200)
+        self.assertIn("Save", self.said("picture_text")); self.assertIn("quarterly budget", self.said("picture_text"))
+        self.assertLess(self.r["picture_ms"], 3000)
+
     def test_switches_and_the_private_list(self):
         self.assertEqual((self.r["off"]["kind"], self.r["off_see"]["kind"], self.r["excluded"]["kind"]), ("DesktopOff", "DesktopOff", "Excluded"))
 
