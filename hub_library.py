@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import re
+import sys
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import quote, urlencode
@@ -43,7 +44,8 @@ def _get(url, connect=None):
 
 
 def _refuse_offline():
-    import app
+    # The running program itself: in the built app it is __main__, and "import app" would load all of it a second time.
+    app = sys.modules.get('app') or sys.modules['__main__']
     if app.internet_blocked(app.load_config()):
         raise ValueError(app.INTERNET_NEVER_TEXT)
 
