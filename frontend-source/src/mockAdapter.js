@@ -791,6 +791,7 @@ export function createMockAdapter({
   let speechTimer = null;
   let speech = { state: "idle", messageId: "", position: 0, length: 0, progressAvailable: true, pauseAvailable: true, provider: "kokoro", engine: "Kokoro-82M · local CPU", voice: "af_heart", speed: 1, voiceOptions: [{ id: "af_heart", label: "Heart (US English)" }, { id: "bm_george", label: "George (UK English)" }] };
   function setSpeech(patch) { speech = { ...speech, ...patch }; event.emit(encode({ type: "speechPlayback", playback: speech })); }
+  if (new URLSearchParams(location.search).has("suggest")) setTimeout(() => event.emit(encode({ type: "suggestion", kind: "memory", id: "1", text: "I live in Pune" })), 1500);
   if (new URLSearchParams(location.search).has("approval")) setTimeout(() => event.emit(encode({ type: "agentStatus", chatId: current, taskId: "fixture-task", state: "AWAITING_APPROVAL",
     traces: [{ tool: "read_workspace_file", arguments: { path: "notes.md" }, ok: true }],
     approval: { requestId: "fixture", digest: "0".repeat(64), tool: "write_workspace_file", canAlwaysAllow: true, expiresInSeconds: 90,

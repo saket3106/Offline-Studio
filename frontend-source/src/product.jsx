@@ -985,9 +985,15 @@ export function pushToast(list, toast, limit = TOAST_LIMIT) {
   const base = last && !last.action && !toast.action && last.text === toast.text ? list.slice(0, -1) : list;
   return [...base, toast].slice(-limit);
 }
+/** Distance from the window's bottom edge: just above the message box (or voice bar) when that sits at the bottom, so no toast covers what is typed. */
+export function toastBottom(boxes, height) {
+  const tops = boxes.filter(box => box && box.height > 0 && box.bottom > height - 140).map(box => box.top);
+  return tops.length ? Math.max(28, Math.round(height - Math.min(...tops) + 12)) : 28;
+}
 // Toasts stack (up to three), each with its own timer, so a second toast never drops the first one's Undo.
 export function ToastHost() {
   const [toasts, setToasts] = useState([]);
+  const [bottom, setBottom] = useState(28);
   useEffect(() => {
     const timers = new Map();
     let counter = 0;
@@ -996,6 +1002,7 @@ export function ToastHost() {
       const action = e.detail?.action, text = e.detail?.text;
       if (!text) return;
       const id = `${Date.now()}-${counter++}`;
+      setBottom(toastBottom([...document.querySelectorAll('.composer-shell,.voice-bar')].map(box => box.getBoundingClientRect()), window.innerHeight));
       setToasts(list => pushToast(list, { text, action, id }));
       timers.set(id, setTimeout(() => remove(id), action ? action.stay || 5000 : 2400));
     };
@@ -1003,5 +1010,5 @@ export function ToastHost() {
     return () => { timers.forEach(clearTimeout); window.removeEventListener('studio:toast', onToast); };
   }, []);
   const dismiss = id => setToasts(list => list.filter(t => t.id !== id));
-  return <div className="toast-host" role="status" aria-live="polite">{toasts.map(toast => <div className="studio-toast" key={toast.id}><Check size={14} aria-hidden="true" />{toast.text}{toast.action && <button type="button" className="studio-toast-action" onClick={() => { const run = toast.action.run; dismiss(toast.id); run?.(); }}>{toast.action.label}</button>}</div>)}</div>;
+  return <div className="toast-host" role="status" aria-live="polite" style={{ bottom }}>{toasts.map(toast => <div className="studio-toast" key={toast.id}>{!toast.text.endsWith("?") && <Check size={14} aria-hidden="true" />}{toast.text}{toast.action && <button type="button" className="studio-toast-action" onClick={() => { const run = toast.action.run; dismiss(toast.id); run?.(); }}>{toast.action.label}</button>}</div>)}</div>;
 }

@@ -4,7 +4,7 @@ import React from 'react';
 import {readFileSync} from 'node:fs';
 import {describe,it,expect,afterEach,vi} from 'vitest';
 import {render,screen,cleanup,fireEvent,act} from '@testing-library/react';
-import {ToastHost,showToast,pushToast} from './product.jsx';
+import {ToastHost,showToast,pushToast,toastBottom} from './product.jsx';
 afterEach(cleanup);
 
 const main=pageSource();
@@ -51,6 +51,17 @@ describe('undo toast',()=>{
       act(()=>{vi.advanceTimersByTime(1500);});
       expect(screen.queryByText('Copied')).toBeNull();
     }finally{vi.useRealTimers();}
+  });
+  it('sits above a message box at the bottom of the window, and at the edge otherwise',()=>{
+    expect(toastBottom([{top:813,bottom:869,height:56}],900)).toBe(99);
+    expect(toastBottom([{top:420,bottom:480,height:60}],900)).toBe(28);
+    expect(toastBottom([{top:0,bottom:0,height:0}],900)).toBe(28);
+    expect(toastBottom([],900)).toBe(28);
+  });
+  it('a question carries no tick',()=>{
+    const {container}=render(<ToastHost/>);
+    act(()=>showToast('Remember “I live in Pune”?',{label:'Remember',run:()=>{}}));
+    expect(container.querySelector('.studio-toast svg')).toBeNull();
   });
   it('a plain toast has no button',()=>{
     render(<ToastHost/>);
