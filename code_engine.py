@@ -1870,6 +1870,84 @@ def check_written_code(answer: str, ask, cancelled=None, quiet: bool = False, in
     return f'{answer.rstrip()}\n\n{sentence}'.rstrip() if sentence else answer, outcome
 
 
+_RESULT_COMMENT = re.compile(r"^(\s*)(#\s*(?:(?:output|prints?|returns?|result|expected(?: output)?|gives)\s*:?\s*|(?:→|->|=>)\s*)?)(\S.*?)\s*$", re.I)
+
+
+def correct_result_comments(answer: str, cancelled=None) -> str:
+    """"print(f(3))  # 9": the result named beside a call is compared with what the code prints, and corrected.
+
+    Only plain values are touched, only when the whole block runs here without an error and prints the same twice."""
+    import io
+    import tokenize
+    for block in _PYTHON_BLOCK.findall(answer or ''):
+        try:
+            tree, lines = ast.parse(block), block.split('\n')
+            comments = {token.start[0]: token for token in tokenize.generate_tokens(io.StringIO(block).readline) if token.type == tokenize.COMMENT}
+        except (SyntaxError, ValueError, RecursionError, MemoryError, tokenize.TokenError):
+            continue
+        places, wanted = {}, []
+        for index, node in enumerate(tree.body):
+            call = node.value if isinstance(node, ast.Expr) and isinstance(node.value, ast.Call) else None
+            comment = comments.get(node.end_lineno)
+            if not call or not comment or not (isinstance(call.func, ast.Name) and call.func.id == 'print' and call.args and not call.keywords):
+                continue
+            match = _RESULT_COMMENT.match(comment.string)
+            said = match[3] if match else ''
+            try:
+                value = ast.literal_eval(said)
+            except (ValueError, SyntaxError, TypeError, MemoryError, RecursionError):
+                if not re.fullmatch(r"#\s*", match[2] if match else '#') and len(said.split()) <= 6:
+                    value = said
+                else:
+                    continue
+            places[index] = len(wanted)
+            wanted.append((node.end_lineno, comment, match[2], said, value))
+        if not wanted:
+            continue
+        for index, number in places.items():
+            call = tree.body[index].value
+            shown = ast.JoinedStr([ast.Constant(f'\nresult {number}: ')] + [ast.FormattedValue(ast.Call(ast.Name('repr', ast.Load()), [ast.Call(ast.Attribute(ast.Constant(' '), 'join', ast.Load()), [ast.Call(ast.Name('map', ast.Load()), [ast.Name('str', ast.Load()), ast.List(call.args, ast.Load())], [])], [])], []), -1)])
+            tree.body[index] = ast.Expr(ast.Call(ast.Name('print', ast.Load()), [shown], []))
+        try:
+            code = ast.unparse(ast.fix_missing_locations(tree))
+        except (ValueError, RecursionError, TypeError):
+            continue
+        runs = []
+        for _ in range(2):
+            run = run_python(code, max_chars=20000, cancelled=cancelled)
+            if not run.success:
+                break
+            runs.append({int(m[1]): ast.literal_eval(m[2]) for m in re.finditer(r"^result (\d+): ('.*'|\".*\")$", run.stdout, re.M)})
+            if all(str(value) == runs[0].get(number) or said == runs[0].get(number) for number, (_, _, _, said, value) in enumerate(wanted)):
+                break
+        if not runs or any(run != runs[0] for run in runs):
+            continue
+        for number, (line, comment, lead, said, value) in enumerate(wanted):
+            real = runs[0].get(number)
+            if real is None or len(real) > 80 or '\n' in real or real in (str(value), said) or _same_value(real, value):
+                continue
+            shown = repr(real) if isinstance(value, str) and value != said else real
+            lines[line - 1] = lines[line - 1][:comment.start[1]] + lead + shown
+        fixed = '\n'.join(lines)
+        if fixed != block:
+            answer = answer.replace(block, fixed, 1)
+    return answer
+
+
+def _same_value(real: str, value) -> bool:
+    """1.0 and 1, {2, 1} and {1, 2}, 0.33 for 0.3333: not worth a correction."""
+    try:
+        other = ast.literal_eval(real)
+    except (ValueError, SyntaxError, TypeError, MemoryError, RecursionError):
+        return ' '.join(real.split()).casefold().strip('"\'') == ' '.join(str(value).split()).casefold().strip('"\'.')
+    if other == value:
+        return True
+    if isinstance(other, (int, float)) and isinstance(value, (int, float)) and not isinstance(value, bool):
+        digits = len(str(value).partition('.')[2])
+        return isinstance(other, float) and round(other, digits) == value
+    return False
+
+
 def _check_sentence(rows) -> str:
     """What was tested, in one or two sentences; nothing when fewer than half of the checks say something."""
     passed, rest = sum(row[0] for row in rows), [row for row in rows if not row[0]]

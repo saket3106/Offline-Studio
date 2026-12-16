@@ -306,7 +306,7 @@ def format_rag_context(chunks_with_scores: list[tuple[DocumentChunk, float]]) ->
     for chunk, score in chunks_with_scores:
         safe_body = sanitize_untrusted_document_content(chunk.text)
         parts.append(
-            f"--- [Source: {sanitize_untrusted_document_content(str(chunk.source_name))} | PDF page {chunk.metadata.get('page', 'unknown')} | Chunk {chunk.chunk_index + 1} | Relevance: {score}] ---\n"
+            f"--- [Source: {sanitize_untrusted_document_content(str(chunk.source_name))}{' | Section: ' + sanitize_untrusted_document_content(str(chunk.metadata['section'])) if chunk.metadata.get('section') else ''} | PDF page {chunk.metadata.get('page', 'unknown')} | Chunk {chunk.chunk_index + 1} | Relevance: {score}] ---\n"
             f"{safe_body}\n"
         )
 
@@ -375,6 +375,14 @@ def prepare_document_context(content: str, query: str = '', source_name: str = '
         for pool in pools:
             if rank<len(pool) and pool[rank][0].chunk_id not in seen:
                 seen.add(pool[rank][0].chunk_id);ranked.append(pool[rank])
+    chosen=False
+    if EVIDENCE_ENGINE and asked and not overview:
+        import evidence_engine
+        passages=getattr(index,'passages',None)
+        if passages is None:passages=index.passages=evidence_engine.Passages(index.chunks if pages else evidence_engine.split_plain(clean_text(content),source_name),(metadata or {}).get('headings'))
+        head_room=min(len(document_metadata_context(metadata,source_name)),max(180,cap//3))
+        picked=evidence_engine.choose(passages,asked,cap-head_room-650)
+        if picked:ranked,chosen=picked,True
     spread=bool(asked) and not ranked
     if spread:
         # "Summarize this" names nothing to look up: read evenly from beginning to end instead of nothing.
@@ -399,7 +407,7 @@ def prepare_document_context(content: str, query: str = '', source_name: str = '
             excerpt = excerpt.rsplit(' ', 1)[0] + ' [excerpt truncated]'
         selected.append((DocumentChunk(chunk.chunk_id, chunk.source_name, chunk.chunk_index, excerpt, chunk.metadata), score))
         available -= len(excerpt) + 100
-    if len(selected)>8:selected.sort(key=lambda item:item[0].chunk_index)  # many excerpts read best in document order
+    if len(selected)>8 and not chosen:selected.sort(key=lambda item:item[0].chunk_index)  # many excerpts read best in document order
     safe_header = sanitize_untrusted_document_content(header)
     context = format_rag_context(selected)
     if safe_header:
@@ -414,10 +422,13 @@ def prepare_document_context(content: str, query: str = '', source_name: str = '
         if safe_header:context='<document_context untrusted="true">\n'+safe_header+'\n</document_context>\n'+context
     if telemetry is not None:
         telemetry.update(pdf_index_ms=round(index_ms,2), index_cache_hit=hit,
-                         retrieved_chunks=len(selected), total_chunks=len(index.chunks),
+                         retrieved_chunks=len(selected), total_chunks=len(passages.chunks if chosen else index.chunks),
                          pages_read=sorted({c.metadata['page'] for c,_ in selected if c.metadata.get('page')}),
                          retrieval_ms=round((time.perf_counter()-started)*1000,2), context_characters=len(context))
     return context
+
+
+EVIDENCE_ENGINE = True  # setting evidence_engine; off = the plain word search of v1.4
 
 
 # Requests about the whole document, where no word of the question can be looked up in it.
@@ -484,7 +495,9 @@ def document_evidence(documents: list[tuple[str, str, dict]], query: str | list[
                 f"{found.get('retrieved_chunks', 0)} of {found.get('total_chunks', 0)} sections"
             parts[index] = (f'Coverage: {label} is too long to read whole here. These excerpts come from {where}. '
                             'Something missing from them may still be elsewhere in the document: say that only part of it '
-                            f'was read when that matters.\n{excerpts}')
+                            'was read when that matters.'
+                            + (' An excerpt marked "Section: X" is about X even where its sentences only say "it" or "requests".' if '| Section: ' in excerpts else '')
+                            + f'\n{excerpts}')
             read.append({'source': name, 'complete': False, 'sections': found.get('retrieved_chunks'),
                          'of': found.get('total_chunks'), 'pages': pages})
             if telemetry is not None:
