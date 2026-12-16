@@ -212,7 +212,7 @@ def web_judge_candidate(text,mode):
     information, not a task on the user's own text, not code, not a greeting and not "don't search"."""
     value=str(text or '').strip()
     if mode!='hybrid' or not (3<=len(value)<=400) or '```' in value or not re.search(r'[^\W\d_]{2}',value):return False  # any language: "भारत में अभी रेपो रेट कितना है?"
-    if NO_WEB.search(value) or LOCAL_TASK.search(value) or needs_web(value,mode):return False
+    if NO_WEB.search(value) or LOCAL_TASK.search(value) or needs_web(value,mode) or own_matter(value):return False
     if re.fullmatch(r"\W*(?:hi|hello|hey|thanks|thank\s+you|ok(?:ay)?|good\s+(?:morning|night|evening)|bye)\W*",value,re.I):return False
     return True
 
@@ -406,6 +406,31 @@ def other_release(query,title):
     return bool(asked and named and not asked&named)
 
 
+# A question only the user's own words can answer: "when is my dentist appointment?" (searched the web, real app 2026-12-17).
+_OWN_ASK=r"\b(?:when|where|who|what|which|how\s+(?:much|many|old|long))(?:\s+(?:time|day|date))?(?:'s|\s+(?:is|are|was|were|does|do|did|will))\s+(?:my|our)\s+"
+_OWN_ALWAYS=(r"(?:appointments?|meetings?|interviews?|booking|reservation|birthday|anniversary|passwords?|passcode|pin|rent|salary|address|home|house|"
+    r"keys?|wallet|name|age|phone\s+number|mobile\s+number|number\s+plate|blood\s+(?:group|type)|passport|licen[cs]e|doctor|dentist|teacher|boss|manager|"
+    r"mother|mom|mum|father|dad|parents|wife|husband|partner|girlfriend|boyfriend|sister|brother|son|daughter|kids?|children|friend|uncle|aunt|cousin|"
+    r"dog|cat|pet|plans?|deadline|reminders?|notes?|favou?rite\s+\w+)")
+_OWN_PLAIN=r"(?:exams?|tests?|flight|train|bus|class(?:es)?|course|lecture|schedule|timetable|trip|holidays?|vacation|order|parcel|delivery|car|bike|shift)"
+_OWN_WORDS=r"(?:[\w-]+(?:'s)?\s+){0,2}?"
+_OWN_MATTER=re.compile(_OWN_ASK+_OWN_WORDS+_OWN_ALWAYS+r"\b",re.I)
+_OWN_PLAIN_MATTER=re.compile(_OWN_ASK+_OWN_WORDS+_OWN_PLAIN+r"\b(?P<rest>[^.?!]*)",re.I)
+_OWN_SAID=re.compile(r"\b(?:did|have)\s+i\s+(?:already\s+)?(?:tell|told|say|said|mention(?:ed)?|write|written|ask(?:ed)?|park(?:ed)?|put|leave|left|save[d]?)\b|"
+    r"\bi\s+(?:just\s+|already\s+)?(?:told|mentioned|gave|showed)\s+(?:to\s+)?you\b",re.I)
+
+
+def own_matter(text):
+    """True for a question about the user's own life that no public page can answer. It is answered from the chat and
+    memory and never sent to a search provider on its own; "search the web for …" still does. A public name in it
+    ("when is my NEET exam", "my flight AI 302") or a word about now ("status", "price") leaves it to the other rules."""
+    value=str(text or '')
+    if len(value)>400 or re.search(r'\b(?:near(?:est|by)?|price|cost|worth|status|delayed|latest|version|update|weather|reviews?)\b',value,re.I):return False
+    if _OWN_MATTER.search(value) or _OWN_SAID.search(value):return True
+    match=_OWN_PLAIN_MATTER.search(value)
+    return bool(match) and not re.search(r'(?<!^)\b(?:[A-Z]{2,}|[A-Z][a-z]+|\w*\d\w*)\b',match.group(0)[1:])
+
+
 def needs_web(text,mode):
     """Web research when the message asks for it ("search the web about…", "take a reference from the web…",
     "google it"), a link is pasted, it asks for live data (weather, exchange rates, fuel/gold prices, scores,
@@ -414,6 +439,7 @@ def needs_web(text,mode):
     if mode=='offline':return False
     if NO_WEB.search(text):return False
     if mode=='web':return True
+    if own_matter(text) and not ASK_WEB.search(text) and not requested_urls(text):return False
     return bool(ASK_WEB.search(text) or (NAMED_DOCS.search(text) and not LOCAL_TASK.search(text)) or requested_urls(text) or weather_place(text) or LIVE_DATA.search(text) or currency_pair(text)
                 or product_comparison(text) or festival_date(text) or fresh_knowledge(text))
 

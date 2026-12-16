@@ -178,6 +178,8 @@ const ACTIVE = ["awaiting", "drafting", "running", "planning", "scheduled"];
 const STATUS_LABEL = { awaiting: "Needs you", drafting: "Writing", running: "Working", planning: "Planning", scheduled: "Scheduled",
   done: "Done", cancelled: "Cancelled", error: "Failed", not_found: "Not found", stopped: "Stopped" };
 export const taskRank = (status) => (NEEDS_USER.includes(status) ? 0 : ACTIVE.includes(status) ? 1 : 2);
+// The app stamps a card in seconds, the page in milliseconds: "498793 h ago" (real app 2026-12-17).
+export const cardTime = (value) => (value > 0 && value < 1e11 ? value * 1000 : value || 0);
 const ago = (ms) => { const s = Math.max(0, Math.round((Date.now() - ms) / 1000)); return s < 60 ? "just now" : s < 3600 ? `${Math.round(s / 60)} min ago` : `${Math.round(s / 3600)} h ago`; };
 
 // While a TaskTray is mounted it owns the toasts; AssistantCards then leaves them out (no duplicate stacks, and
@@ -192,7 +194,7 @@ export function TaskTray({ cards = [], runs = [], renderRun, onExecute, onCancel
   const [open, setOpen] = useState(false); const [expanded, setExpanded] = useState(null);
   const known = React.useRef(new Set(cards.map((c) => c.id))); const root = React.useRef(null);
   const items = [
-    ...cards.map((card) => ({ id: card.id, type: "card", card, status: card.status, at: card.createdAt || 0,
+    ...cards.map((card) => ({ id: card.id, type: "card", card, status: card.status, at: cardTime(card.createdAt),
       title: TITLES[card.kind] || "Action", line: card.status === "drafting" ? "Writing with the local model…" : (card.summary || card.request || ""), Icon: ICONS[card.kind] || Zap })),
     ...runs.map((run) => ({ id: run.id, type: "run", run, status: run.status, at: (run.startedAt || 0) * 1000,
       title: "PC assistant", line: run.request || "", Icon: Zap })),

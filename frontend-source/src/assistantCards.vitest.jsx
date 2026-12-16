@@ -1,7 +1,7 @@
 import React from 'react';
 import {describe,it,expect,vi,afterEach} from 'vitest';
 import {render,screen,fireEvent,cleanup} from '@testing-library/react';
-import {AssistantCards,mergeAssistantCard} from './assistantCards.jsx';
+import {AssistantCards,cardTime,mergeAssistantCard} from './assistantCards.jsx';
 afterEach(cleanup);
 
 const launch={id:'a',kind:'launch',status:'awaiting',source:'voice',request:"I'm feeling like playing GTA 5",summary:'Launch Grand Theft Auto V and switch to High performance with Game Mode on.',gaming:true,
@@ -9,6 +9,9 @@ const launch={id:'a',kind:'launch',status:'awaiting',source:'voice',request:"I'm
 const handlers=()=>({onExecute:vi.fn(),onCancel:vi.fn(),onDismiss:vi.fn(),onSaveEmail:vi.fn(async()=>({ok:true}))});
 
 describe('assistant action cards',()=>{
+ it('reads the time of a card in seconds or milliseconds',()=>{
+  expect(cardTime(1797452200.5)).toBe(1797452200500);expect(cardTime(1797452200500)).toBe(1797452200500);expect(cardTime(undefined)).toBe(0);
+ });
  it('nothing runs until Play is pressed; choice and gaming toggle are passed',()=>{
   const h=handlers();render(<AssistantCards cards={[launch]} {...h}/>);
   expect(h.onExecute).not.toHaveBeenCalled();

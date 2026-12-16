@@ -518,10 +518,16 @@ def _norm(text) -> str:
     return re.sub(r"[^\wऀ-ॿ]+", " ", str(text or "").casefold().replace("&", " and ")).strip()
 
 
+# Speech recognition writes "Click 7"; the button is called "Seven" (Calculator, real app 2026-12-17), and the other way round.
+_NUMBER_NAMES = dict(enumerate("zero one two three four five six seven eight nine ten".split()))
+_OTHER_NUMBER = {**{str(n): word for n, word in _NUMBER_NAMES.items()}, **{word: str(n) for n, word in _NUMBER_NAMES.items()}}
+
+
 def find_controls(controls, wanted, kinds=None) -> list:
     """Controls the user's words can mean, best first; only the best rank is returned. Several = it must be asked."""
     asked = _norm(wanted)
     bare = _norm(_FILLER.sub(" ", str(wanted or ""))) or asked
+    other = _OTHER_NUMBER.get(bare, bare)
     named = {kind for word, group in _KIND.items() if re.search(rf"\b{word}\b", str(wanted or ""), re.I) for kind in group}
     ranked: dict[int, list] = {}
     for control in controls:
@@ -530,7 +536,7 @@ def find_controls(controls, wanted, kinds=None) -> list:
         name = _norm(control.name)
         # "Save Ctrl+S", "Inbox 12 unread": the label without its shortcut or count
         short = re.sub(r"\s+(?:ctrl|alt|shift)\b.*$|\s+\d+(?:\s+\w+)?$", "", name)
-        if name in (asked, bare) or short in (asked, bare): rank = 0
+        if name in (asked, bare, other) or short in (asked, bare, other): rank = 0
         elif name.startswith(bare + " "): rank = 1
         elif re.search(rf"\b{re.escape(bare)}\b", name) and len(bare) > 2: rank = 2
         elif len(bare) > 4 and _close(bare, short): rank = 3

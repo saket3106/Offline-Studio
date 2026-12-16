@@ -172,6 +172,8 @@ class Finding(unittest.TestCase):
         self.assertEqual(self.names("inbox", ("item", "Inbox 12 unread"), ("link", "About inbox rules")), [("item", "Inbox 12 unread")])
         self.assertEqual(self.names("setings", ("button", "Settings"), ("button", "Sharing")), [("button", "Settings")])
         self.assertEqual(self.names("open", ("button", "Opening hours")), [])
+        self.assertEqual(self.names("7", ("button", "Six"), ("button", "Seven")), [("button", "Seven")])  # "Click seven" arrives as "Click 7"
+        self.assertEqual(self.names("seven", ("button", "7"), ("button", "70")), [("button", "7")])
         self.assertEqual(len(self.names("edit", ("button", "Edit"), ("button", "Edit"))), 2)
 
 

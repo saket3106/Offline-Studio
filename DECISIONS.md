@@ -1238,3 +1238,9 @@ Owner: "Phase 0, then 1". Measured with the new benchmarks/quality.py (188 grade
 - Real speech through Whisper, 10 sentences with a pause in the middle: 8 right before, 30 of 30 after (3 runs). All 60 commands: 59 right, last word to action p50 251 ms, p90 678 ms; 20 of 20 normal questions left alone; 100 of 100 cancels with nothing started afterwards. The one miss: "Spotify" heard as "spartify".
 - Chat speed, code of 36d3161 against now, three runs each in turn: first word 288 and 289 ms on average. Questions about the screen: 9 of 9 right, 0.1-4.6 s, 16.8 s when the vision model has to load.
 - Final checks: 4,083 Python tests, 361 page tests, 125 script tests and lint pass; voice tests pass with `studio_live` on and off (61 files each); 33 of 33 accuracy questions right, median 1.9 s.
+
+## 2026-12-17 Three faults found in the running app
+Found by running the development build as the real app (own data folder, virtual microphone):
+- "When is my dentist appointment?" was searched on the web: the chat model decides open questions in automatic mode and said yes. `intelligence_engine.own_matter`: a question about the user's own life is answered from the chat and memory and is never searched on its own; "search the web for ..." still is. Public names ("my NEET exam", "my flight AI 302") keep the old rules.
+- A task card said "498793 h ago": the app stamps it in seconds, the page read milliseconds (`cardTime`).
+- "Click seven" arrives as "Click 7" and Calculator's button is "Seven": numbers up to ten match both ways (`desktop_awareness.find_controls`). 7 + 7 = by voice worked in the real app afterwards.
