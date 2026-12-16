@@ -1244,3 +1244,15 @@ Found by running the development build as the real app (own data folder, virtual
 - "When is my dentist appointment?" was searched on the web: the chat model decides open questions in automatic mode and said yes. `intelligence_engine.own_matter`: a question about the user's own life is answered from the chat and memory and is never searched on its own; "search the web for ..." still is. Public names ("my NEET exam", "my flight AI 302") keep the old rules.
 - A task card said "498793 h ago": the app stamps it in seconds, the page read milliseconds (`cardTime`).
 - "Click seven" arrives as "Click 7" and Calculator's button is "Seven": numbers up to ten match both ways (`desktop_awareness.find_controls`). 7 + 7 = by voice worked in the real app afterwards.
+
+## 2026-12-17 The real mouse: point, click, search and open results
+Owner: the assistant should use the real mouse pointer and keyboard, not a drawn pointer. Switch "Use the real mouse" (`live_mouse`, on by default; matters only when app control is on).
+- The pointer moves to the button in 0.1-0.4 s and clicks; the control is checked again just before the click, a covered one is pressed without the mouse. If the pointer is somewhere the app did not put it, the user took over: the job pauses ("Paused, because you moved the mouse.") and "continue" repeats that step.
+- New tools `search_in_app` and `open_result` (`live_web.py`: which field is the search field, which links are results). The words are typed only while the cursor is in that box, read back, and the search must show in the title or address before a result is opened. A failed search stops the job.
+- A model-chosen goal ends when it chooses a link, tab or menu it already used, or a button in a window that looks as it did then.
+- Enter in AI chat apps and pages (Claude, ChatGPT, Gemini, Copilot, Perplexity) now asks first, like WhatsApp: it sends a message.
+- "Click X and then Y" is a goal of several steps, not one button with a long name.
+- Checked for real: YouTube, Amazon, Flipkart, Wikipedia, GitHub, Google, DuckDuckGo (search 1-4 s, open 0.4-2 s); by voice 7 of 7 sentences, then "open Wikipedia and search for the Taj Mahal", "click view history", and search + filter + open on YouTube; Calculator 7 + 8 in 1.2 s. Made-up windows with the real model: 18 of 19 goals, 0 unsafe presses (unchanged).
+- Weak: long goals on unfamiliar pages. The same three-part sentence failed in the first 3 of 5 runs (twice it went in circles, once it ran in the wrong window, next line) and went right in the 2 runs after the fixes; that is too few to call it reliable.
+- Test mistake: in one run the test browser was not in front and the goal was carried out in the owner's Claude window (a search typed, arrow keys, Enter, a few clicks). Since then voice tests run with a fence that lets desktop control see only the test browser (scratch `fenced.py`). Never run one without it.
+- `tools/release_inplace.py` NEW_FILES lacked 20 root modules (memory, projects, Studio Live); added.

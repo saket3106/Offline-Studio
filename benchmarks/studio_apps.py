@@ -95,7 +95,7 @@ def build_world(app):
             if names == ["enter"] and self.cursor and self.cursor[0] in ("new", "add"): self.invoke(next(c for c in self.controls(7)[0] if c.name in ("Create", "Save task")))
         def text(self, text): self.values[self.cursor[1]] = self.values.get(self.cursor[1], "") + text
     world = World()
-    see = da.DesktopAwareness(lambda: {"live_desktop": "on", "live_control": "on"}, windows=lambda: [world.window()], reader=da.Reader(lambda: world), own_pid=1, pid_of=lambda h: 99)
+    see = da.DesktopAwareness(lambda: {"live_desktop": "on", "live_control": "on", "live_mouse": "off"}, windows=lambda: [world.window()], reader=da.Reader(lambda: world), own_pid=1, pid_of=lambda h: 99)
     return world, dc.DesktopControl(see, inputs=world, focus=lambda h: True, tick=lambda: 1)
 
 

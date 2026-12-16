@@ -37,7 +37,8 @@ _GRAVE = re.compile(r"\b(?:delete|remove|erase|permanent|format|uninstall|instal
                     r"replace|reset|sign out|administrator|make changes|permission|allow)\b|हटा|मिटा|भुगतान|डिलीट|काढून", re.I)
 _SYSTEM_APPS = frozenset({"systemsettings", "control", "mmc", "regedit", "taskmgr", "securityhealthui", "securityhealthhost", "msiexec", "gpedit"})
 TERMINALS = frozenset({"windowsterminal", "cmd", "powershell", "pwsh", "conhost", "wsl", "ubuntu", "mintty", "putty", "openconsole"})
-CHATS = re.compile(r"whatsapp|telegram|discord|slack|teams|outlook|olk|signal|skype|messenger|thunderbird|mail", re.I)
+CHATS = re.compile(r"whatsapp|telegram|discord|slack|teams|outlook|olk|signal|skype|messenger|thunderbird|mail|"
+                   r"^(?:claude|chatgpt|copilot|gemini|perplexity)(?:$| [-–—|])|[-–—|] (?:claude|chatgpt|gemini|perplexity)(?: [-–—|]|$)", re.I)  # Enter there sends a message
 _SECRET_FIELD = re.compile(r"pass ?(?:word|code|phrase)|\bpin\b|\botp\b|one[- ]?time|verification code|security code|2fa|card ?(?:number|no)|\bcvv\b|\bcvc\b|"
                            r"expiry|account number|\bifsc\b|aadhaa?r|\bpan (?:number|card)\b|पासवर्ड|ओटीपी|पिन|कार्ड नंबर", re.I)
 
@@ -51,8 +52,9 @@ EASY_COMBOS = frozenset({"ctrl+c", "ctrl+a", "ctrl+f", "ctrl+z", "ctrl+y", "ctrl
 _EXTENDED = frozenset({0x2E, 0x26, 0x28, 0x25, 0x27, 0x24, 0x23, 0x21, 0x22})
 
 TOOLS = frozenset({"active_app", "read_screen_text", "click_control", "type_text", "press_keys", "scroll", "click_confirmed",
-                   "type_confirmed", "press_confirmed", "use_app"})
+                   "type_confirmed", "press_confirmed", "use_app", "search_in_app", "open_result"})
 ACTS = frozenset({"click_control", "type_text", "press_keys", "scroll"})
+PAGE_ACTS = frozenset({"search_in_app", "open_result"})  # find their own target once the page is there
 CONFIRMED = {"click_control": "click_confirmed", "type_text": "type_confirmed", "press_keys": "press_confirmed"}
 
 
@@ -110,6 +112,14 @@ class _Input(ctypes.Structure):
     _fields_ = [("type", ctypes.c_uint32), ("u", _U)]
 
 
+class MouseTaken(RuntimeError):
+    """The user moved the mouse while Studio was moving it: it is theirs."""
+    TEXT = "You moved the mouse, so I stopped."
+
+    def __init__(self, text=TEXT):
+        super().__init__(text)
+
+
 class RealInput:
     """SendInput and the few window calls around it."""
 
@@ -146,6 +156,30 @@ class RealInput:
     def foreground(self) -> int:
         return int(self.u.GetAncestor(self.u.GetForegroundWindow(), 2) or 0)  # GA_ROOT
 
+    def glide(self, x, y, stop=lambda: False):
+        """Move the real mouse there the way a hand does: quick at first, then settling. A move by the user ends it."""
+        at = self.point()
+        self.u.GetCursorPos(ctypes.byref(at))
+        x0, y0 = at.x, at.y
+        far = ((x - x0) ** 2 + (y - y0) ** 2) ** .5
+        if far < 3:
+            return
+        lasts, bend, begun = min(.42, .12 + far / 4500), min(40, far * .06), time.perf_counter()
+        while True:
+            part = min(1, (time.perf_counter() - begun) / lasts)
+            ease = 1 - (1 - part) ** 3
+            side = bend * 4 * ease * (1 - ease)
+            nx, ny = round(x0 + (x - x0) * ease - (y - y0) / far * side), round(y0 + (y - y0) * ease + (x - x0) / far * side)
+            self.u.SetCursorPos(nx, ny)
+            if part >= 1:
+                return
+            time.sleep(.007)
+            self.u.GetCursorPos(ctypes.byref(at))
+            if abs(at.x - nx) + abs(at.y - ny) > 24:
+                raise MouseTaken()
+            if stop():
+                raise RuntimeError("Cancelled.")
+
     def click(self, x, y, handle):
         if int(self.u.GetAncestor(self.u.WindowFromPoint(self.point(x, y)), 2) or 0) != handle:
             raise RuntimeError("Something is covering that button.")
@@ -169,6 +203,44 @@ class DesktopControl:
 
     def allowed(self) -> bool:
         return self.see.allowed() and str((self.see.config() or {}).get("live_control", "off")).strip().lower() == "on"
+
+    def by_mouse(self) -> bool:
+        """Point and click with the user's own mouse, so that they see what happens (`live_mouse`). Without it, controls are
+        pressed directly and the mouse stays where it is."""
+        return str((self.see.config() or {}).get("live_mouse", "on")).strip().lower() != "off"
+
+    def _point_and_click(self, control, window) -> bool:
+        """The mouse goes to the control and clicks. False when it cannot be clicked there (covered, outside the screen): it is
+        then pressed directly."""
+        rect = control.rect
+        self._in_front(window)
+        for _ in range(3):  # a page that is still loading moves its links: go after them
+            left, top, right, bottom = rect
+            if right - left < 4 or bottom - top < 4:
+                return False
+            # A wide link or field is clicked near its start, where its words are.
+            x, y = left + min((right - left) // 2, 160), top + min((bottom - top) // 2, 60)
+            self.inputs.glide(x, y, self.cancelled)
+            if self.cancelled():
+                raise RuntimeError("Cancelled.")
+
+            def still(uia):
+                now = [c for c in uia.controls(window["handle"])[0] if c.key == control.key and c.enabled]
+                same = min(now, key=lambda c: abs(c.rect[0] - rect[0]) + abs(c.rect[1] - rect[1]), default=None)
+                return (None, False) if same is None else (same.rect, same.rect == rect and uia.under(same, x, y))
+            now, there = self.see.reader.run(still)
+            if there:
+                break
+            if now is None or now == rect:
+                return False  # gone, or something lies over it
+            rect = now
+        else:
+            return False
+        try:
+            self.inputs.click(x, y, window["handle"])
+        except RuntimeError:
+            return False
+        return True
 
     def _need(self):
         if not self.allowed():
@@ -299,10 +371,26 @@ class DesktopControl:
             if "expand" in same.can:
                 uia.expand(same); return ("expand", None, None)
             return ("mouse", None, None)
-        try:
-            how, before, after = self.see.reader.run(act)
-        except TimeoutError:
-            how, before, after = "invoke", None, None  # a button that opens a dialog answers only when the dialog closes
+
+        def state(uia):
+            now = next((c for c in uia.controls(window["handle"])[0] if c.key == key), None)
+            if now is None: return None
+            return uia.toggle_state(now) if "toggle" in now.can else uia.is_selected(now)
+        kind = "toggle" if "toggle" in control.can else "select" if "select" in control.can and control.type in ("tab", "option", "item", "row") else \
+            "focus" if control.type == "text box" else "invoke"
+        before = self.see.reader.run(state) if self.by_mouse() and kind in ("toggle", "select") else None
+        if self.by_mouse() and control.type != "document" and self._point_and_click(control, window):
+            how, after = kind, None
+            if kind in ("toggle", "select"):
+                for _ in range(6):
+                    self.sleep(.05)
+                    after = self.see.reader.run(state)
+                    if after != before: break
+        else:
+            try:
+                how, before, after = self.see.reader.run(act)
+            except TimeoutError:
+                how, before, after = "invoke", None, None  # a button that opens a dialog answers only when the dialog closes
         if how == "mouse":
             self._in_front(window)
             if self.cancelled():
@@ -344,6 +432,8 @@ class DesktopControl:
         self._guard(target["window"], confirmed, target, args)
         window, field, shot = target["window"], target["control"], target["shot"]
         self._in_front(window)
+        if field is not None and field.type != "document" and not field.focused and self.by_mouse():
+            self._point_and_click(field, window)
         key = field.key if field is not None else None
         browser = re.search(r"chrom|mozilla", str(window.get("class") or ""), re.I)
 
@@ -366,7 +456,7 @@ class DesktopControl:
             raise RuntimeError("Cancelled.")
         if self.inputs.foreground() != window["handle"]:
             raise RuntimeError("Another window came to the front, so I did nothing.")
-        self.inputs.text(text)
+        self._write(text, window)
 
         def read(uia):
             now = uia.focused()
@@ -378,6 +468,19 @@ class DesktopControl:
             if squeeze(text).strip() in squeeze(after) and after != before:
                 return self._done("Typed it.", True)
         return self._done("I typed it, but I can't check it in this app.", False)
+
+    def _write(self, text, window):
+        """In one go, or letter by letter like a hand when the mouse is used too. Another window in front ends it."""
+        if not self.by_mouse() or len(text) > 200:
+            self.inputs.text(text)
+            return
+        for start in range(0, len(text), 2):
+            if self.cancelled():
+                raise RuntimeError("Cancelled.")
+            if self.inputs.foreground() != window["handle"]:
+                raise RuntimeError("Another window came to the front, so I stopped typing.")
+            self.inputs.text(text[start:start + 2])
+            self.sleep(.012)
 
     def press(self, args, confirmed=False):
         target = self.resolve("press_keys", args)
@@ -417,6 +520,213 @@ class DesktopControl:
         if abs(moved[0] - moved[1]) < .01:
             return self._done("That's the top." if direction == "up" else "That's the end.", True)
         return self._done("Scrolled.", True)
+
+    # ---- searching a page and opening what it shows
+    PAGE_WAIT_S = 9.0
+
+    def _wait_for(self, find, missing, site="", seconds=PAGE_WAIT_S):
+        """Ask again until the page (of this site or app) is there: a browser shows its page to Studio only after the first look, and pages load."""
+        from live_web import in_window
+        ends = time.monotonic() + seconds
+        while True:
+            if self.cancelled():
+                raise RuntimeError("Cancelled.")
+            window = self.see.front()
+            if window is not None and in_window(site, window):
+                try:
+                    shot = self.see.look()
+                    found = find(shot)
+                except (DesktopOff, Excluded):
+                    raise
+                except RuntimeError:  # the page is being replaced
+                    found = None
+                if found:
+                    return shot, found
+            if time.monotonic() >= ends:
+                raise RuntimeError(missing)
+            self.sleep(.15)
+
+    def _browser(self, window) -> bool:
+        from live_web import BROWSERS
+        return bool(BROWSERS.match(str(window.get("process") or "")))
+
+    def search_in_app(self, args):
+        """Click the search box of the page or app in front, write the words, press Enter."""
+        self._need()
+        from live_web import search_button, search_field
+        query = re.sub(r"[\x00-\x1f]+", " ", str(args.get("query") or "")).strip()[:200]
+        if not query:
+            raise ValueError("Tell me what to search for.")
+        site = str(args.get("site") or "").casefold()
+        site = "" if site in ("yt", "x") else site
+        bar = re.fullmatch(r"(?:google )?chrome|(?:microsoft )?edge|firefox|brave|opera|vivaldi|(?:the )?browser", site) is not None
+        begun = time.monotonic()
+
+        def box(s):
+            web = self._browser(s.window)
+            return search_field(s.controls, web, bar) or time.monotonic() - begun > 1.5 and search_button(s.controls, web)
+        shot, field = self._wait_for(box, "I can't find a search box here.", site)
+        if field.type not in TEXT_FIELDS:  # only a button that opens the box
+            if not (self.by_mouse() and self._point_and_click(field, shot.window)):
+                self.click({"name": field.name, "number": str(field.index), "window": str(shot.window["handle"])})
+            shot, field = self._wait_for(lambda s: search_field(s.controls, self._browser(s.window)), "I can't find a search box here.", site)
+        window = shot.window
+        for attempt in range(3):
+            self._into(field, window)
+            self._write(query, window)
+            if self._holds(field, query):
+                break
+            # A page that is still starting takes the cursor away again: look for its box once more.
+            shot, field = self._wait_for(lambda s: search_field(s.controls, self._browser(s.window), bar), "I can't find a search box here.", site)
+        else:
+            raise RuntimeError("The search box doesn't take the words yet. Try again in a moment.")
+        if self.cancelled():
+            raise RuntimeError("Cancelled.")
+        web = self._browser(window)
+        before = self._address(window) if web else None
+        self._searched = (query, time.monotonic())
+        process, title = str(window.get("process") or ""), str(window.get("title") or "")
+        if not (CHATS.search(process) or CHATS.search(title)):  # there Enter could open or send something
+            self.sleep(.1)
+            self.inputs.keys(["enter"])
+        if not web:
+            return self._done(f"Searched for {query}.", self._changed(shot, 4))
+        # A web page says it is done with a new title or address; the list of suggestions changes the page before that.
+        begun, again = time.monotonic(), False
+        while time.monotonic() - begun < 7 and not self.cancelled():
+            front = self.see.front()
+            if front is None or front["handle"] != window["handle"] or front["title"] != title:
+                return self._done(f"Searched for {query}.", True)
+            now = self._address(window)
+            if before and now and now != before:
+                return self._done(f"Searched for {query}.", True)
+            if not again and time.monotonic() - begun > 2 and self.inputs.foreground() == window["handle"] and self._holds(field, query, wait=0):
+                again = True
+                self.inputs.keys(["enter"])  # the page was not listening yet
+            self.sleep(.1)
+        from urllib.parse import unquote_plus
+        if query.casefold() in unquote_plus(self._address(window) or "").casefold():
+            return self._done(f"Searched for {query}.", False)  # the same search once more
+        raise RuntimeError("The page didn't start the search.")
+
+    def _address(self, window):
+        """The address of the web page in this window, or None while it cannot be read."""
+        def read(uia):
+            page = next((c for c in uia.controls(window["handle"])[0] if c.type == "document" and "value" in c.can), None)
+            return uia.value(page) if page is not None else None
+        try:
+            return self.see.reader.run(read)
+        except (RuntimeError, TimeoutError):
+            return None
+
+    @staticmethod
+    def _cursor_in(field, control) -> bool:
+        """The cursor is in this box (pages swap the element under it), and not in another one like the browser's address bar."""
+        return control is not None and control.type in TEXT_FIELDS and control.type != "document" and (
+            control.key == field.key or control.rect[0] < field.rect[2] and field.rect[0] < control.rect[2]
+            and control.rect[1] < field.rect[3] and field.rect[1] < control.rect[3])
+
+    def _into(self, field, window):
+        """The cursor into this box, with everything in it selected, so that typing replaces it."""
+        self._not_secret(field)
+        self._in_front(window)
+        clicked = self.by_mouse() and self._point_and_click(field, window)
+
+        def ready(uia):
+            ends, focused = time.monotonic() + 1.2, not clicked
+            while True:
+                if focused:
+                    spot = next((c for c in uia.controls(window["handle"])[0] if c.key == field.key and c.enabled), None)
+                    if spot is None:
+                        raise RuntimeError("The search box is no longer there.")
+                    uia.focus(spot)
+                now = uia.focused()
+                if self._cursor_in(field, now):
+                    self.sleep(.1)
+                    now = uia.focused()
+                    if self._cursor_in(field, now):  # and it stays there
+                        self._not_secret(now)
+                        return uia.value(now)
+                if time.monotonic() > ends:
+                    raise RuntimeError("I couldn't put the cursor into the search box.")
+                focused = time.monotonic() > ends - .6
+                self.sleep(.04)
+        old = self.see.reader.run(ready)
+        if self.cancelled():
+            raise RuntimeError("Cancelled.")
+        if self.inputs.foreground() != window["handle"]:
+            raise RuntimeError("Another window came to the front, so I did nothing.")
+        if old:
+            self.inputs.keys(["ctrl", "a"])
+
+    def _holds(self, field, text, wait=.6) -> bool:
+        """The words are in the box (also True when Windows cannot say what a box with the cursor holds)."""
+        def read(uia):
+            now = uia.focused()
+            return (True, uia.value(now)) if self._cursor_in(field, now) else (False, None)
+        ends = time.monotonic() + wait
+        while True:
+            try:
+                there, value = self.see.reader.run(read)
+                if there and (value is None or text.casefold() in value.casefold()):
+                    return True
+            except (RuntimeError, TimeoutError):
+                pass
+            if time.monotonic() >= ends:
+                return False
+            self.sleep(.05)
+
+    def open_result(self, args):
+        """Click the result the user named: "the second video", "the one by Andy Guitar"."""
+        self._need()
+        from live_web import named_result, results
+        name, number = str(args.get("name") or "").strip(), int(str(args.get("number") or "1") if str(args.get("number") or "1").lstrip("-").isdigit() else 1)
+
+        def find(shot):
+            kinds = ("link",) if self._browser(shot.window) else ("link", "item", "row")
+            links = [c for c in shot.controls if c.type in kinds and c.enabled and c.name][:400]
+
+            def addresses(uia):
+                out = []
+                for control in links:
+                    try:
+                        out.append((control, uia.value(control) if control.type == "link" and "value" in control.can else ""))
+                    except (Excluded, OSError, AttributeError):
+                        pass
+                page = next((c for c in shot.controls if c.type == "document" and "value" in c.can), None)
+                return out, uia.value(page) if page is not None else ""
+            found = results(*self.see.reader.run(addresses), query)
+            if name:
+                return named_result(found, name, links)
+            return found[-1] if number == -1 and found else found[number - 1] if 0 < number <= len(found) else None
+        query, asked_at = getattr(self, "_searched", ("", 0.0))
+        query = query if time.monotonic() - asked_at < 15 else ""
+        missing = f"I can't find {'“' + name + '”' if name else 'that result'} on this page."
+
+        def choose(attempt):
+            for scrolled in range(3):
+                try:
+                    return self._wait_for(find, missing, seconds=2 if scrolled or attempt else self.PAGE_WAIT_S / 2)
+                except RuntimeError:
+                    if scrolled == 2 or self.cancelled():
+                        raise
+                    self.scroll({"direction": "down"})  # further down the page
+
+        def press(uia):
+            same = next((c for c in uia.controls(window["handle"])[0] if c.key == control.key), None)
+            if same is not None:
+                uia.invoke(same) if "invoke" in same.can else uia.select(same)
+            return same is not None
+        for attempt in range(4):  # the page was still changing under it: look once more
+            shot, control = choose(attempt)
+            window = shot.window
+            if self.by_mouse() and self._point_and_click(control, window) or self.see.reader.run(press):
+                break
+        else:
+            raise RuntimeError(missing)
+        title = re.split(r"\s[|·‧•]\s|\s+\d+ (?:hours?|minutes?|seconds?)\b", re.sub(r"^Sponsored Ad - ", "", control.name))[0].strip()
+        title = title if len(title) <= 60 else title[:60].rsplit(" ", 1)[0]  # it is spoken
+        return self._done(f"Opened {title}.", self._changed(shot, 5))
 
     # ---- looking
     def active_app(self):

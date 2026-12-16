@@ -174,15 +174,38 @@ class AssistantAgent:
         desktop = getattr(self.control, "desktop", None)
         if desktop is None:
             return None
+        web = self.web_steps(text)
+        if web:
+            return web
         steps = dc.desktop_command(text) or (self._open_in_front(text) if desktop.allowed() else None)
         if not steps and desktop.see.allowed() and self._WHERE_HERE.fullmatch(str(text or "").strip()):
             return [{"tool": "look_at_screen", "args": {"question": str(text).strip()}}]
         if not steps:
             return None
+        if steps[0]["tool"] == "click_control" and self._MORE_TO_DO.search(steps[0]["args"].get("name", "")) and desktop.allowed():
+            return [{"tool": "use_app", "args": {"goal": str(text).strip()}}]  # "click Subscriptions and then go back": not one button
         tool = steps[0]["tool"]
         if desktop.allowed() or desktop.see.allowed() and tool in ("active_app", "read_screen_text"):
             return steps
         return steps if hint and tool in ("active_app", "click_control", "press_keys", "scroll") else None
+
+    def web_steps(self, text: str) -> list[dict] | None:
+        """"Open YouTube, search for guitar lessons and play the second one": done on the page with mouse and keyboard.
+        Music asked for by name ("play Believer on YouTube") keeps its direct way."""
+        desktop = getattr(self.control, "desktop", None)
+        if desktop is None or not desktop.allowed() or not desktop.by_mouse():
+            return None
+        from live_web import site_in_front, web_task
+        try:
+            here = site_in_front(desktop.see.front(), pc.KNOWN_SITES)
+        except Exception:
+            here = ""
+        steps = web_task(text, pc.KNOWN_SITES, here)
+        if steps and steps[0]["tool"] == "open_app":  # exactly what "open YouTube" alone does: it may have started already
+            steps[:1] = pc.quick_command(f'open {steps[0]["args"]["name"]}') or steps[:1]
+        return steps
+
+    _MORE_TO_DO = re.compile(r"(?:\band\b(?: then)?|\bthen\b|,)\s+(?:please\s+)?(?:click|press|tap|go|open|type|write|enter|scroll|select|choose|search|turn|switch|save|close|play)\b", re.I)
 
     _WHERE_HERE = re.compile(r"(?:(?:can you |please )?(?:tell|show) me )?where(?:['’]s| is| are| do i find| can i find) .{2,50} (?:button|icon|link|checkbox|field|menu|tab|option|box)s?(?: (?:here|on this \w+|in this \w+))?[?.!]*", re.I)
     _LOOSE = r"(?:(?:please|now|then|ok|okay|and|can you|could you)\s+)*"
@@ -244,7 +267,7 @@ class AssistantAgent:
 
     def desktop_request(self, text: str) -> bool:
         """Worth a plan although the PC-command words do not occur: something to do in the app in front."""
-        return self.in_front_request(text) or bool(
+        return self.in_front_request(text) or bool(self.web_steps(text)) or bool(
             getattr(self.control, "desktop", None) is not None and self.control.desktop.allowed() and len(str(text or "")) <= 300
             and re.match(self._LOOSE + r"(?:click|press|tap|type|select|choose|tick|untick|scroll|fill)\b", str(text or "").strip(), re.I))
 
@@ -312,6 +335,13 @@ class AssistantAgent:
         else:
             raise RuntimeError("I couldn't work out the next step.")
         key = json.dumps(new, sort_keys=True)
+        if kind == "click":
+            # Opened already in this goal, or pressed before with the very same window: going round in circles, so nothing is left to do.
+            places = state.setdefault("clicked", {}).setdefault((control.type, control.name), [])
+            now = str(shot.signature(False))
+            if places and (control.type in ("link", "tab", "item", "menu item", "option") or "expand" in control.can or now in places) and len(set(state["seen"][-2:])) > 1:
+                return {"done": "I think that's done. Please take a look."}
+            places.append(now)
         typed = state.setdefault("typed", {})
         held = next((c.note[3:-1] for c in choices if c.name == new["args"].get("field") and c.note.startswith('= "')), "")
         if new["tool"] == "type_text" and (key == state.get("last") or held and typed.get(new["args"]["field"]) == held):
@@ -380,6 +410,9 @@ class AssistantAgent:
                 return [], "Which city would you like the weather for?", "clarification"
             return [{"tool": "weather_forecast", "args": {"place": place}}], "", "rules"
         # Direct quick command (e.g. "open youtube and play X", "pause that song"):
+        web = self.web_steps(text)
+        if web:
+            return web, "", "rules"
         one = not re.search(r"\b(?:and|then)\b|[,;]", text)
         from voice_commands_hi import to_english
         english = to_english(text)  # "क्रोम उघड", "awaaz kam karo"
@@ -617,7 +650,7 @@ class AssistantAgent:
                     if chosen is None:
                         continue
                     step = chosen
-                if step["tool"] in dc.ACTS and getattr(self.control, "desktop", None) is not None:
+                if step["tool"] in dc.ACTS | dc.PAGE_ACTS and getattr(self.control, "desktop", None) is not None:
                     if own_input is not None and dc.user_took_over(own_input, self.control.desktop.tick):
                         # The user is using the PC: wait for "continue" instead of working against them.
                         own_input = None
@@ -628,7 +661,8 @@ class AssistantAgent:
                             break
                         with self.lock: step["message"] = ""
                     try:
-                        self._prepare_desktop(step, context, first=index == 0)
+                        if step["tool"] in dc.ACTS:
+                            self._prepare_desktop(step, context, first=index == 0)
                     except Exception as exc:
                         self._desktop_failed(run, step, exc, task)
                         continue
@@ -684,7 +718,16 @@ class AssistantAgent:
                 run.setdefault("actionMs", round((started - t0) * 1000, 1))
                 run.setdefault("actedAt", time.monotonic())
                 try:
-                    result = self._dispatch(step, context, approved=step.get("decision") == "allow")
+                    try:
+                        result = self._dispatch(step, context, approved=step.get("decision") == "allow")
+                    except dc.MouseTaken as taken:  # the user took the mouse: wait for "continue", then do this step once more
+                        if not self.pause(run["id"]).get("ok"):
+                            raise
+                        with self.lock: step["message"] = "Paused, because you moved the mouse."
+                        self._publish(run)
+                        if not self.live.ready(task, acts=True):
+                            raise RuntimeError("Cancelled.") from taken
+                        result = self._dispatch(step, context, approved=step.get("decision") == "allow")
                     with self.lock:
                         step.update(status="done", message=result.get("message", "Done."), ms=round((time.perf_counter() - started) * 1000))
                         if "confirmed" in result: step["confirmed"] = bool(result["confirmed"])
@@ -842,6 +885,8 @@ class AssistantAgent:
             result = self.dispatcher.execute(step["tool"], step["args"], context)
         del self.traces[:-200]
         if result["status"] not in ("success", "partial"):
+            if dc.MouseTaken.TEXT in model_content(result):
+                raise dc.MouseTaken()
             raise RuntimeError(model_content(result).removeprefix("Error: ").removeprefix("Error executing tool '%s': " % step["tool"]))
         data = dict(result["structured_data"])
         data.setdefault("message", result["content"] or "Done.")

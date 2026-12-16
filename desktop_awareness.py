@@ -291,6 +291,20 @@ class UIAutomation:
     def select(self, control):
         self.pattern(control, "select").call(3, ())
 
+    def under(self, control, x, y) -> bool:
+        """The thing at this point of the screen is the control itself or lies inside it: nothing else would take the click."""
+        from ctypes import wintypes as w
+        here, walker = self.uia.out(7, (w.POINT,), w.POINT(x, y)), self.uia.out(14)  # ElementFromPoint, ControlViewWalker
+        for _ in range(8):
+            if here is None:
+                return False
+            same = c_int()
+            self.uia.call(3, (c_void_p, c_void_p, POINTER(c_int)), control.ref.p, here.p, byref(same))
+            if same.value:
+                return True
+            here = walker.out(3, (c_void_p,), here.p)
+        return False
+
     def is_selected(self, control) -> bool:
         return bool(self.pattern(control, "select").number(6))
 

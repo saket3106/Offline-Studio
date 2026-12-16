@@ -1427,6 +1427,10 @@ Write-Output 'Unverified'
                  lambda a: d.type_text(a)),
             Tool("press_keys", "low", "Press a key in the app in front", {"keys": "enter | escape | tab | ctrl+s | page down | ...", **where}, lambda a: d.press(a)),
             Tool("scroll", "low", "Scroll the window in front", {"direction": "up | down | top | bottom", **where}, lambda a: d.scroll(a)),
+            Tool("search_in_app", "low", "Search with the search box of the website or app in front", {"query": "the words to search for", "site": "the website's name, or empty"},
+                 lambda a: d.search_in_app(a)),
+            Tool("open_result", "low", "Open one of the results or videos shown on the page in front", {"number": "1 for the first", "name": "words of its title, or empty"},
+                 lambda a: d.open_result(a)),
             Tool("use_app", "low", "Reach a goal inside the app in front that needs several clicks or fields",
                  {"goal": "everything the user wants done there, in their words"}, lambda a: {"ok": True, "message": "Done."}),
             # The same three actions after the user's yes; never offered to the model (AssistantAgent.catalog).

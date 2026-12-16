@@ -863,6 +863,8 @@ export const SettingsDialog = memo(function SettingsDialog({ bridge, open, setOp
 
               {field("Use apps for me", "live_control", { toggle: ["on", "off"], value: settings.live_control === "on" ? "on" : "off", disabled: settings.live_desktop !== "on", hint: settings.live_desktop === "on" ? "Studio may click, type and scroll when you say so: “Click Save”, “Scroll down”. It asks before deleting, sending, buying or installing, and never fills in passwords." : "Turn on “See the app in front” first." })}
 
+              {settings.live_desktop === "on" && settings.live_control === "on" && field("Use the real mouse", "live_mouse", { toggle: ["on", "off"], value: settings.live_mouse === "off" ? "off" : "on", hint: "Your mouse pointer moves to what you name and clicks it, so you see every step. Move the mouse yourself to pause it. Off: buttons are pressed without the mouse." })}
+
               {settings.live_desktop === "on" && field("Read windows from a picture", "live_vision", { toggle: ["on", "off"], value: settings.live_vision === "off" ? "off" : "on", hint: "For windows that draw their own text, like games and images. Only when you ask, only that window, never saved. Password fields are hidden first." })}
 
               {settings.live_desktop === "on" && field("Private apps", "live_excluded_apps", { placeholder: "e.g. WhatsApp, Diary", hint: "Apps and window titles Studio never looks at, separated by commas. Password managers, banking pages and private browser windows are always left out." })}

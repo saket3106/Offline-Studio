@@ -43,7 +43,7 @@ class FakeWindow:
         for spec in controls: self.add(*spec)
         self.see = da.DesktopAwareness(lambda: self.cfg, windows=lambda: [self.info], reader=da.Reader(lambda: FakeAutomation(self)),
                                        own_pid=1, pid_of=lambda h: 99)
-        self.cfg = {"live_desktop": "on", "live_control": "on"}
+        self.cfg = {"live_desktop": "on", "live_control": "on", "live_mouse": "off"}
         self.mark = 1
         self.control = dc.DesktopControl(self.see, inputs=self, focus=lambda h: setattr(self, "front", h), sleep=lambda s: None, tick=lambda: self.mark)
 

@@ -18,7 +18,7 @@ child = subprocess.Popen(command, stdout=subprocess.PIPE, text=True)
 out, times = {}, []
 try:
     handle = int(child.stdout.readline())
-    cfg = {"live_desktop": "on", "live_control": "on"}
+    cfg = {"live_desktop": "on", "live_control": "on", "live_mouse": "off"}
 
     class Automation(da.UIAutomation):
         """Windows gives the keyboard focus only to the desktop on the screen: here the field Studio chose last has it."""

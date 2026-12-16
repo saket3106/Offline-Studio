@@ -133,7 +133,8 @@ _DOING = {
     "show_desktop": "Showing the desktop", "show_player": "Showing the video", "live_screen": "Changing Live Screen",
     "active_app": "Checking the app in front", "read_screen_text": "Reading the window", "click_control": "Pressing {name}",
     "click_confirmed": "Pressing {name}", "type_text": "Typing", "type_confirmed": "Typing", "press_keys": "Pressing {keys}",
-    "press_confirmed": "Pressing {keys}", "scroll": "Scrolling", "use_app": "Looking at the app",
+    "press_confirmed": "Pressing {keys}", "scroll": "Scrolling", "use_app": "Looking at the app", "search_in_app": "Searching for {query}",
+    "open_result": "Opening the result",
 }
 
 

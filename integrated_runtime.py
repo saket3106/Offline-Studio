@@ -227,6 +227,7 @@ DEFAULT_CONFIG = {
     "studio_live": "on",  # listen while a PC task runs, separate stop and cancel, quick commands start early; "off" = before 2026-12-16
     # Studio Live and the app in front: both off until the user switches them on (Settings > Voice).
     "live_desktop": "off",  # may see which app is in front and the text and buttons of its window
+    "live_mouse": "on",  # with live_control: points and clicks with the real mouse, so that the user sees it; off = buttons are pressed directly
     "live_control": "off",  # may press buttons, type and scroll there; needs live_desktop
     "memory_service": "on",  # one memory for chat, voice, Agent tasks and the PC assistant; off = the older word match in chat only
     "live_memory": "on",  # the PC assistant plans with saved facts, "remember that ...", "open the usual"; needs memory_service

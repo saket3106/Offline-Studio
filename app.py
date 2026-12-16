@@ -10703,7 +10703,7 @@ class DesktopBridge(QObject):
             merged['chat_url']='http://127.0.0.1:1234/v1'
             # Live voice turn-taking: how long a pause ends a turn, and how loud speech must be.
             if merged.get('live_vision') not in ('on','off'):merged['live_vision']='on'
-            for key in ('memory_service','live_memory','communication_profiles','memory_suggestions','folder_offer','task_parts','tool_recovery','project_brief','project_files','evidence_engine','document_check','check_comments'):
+            for key in ('live_mouse','memory_service','live_memory','communication_profiles','memory_suggestions','folder_offer','task_parts','tool_recovery','project_brief','project_files','evidence_engine','document_check','check_comments'):
                 if merged.get(key) not in ('on','off'):merged[key]='on'
             for key in ('live_desktop','live_control'):
                 if merged.get(key) not in ('on','off'):merged[key]='off'

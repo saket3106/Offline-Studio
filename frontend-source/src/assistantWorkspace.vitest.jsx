@@ -38,6 +38,6 @@ describe('PC actions after the Assistant page merge',()=>{
   expect(main).toContain('setActiveView("chat"); activeViewRef.current = "chat";');
   expect(main).toContain('<PcActionsSetting bridge={bridge}/>');
   expect(main).toContain('{id:"live-screen",label:"Live Screen"');
-  for(const name of ['live_desktop','live_control','live_excluded_apps'])expect(main).toContain(`"${name}"`);
+  for(const name of ['live_desktop','live_control','live_mouse','live_excluded_apps'])expect(main).toContain(`"${name}"`);
  });
 });
