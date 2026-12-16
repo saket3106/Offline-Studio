@@ -33,7 +33,7 @@ Detailed notes per area live in `docs/` (MAIN_APPLICATION.md, MODEL_RUNTIME.md, 
   disagree, or when a method or event is missing here.
 
 <!-- BEGIN GENERATED BRIDGE CONTRACT -->
-### Methods (167)
+### Methods (168)
 
 | Method | Arguments | Returns | Notes |
 |---|---|---|---|
@@ -155,6 +155,7 @@ Detailed notes per area live in `docs/` (MAIN_APPLICATION.md, MODEL_RUNTIME.md, 
 | `refreshLibrary` | force: bool | json |  |
 | `renameChat` | cid: str, title: str | json |  |
 | `reportDiagnostics` | raw: str (JSON) | json | Run diagnostics from the page: screens, button names, long tasks, page errors, bridge timings (never message text). |
+| `researchAnswerNow` | - | json | Ends the web research running for the open chat; the answer is written from the pages read so far. |
 | `resetAppearancePreferences` | - | json |  |
 | `retryLastMessage` | - | none |  |
 | `retryLastMessageStyled` | style: str | json | Regenerate menu: Shorter / Longer answer the same question again as a new version of the latest reply. |

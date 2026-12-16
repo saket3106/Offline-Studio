@@ -609,10 +609,13 @@ export function createMockAdapter({
       reply(cb, { ok: true, session: voice });
     },
     cancelVoiceInput: () => {},
+    routeMessage: (text, files, cb) => reply(cb, { ok: true, route: "chat", offer: /\bfolder\b/i.test(text) }),
+    pickAgentWorkspace: (cb) => reply(cb, { ok: true, selectedWorkspace: "D:\\Photos\\2026", requiresAuthorization: true }),
+    authorizeAgentWorkspace: (path, cb) => reply(cb, { ok: true, workspace: path }),
     getAgentStatus: (cb) =>
       reply(cb, {
         ok: true,
-        available: false,
+        available: new URLSearchParams(location.search).has("agent"),
         reason:
           "Mock preview never invokes tools. Use isolated native Qt checks for bridge verification.",
       }),

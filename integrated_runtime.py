@@ -232,6 +232,9 @@ DEFAULT_CONFIG = {
     "live_memory": "on",  # the PC assistant plans with saved facts, "remember that ...", "open the usual"; needs memory_service
     "communication_profiles": "on",  # answer styles and the one-line situation rule; off = the standard style everywhere
     "communication_profile": "standard",  # the style of chats without their own (communication_profile.py)
+    "folder_offer": "on",  # chat offers to pick a folder when a request needs the user's files and none is chosen
+    "task_parts": "on",  # the Agent works through a request with three or more parts as a list and checks it at the end
+    "tool_recovery": "on",  # a chat tool call that did not work leads to one changed try, another tool, or an honest partial answer
     "project_brief": "on",  # a project chat knows the project's notes, open work, files and other chats, not only its instructions
     "project_files": "on",  # project files that match the question are read with it, without a tool call
     "memory_suggestions": "on",  # offers to remember what the user says about themselves, learns repeated style wishes; nothing is used before a yes

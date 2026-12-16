@@ -1211,3 +1211,12 @@ Owner: "Phase 0, then 1". Measured with the new benchmarks/quality.py (188 grade
 - "Save to project" keeps the pages read in a project the user picks, for 365 days; only that project's chats read them.
 - The check of every row of a counted table ("the last five ...") existed already (`check_counted`); nothing was added.
 - Not run against the live web in this round; tested with recorded and made-up providers.
+
+## 2026-12-16 Hand-over from chat to the Agent, one record for a job
+- Chat and Agent stay two loops. What they share is one small record, `task_run.py`: goal, steps, calls that were made, what is open, state. No model is asked; parts come from the user's words, "done" from calls that really completed.
+- A request that needs the user's files while no folder is chosen gets a card in the chat: "Choose folder", "Answer here", or close and keep the message. Before, chat answered around it without saying why. Choosing is not permission: the exact path is shown and "Allow and start" gives it. With a folder the hand-over to the Agent happens by itself, as before.
+- The Agent gets a request with three or more parts as a list. At the end a part nobody touched is asked for once more. Only a part that names a file no completed call ever used is reported as "Not done": the word check is good enough to ask again, not to tell the user something is missing.
+- "Continue" after a partial job starts with the parts the record left open.
+- A chat tool call that was refused before running gets one corrected try with the reason named; before, tools ended for that answer. A call that failed tells the model what to do next, by kind of failure: change the arguments, use another tool, or say what is missing.
+- Switches: `folder_offer`, `task_parts`, `tool_recovery`.
+- Tested with scripted models, not with the real one; the 60-task set from the report was not built.

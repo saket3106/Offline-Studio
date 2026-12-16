@@ -27,6 +27,10 @@ def agent_followup_prompt(prompt,rows):
     if not rows or len(text)>300:return text
     rows=list(rows)
     if rows and rows[-1][0]=='user' and rows[-1][1]==text:rows=rows[:-1]
+    def left_open(value):
+        """"Continue" starts with what the last job left open, as the runtime recorded it, not as the reply worded it."""
+        parts=((parsed(value).get('task_run') or {}).get('open') or [])
+        return ['Parts of it that stayed open: '+'; '.join(str(part) for part in parts[:8])] if parts else []
     def parsed(value):
         try:data=json.loads(value or '{}') if isinstance(value,str) else (value or {})
         except ValueError:data={}
@@ -47,7 +51,7 @@ def agent_followup_prompt(prompt,rows):
     for keep in range(len(pairs),0,-1):
         lines=[]
         for asked,answered in reversed(pairs[:keep]):
-            lines+=['My previous request: '+' '.join(str(asked[1]).split())[:1000],'Your previous reply: '+' '.join(str(answered[1] or '').split())[:1500]]
+            lines+=['My previous request: '+' '.join(str(asked[1]).split())[:1000],'Your previous reply: '+' '.join(str(answered[1] or '').split())[:1500],*left_open(answered[3])]
         joined=(text+chr(10)+chr(10)+'[Earlier in this chat - context for this request]'+chr(10)+chr(10).join(lines)+chr(10)
                 +'This is background only. Do exactly what the new request at the top asks, with tools. If it says to go ahead or continue, '
                 +'carry on the latest job instead of describing it again. Never redo or re-answer an earlier request the new one does not ask for.')
@@ -116,6 +120,8 @@ class AgentWorker(QThread):
                 if not runtime.cancel_event.is_set() and runtime.state not in {'COMPLETED','FAILED','CANCELED','PARTIAL','BUDGET_EXHAUSTED','ANSWERED'}:
                     runtime.emit('SPECIALIST',event.get('summary','Running local specialist'))
             runtime.workspace_authorized=bool(self.root)
+            from integrated_runtime import load_config
+            runtime.task_parts=str(load_config().get('task_parts','on')).lower()!='off'
             runtime.specialists=AgentSpecialists(self.backend.engines,access,self.resources or AttachmentRegistry(),progress,bool(self.root))
             runtime.resources=(self.resources.public() if self.resources else [])
             from agent_memory import AgentHistory
@@ -124,7 +130,6 @@ class AgentWorker(QThread):
             with self.backend.store.lock:
                 row=self.backend.store.con.execute("SELECT id FROM messages WHERE chat_id=? AND role='user' ORDER BY id DESC LIMIT 1",(self.chat,)).fetchone()
             runtime.history=AgentHistory(self.backend.store.recall,row[0] if row else None,(self.backend.store.recall.project_context(self.chat) or {}).get('id',''))
-            from integrated_runtime import load_config
             if self.backend.store.recall.enabled() and str(load_config().get('memory_service','on')).lower()!='off':
                 from memory_service import lines
                 runtime.personal=lines(self.backend.store.facts.relevant(self.prompt,self.project_id or '',budget=200))
@@ -328,6 +333,7 @@ class DesktopAgentController(QObject):
                                   'agent_evidence':worker.evidence,
                                   'agent_specialist_evidence':worker.visual_evidence,
                                   'agent_traces':getattr(worker.runtime,'traces',[]) if worker.runtime else [],
+                                  **({'task_run':worker.runtime.task.summary()} if getattr(getattr(worker.runtime,'task',None),'steps',None) else {}),
                                   'duration_seconds':round(time.monotonic()-worker.started,3)})
             auto=getattr(type(self.backend),'_auto_title',None)
             if auto and getattr(worker,'first_title','') and not worker.error and str(worker.answer or '').strip():

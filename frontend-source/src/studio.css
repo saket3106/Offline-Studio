@@ -537,3 +537,11 @@ select.brief-chip { padding-right:6px; cursor:pointer; }
 .research-now { justify-self: start; }
 .research-now:disabled { opacity: .6; cursor: default; }
 .research-saved { margin: 12px 0 0; color: var(--text-secondary); }
+
+/* Chat offers to choose a folder when a request needs the user's files (folderOffer.jsx). */
+.folder-offer { position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 12px; width: min(100%, var(--composer-width)); margin: 0 auto 10px; padding: 14px 40px 14px 16px; border: 1px solid var(--border-subtle); border-radius: var(--radius-card); background: var(--bg-surface-1); font-size: 13px; }
+.folder-offer p { margin: 2px 0 0; color: var(--text-secondary); overflow-wrap: anywhere; }
+.folder-offer code { display: block; margin-top: 4px; overflow-wrap: anywhere; font-size: 12px; color: var(--text-primary); }
+.folder-offer-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.folder-offer-close { position: absolute; top: 10px; right: 10px; display: grid; place-items: center; width: 26px; height: 26px; border: 0; border-radius: 8px; background: transparent; color: var(--text-muted); cursor: pointer; }
+.folder-offer-close:hover { color: var(--text-primary); background: var(--bg-hover, rgba(128, 128, 128, .15)); }

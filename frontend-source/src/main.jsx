@@ -80,6 +80,7 @@ import { useImageDetail } from "./research.jsx";
 import "./settingsLogic.js";
 
 import {workspaceCall,useSlow} from "./workspaceCore.jsx";
+import {FolderOffer} from "./folderOffer.jsx";
 // Loaded on first use; their stylesheets are imported above.
 import { ModelManager, WelcomeDialog, KnowledgeWorkspace, DocumentWorkspace, ProjectWorkspace, AgentWorkspacePanel, MCPServersManagerPanel, AgentLiveSteps, preloadParts } from "./lazyParts.jsx";
 import { IconButton, call, copyLocalText, formatDuration, parse, replyPhase, settingsRequest, stripUiControlArtifacts, writeTheme } from "./appCore.jsx";
@@ -2063,6 +2064,9 @@ function App() {
   }, []);
 
   const studioOptionsRef = useRef(null);
+  // A request that needs a folder waits here with its words until the user chooses one, asks for a plain answer or closes the card.
+  const [folderOffer, setFolderOffer] = useState(null), answerHere = useRef(false);
+  useEffect(() => { setFolderOffer(null); }, [chatId]);
   // Image progress ("Generating image · step 7 of 28") lives on the chat message, not the global status.
   const studioStatus = useMemo(() => {
     if (!busy) return status;
@@ -2104,12 +2108,14 @@ function App() {
         return true;
       }
     }
+    const plainAnswer = answerHere.current; answerHere.current = false;
     try {await materializeChat();} catch(error) {showToast(error.message);return false;}
 
     // One smart chat box: multi-step file / project / code jobs go to the local Agent automatically.
-    if (!useAgent && !imageBrief && !voiceMode && agentInfo?.available === true && bridge?.routeMessage) {
+    if (!useAgent && !plainAnswer && !imageBrief && !voiceMode && agentInfo?.available === true && bridge?.routeMessage) {
       let route = {}; try { route = parse(await call(bridge, "routeMessage", text, !!(file || []).length), {}); } catch { route = {}; }
       if (route?.route === "agent") { useAgent = true; autoAgentRef.current = true; setAgentMode(true); }
+      else if (route?.offer) { setFolderOffer({ text, studio }); return true; }
     }
 
     if (useAgent) {
@@ -2543,6 +2549,10 @@ function App() {
             </>
           )}
           {!messages.length&&(modelHealth.modelSelectionState==="missing-model"||modelHealth.loadState==="missing-model")&&<p className="chat-model-hint">Choose a compatible local model to begin. <button onClick={()=>openSettings("Model Manager")}>Choose model</button></p>}
+          {folderOffer && <FolderOffer text={folderOffer.text} request={agentRequest}
+            onStart={(workspace) => { const offer = folderOffer; setFolderOffer(null); setAgentInfo((info) => ({ ...info, workspace })); send(offer.text, [], offer.studio); }}
+            onAnswer={() => { const offer = folderOffer; setFolderOffer(null); answerHere.current = true; send(offer.text, [], offer.studio); }}
+            onClose={() => { const offer = folderOffer; setFolderOffer(null); setComposerPrefill(offer.text); }} />}
           <Composer key={chatId||"new"} {...composerProps}/>
         </div>
       </section>}</ViewBoundary>

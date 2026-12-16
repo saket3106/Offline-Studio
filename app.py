@@ -3109,6 +3109,9 @@ class ChatWorker(CancelableWorker):
             capability_dispatcher=CapabilityDispatcher(capability_registry)
             capability_context=ExecutionContext('chat',frozenset(),state=capability_state,turn_id=workflow.reference,cancel=self.cancel_event)
             self.analysis['orchestration_trace']=capability_context.trace
+            from task_run import next_step
+            recover_tools=str(getattr(self.engine,'cfg',{}).get('tool_recovery','on')).lower()!='off' if isinstance(getattr(self.engine,'cfg',None),dict) else True
+            rejected_once=[False]
             tool_rounds=0
             recovery_retry_count=0
             recovery_output_length=0
@@ -3327,6 +3330,11 @@ class ChatWorker(CancelableWorker):
                                     short_program[0]=True
                                     self._debug_task_trace('TOOL_CUT_OFF',reason=str(rejected)[:200])
                                     continue
+                                if rejected and recover_tools and not rejected_once[0] and not final_stage:
+                                    # Nothing ran. One more try with the reason named; a second mistake ends the tools for this answer.
+                                    rejected_once[0]=True;self._debug_task_trace('TOOL_REJECTED',reason=str(rejected)[:200])
+                                    active_messages=with_tool_note(active_messages,'Your last tool call did not run: '+str(rejected)[:300]+' Tools you can use: '+', '.join(sorted(allowed))+'. Send one corrected call, or answer without a tool.')
+                                    continue
                                 if rejected:
                                     workflow.final_reason='invalid_tool_call'
                                     self._debug_task_trace('TOOL_REJECTED',reason=str(rejected)[:200])
@@ -3382,7 +3390,8 @@ class ChatWorker(CancelableWorker):
                                 if name=='calculator' and (self.analysis.get('compute_question') or self.analysis.get('researched_calculation')) and str(result).startswith('Error') and workflow.rounds<3:
                                     # tool_choice=required does not stop the local model from writing prose first: it then worked the sum out by hand, wrongly.
                                     result=str(result)+'\nThe program did not finish, so there is no result yet. Correct that line and call the calculator again now with the whole corrected program. Do not work it out by hand.'
-                                tool_messages.append({'role': 'tool', 'tool_call_id': call_id, 'name': name, 'content': str(result)[:12000]})
+                                advice=next_step(capability_result.get('status')) if recover_tools and capability_result and name!='calculator' else ''
+                                tool_messages.append({'role': 'tool', 'tool_call_id': call_id, 'name': name, 'content': str(result)[:12000]+('\n'+advice if advice else '')})
 
                             if not assistant_calls:
                                 generated = ''
@@ -9116,7 +9125,10 @@ class DesktopBridge(QObject):
             from router import agent_route,AGENT_ROUTE_SYSTEM,AGENT_ROUTE_SCHEMA
             route=agent_route(text,bool(has_files));how='rules'
             # The Agent needs something to work on: an authorized project folder or an attached file.
-            if route!='chat' and not has_files and not getattr(getattr(self,'agent',None),'root',''):return json.dumps({'ok':True,'route':'chat','how':'no-workspace'})
+            if route!='chat' and not has_files and not getattr(getattr(self,'agent',None),'root',''):
+                # Chat cannot see the user's folders: it offers to choose one instead of answering around it. Pasted code is already here.
+                offer=route=='agent' and len(str(text))<1500 and '```' not in str(text) and str(load_config().get('folder_offer','on')).lower()!='off'
+                return json.dumps({'ok':True,'route':'chat','how':'no-workspace','offer':bool(offer)})
             if route=='maybe':
                 route='chat';engine=self.backend.engines
                 if getattr(getattr(engine,'runtime',None),'ready',False):
@@ -10732,7 +10744,7 @@ class DesktopBridge(QObject):
             merged['chat_url']='http://127.0.0.1:1234/v1'
             # Live voice turn-taking: how long a pause ends a turn, and how loud speech must be.
             if merged.get('live_vision') not in ('on','off'):merged['live_vision']='on'
-            for key in ('memory_service','live_memory','communication_profiles','memory_suggestions','project_brief','project_files','evidence_engine','document_check','check_comments'):
+            for key in ('memory_service','live_memory','communication_profiles','memory_suggestions','folder_offer','task_parts','tool_recovery','project_brief','project_files','evidence_engine','document_check','check_comments'):
                 if merged.get(key) not in ('on','off'):merged[key]='on'
             for key in ('live_desktop','live_control'):
                 if merged.get(key) not in ('on','off'):merged[key]='off'

@@ -13,7 +13,7 @@ from tests.test_tool_workflow import ScriptedEngine, ToolWorkflowTests
 
 class RejectedToolCallTests(unittest.TestCase):
     def check(self, rejected):
-        engine = ScriptedEngine([rejected, 'Here is the answer without that tool.'])
+        engine = ScriptedEngine([rejected, rejected, 'Here is the answer without that tool.'])
         with patch('tool_registry.ToolRegistry.execute_tool_call') as execute:
             _, done, failed, metrics = ToolWorkflowTests.run_worker(None, engine)
         execute.assert_not_called()
@@ -21,6 +21,8 @@ class RejectedToolCallTests(unittest.TestCase):
         self.assertEqual(done, ['Here is the answer without that tool.'])
         self.assertEqual(metrics[-1]['tool_workflow']['finalization_reason'], 'invalid_tool_call')
         self.assertEqual(engine.requests[-1][1]['allowed_tools'], [])
+        # One corrected call is asked for, with the reason named, before the tools end (R7, 2026-12-16).
+        self.assertIn('did not run', json.dumps([message for message in engine.requests[1][0]], default=str)); self.assertTrue(engine.requests[1][1]['allowed_tools'])
 
     def test_a_tool_that_was_not_offered_runs_nothing_and_still_answers(self):
         self.check(ToolCallCompletion([{'id': 'a', 'name': 'calculator', 'arguments': {'expression': '1+1'}},
