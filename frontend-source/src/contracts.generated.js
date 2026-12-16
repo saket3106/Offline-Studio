@@ -16,6 +16,17 @@ export const METHODS = {
   "required": 2,
   "returns": "json"
  },
+ "answerStyles": {
+  "params": [
+   [
+    "raw",
+    "str",
+    true
+   ]
+  ],
+  "required": 1,
+  "returns": "json"
+ },
  "approveAgent": {
   "params": [
    [
@@ -1938,6 +1949,11 @@ export const EVENTS = {
  "studioLive": {
   "revision": "int",
   "task": "object?"
+ },
+ "suggestion": {
+  "id": "str",
+  "kind": "str",
+  "text": "str"
  },
  "summon": {},
  "trayCommand": {

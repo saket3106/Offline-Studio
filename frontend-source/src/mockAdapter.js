@@ -112,6 +112,8 @@ export function createMockAdapter({
         tokens_per_second: 23,
         reasoning_effort: "high",
         first_visible_token_ms: 6200,
+        document_coverage: [{ source: "lease.pdf", complete: false, pages: [2, 5, 6], sections: 6, of: 31 }], document_check: { checked: 3, missing: [], pages: { "lease.pdf": [5] } },
+        shaped: { profile: { id: "developer", name: "Developer", lines: ["Direct: say what you think and recommend one option.", "Expert level: precise terms, no basics."] }, situation: "troubleshooting", memories: [{ id: "m:1", h: "x" }, { id: "m:2", h: "y" }], project: null },
       },
       duration: 1.2,
     },
@@ -255,6 +257,21 @@ export function createMockAdapter({
     getModels: (cb) => reply(cb, []),
     getMessageFeedback: (cb) => reply(cb, { ok: true, feedback: { ...(window.__mockFeedback ||= {}) } }),
     setMessageFeedback: (id, value, cb) => { const all = (window.__mockFeedback ||= {}); if (value) all[id] = value; else delete all[id]; reply(cb, { ok: true, value }); },
+    memoryAction: (raw, cb) => {
+      const a = JSON.parse(raw || "{}"), off = (window.__mockHidden ||= {});
+      if (a.op === "hide") off[a.id] = true;
+      if (a.op === "show") delete off[a.id];
+      reply(cb, { ok: true, suggestions: [], items: (a.items || []).map((m, i) => ({ id: m.id, text: i ? "" : "I use Windows 11 on my laptop", forgotten: !!i, hidden: !!off[m.id] })) });
+    },
+    answerStyles: (raw, cb) => {
+      const a = JSON.parse(raw || "{}"), s = (window.__mockStyles ||= { default: "standard", own: "", list: [["standard", "Standard"], ["developer", "Developer"], ["teacher", "Teacher"]].map(([id, name]) => ({ id, name, memory: true, builtin: true, spec: { length: "default", warmth: "default", extra: "" } })) });
+      let id = a.id || "";
+      if (a.op === "default") s.default = id;
+      if (a.op === "choose") s.own = id;
+      if (a.op === "save") { if (!String(a.name || "").trim()) return reply(cb, { ok: false, error: "Give the style a name." }); id ||= "own-" + s.list.length; s.list = [...s.list.filter((x) => x.id !== id), { id, name: a.name, memory: a.memory !== false, builtin: false, spec: a.spec }]; }
+      if (a.op === "delete") s.list = s.list.filter((x) => x.id !== id);
+      reply(cb, { ok: true, id, own: s.own, default: s.default, current: s.own || s.default, styles: s.list, extraLimit: 200, fields: [{ id: "length", label: "Length", choices: ["default", "short", "long"] }, { id: "warmth", label: "Tone", choices: ["default", "friendly", "neutral"] }] });
+    },
     getChatEffort: (cid, cb) => { const own = (window.__mockEffort ||= {})[cid || ""] || ""; reply(cb, { ok: true, level: own || "auto", own, default: "auto" }); },
     setChatEffort: (cid, level, cb) => { (window.__mockEffort ||= {})[cid || ""] = level === "auto" ? "" : level; reply(cb, { ok: true, level }); },
     getChatModel: (id, cb) => reply(cb, window.__mockChatModel || ""),

@@ -204,3 +204,16 @@
   .library-view-tabs { margin-inline: 14px; }
   .library-view .library-grid-scroll { overscroll-behavior: contain; }
 }
+/* Answer styles (Settings > Chat) and "What shaped this answer" (contextInspector.jsx). */
+.answer-style-tools, .inspector-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; }
+.answer-style-tools { padding: 2px 0 10px; }
+.answer-style-form { display: grid; gap: 10px; padding: 8px 0 12px; }
+.answer-style-form > label:not(.answer-style-memory), .inspector-style { display: grid; grid-template-columns: minmax(120px, 34%) minmax(0, 1fr); align-items: center; gap: 12px; }
+.answer-style-form .memory-form { margin: 0; }
+.answer-style-memory { display: flex; align-items: center; gap: 8px; }
+.answer-shape .response-details { font-size: 13px; color: rgb(var(--foreground)); border-top: 0; }
+.answer-shape ul { margin: 6px 0 12px; padding-inline-start: 18px; color: rgb(var(--muted)); }
+.inspector-memory { flex-direction: column; gap: 6px; }
+/* A large panel is pure black like the canvas; only small surfaces are raised. */
+.response-drawer.response-drawer { background: var(--bg-canvas); border: 1px solid var(--border-hairline); }
+.answer-styles .settings-row > .select-field { flex: 0 0 min(200px, 45%); }

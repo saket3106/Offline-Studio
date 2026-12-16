@@ -830,7 +830,7 @@ class ConversationMemory:
                     group=cleaned[start:start+16];eid=cid+':'+str(group[0][0]);episode_ids.append(eid)
                     summary='\n'.join(f"[{r[0]}] {r[1]}: {r[2][:160]}" for r in group)
                     digest=hashlib.sha256(summary.encode()).hexdigest()
-                    self.con.execute('INSERT INTO history_episodes VALUES(?,?,?,?,?,?,0,0,?) ON CONFLICT(id) DO UPDATE SET summary=CASE WHEN corrected=0 THEN excluded.summary ELSE summary END,source_ids=excluded.source_ids,last_id=excluded.last_id,digest=excluded.digest',(eid,cid,group[0][0],group[-1][0],summary,json.dumps([r[0] for r in group]),digest))
+                    self.con.execute('INSERT INTO history_episodes VALUES(?,?,?,?,?,?,0,0,?) ON CONFLICT(id) DO UPDATE SET summary=CASE WHEN corrected=0 AND digest<>excluded.digest THEN excluded.summary ELSE summary END,source_ids=excluded.source_ids,last_id=excluded.last_id,digest=excluded.digest',(eid,cid,group[0][0],group[-1][0],summary,json.dumps([r[0] for r in group]),digest))
                 for (eid,) in self.con.execute('SELECT id FROM history_episodes WHERE chat_id=?',(cid,)).fetchall():
                     if eid not in episode_ids:self.con.execute('DELETE FROM history_episodes WHERE id=?',(eid,))
                 current=self.con.execute('SELECT id,role,content,created,metrics FROM messages WHERE chat_id=? ORDER BY id',(cid,)).fetchall() if permitted else []

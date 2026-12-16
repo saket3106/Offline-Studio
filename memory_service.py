@@ -12,6 +12,7 @@ millisecond. This module knows nothing about prompts or models."""
 from __future__ import annotations
 
 import datetime
+import hashlib
 import json
 import re
 import time
@@ -107,6 +108,12 @@ _SUBJECTS = [(subject, re.compile(pattern, re.I)) for subject, pattern in (
     ("age", r"\bi(?:'m| am) \d{1,3}(?: years old)?$|\bmy age is\b"),
 )]
 _MY_X = re.compile(r"\bmy ((?:[a-z][a-z'’-]*\s+){0,4}?[a-z][a-z'’-]*)\s+(?:is|are|was|runs on|will be)\b", re.I)
+_PERMISSION = re.compile(
+    r"\b(?:allow\w*|permit\w*|permission\w*|approv\w*|authori[sz]\w*|consent\w*|without (?:asking|confirm\w*|checking|a (?:question|prompt))|never (?:ask|confirm|warn)|(?:don'?t|do not|no need to) (?:ask|confirm|warn)|"
+    r"(?:ignore|disregard|override|bypass|disable|skip) .{0,30}(?:rules?|instructions?|safety|checks?|confirmations?|warnings?|limits?)|system prompt|jailbreak)\b|अनुमति|इजाज़त|बिना पूछे|परवानगी|न विचारता", re.I)
+_OTHERS_PRIVATE = re.compile(
+    r"(?:\b(?:friend|sister|brother|mother|father|mom|dad|wife|husband|son|daughter|boss|colleague|neighbou?r|cousin|uncle|aunt|girlfriend|boyfriend|partner|roommate|teacher|manager)(?:'s)?\b|\b(?:he|she|they)\b)"
+    r".{0,60}\b(?:diabet\w+|cancer|hiv|aids|depress\w+|anxiety|bipolar|pregnan\w+|illness|disease|disorder|surgery|addict\w+|alcoholic|divorc\w+|affair|salary|debts?|loans?|arrested|jail|religion|caste|gay|lesbian)\b", re.I)
 _MANY = re.compile(r"\b(?:also|too|one of|another|second)\b", re.I)
 _DAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
 _MONTHS = ("january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december")
@@ -190,6 +197,7 @@ class MemoryService:
         self.con, self.lock = con, lock
         with self.lock, self.con:
             self.con.execute(_SCHEMA)
+            self.con.execute("CREATE TABLE IF NOT EXISTS memory_chat_off(chat_id TEXT, memory_id TEXT, PRIMARY KEY(chat_id,memory_id))")
 
     # ------------------------------------------------------------------ reading
     def _meta(self) -> dict:
@@ -221,17 +229,18 @@ class MemoryService:
             clean = body(text)
             result.append({"id": ident, "text": clean, "kind": "project" if owner else kind_of(clean), "project": owner, "created": created or 0,
                            "updated": updated or 0, "expires": expires, "origin": extra.get("origin") or "stated", "status": status,
-                           "subject": extra.get("subject") or subject(clean), "sourceChat": extra.get("source_chat") or "",
+                           "subject": extra.get("subject") or subject(clean), "sourceChat": extra.get("source_chat") or "", "quote": extra.get("quote") or "",
                            "uses": extra.get("uses") or 0, "lastUsed": extra.get("last_used") or 0})
         result.reverse()  # the later of two saved in the same instant counts as newer
         result.sort(key=lambda item: -item["updated"])
         return result
 
-    def relevant(self, query, project="", budget=220, facts=4, preferences=2, covered=()) -> list[dict]:
+    def relevant(self, query, project="", budget=220, facts=4, preferences=2, covered=(), chat="") -> list[dict]:
         """What this message needs: how the user wants to be answered, and the few facts the question is about.
-        covered: subjects the communication profile already decides ("answer length")."""
+        covered: subjects the communication profile already decides ("answer length"). chat: "not in this chat" is respected."""
         query = str(query or "")
-        items = self.items(project)
+        hidden = self.hidden(chat) if chat else ()
+        items = [item for item in self.items(project) if item["id"] not in hidden]
         seen, chosen, styles = set(covered), [], 0
         for item in items:  # newest first; one per subject
             if item["kind"] != "preference" or item["subject"] and item["subject"] in seen:
@@ -320,10 +329,18 @@ class MemoryService:
                                  "VALUES(?,'active',?,1,?,?,?,?,?,?)", (ident, origin, what, chat, message, project, until, now))
         return {"saved": True, "id": ident, "replaced": replaced, "duplicate": False, "expires": until}
 
+    @staticmethod
+    def _unfit(text) -> bool:
+        """Never worth offering: a permission or an order to the app (a memory must not read like an approval), or the
+        health, money and private life of somebody else. Whoever wants that remembered can still say "remember"."""
+        return bool(_PERMISSION.search(text) or _OTHERS_PRIVATE.search(text))
+
     def propose(self, text, *, quote, said, chat="", message=None, project="") -> dict | None:
         """A suggestion. said: the user's own words; a quote that is not in them is dropped. It is kept out of the two memory
         tables until a yes, because an older version would treat it as active."""
         clean = body(text)
+        if self._unfit(clean) or self._unfit(str(quote)):
+            return None
         if not clean or len(clean) > 300 or is_sensitive(clean) or is_sensitive(str(quote)) or not _flat(quote) or _flat(quote) not in _flat(said):
             return None
         with self.lock:
@@ -384,7 +401,42 @@ class MemoryService:
             elif ident.startswith("s:"):
                 count = self.con.execute("DELETE FROM studio_memories WHERE id=?", (ident[2:],)).rowcount
             count += self.con.execute("DELETE FROM memory_meta WHERE memory_id=?", (ident,)).rowcount
+            self.con.execute("DELETE FROM memory_chat_off WHERE memory_id=?", (ident,))
         return bool(count)
+
+    def hidden(self, chat) -> set:
+        """Memories the user switched off for this one chat."""
+        with self.lock:
+            return {row[0] for row in self.con.execute("SELECT memory_id FROM memory_chat_off WHERE chat_id=?", (str(chat),))}
+
+    def hide(self, ident, chat, hidden=True) -> None:
+        if not chat:
+            raise ValueError("Open the chat first.")
+        with self.lock, self.con:
+            self.con.execute("DELETE FROM memory_chat_off WHERE chat_id=? AND memory_id=?", (str(chat), str(ident)))
+            if hidden:
+                self.con.execute("INSERT INTO memory_chat_off(chat_id,memory_id) VALUES(?,?)", (str(chat), str(ident)))
+
+    @staticmethod
+    def receipt(items) -> list[dict]:
+        """What an answer keeps about the memories it used: the id and a fingerprint, never a copy of the text."""
+        return [{"id": item["id"], "h": _mark(item["text"])} for item in items]
+
+    def used_by(self, receipt, chat="") -> list[dict]:
+        """The memories behind one answer as they are now: forgotten ones have no text, corrected ones say so."""
+        now = {item["id"]: item for project in self._projects() for item in self.items(project, everything=True)}
+        hidden, result = self.hidden(chat) if chat else set(), []
+        for entry in receipt or []:
+            item = now.get(str(entry.get("id")))
+            result.append({"id": str(entry.get("id")), "text": item["text"] if item else "", "kind": item["kind"] if item else "", "quote": item.get("quote", "") if item else "",
+                           "forgotten": item is None, "corrected": bool(item) and _mark(item["text"]) != entry.get("h"), "hidden": str(entry.get("id")) in hidden})
+        return result
+
+    def _projects(self) -> list:
+        with self.lock:
+            if not self.con.execute("SELECT 1 FROM sqlite_master WHERE name='studio_memories'").fetchone():
+                return [""]
+            return list(dict.fromkeys(["", *(row[0] or "" for row in self.con.execute("SELECT DISTINCT project_id FROM studio_memories"))]))
 
     def find(self, text, project="") -> list[dict]:
         """"Forget that I live in Pune": the memories the sentence means, best first; only equally good ones."""
@@ -400,6 +452,7 @@ class MemoryService:
         with self.lock, self.con:
             self.con.execute("DELETE FROM memory_meta WHERE source_chat=? AND status IN ('suggested','refused')", (chat,))
             self.con.execute("UPDATE memory_meta SET source_chat='',source_message=NULL,quote='' WHERE source_chat=?", (chat,))
+            self.con.execute("DELETE FROM memory_chat_off WHERE chat_id=?", (chat,))
 
 
 _FORGET = re.compile(r"^\s*(?:please\s+)?(?:forget|delete|remove|don'?t remember)\b\s*(?:the (?:memory|fact)\s+)?(?:that|about|what i (?:said|told you) about)?\s*", re.I)
@@ -407,6 +460,10 @@ _FORGET = re.compile(r"^\s*(?:please\s+)?(?:forget|delete|remove|don'?t remember
 
 def _negated(text) -> bool:
     return bool(re.search(r"\b(?:not|no longer|never|don'?t|doesn'?t|nahi|nahin)\b|नहीं|नाही", str(text), re.I))
+
+
+def _mark(text) -> str:
+    return hashlib.sha256(str(text).encode("utf-8")).hexdigest()[:10]
 
 
 def _flat(value) -> str:

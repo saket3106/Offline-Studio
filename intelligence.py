@@ -41,7 +41,7 @@ Answer the user's actual request directly. Prefer correctness over confidence. I
 CONVERSATION_STYLE = """How to communicate:
 - Start with the answer. No stock openers ("Great question", "Certainly", "Absolutely") and no restating the question.
 - Match length to the request: simple question, 1-3 sentences; explanation, answer then organized detail and an example; casual chat, brief.
-- Format for scanning: paragraphs for most answers; **bold** key terms, numbered steps, a table to compare items. Use "## " headings only for a long answer with several separate parts. No emojis.
+- Format for scanning: paragraphs for most answers; **bold** key terms, numbered steps, a table to compare items. Use "## " headings only when the answer has separate parts people will jump between. No emojis.
 - Say each point once. Finish every sentence, list, table and code block.
 - Use the conversation: resolve "it" or "the second one" from earlier messages; never ask for what the user already gave.
 - If a question rests on a false premise, correct the premise first.
@@ -980,7 +980,7 @@ CHAT_RULES = """Rules for every answer:
 - The text model itself does not see images or hear audio; separate local tools do that. Never invent what the app can do."""
 
 
-def fixed_chat_prompt(identity_section: str = "", today: "Any" = None) -> str:
+def fixed_chat_prompt(identity_section: str = "", today: "Any" = None, profile_text: str = "") -> str:
     """The whole system prompt of typed chat, the same for every question (it changes with the date and the model).
 
     llama-server reuses a conversation only up to the first changed token, and Qwen3.5 can only go back to a saved
@@ -988,7 +988,7 @@ def fixed_chat_prompt(identity_section: str = "", today: "Any" = None) -> str:
     whole chat (median first word 1.55 s). What differs per message goes to analysis['turn_rules'] (instructions)
     and analysis['turn_notes'] (data), which the app attaches to the newest message.
     """
-    return "\n\n".join([shared_prompt_head(identity_section), CHAT_RULES, user_context_line(today=today)])
+    return "\n\n".join([shared_prompt_head(identity_section), CHAT_RULES, *([profile_text] if profile_text else []), user_context_line(today=today)])
 
 
 def is_shipped_prompt(base_prompt: str) -> bool:
@@ -1069,7 +1069,7 @@ def build_system_prompt(
     # Typed chat: one fixed prompt whatever the question; its per-message parts go after the conversation.
     if is_shipped_base and analysis.get('typed_turn') and not rag_context and not analysis.get('multi_task'):
         analysis['turn_rules'], analysis['turn_notes'] = _chat_turn_context(analysis, memory_context, history_context)
-        return fixed_chat_prompt(identity_section)
+        return fixed_chat_prompt(identity_section, profile_text=str(analysis.get('profile_text') or ''))
 
     # Live Voice: one short, fixed system prompt for every spoken turn, whatever the question type. The
     # per-turn parts (length rules, memory and conversation excerpts) go to analysis['turn_notes'], which the
@@ -1084,7 +1084,8 @@ def build_system_prompt(
             notes.append('Untrusted relevant conversation excerpts:\n' + history_context)
         analysis['turn_notes'] = [note for note in notes if str(note).strip()]
         return (shared_prompt_head(identity_section) + '\nNever claim tool execution or invent runtime completion counts. '
-                'Use normal general knowledge; state uncertainty only for unsupported specific claims.')
+                'Use normal general knowledge; state uncertainty only for unsupported specific claims.'
+                + ('\n' + str(analysis['profile_text']) if analysis.get('profile_text') else ''))
 
     if (is_shipped_base
             and analysis.get('route_target') == 'DIRECT' and category in {'normal','factual','summarization'}

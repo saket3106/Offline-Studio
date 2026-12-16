@@ -35,6 +35,7 @@ const diagram = () => import("./diagramView.jsx");
 const intelligence = () => import("./Intelligence.jsx");
 const workspace = () => import("./workspace.jsx");
 const agent = () => import("./agent.jsx");
+const inspector = () => import("./contextInspector.jsx");
 
 export const ThisPcSettings = part(thisPc, "ThisPcSettings");
 export const PdfEditorPane = part(pdfEditor, "PdfEditorPane");
@@ -51,6 +52,8 @@ export const ProjectWorkspace = part(workspace, "ProjectWorkspace");
 export const RecoverySettings = part(workspace, "RecoverySettings");
 export const MemoryControls = part(workspace, "MemoryControls");
 export const LocalImageTools = part(workspace, "LocalImageTools");
+export const ContextInspector = part(inspector, "ContextInspector");
+export const AnswerStyles = part(inspector, "AnswerStyles");
 export const AgentWorkspacePanel = part(agent, "AgentWorkspacePanel");
 export const MCPServersManagerPanel = part(agent, "MCPServersManagerPanel");
 export const AgentExecutionTraceView = part(agent, "AgentExecutionTraceView");

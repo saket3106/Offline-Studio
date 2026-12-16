@@ -1420,6 +1420,12 @@ function App() {
 
       flushStream();
 
+      if (event.type === "suggestion") {
+        // Only "Remember" / "Make default" acts. An ignored memory waits in Settings > Memory; an ignored style is not offered again.
+        showToast(event.kind === "style" ? event.text : `Remember “${event.text}”?`, { stay: 9000, label: event.kind === "style" ? "Make default" : "Remember", run: () => event.kind === "style"
+          ? call(bridge, "answerStyles", JSON.stringify({ op: "accept", id: event.id })) : call(bridge, "memoryAction", JSON.stringify({ op: "confirm", id: event.id })) });
+        return;
+      }
       if (event.type === "trayCommand") { appCommandsRef.current[event.command]?.(); return; }
       if (event.type === "summon") { setActiveView("chat"); requestAnimationFrame(() => document.querySelector('textarea[aria-label="Message input"]')?.focus()); return; }
       if (event.type === "updateCheck") {

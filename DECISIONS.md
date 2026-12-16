@@ -1178,3 +1178,19 @@ Owner: "Phase 0, then 1". Measured with the new benchmarks/quality.py (188 grade
 - Stated facts are saved at once; a newer one about the same subject replaces the older (kept, unused); dates such as "until Friday" end it; passwords, cards and keys are refused. "Forget my ..." removes a memory only when exactly one fits.
 - PC assistant (Studio Live phase 7): facts go into the planning prompt, no extra model call. "Open the usual" counts the assistant's own successful actions of the last 30 days near this hour, needs three, and asks when two are close. Saving happens when the run starts, never while planning, which may see half a sentence.
 - Switches: `memory_service`, `live_memory`.
+
+## 2026-12-16 Answer styles, what shaped an answer, suggestions that ask first
+- Answer styles (`communication_profile.py`): ten built-in styles and own ones, chosen for all chats (Settings > Models & chat) or for one chat. A style is a set of fixed choices (length, level, warmth, language, ...) that the app turns into a few lines of prompt. The order is: safety, the current message, the style, the default.
+- The lines stand in the fixed head of the prompt, so the cache keeps working. Short length and a fixed language are said once more next to the question; without that "short" was as long as standard and 2 of 8 Hindi answers came in English. The length reminder is left out when the message names its own form ("in exactly one sentence", "a table"). A wording that asked the model to decide this itself was measured and failed (three sentences instead of one).
+- Real Qwen3.5-9B, 8 questions: facts 8/8 in every style; median words standard 89, short 48, long 150; Hindi 8/8 in Hindi; first word 234-303 ms.
+- "What shaped this answer" (message menu): the style, the memories that were sent, the project, the files and pages. Memories are kept as ids and fingerprints, not as text; each can be left out of this chat, corrected or forgotten.
+- Suggestions (`learning.py`, `idle_work.py`): while the PC is idle, the model already loaded reads rested chats and offers at most a few lasting facts, and a style when the user keeps asking for the same thing. Nothing is used before a yes. Never read: Temporary chats, excluded chats. Never offered: facts about other people's health, permissions ("may delete without asking"). It never loads a model and stops on a new message.
+- Switches: `communication_profiles`, `memory_suggestions`.
+
+## 2026-12-16 Documents: whole sections, split questions, checked figures
+- `evidence_engine.py` chooses what a long document gives to an answer: a question is split into its parts, words are compared by stem, a passage brings its section heading and, when the fact stands pages later, the passages of the same section. Plain text is cut at headings. No model call; 0.7 ms median.
+- Search alone, 12 made-up documents and 100 questions: all needed sentences found in 98 of 100 (49 before) at the size an 8k window gives. Caveat: the questions, the documents and the rules come from the same session.
+- Real Qwen3.5-9B with PDFs, same 25 questions: 22 right, 15 with the old search; 4.1 s against 4.3 s. A second sample of 30 that was not looked at before: 25 right. In four of those five misses the text was sent and the model overlooked it (three or four things asked at once): a limit of the model, not of the search.
+- `document_check.py` (after the answer, no model): figures and names of the answer that no file contains are named in one line under the answer. Sums and shares the answer works out are recognised. Titles, page numbers and "not mentioned" are left alone. Nothing is rewritten.
+- A wrong result written as a comment in code ("print(sq(3))  # 8") is corrected by running the block; values that change from run to run and prose are left alone.
+- Switches: `evidence_engine`, `document_check`, `check_comments`. The search for meaning and the reranker (R10b 5-6) need downloads and wait for the owner.

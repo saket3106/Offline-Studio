@@ -230,6 +230,12 @@ DEFAULT_CONFIG = {
     "live_control": "off",  # may press buttons, type and scroll there; needs live_desktop
     "memory_service": "on",  # one memory for chat, voice, Agent tasks and the PC assistant; off = the older word match in chat only
     "live_memory": "on",  # the PC assistant plans with saved facts, "remember that ...", "open the usual"; needs memory_service
+    "communication_profiles": "on",  # answer styles and the one-line situation rule; off = the standard style everywhere
+    "communication_profile": "standard",  # the style of chats without their own (communication_profile.py)
+    "memory_suggestions": "on",  # offers to remember what the user says about themselves, learns repeated style wishes; nothing is used before a yes
+    "evidence_engine": "on",  # long files: every part of a question is searched for, with whole sections (evidence_engine.py)
+    "document_check": "on",  # figures and names of an answer about a file are looked up in the file
+    "check_comments": "on",  # "# 42" beside print(...) is compared with what the code prints
     "live_vision": "on",  # a window without readable text may be read from a picture of it, on request; needs live_desktop
     "live_excluded_apps": "",  # names separated by commas; password managers, banks and private windows are always excluded
     "voice_vocabulary": "",

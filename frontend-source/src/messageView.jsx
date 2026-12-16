@@ -6,7 +6,7 @@ import { Check, Copy, Download, ExternalLink, Eye, LoaderCircle, ShieldCheck, Wr
 import { cachedTokens, highlightTokens, shikiLanguage } from "./highlight.js";
 import { openArtifact, canPreview, openPdfEditor } from "./ArtifactPane.jsx";
 import { workspaceCall } from "./workspaceCore.jsx";
-import { DiagramBlock, AgentExecutionTraceView } from "./lazyParts.jsx";
+import { DiagramBlock, AgentExecutionTraceView, ContextInspector } from "./lazyParts.jsx";
 import remarkGfm from "remark-gfm";
 import ReactMarkdown from "react-markdown";
 import { rehypePlugins, safeUrl } from "./markdownSafety.js";
@@ -654,6 +654,7 @@ export const Message = React.memo(function Message({ message: sourceMessage, bri
   const [exportingPdf, setExportingPdf] = useState(false);
 
   const [showDetails, setShowDetails] = useState(false);
+  const [showShaped, setShowShaped] = useState(false);
 
   const [speechPlayback, setSpeechPlayback] = useState(() => speechOwnedBy(lastSpeechPlayback, sourceMessage) ? lastSpeechPlayback : {});
 
@@ -948,6 +949,7 @@ export const Message = React.memo(function Message({ message: sourceMessage, bri
             {sourceMessage.sourceMessageId!=null&&<ActionMenu.Item onClick={()=>window.dispatchEvent(new CustomEvent("studio:branch-from",{detail:{messageId:sourceMessage.sourceMessageId}}))}><Layers size={15}/>Branch from here</ActionMenu.Item>}
             <ActionMenu.Item onClick={handlePlainCopy}><WrapText size={15}/>Copy as plain text</ActionMenu.Item>
             <ActionMenu.Item disabled={exportingPdf} onClick={handleExportPdf}><Download size={15}/>{exportingPdf?"Saving PDF…":"Save as PDF"}</ActionMenu.Item>
+            {message.metrics?.shaped && <ActionMenu.Item onClick={() => setShowShaped(true)}><Layers size={15}/>What shaped this answer</ActionMenu.Item>}
             <ActionMenu.Item onClick={() => setShowDetails(true)}><Info size={15}/>Response details</ActionMenu.Item>
           </ActionMenu.Popup></ActionMenu.Positioner></ActionMenu.Portal>
         </ActionMenu.Root>
@@ -1003,6 +1005,8 @@ export const Message = React.memo(function Message({ message: sourceMessage, bri
         </div>
 
       </section>}
+
+      {showShaped && <ContextInspector bridge={bridge} shaped={message.metrics?.shaped} coverage={message.metrics?.document_coverage} check={message.metrics?.document_check} onClose={() => setShowShaped(false)} />}
 
       {assistant && !isImage && <ResponseDrawer open={showDetails} onClose={()=>setShowDetails(false)}>
 

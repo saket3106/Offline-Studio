@@ -10,7 +10,7 @@ class MemoryDispatchTests(unittest.TestCase):
     answer=staticmethod(App.answer)
     def app(self,text):
         recall=Mock();recall.enabled.return_value=True
-        store=Mock(recall=recall);store.get_chat_model.return_value='fixture-model'
+        store=Mock(recall=recall);store.profiles.active.return_value={'id':'standard','name':'Standard','spec':{},'memory':True};store.get_chat_model.return_value='fixture-model'
         store.messages.return_value=[('user','A normal turn',0,{}),('assistant','A normal reply',0,{})]*9+[('user',text,0,{})]
         memory=Mock();memory.for_message.side_effect=StopAtBoundary('ordinary prompt assembly')
         return SimpleNamespace(store=store,memory=memory,current='synthetic-chat',model='fixture-model',

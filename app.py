@@ -917,6 +917,10 @@ class Store:
         self.recall=ConversationMemory(self.con,self.lock,DB_PATH.parent)
         from memory_service import MemoryService
         self.facts=MemoryService(self.con,self.lock)
+        from communication_profile import ProfileStore
+        self.profiles=ProfileStore(self.con,self.lock)
+        from learning import StyleLearner
+        self.learner=StyleLearner(self.con,self.lock,self.profiles)
         try:
             # After the window is up: at launch it competed with startup for the Store lock and disk
             # (Store.temporary_ids waited 201 ms on the UI thread; DECISIONS "Diagnostics round 3").
@@ -1184,7 +1188,7 @@ class Store:
                 self.con.execute("UPDATE memory_meta SET source_chat='',source_message=NULL,quote='' WHERE source_chat=?",(cid,))
                 # Everything else that keeps this chat's words or settings. Research a person saved stays: it is their note.
                 for table,where in (('history_entries','chat_id=?'),('history_episodes','chat_id=?'),('history_exclusions','chat_id=?'),
-                                    ('assistant_project_chats','chat_id=?'),('chat_effort','chat_id=?'),('studio_research','chat_id=? AND saved=0'),
+                                    ('assistant_project_chats','chat_id=?'),('chat_effort','chat_id=?'),('chat_profile','chat_id=?'),('memory_chat_off','chat_id=?'),('style_events','chat_id=?'),('idle_marks',"kind='facts' AND key=?"),('studio_research','chat_id=? AND saved=0'),
                                     ('history_dirty','chat_id=?')):
                     try:self.con.execute(f'DELETE FROM {table} WHERE {where}',(cid,))
                     except sqlite3.OperationalError:pass  # an optional table this database does not have yet
@@ -1823,11 +1827,11 @@ class Memory:
     # carried unrelated memories while a preference was included only by chance (2026-11-15).
     PREFERENCE=re.compile(r"\b(?:prefer\w*|always|never|don'?t|do not|call me|my name|address me|i like|i dislike|i hate|i love|style|tone|format|language|answers?|replies|reply|respond\w*|explain\w*|units?|metric|currency|vegetarian|vegan|allerg\w*)\b",re.I)
     STOP=frozenset('a an the is are was were be been am i me my mine you your it its this that these those to of in on at for with and or but not no do does did can could would should will shall may might what which who whom how why when where there here about from by as into than then so if also just very please tell give show make remember'.split())
-    def for_message(self,query,project='',covered=()):
+    def for_message(self,query,project='',covered=(),chat=''):
         """(text for the prompt, the memories in it): one service for every answer path; memory_service 'off' = the old word match."""
         if str(load_config().get('memory_service','on')).lower()=='off':return fit_text_to_token_budget(self.context_fast(query),220),[]
         from memory_service import lines
-        items=self.store.facts.relevant(query,project,covered=covered)
+        items=self.store.facts.relevant(query,project,covered=covered,chat=chat)
         if items:
             def count():
                 try:self.store.facts.used(items)
@@ -2016,7 +2020,12 @@ def prefill_prompt_head(backend,engines,tools=(),typed=False):
     try:
         from intelligence import _runtime_identity_section,fixed_chat_prompt,shared_prompt_head
         identity=_runtime_identity_section(backend._chat_runtime_identity(getattr(backend,'model',None)))
-        head=fixed_chat_prompt(identity) if typed else shared_prompt_head(identity)
+        # The style of the chat that is open (or the default): the next answer starts with exactly this text.
+        profile=''
+        if typed and getattr(backend,'store',None) is not None:
+            from communication_profile import text as profile_text
+            profile=profile_text(backend.store.profiles.active(getattr(backend,'current',''),load_config())['spec'])
+        head=fixed_chat_prompt(identity,profile_text=profile) if typed else shared_prompt_head(identity)
         runtime=getattr(engines,'runtime',None)
         if runtime is None or runtime.ready is not True:return None
         started=time.perf_counter()
@@ -3482,6 +3491,11 @@ class ChatWorker(CancelableWorker):
                     from code_engine import complete_context_managers
                     repaired=complete_context_managers(visible_total)
                     if repaired!=visible_total:visible_total=total_text=repaired;self.partial.emit(repaired)
+                if '```' in visible_total and '#' in visible_total and not is_multi_task and str(load_config().get('check_comments','on')).lower()!='off':
+                    from code_engine import correct_result_comments
+                    try:repaired=correct_result_comments(visible_total,self.cancel_event.is_set)
+                    except Exception:swallowed();repaired=visible_total
+                    if repaired!=visible_total:visible_total=total_text=repaired;self.analysis['comments_corrected']=True;self.partial.emit(repaired)
                 if self.analysis.get('check_code') and visible_total and not is_multi_task:
                     # The answer is on screen; now its code is run on checks written from the request alone (DECISIONS 2026-12-03).
                     from code_engine import check_written_code
@@ -3936,6 +3950,7 @@ class ChatWorker(CancelableWorker):
                 'reasoning_effort':self.analysis.get('reasoning_effort'),
                 'route_decision':self.analysis.get('route_decision'),
                 'effort_label':self.analysis.get('effort_label'),
+                'shaped':self.analysis.get('shaped'),
                 'reasoning_capped':any(d.get('reasoning_capped') for d in generation_diagnostics),
                 'speed': speed,
                 'duration': wall_duration,
@@ -4426,7 +4441,7 @@ class DocumentWorker(CancelableWorker):
         window=self.engine.expected_chat_context() if hasattr(self.engine,'expected_chat_context') else 4096
         return document_budget(window if type(window) is int else 4096,''.join(text[:5000] for _,text,_ in documents))
     def _finish(self,result):
-        self.metrics.emit({**getattr(self,'document_metrics',{}),'document_total_ms':round((time.perf_counter()-self.operation_started)*1000,2)})
+        self.metrics.emit({**({'shaped':self.shaped} if getattr(self,'shaped',None) and '"kind": "answer"' in result[:40] else {}),**getattr(self,'document_metrics',{}),'document_total_ms':round((time.perf_counter()-self.operation_started)*1000,2)})
         self.done.emit(result)
     def _direct_edit(self,content):
         """A deterministic edit, only when the text it replaces is in the document: "Change the budget to Rs 5,00,000"
@@ -4594,6 +4609,8 @@ class DocumentWorker(CancelableWorker):
                 budget=3800 if is_table(self.path) else self._document_budget(documents)
                 self.progress.emit('Searching the document…' if sum(len(text) for _,text,_ in documents)>budget else 'Reading with the local chat model…')
                 rag_started=time.perf_counter()
+                import rag_engine
+                rag_engine.EVIDENCE_ENGINE=str(load_config().get('evidence_engine','on')).lower()!='off'
                 initial_route=route_request(self.text,has_document=True)
                 if followup and not initial_route.get('multi_task'):initial_route={**initial_route,'route_target':'DOCUMENT_RAG'}
                 from document_followup import history_messages,search_queries
@@ -4627,6 +4644,7 @@ class DocumentWorker(CancelableWorker):
                     analysis,
                     rag_context=doc_context, runtime_identity=(self.engine.chat_identity_context() if hasattr(self.engine,'chat_identity_context') else None),
                 )
+                if getattr(self,'profile_text',''):doc_system+='\n\n'+self.profile_text
                 # Spreadsheets: the model computes over every row with the calculator instead of reading a
                 # truncated text copy (owner 2026-12-01: "code interpreter"). Counting, totals, averages and rankings
                 # must call it before answering.
@@ -4666,6 +4684,14 @@ class DocumentWorker(CancelableWorker):
                 if errors:raise RuntimeError(errors[0])
                 if not answers or not str(answers[0]).strip():
                     raise RuntimeError('The local document analysis returned no visible answer.')
+                if table is None and analysis.get('document_search_performed') and not analysis.get('multi_task') and str(load_config().get('document_check','on')).lower()!='off':
+                    try:
+                        import document_check
+                        found=document_check.check_answer(answers[0],documents,self.text+' '+' '.join(str(m.get('content','')) for m in messages[1:-1]))
+                        self.document_metrics['document_check']=found
+                        line=document_check.note(found,len(documents))
+                        if line:answers[0]=str(answers[0]).rstrip()+'\n\n'+line
+                    except Exception:swallowed()
                 self._finish(json.dumps({'kind':'answer','content':answers[0],'meta':{
                     **meta,'tool_execution':analysis.get('_tool_execution',[])}},ensure_ascii=False));return
             if self.cancel_event.is_set():raise RuntimeError('Cancelled')
@@ -5557,6 +5583,7 @@ class App(QMainWindow):
     # One source of truth for chat-model state: every unload (keepalive, memory
     # guard, voice or FLUX reservation) is pushed to the status bar and Models page.
     modelStateChanged=Signal(str)
+    suggestionReady=Signal(str)
 
     @Slot(str)
     def _push_model_health(self,reason=''):
@@ -5652,6 +5679,7 @@ class App(QMainWindow):
         self.engines.secondary_release=self._release_whisper_for_model;self.voice_profiles={};self._whisper_rewarm=False
         self.engines.speech_resident=warm_whisper_status
         self.whisper_rewarm_timer=QTimer(self);self.whisper_rewarm_timer.setInterval(500);self.whisper_rewarm_timer.timeout.connect(self._maybe_rewarm_whisper)  # runs only while a re-warm is pending
+        self.suggestionReady.connect(lambda raw:self.emit_frontend({'type':'suggestion',**json.loads(raw)}),Qt.QueuedConnection);self.idle_timer=QTimer(self);self.idle_timer.timeout.connect(self._idle_tick);self.idle_timer.start(30000)
         self.reminder_seen=set();self.reminder_timer=QTimer(self);self.reminder_timer.timeout.connect(self._poll_reminders);self.reminder_timer.start(15000)
         startup_step('build',self.build);startup_step('history',self.refresh_history);startup_step('models',self.refresh_models);startup_step('new_chat',lambda:self.new_chat(reuse_empty=True))
 
@@ -5967,6 +5995,12 @@ class App(QMainWindow):
             except Exception:swallowed()
     def push_messages(self):
         if self.frontend_bridge:self.emit_frontend({'type':'messages','messages':self.frontend_bridge.messages_for(self.current)})
+    def style_text(self):
+        """The answer style of the open chat as prompt text ('' = standard)."""
+        try:
+            import communication_profile
+            return communication_profile.text(self.store.profiles.active(getattr(self,'current',''),load_config())['spec'])
+        except Exception:swallowed();return ''
     def store_notice(self,message,metrics=None):
         if metrics is None:metrics=self.completed_metrics() if self.operation_event_id else ''
         if self.current:self.store.add(self.current,'assistant',message,metrics=metrics)
@@ -6060,6 +6094,8 @@ class App(QMainWindow):
                 else:image_intent=None
         self.request_image_paths=[p for p in files if Path(p).suffix.lower() in {'.png','.jpg','.jpeg','.webp','.bmp'}][:4]
         self.explicit_memory_saved=False
+        if getattr(self,'idle_work',None):self.idle_work.stop()  # the user's message always goes first
+        self._learn_text='' if replay_response else text
         from assistant_memory import forget as forget_memory,wants_forgetting,wants_saving
         memory_service=str(load_config().get('memory_service','on')).lower()!='off'
         if memory_service and wants_forgetting(text):
@@ -6390,9 +6426,14 @@ class App(QMainWindow):
             self.operation_bubble=self.bubble('assistant','Searching relevant local history…')
             thr=QThread();worker=MemoryContextWorker(self.store.recall,self.engines,text,self.current,recent,document_unavailable);worker.moveToThread(thr);thr.started.connect(worker.run);worker.progress.connect(self.on_worker_progress)
             self.register_worker('memory',thr,worker,[(worker.done,self._memory_context_ready),(worker.failed,self.answer_failed),(worker.cancelled,self.worker_cancelled)]);thr.start();return
-        ctx,memory_items=self.memory.for_message(text,(self.store.recall.project_context(self.current) or {}).get('id','')) if self.store.recall.enabled() else ('',[])
-        prior='' # Cross-chat evidence is selected explicitly and carries source IDs below.
         cfg=load_config()
+        # How this user likes answers: the chat's own style, else the default one (communication_profile.py).
+        import communication_profile
+        pending_style=str(getattr(self,'pending_chat_profile','') or '');self.pending_chat_profile=''
+        if pending_style and getattr(self,'current','') and not self.store.profiles.chat_choice(self.current):self.store.profiles.choose(self.current,pending_style)
+        style=self.store.profiles.active(getattr(self,'current',''),cfg)
+        ctx,memory_items=self.memory.for_message(text,(self.store.recall.project_context(self.current) or {}).get('id',''),communication_profile.covers(style['spec']),self.current) if self.store.recall.enabled() and style['memory'] else ('',[])
+        prior='' # Cross-chat evidence is selected explicitly and carries source IDs below.
         route_started=time.perf_counter()
         analysis=analyze_request(text)
         analysis['retrieval_decision']=retrieval_decision;analysis['memory_items']=memory_items
@@ -6500,7 +6541,10 @@ class App(QMainWindow):
             from intelligence import learn_home_city,user_context_line
             learn_home_city(text,allowed=self.store.recall.enabled() and str(getattr(self,'current','')) not in set(self.store.temporary_ids()))  # saved only with memory on, never from a Temporary Chat (review BUG-026)
         except Exception:swallowed()
+        profile_text=communication_profile.text(style['spec'],spoken=bool(analysis.get('voice_turn')))
+        analysis['profile_text']=profile_text
         system=build_system_prompt(load_system_prompt(APP_DIR,cfg.get('chat_system_prompt_path')),analysis,ctx,prior,runtime_identity=self._chat_runtime_identity(active_model))
+        if profile_text and profile_text not in system and not analysis.get('compact_conversation'):system+='\n'+profile_text
         turn_rules=analysis.pop('turn_rules',None);typed_turn=isinstance(turn_rules,list)
         def instruct(line):
             """One more instruction for this answer: after the conversation in typed chat, else in the system prompt."""
@@ -6511,6 +6555,10 @@ class App(QMainWindow):
         if not typed_turn:  # fixed_chat_prompt has the line already
             try:system+='\n'+user_context_line()
             except Exception:swallowed()
+        situation,situation_line=communication_profile.situation(text,analysis.get('category','')) if typed_turn and not analysis.get('compact_conversation') and str(cfg.get('communication_profiles','on')).lower()!='off' else ('','')
+        if situation_line:instruct(situation_line)
+        style_reminder=communication_profile.reminder(style['spec'],text) if typed_turn else ''
+        if style_reminder:instruct(style_reminder)
         # Clock conversions between named places are computed exactly; the small model only phrases them.
         clock_fact=time_zone_hint(text)
         if clock_fact:instruct('[COMPUTED TIME CONVERSION]\n'+clock_fact+' These values are exact: state them as given and do not recompute the hour or the day.')
@@ -6538,6 +6586,9 @@ class App(QMainWindow):
         elif evidence and isinstance(analysis.get('turn_notes'),list):analysis['turn_notes'].append(evidence)
         elif evidence:system+='\n'+evidence
         project=self.store.recall.project_context(self.current)
+        # "What shaped this answer" in the message menu: what was really sent, memories as ids and fingerprints only.
+        analysis['shaped']={'profile':{'id':style['id'],'name':style['name'],'lines':profile_text.split('\n- ')[1:]},'situation':situation,
+                            'memories':self.store.facts.receipt(memory_items) if ctx and not analysis.get('memory_request') else [],'project':{k:project.get(k,'') for k in ('id','name')} if project else None}
         if project:system+='\nUser-selected project context, subordinate to application security and permissions: '+fit_text_to_token_budget(json.dumps(project,ensure_ascii=False),220)
         if getattr(self,'explicit_memory_saved',False)=='temporary':instruct('Runtime fact: this is a Temporary chat, so nothing was saved to memory. Say that briefly; it can be saved from a normal chat or in Settings > Memory.')
         elif isinstance(getattr(self,'explicit_memory_saved',False),str):instruct(self.explicit_memory_saved)
@@ -7680,6 +7731,46 @@ class App(QMainWindow):
         # Timings contain no microphone recording or transcript.
         if len(self.voice_profiles)>50:
             for key in list(self.voice_profiles)[:-50]:self.voice_profiles.pop(key,None)
+    def _learn_later(self):
+        """After an answer: something the user said about themselves, or the same style wish in a third chat, becomes a
+        question ("Remember this?"). Rules only, off the window's thread, never in a Temporary or excluded chat."""
+        said,self._learn_text=getattr(self,'_learn_text',''),''
+        chat=self.current
+        if not said or not chat or str(load_config().get('memory_suggestions','on')).lower()=='off' or not self.store.recall.enabled():return
+        def work():
+            try:
+                import learning
+                wish,facts=learning.style_wish(said),learning.stated_facts(said)
+                if not wish and not facts or self.private_chat(chat):return
+                offer=self.store.learner.seen(wish,chat,load_config()) if wish else None
+                if offer:self.suggestionReady.emit(json.dumps({'kind':'style','id':offer['kind'],'text':offer['text']}))
+                project=(self.store.recall.project_context(chat) or {}).get('id','') if facts else ''
+                for fact in facts:
+                    made=self.store.facts.propose(fact,quote=fact,said=said,chat=chat,project=project)
+                    if made and not offer:self.suggestionReady.emit(json.dumps({'kind':'memory','id':made['id'],'text':made['text']}));offer=made
+            except Exception:logger.debug('Learning from a message failed',exc_info=True)
+        timer=threading.Timer(1.0,work);timer.daemon=True;timer.start()
+
+    def private_chat(self,chat):
+        """A Temporary chat, or one the user keeps out of memory: nothing is learned from it."""
+        if str(chat) in {str(i) for i in self.store.temporary_ids()}:return True
+        with self.store.lock:return bool(self.store.con.execute('SELECT 1 FROM history_exclusions WHERE chat_id=?',(str(chat),)).fetchone())
+
+    def _idle_tick(self):
+        """Suggestions and chat summaries by the model while the PC rests (idle_work.py)."""
+        import idle_work
+        work=getattr(self,'idle_work',None)
+        if work is None:
+            def ask(messages,max_tokens,schema):
+                return engine_visible_text(self.engines,self.engines.chat_completion(messages,max_tokens=max_tokens,temperature=0,allowed_tools=[],reasoning_effort='low',cancel_event=work.cancel_event,**({'response_schema':schema} if schema else {})))
+            work=self.idle_work=idle_work.IdleWork(self.store.con,self.store.lock,self.store.facts,ask,self.store.temporary_ids)
+        def may_run():
+            cfg=load_config();runtime=getattr(self.engines,'runtime',None);agent=getattr(getattr(self,'frontend_bridge',None),'agent',None)
+            return (str(cfg.get('memory_suggestions','on')).lower()!='off' and cfg.get('model_lifecycle_mode')!='low_ram' and not self.busy and not getattr(self,'voice_mode_active',False) and getattr(agent,'worker',None) is None
+                    and bool(runtime and getattr(runtime,'ready',False)) and not getattr(self.engines,'_active_inference_count',0) and idle_work.seconds_since_input()>=idle_work.IDLE_INPUT_S and idle_work.plugged_in() and self.store.recall.enabled())
+        try:work.tick(may_run)
+        except Exception:swallowed()
+
     def _auto_title(self,pending,final):
         """Replace the first-message title with a model-written 3-5 word title (2026-11-08 UI spec)."""
         cid,first_title,question=pending
@@ -7721,6 +7812,7 @@ class App(QMainWindow):
         pending=getattr(self,'_pending_auto_title',None)
         if pending and pending[0]==self.current and final:
             self._pending_auto_title=None;App._auto_title(self,pending,final)
+        App._learn_later(self)
         pdf_created = False
         output_mode = OutputMode.CHAT
         assert not pdf_created, "Hard guard violation: PDF creation attempted when output_mode is CHAT in answer_done"
@@ -7826,8 +7918,14 @@ class App(QMainWindow):
         self.operation_event_id=event_id or str(uuid.uuid4());self.emit_frontend({'type':'chat','id':self.operation_event_id,'message':{'id':self.operation_event_id,'role':'assistant','status':'Reading the attached document…'}})
         b=self.bubble('assistant','Reading the attached document…');self.operation_bubble=b;self.response_started=False
         active_model=(self.store.get_chat_model(self.current) if getattr(self,'current','') else '') or self.model
-        thr=QThread();w=DocumentWorker(active_model,text,path,replacement,self.engines);w.extra_paths=[f for f in getattr(self,'request_files',[]) if f and f!=path];w.followup=followup;w.history=[] if event_id else self._document_history();w.retry_task_results=getattr(self.store,'retry_task_results',{});w.moveToThread(thr);thr.started.connect(w.run);w.progress.connect(self.on_worker_progress);w.modelReady.connect(self.model_ready);w.token.connect(self.on_chat_token);w.partial.connect(self.on_chat_partial);w.activity.connect(self.on_chat_activity);w.metrics.connect(self.on_chat_metrics)
+        thr=QThread();w=DocumentWorker(active_model,text,path,replacement,self.engines);w.profile_text=self.style_text();w.shaped=self.style_receipt();w.extra_paths=[f for f in getattr(self,'request_files',[]) if f and f!=path];w.followup=followup;w.history=[] if event_id else self._document_history();w.retry_task_results=getattr(self.store,'retry_task_results',{});w.moveToThread(thr);thr.started.connect(w.run);w.progress.connect(self.on_worker_progress);w.modelReady.connect(self.model_ready);w.token.connect(self.on_chat_token);w.partial.connect(self.on_chat_partial);w.activity.connect(self.on_chat_activity);w.metrics.connect(self.on_chat_metrics)
         self.register_worker('document',thr,w,[(w.done,self.document_done),(w.failed,self.document_failed),(w.cancelled,self.worker_cancelled)]);thr.start()
+    def style_receipt(self):
+        """The answer style for "What shaped this answer" of an answer about a file; such answers use no memories."""
+        try:
+            style=self.store.profiles.active(getattr(self,'current',''),load_config())
+            return {'profile':{'id':style['id'],'name':style['name'],'lines':self.style_text().split('\n- ')[1:]},'situation':'','memories':[],'project':None}
+        except Exception:return None
     def _document_history(self):
         """The chat before this question, as the model may read it."""
         rows=[]
@@ -8265,6 +8363,14 @@ class WorkspaceTask(QObject):
             elif action=='intelligence':
                 from intelligence_actions import execute
                 value=execute(self.ws,load_config(),a,self.cancel_event,lambda event:self.progress.emit(json.dumps(event)),self.engines)
+            elif action=='styleDescribe':
+                from communication_profile import from_description
+                def ask(messages,schema):
+                    try:return engine_visible_text(self.engines,self.engines.chat_completion(messages,max_tokens=260,temperature=0,allowed_tools=[],reasoning_effort='low',response_schema=schema,cancel_event=self.cancel_event))
+                    except Exception as exc:
+                        if self.cancel_event.is_set():raise
+                        logger.info('Style description read by rules only: %s',exc);return ''
+                value=from_description(a.get('text',''),ask)
             elif action=='documents':value=self.ws.documents()
             elif action=='collection':value={'id':self.ws.collection(a.get('name',''))}
             elif action=='index':value=self.ws.index(a.get('paths',[]),a.get('collectionId',''),self.cancel_event)
@@ -8533,7 +8639,7 @@ class DesktopBridge(QObject):
                 raise ValueError('End Live Voice before changing model ownership.')
             if not isinstance(args,dict):raise ValueError('Invalid workspace request.')
             allowed={'documents','collection','index','remove','search','question','backup','restore','libraryCheck','libraryRepair','diagnostics','imageEdit','project','patchPreview','patchApply','codeCheck','memoryImport','memoryStatus','memorySearch','memoryEnable','memoryExclude','memoryRebuild','memoryEpisodes','memoryCorrect','memoryExport','projectsList','projectSave','projectAssign','projectNote','projectDetails','projectDelete','reminderCreate','remindersList','reminderDismiss'}
-            allowed.update({'libraryManage','libraryReview','libraryRename','libraryExport','modelLibrary','intelligence'})
+            allowed.update({'styleDescribe','libraryManage','libraryReview','libraryRename','libraryExport','modelLibrary','intelligence'})
             if action not in allowed:raise ValueError('Unsupported workspace operation.')
             # Registry reads inspect metadata only; no native load or ownership change.
             model_read=(action=='modelLibrary' and args.get('operation') in {'list','hardware','hubSearch','hubFiles'}) or (action=='intelligence' and args.get('operation') in {'health','list','runs','search','references','savedReferences','memories'})
@@ -9358,6 +9464,34 @@ class DesktopBridge(QObject):
 
     @Slot(str,result=str)
     @checked
+    def answerStyles(self,raw):
+        """{op: list | choose | default | save | delete, chat, id, name, spec, memory}: how answers are written, for all
+        chats (default) or one (choose; id '' follows the default). Every reply carries the whole list.
+        {op: accept | refuse, id}: the offer to make a repeated wish ("shorter please") the default."""
+        from communication_profile import EXTRA_LIMIT,FIELDS,LABELS,text as profile_text
+        try:
+            args=json.loads(raw or '{}');op=args.get('op') or 'list';store=self.backend.store;profiles=store.profiles;chat=str(args.get('chat') or '');ident=str(args.get('id') or '')
+            if chat=='current':chat=str(self.backend.current or '')
+            if ident and op in ('choose','default') and profiles.get(ident)['id']!=ident:raise ValueError('That style is no longer there.')
+            if op=='choose':
+                if chat:
+                    if not any(row[0]==chat for row in store.chats()):raise ValueError('Conversation no longer exists.')
+                    profiles.choose(chat,ident)
+                else:self.backend.pending_chat_profile=ident
+            elif op=='default':save_config({**load_config(),'communication_profile':ident or 'standard'})
+            elif op=='save':ident=profiles.save(args.get('name'),args.get('spec'),ident,args.get('memory') is not False)['id']
+            elif op=='delete':profiles.delete(ident)
+            elif op=='accept':ident=store.learner.accept(ident,load_config());save_config({**load_config(),'communication_profile':ident})
+            elif op=='refuse':store.learner.refuse(ident)
+            elif op!='list':raise ValueError('Unknown style action.')
+            cfg=load_config();default=profiles.get(str(cfg.get('communication_profile') or 'standard'))['id']
+            own=profiles.chat_choice(chat) if chat else str(getattr(self.backend,'pending_chat_profile','') or '')
+            return json.dumps({'ok':True,'id':ident,'own':own,'default':default,'current':profiles.get(own or default)['id'],'styles':[{**p,'text':profile_text(p['spec'])} for p in profiles.list()],
+                               'fields':[{'id':f,'label':LABELS[f],'choices':list(c)} for f,c in FIELDS.items()],'extraLimit':EXTRA_LIMIT},ensure_ascii=False)
+        except ValueError as exc:return json.dumps({'ok':False,'error':str(exc)})
+
+    @Slot(str,result=str)
+    @checked
     def getChatEffort(self,cid):
         """The chip's level for this chat: its own choice, else Auto."""
         try:
@@ -9466,7 +9600,7 @@ class DesktopBridge(QObject):
             return json.dumps({'error': 'This conversation is no longer available.'})
         self.backend.view_chat = None
         payload = json.dumps(self.messages_for(cid), ensure_ascii=False)
-        self.backend.pending_chat_effort=''
+        self.backend.pending_chat_effort='';self.backend.pending_chat_profile=''
         if getattr(self.backend,'voice_mode_active',False):self.setLiveVoiceMode(False)
         self._cancel_pending_speech()
         if self.speech:self.speech.stop()
@@ -9515,12 +9649,15 @@ class DesktopBridge(QObject):
     @Slot(str,result=str)
     @checked
     def memoryAction(self,raw):
-        """{op: suggestions | confirm | refuse | correct, id, text}: what Studio suggests to remember, and corrections."""
+        """{op: suggestions | confirm | refuse | correct, id, text}: what Studio suggests to remember, and corrections.
+        {op: used, chat, items}: the memories behind one answer; {op: hide | show, id, chat}: not in this chat, and back."""
         args=json.loads(raw or '{}');op=args.get('op');facts=self.backend.store.facts;ident=str(args.get('id') or '');result={}
         try:
             if op=='confirm':result=facts.confirm(ident,args.get('text'))
             elif op=='refuse':facts.refuse(ident)
             elif op=='correct':result=facts.correct(ident,args.get('text'))
+            elif op=='used':result={'items':facts.used_by(list(args.get('items') or [])[:60],str(args.get('chat') or self.backend.current or ''))}
+            elif op in ('hide','show'):facts.hide(ident,str(args.get('chat') or self.backend.current or ''),op=='hide')
             elif op!='suggestions':raise ValueError('Unknown memory action.')
         except ValueError as exc:return json.dumps({'ok':False,'error':str(exc)})
         return json.dumps({'ok':True,**result,'suggestions':facts.suggestions()},ensure_ascii=False)
@@ -10563,7 +10700,7 @@ class DesktopBridge(QObject):
             merged['chat_url']='http://127.0.0.1:1234/v1'
             # Live voice turn-taking: how long a pause ends a turn, and how loud speech must be.
             if merged.get('live_vision') not in ('on','off'):merged['live_vision']='on'
-            for key in ('memory_service','live_memory'):
+            for key in ('memory_service','live_memory','communication_profiles','memory_suggestions','evidence_engine','document_check','check_comments'):
                 if merged.get(key) not in ('on','off'):merged[key]='on'
             for key in ('live_desktop','live_control'):
                 if merged.get(key) not in ('on','off'):merged[key]='off'
@@ -10819,7 +10956,9 @@ class DesktopBridge(QObject):
         The note reaches the model only; the stored question is unchanged."""
         note=REGENERATE_STYLE_NOTES.get(str(style or ''))
         if not note:return json.dumps({'ok':False,'error':'Unknown regenerate style.'})
-        return json.dumps({'ok':DesktopBridge._retry_last(self,note)})
+        started=DesktopBridge._retry_last(self,note)
+        if started:self.backend._learn_text={'shorter':'make it shorter','longer':'more detail'}.get(str(style),'')  # the same wish, said with a click
+        return json.dumps({'ok':started})
 
     def _retry_last(self,note=''):
         if self.backend.busy or not self.backend.current:return False

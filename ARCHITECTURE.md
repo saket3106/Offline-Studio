@@ -33,11 +33,12 @@ Detailed notes per area live in `docs/` (MAIN_APPLICATION.md, MODEL_RUNTIME.md, 
   disagree, or when a method or event is missing here.
 
 <!-- BEGIN GENERATED BRIDGE CONTRACT -->
-### Methods (166)
+### Methods (167)
 
 | Method | Arguments | Returns | Notes |
 |---|---|---|---|
 | `addMemory` | text: str, category: str | json |  |
+| `answerStyles` | raw: str (JSON) | json | {op: list/choose/default/save/delete/accept/refuse, chat, id, name, spec, memory}: answer styles, the default, the choice of one chat and the offer to keep a repeated wish. |
 | `approveAgent` | task: str, rid: str, digest: str, allow: bool | json |  |
 | `approveAgentAlways` | task: str, rid: str, digest: str | json |  |
 | `archiveChats` | raw_ids: str (JSON), archived: bool | json | Archive or restore chats; archived chats leave Recents and keep every message. |
@@ -125,7 +126,7 @@ Detailed notes per area live in `docs/` (MAIN_APPLICATION.md, MODEL_RUNTIME.md, 
 | `manageChats` | raw_ids: str (JSON), restore: bool | json |  |
 | `markLiveVoiceSpeech` | sid: str, turn: str | none |  |
 | `markTemporaryChat` | cid: str | json | Temporary chat: hidden from history and memory from the first message; deleted when left. |
-| `memoryAction` | raw: str (JSON) | json | {op: suggestions/confirm/refuse/correct, id, text}: suggested memories and corrections; every answer carries the open suggestions. |
+| `memoryAction` | raw: str (JSON) | json | {op: suggestions/confirm/refuse/correct/used/hide/show, id, text, chat, items}: suggested memories, corrections, the memories behind one answer and "not in this chat"; every answer carries the open suggestions. |
 | `navigateMemorySource` | cid: str, mid: int | json |  |
 | `newChat` | - | json |  |
 | `newChatWithModel` | model: str | json |  |
@@ -204,7 +205,7 @@ Detailed notes per area live in `docs/` (MAIN_APPLICATION.md, MODEL_RUNTIME.md, 
 | `windowCommand` | command: str | json | Window menu commands: full screen (F11) and page zoom (Ctrl =, Ctrl -, Ctrl 0). Zoom lasts for this session. |
 | `workspaceRequest` | action: str, raw: str (JSON) | json |  |
 
-### Events (49)
+### Events (50)
 
 | Event | Fields | Notes |
 |---|---|---|
@@ -244,6 +245,7 @@ send raised the "internal mismatch" toast (recording 2026-11-18, frames 03 and 0
 | `speechPlayback` | playback: object |  |
 | `status` | id: id, status: any, activeKind: any? |  |
 | `studioLive` | task: object?, revision: int | The PC task that is running (live_controller.py): id, voice, state (planning, running, awaiting, paused), doing, step, steps; null when none is. |
+| `suggestion` | kind: str, id: str, text: str | An offer after an answer: kind memory (remember this?) or style (make a repeated wish the default?). |
 | `summon` | - | The summon shortcut brought the window forward: show the chat and focus the message box. |
 | `trayCommand` | command: str | A tray menu item: run that app command (newChat or voiceConversation) with the window in front. |
 | `updateCheck` | manual: bool, result: object | An update check finished: result has ok, current, latest, newer, url or error. |

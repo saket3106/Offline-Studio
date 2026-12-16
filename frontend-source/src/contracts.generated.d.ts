@@ -2,6 +2,8 @@
 
 export interface BridgeMethods {
   addMemory(text: string, category: string, done?: (result: string) => void): void;
+  /** {op: list|choose|default|save|delete|accept|refuse, chat, id, name, spec, memory}: answer styles, the default, the choice of one chat and the offer to keep a repeated wish. */
+  answerStyles(raw: string, done?: (result: string) => void): void;
   approveAgent(task: string, rid: string, digest: string, allow: boolean, done?: (result: string) => void): void;
   approveAgentAlways(task: string, rid: string, digest: string, done?: (result: string) => void): void;
   /** Archive or restore chats; archived chats leave Recents and keep every message. */
@@ -112,7 +114,7 @@ export interface BridgeMethods {
   markLiveVoiceSpeech(sid: string, turn: string, done?: () => void): void;
   /** Temporary chat: hidden from history and memory from the first message; deleted when left. */
   markTemporaryChat(cid: string, done?: (result: string) => void): void;
-  /** {op: suggestions|confirm|refuse|correct, id, text}: suggested memories and corrections; every answer carries the open suggestions. */
+  /** {op: suggestions|confirm|refuse|correct|used|hide|show, id, text, chat, items}: suggested memories, corrections, the memories behind one answer and "not in this chat"; every answer carries the open suggestions. */
   memoryAction(raw: string, done?: (result: string) => void): void;
   navigateMemorySource(cid: string, mid: number, done?: (result: string) => void): void;
   newChat(done?: (result: string) => void): void;
@@ -247,6 +249,7 @@ export interface Event_speechAudio { type: "speechAudio"; op: string; seq: numbe
 export interface Event_speechPlayback { type: "speechPlayback"; playback: Record<string, unknown>; }
 export interface Event_status { type: "status"; id: string | number; status: unknown; activeKind?: unknown; }
 export interface Event_studioLive { type: "studioLive"; task?: Record<string, unknown>; revision: number; }
+export interface Event_suggestion { type: "suggestion"; kind: string; id: string; text: string; }
 export interface Event_summon { type: "summon"; }
 export interface Event_trayCommand { type: "trayCommand"; command: string; }
 export interface Event_updateCheck { type: "updateCheck"; manual: boolean; result: Record<string, unknown>; }
@@ -261,7 +264,7 @@ export interface Event_wakeResult { type: "wakeResult"; id: string; wake: boolea
 export interface Event_wakeWord { type: "wakeWord"; enabled: boolean; }
 export interface Event_workspaceProgress { type: "workspaceProgress"; requestId: string | number; message: string; }
 export interface Event_workspaceResult { type: "workspaceResult"; requestId: string | number; action: string; ok: boolean; value?: unknown; cancelled?: boolean; error?: unknown; }
-export type BridgeEvent = Event_activity | Event_agentStatus | Event_appearancePreferences | Event_append | Event_assistantAction | Event_assistantNotice | Event_assistantRun | Event_busy | Event_chat | Event_chatChanged | Event_downloads | Event_intelligenceNotice | Event_intelligenceProgress | Event_intelligenceResult | Event_intelligenceSettings | Event_job | Event_libraryUpdated | Event_liveScreen | Event_liveVoiceMode | Event_liveVoiceSession | Event_localReminder | Event_messageUpdate | Event_messages | Event_modelHealth | Event_modelsChanged | Event_navigateChat | Event_notice | Event_optimizer | Event_pdfEditor | Event_recolorRequested | Event_reminderDismissed | Event_speechAudio | Event_speechPlayback | Event_status | Event_studioLive | Event_summon | Event_trayCommand | Event_updateCheck | Event_updateProgress | Event_voiceError | Event_voiceHold | Event_voiceLiveState | Event_voicePartial | Event_voiceState | Event_voiceText | Event_wakeResult | Event_wakeWord | Event_workspaceProgress | Event_workspaceResult;
+export type BridgeEvent = Event_activity | Event_agentStatus | Event_appearancePreferences | Event_append | Event_assistantAction | Event_assistantNotice | Event_assistantRun | Event_busy | Event_chat | Event_chatChanged | Event_downloads | Event_intelligenceNotice | Event_intelligenceProgress | Event_intelligenceResult | Event_intelligenceSettings | Event_job | Event_libraryUpdated | Event_liveScreen | Event_liveVoiceMode | Event_liveVoiceSession | Event_localReminder | Event_messageUpdate | Event_messages | Event_modelHealth | Event_modelsChanged | Event_navigateChat | Event_notice | Event_optimizer | Event_pdfEditor | Event_recolorRequested | Event_reminderDismissed | Event_speechAudio | Event_speechPlayback | Event_status | Event_studioLive | Event_suggestion | Event_summon | Event_trayCommand | Event_updateCheck | Event_updateProgress | Event_voiceError | Event_voiceHold | Event_voiceLiveState | Event_voicePartial | Event_voiceState | Event_voiceText | Event_wakeResult | Event_wakeWord | Event_workspaceProgress | Event_workspaceResult;
 export declare const METHODS: Record<keyof BridgeMethods, { params: [string, string, boolean][]; required: number; returns: "json" | "none" }>;
 export declare const EVENTS: Record<BridgeEvent["type"], Record<string, string>>;
 export declare function checkCall(name: string, args: unknown[]): string | null;

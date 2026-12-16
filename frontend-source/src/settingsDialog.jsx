@@ -12,7 +12,7 @@ import { THIS_PC_SECTION } from "./thisPcCore.js";
 import { settingsMatches } from "./presentation.js";
 import { confirmDialog } from "./appDialogs.jsx";
 import { keepLoadedOptions, keepLoadedValue } from "./settingsLogic.js";
-import { ThisPcSettings, DataControls, ModelManager, KnowledgeWorkspace, InternetSettings, SearchSettings, RecoverySettings, MemoryControls } from "./lazyParts.jsx";
+import { ThisPcSettings, DataControls, ModelManager, KnowledgeWorkspace, InternetSettings, SearchSettings, RecoverySettings, MemoryControls, AnswerStyles } from "./lazyParts.jsx";
 import { EmailSetup } from "./assistantCards.jsx";
 import { call, modelDisplayName, parse, settingsRequest, writeTheme } from "./appCore.jsx";
 
@@ -814,6 +814,8 @@ export const SettingsDialog = memo(function SettingsDialog({ bridge, open, setOp
 
               <div className="settings-row settings-default-model"><div><span className="field-label">Default model</span><small>New chats use this model.</small></div><button type="button" className="secondary-button" onClick={() => setActiveSection("Model Manager")}>{modelDisplayName(modelHealth) || "Choose a model"}<ChevronRight size={14} aria-hidden="true" /></button></div>
 
+              <AnswerStyles bridge={bridge} />
+
               {settings.model_lifecycle_mode !== "low_ram" && field("Load model at startup", "model_warm_start", { toggle: ["on", "off", "on"], hint: "Loads the chat model in the background so the first answer starts without a wait. When off, it loads with your first message." })}
               {/* The old Performance profile is one choice here: After each answer = low memory, Never = keep it ready. */}
               {field("Unload after idle", "model_keepalive_seconds", { options: keepLoadedOptions(settings.model_keepalive_seconds), value: keepLoadedValue(settings), onChange: (_name, next) => { if (next === "low_ram") update("model_lifecycle_mode", "low_ram"); else { update("model_lifecycle_mode", "balanced"); update("model_keepalive_seconds", Number(next)); } }, hint: "How long the chat model stays loaded after your last answer. Never keeps it ready but holds its memory; After each answer frees memory straight away." })}
@@ -899,6 +901,7 @@ export const SettingsDialog = memo(function SettingsDialog({ bridge, open, setOp
               </form>
 
               {memoryNote && <p className="settings-section-intro" role="status">{memoryNote}</p>}
+              {field("Offer to remember", "memory_suggestions", { toggle: ["on", "off", "on"], hint: "Asks when you mention something lasting about yourself or keep asking for the same style. Nothing is used until you say yes; Temporary chats are never read." })}
               {suggested.length > 0 && <div className="memory-list" aria-label="Suggested memories">
                 <p className="settings-section-intro">Remember these? Nothing is used until you say yes.</p>
                 {suggested.map((m) => <div key={m.id} className="memory-item">

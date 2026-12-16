@@ -997,7 +997,7 @@ export function ToastHost() {
       if (!text) return;
       const id = `${Date.now()}-${counter++}`;
       setToasts(list => pushToast(list, { text, action, id }));
-      timers.set(id, setTimeout(() => remove(id), action ? 5000 : 2400));
+      timers.set(id, setTimeout(() => remove(id), action ? action.stay || 5000 : 2400));
     };
     window.addEventListener('studio:toast', onToast);
     return () => { timers.forEach(clearTimeout); window.removeEventListener('studio:toast', onToast); };
