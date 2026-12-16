@@ -7282,7 +7282,7 @@ class App(QMainWindow):
     def _early_command(self,spec,text):
         import live_tasks,voice_turns
         try:
-            if not voice_turns.hold_open(App,self,spec,text,load_config()):live_tasks.early_run(App,self,spec,text)
+            if not voice_turns.hold_open(App,self,spec,text,load_config()):live_tasks.early_run(App,self,spec,voice_turns.mend(text,load_config()))
         except Exception:swallowed()  # the sentence is handled when the pause ends
     def stop_voice_input(self):
         with self.voice_lock:
@@ -7360,7 +7360,8 @@ class App(QMainWindow):
             if phantom_transcript(text,live_speech=heard>=250):
                 record['phantomTranscript']=True;self._save_voice_profile(turn);live.retry();return
             if App._studio_live(self):
-                import live_tasks
+                import live_tasks,voice_turns
+                text=voice_turns.mend(text,load_config())
                 steered=live_tasks.steer(App,self,live,turn,chat,sid,text)
                 if steered is True:return
                 if steered:text=steered  # "no, Firefox instead" -> "open Firefox"
@@ -7561,7 +7562,11 @@ class App(QMainWindow):
                         if steps and getattr(live,'early_done',None):
                             import live_tasks
                             todo=live_tasks.not_again(live,turn,steps)
-                            if not todo:live.retry();return  # its first command was all there was to do
+                            if not todo:  # its first command was all there was to do
+                                first=agent.runs.get(live.quiet_run) or {}
+                                if first.get('status')=='done':App._speak_voice_assistant(self,turn,chat,sid,first.get('reply') or 'Done.')
+                                else:live.retry()
+                                return
                         if todo:
                             run=agent.start(spoken,'voice',planned=(todo,reply,route),voice_session=sid)
                             App._voice_assistant_follow(self,turn,chat,sid,agent,run['id'])

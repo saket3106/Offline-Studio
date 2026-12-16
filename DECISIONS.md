@@ -1230,3 +1230,11 @@ Owner: "Phase 0, then 1". Measured with the new benchmarks/quality.py (188 grade
 ## 2026-12-17 A confirmed voice task no longer asks twice or repeats its result on a busy PC
 - Found by running the voice tests twenty at a time: 34 of 80 runs failed. After "Yes" a job still counts as waiting for a moment while its step has gone on; `_voice_assistant_follow` took that for a new question and asked "Should I do that? Say yes or no.". The result could also be said twice, by the turn and by `live_tasks.watch`.
 - Now the turn waits while no step is waiting, and stays silent when the result has been said. Same load: 80 of 80 runs pass.
+
+## 2026-12-17 Sentences with a pause in the middle; final measurements
+- "Search YouTube for ... guitar lessons": Whisper wrote "Search YouTube for. Guitar Lessons." and the command went to chat. `voice_turns.mend` joins such a sentence when its first part cannot be a whole one (the same rule as the longer pause, same switch `voice_thinking_pause`); "Close, Notepad." is one command too.
+- "Set the volume to thirty percent" with the number written out is now read (`pc_control._spelled_level`).
+- "Open Chrome ... and search for flights": Chrome opened early, chat answered the rest, and a late "Done." about Chrome cut off the next thing the user said. It is no longer spoken; a failure still is.
+- Real speech through Whisper, 10 sentences with a pause in the middle: 8 right before, 30 of 30 after (3 runs). All 60 commands: 59 right, last word to action p50 251 ms, p90 678 ms; 20 of 20 normal questions left alone; 100 of 100 cancels with nothing started afterwards. The one miss: "Spotify" heard as "spartify".
+- Chat speed, code of 36d3161 against now, three runs each in turn: first word 288 and 289 ms on average. Questions about the screen: 9 of 9 right, 0.1-4.6 s, 16.8 s when the vision model has to load.
+- Final checks: 4,083 Python tests, 361 page tests, 125 script tests and lint pass; voice tests pass with `studio_live` on and off (61 files each); 33 of 33 accuracy questions right, median 1.9 s.

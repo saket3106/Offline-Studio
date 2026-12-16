@@ -27,6 +27,27 @@ NOT_COMMANDS = """मुझे पायथन के बारे में ब
 क्रोम बंद मत करो|व्हाट्सएप पर माँ को मैसेज भेजो|इसे हिंदी में अनुवाद करो|एक ईमेल लिखो|कोई अच्छा गाना बजाओ|What is a band|Do the dishes to relax|The band played a song|open chrome|play some music|set a timer for 5 minutes""".replace("\n", "|").split("|")
 
 
+class BrokenSentences(unittest.TestCase):
+    """A pause makes Whisper put a full stop in the middle (measured 2026-12-17: "Search YouTube for. Guitar Lessons.")."""
+    def test_one_sentence_again(self):
+        for heard, command in (("Search YouTube for. Guitar Lessons.", {"query": "Guitar Lessons", "source": "youtube"}), ("Close, Notepad.", {"name": "Notepad"}),
+                               ("Open. The calculator.", {"name": "calculator"}), ("Play... Bohemian Rhapsody.", {"query": "Bohemian Rhapsody", "source": "youtube"}),
+                               ("Set the volume to... thirty percent.", {"level": 30})):
+            with self.subTest(heard): self.assertEqual(pc.quick_command(vt.mend(heard))[0]["args"], command)
+
+    def test_whole_sentences_stay_apart(self):
+        for heard in ("What is it for. Tell me.", "I like it. Open Spotify.", "Turn it on. And open the door.", "Play. What is the weather?", "Stop. Open Chrome.", "He works for Dr. Smith.", "Wait... what?", ""):
+            with self.subTest(heard): self.assertEqual(vt.mend(heard), heard)
+
+    def test_the_switch(self):
+        self.assertEqual(vt.mend("Close, Notepad.", {"voice_thinking_pause": "off"}), "Close, Notepad.")
+
+    def test_spelled_out_levels(self):
+        for said, level in (("Volume fifty", 50), ("Set the volume to thirty-five percent.", 35), ("Set brightness to one hundred percent", 100)):
+            with self.subTest(said): self.assertEqual(pc.quick_command(said)[0]["args"], {"level": level})
+        self.assertIsNone(pc.quick_command("How loud is a volume of thirty"))
+
+
 class HindiMarathi(unittest.TestCase):
     def test_commands(self):
         for english, spoken in COMMANDS.items():

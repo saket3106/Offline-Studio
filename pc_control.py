@@ -1536,11 +1536,24 @@ def _names_a_file(text: str) -> bool:
     return len(text.split()) <= 9 and bool(_FILE_SIGN.search(text)) and not _NO_FILE.search(text)
 
 
+_TENS = {"ten": 10, "twenty": 20, "thirty": 30, "forty": 40, "fifty": 50, "sixty": 60, "seventy": 70, "eighty": 80, "ninety": 90, "hundred": 100, "one hundred": 100, "a hundred": 100}
+_SPELLED_LEVEL = re.compile(r"\b(one hundred|a hundred|hundred|ten|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)(?:[\s-](one|two|three|four|five|six|seven|eight|nine))?(?=(?:\s+per\s?cent)?[.!]?$)", re.I)
+_ONES = {word: n for n, word in enumerate("one two three four five six seven eight nine".split(), 1)}
+
+
+def _spelled_level(raw: str) -> str:
+    """"Set the volume to thirty percent" -> "... 30 percent"; Whisper writes the number out after a pause."""
+    if not re.search(r"\b(?:volume|brightness|sound)\b", raw, re.I):
+        return raw
+    return _SPELLED_LEVEL.sub(lambda m: str(min(100, _TENS[m[1].lower()] + _ONES.get((m[2] or "").lower(), 0))), raw)
+
+
 def quick_command(text: str) -> list[dict] | None:
     """Instant, model-free parsing of common single commands. Returns a list of steps or None."""
     raw = (text or "").strip()
     if not raw or len(raw) > 160:
         return None
+    raw = _spelled_level(raw)
 
     raw = re.sub(r"^(?:(?:stop|wait|no wait)[,\s.!]+)+(?=(?:open|launch|close|turn|switch|set|play)\b)",
                  "", raw, flags=re.I)

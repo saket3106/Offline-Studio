@@ -44,6 +44,25 @@ def unfinished(text) -> bool:
     return bool(_OPEN_END.search(words))
 
 
+_BREAK = re.compile(r"(?:\.{1,3}|…)\s+(?=\S)")
+_ORDER_PAUSE = re.compile(r"^((?:please )?(?:(?:open|close|launch|start|quit|search|switch to)(?=[,.…])|play(?=,|\.\.|…)))(?:,|\.{1,3}|…)\s+(?=\S)", re.I)
+
+
+def mend(text, cfg=None) -> str:
+    """A pause makes Whisper end the sentence too early: "Search YouTube for. Guitar lessons." is one sentence again."""
+    if not on(cfg, "voice_thinking_pause"):
+        return text
+    value = _ORDER_PAUSE.sub(r"\1 ", str(text or "").strip())
+    if value.count(".") + value.count("…") > 6:
+        return value  # a long dictation, not a command
+    out, start = "", 0
+    for found in _BREAK.finditer(value):
+        part = value[start:found.start()]
+        out += part + (" " if unfinished(part) and not part.endswith(",") else found.group())
+        start = found.end()
+    return out + value[start:]
+
+
 def hold_open(App, backend, spec, text, cfg) -> bool:
     """The person paused in the middle of a sentence: ask the page to wait longer before it ends the turn."""
     if not backend.voice_recording or spec.get("turn") != backend.voice_turn_id or not on(cfg, "voice_thinking_pause") or not unfinished(text):

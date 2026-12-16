@@ -75,9 +75,19 @@ class EarlyStart(shared.ListeningWhileWorking.__mro__[1]):
         self.assertTrue(self.hear('Open Spotify.')); self.end('Open Notepad.'); self.idle(.3); self.gates['paint'].set()
         self.wait(lambda: 'notepad' in self.started); self.idle(.3); self.assertEqual(self.started, ['paint', 'notepad'])
 
-    def test_a_sentence_that_goes_to_chat_still_tells_what_was_done(self):
+    def test_a_sentence_that_goes_to_chat_leaves_no_late_done_behind(self):
         self.assertTrue(self.hear('Open Spotify.')); self.wait(lambda: self.started); self.end('What is the capital of Japan?')
         self.wait(lambda: self.chats); self.idle(.2); self.assertEqual(self.started, ['spotify']); self.assertIsNone(self.live.early)
+        self.live.retry(); self.idle(.5); self.assertEqual(self.said, [])  # it cut off the next sentence
+
+    def test_a_first_part_that_failed_is_still_told(self):
+        self.fail_on.add('spotify'); self.assertTrue(self.hear('Open Spotify.')); self.wait(lambda: self.started); self.end('What is the capital of Japan?')
+        self.wait(lambda: self.chats); self.live.retry(); self.wait(lambda: self.said); self.assertIn('not found', self.said[0])
+
+    def test_the_model_finds_nothing_more_to_do(self):
+        self.agent.plan_in_background = lambda text, callback, *a, **k: callback([{'tool': 'open_app', 'args': {'name': 'Spotify'}}], '', 'model')
+        self.assertTrue(self.hear('Open Spotify.')); self.wait(lambda: self.started); self.end('Open Spotify for me if you would be so kind, my friend.')
+        self.wait(lambda: self.said); self.idle(.4); self.assertEqual(self.started, ['spotify']); self.assertEqual(len(self.said), 1)
 
     def test_never_while_a_question_is_open_or_the_talk_key_is_down_or_muted(self):
         self.bridge.liveVoiceControl(self.live.session_id, 'hold'); self.assertFalse(self.hear('Open Spotify.')); self.end('Open Spotify.'); self.wait(lambda: self.said)

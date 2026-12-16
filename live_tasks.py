@@ -413,6 +413,9 @@ def take_early(backend, live, turn, steps):
         live.early = None
         run["spoken"] = True  # "Open Chrome ... and go to YouTube": Chrome is open, the rest follows
         return "", steps[len(done):]
+    # The rest of the sentence gets its own answer. A "Done." about the first part came after that answer and cut off
+    # what the user said next (measured 2026-12-17); only a failure is still told.
+    live.quiet_run = early["run"]
     return "", steps
 
 
