@@ -26,6 +26,11 @@ describe('PC actions after the Assistant page merge',()=>{
   const runs=mergeRun([],{id:'t',revision:4,status:'done'});
   expect(mergeRun(runs,{id:'t',revision:3,status:'running'})).toBe(runs);
  });
+ it('a press in another app shows what will happen, not window numbers',()=>{
+  render(<RunCard run={{id:'r',status:'awaiting',request:'click delete',steps:[{tool:'click_confirmed',risk:'confirm',status:'awaiting',question:'Press Delete in File Explorer',args:{name:'delete',window:'66123',number:'4',target:'Press Delete in File Explorer'}}]}} onDecide={()=>{}}/>);
+  expect(screen.getByRole('group',{name:'Confirm Click'}).textContent).toContain('Press Delete in File Explorer');
+  expect(document.body.textContent).not.toContain('66123');
+ });
  it('has no Assistant page; Hey Studio opens Live Voice in chat; the auto-run choice is in Settings › Voice',()=>{
   expect(shell).not.toContain('view: "assistant"');
   expect(main).not.toContain('AssistantWorkspace');
@@ -33,5 +38,6 @@ describe('PC actions after the Assistant page merge',()=>{
   expect(main).toContain('setActiveView("chat"); activeViewRef.current = "chat";');
   expect(main).toContain('<PcActionsSetting bridge={bridge}/>');
   expect(main).toContain('{id:"live-screen",label:"Live Screen"');
+  for(const name of ['live_desktop','live_control','live_excluded_apps'])expect(main).toContain(`"${name}"`);
  });
 });

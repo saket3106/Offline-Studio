@@ -1,0 +1,534 @@
+"""Studio Live: use the app in front - press a button, type, press keys, scroll (phase 3).
+
+These are ordinary Assistant tools: they run through the same dispatcher, approvals, audit log, pause and cancel as every
+other PC action. This module finds the target, decides how risky it is, acts, and checks what happened.
+
+Rules held here, in code, so that no model and no text on the screen can change them:
+  - nothing happens while the setting `live_control` is off
+  - risk follows the effect: "Delete", "Send", "Pay", "Install", "Allow" need a yes for exactly that control in that app
+  - passwords, one-time codes and card fields are never filled in
+  - right before acting: same window, same control, not cancelled
+  - keys are sent only while the chosen window really is in front
+  - "done" is said only for something that was checked; otherwise Studio says that it could not see a change
+"""
+from __future__ import annotations
+
+import ctypes
+import re
+import time
+
+from desktop_awareness import (ACTIONABLE, TEXT_FIELDS, DesktopAwareness, DesktopOff, Excluded, _norm, app_label, find_controls,
+                               user_input_tick)
+
+# ---------------------------------------------------------------- what needs a yes
+
+_SENSITIVE = re.compile(
+    r"\b(?:delete|remove|erase|discard|don'?t save|clear (?:all|history|data)|format|empty|reset|uninstall|install|update now|"
+    r"send|reply all|submit|post|publish|tweet|share|invite|call|pay|buy|purchase|order|check ?out|place order|subscribe|donate|transfer|withdraw|"
+    r"sign out|sign off|log ?out|log off|allow|grant|approve|authori[sz]e|accept|agree|trust|enable|disable|turn off|"
+    r"permanent(?:ly)?|overwrite|replace|merge|deploy|run|execute|end task|end process|shut ?down|restart|block|unfriend|"
+    r"deactivate|close|quit|exit|unsubscribe|confirm|verify)\b"
+    r"|हटा|मिटा|डिलीट|भेज|भुगतान|खरीद|इंस्टॉल|अनुमति|स्वीकार|बंद|साइन आउट|लॉग आउट|पाठव|काढून|हटव|परवानगी|खरेदी|पैसे|पुष्टी", re.I)
+_AGREE = re.compile(r"\b(?:agree|accept|consent|allow|grant|trust|delete|erase|remove|share|subscribe|disable|turn off|admin|save (?:my )?(?:card|password)|remember (?:my )?(?:card|password))\b"
+                    r"|स्वीकार|अनुमति|सहमत|हटा|मिटा|परवानगी|मान्य", re.I)
+_GENERIC = re.compile(r"^(?:ok|okay|yes|continue|proceed|next|finish|done|apply|save|हाँ|हां|ठीक है|जारी रखें|होय|पुढे)$", re.I)
+# A general button ("OK", "Yes") gets its meaning from the question above it.
+_GRAVE = re.compile(r"\b(?:delete|remove|erase|permanent|format|uninstall|install|pay|payment|purchase|order|send|discard|unsaved|overwrite|"
+                    r"replace|reset|sign out|administrator|make changes|permission|allow)\b|हटा|मिटा|भुगतान|डिलीट|काढून", re.I)
+_SYSTEM_APPS = frozenset({"systemsettings", "control", "mmc", "regedit", "taskmgr", "securityhealthui", "securityhealthhost", "msiexec", "gpedit"})
+TERMINALS = frozenset({"windowsterminal", "cmd", "powershell", "pwsh", "conhost", "wsl", "ubuntu", "mintty", "putty", "openconsole"})
+CHATS = re.compile(r"whatsapp|telegram|discord|slack|teams|outlook|olk|signal|skype|messenger|thunderbird|mail", re.I)
+_SECRET_FIELD = re.compile(r"pass ?(?:word|code|phrase)|\bpin\b|\botp\b|one[- ]?time|verification code|security code|2fa|card ?(?:number|no)|\bcvv\b|\bcvc\b|"
+                           r"expiry|account number|\bifsc\b|aadhaa?r|\bpan (?:number|card)\b|पासवर्ड|ओटीपी|पिन|कार्ड नंबर", re.I)
+
+KEYS = {"enter": 0x0D, "return": 0x0D, "escape": 0x1B, "esc": 0x1B, "tab": 0x09, "space": 0x20, "backspace": 0x08, "delete": 0x2E,
+        "up": 0x26, "down": 0x28, "left": 0x25, "right": 0x27, "home": 0x24, "end": 0x23, "page up": 0x21, "page down": 0x22,
+        **{f"f{n}": 0x6F + n for n in range(1, 13)}}
+MODIFIERS = {"ctrl": 0x11, "control": 0x11, "shift": 0x10, "alt": 0x12}
+# Everything else with a modifier needs a yes or is refused; the Windows key is never pressed here.
+EASY_COMBOS = frozenset({"ctrl+c", "ctrl+a", "ctrl+f", "ctrl+z", "ctrl+y", "ctrl+b", "ctrl+i", "ctrl+u", "ctrl+t", "ctrl+n", "ctrl+tab",
+                         "ctrl+shift+tab", "ctrl+home", "ctrl+end", "ctrl+s", "ctrl+x", "ctrl+v", "ctrl+l", "ctrl+r", "shift+tab", "alt+left", "alt+right"})
+_EXTENDED = frozenset({0x2E, 0x26, 0x28, 0x25, 0x27, 0x24, 0x23, 0x21, 0x22})
+
+TOOLS = frozenset({"active_app", "read_screen_text", "click_control", "type_text", "press_keys", "scroll", "click_confirmed",
+                   "type_confirmed", "press_confirmed", "use_app"})
+ACTS = frozenset({"click_control", "type_text", "press_keys", "scroll"})
+CONFIRMED = {"click_control": "click_confirmed", "type_text": "type_confirmed", "press_keys": "press_confirmed"}
+
+
+def click_needs_yes(control, window, around=()) -> bool:
+    """around: the other words in the window, used when the button itself says nothing ("OK", "Yes")."""
+    if control.type in ("text box", "document") and "invoke" not in control.can:
+        return False  # putting the cursor somewhere
+    if control.type in ("checkbox", "option"):
+        if _AGREE.search(control.name):  # "Buy milk" on a to-do list is not a purchase, and a tick can be taken back
+            return True
+    elif _SENSITIVE.search(control.name):
+        return True
+    process = str(window.get("process") or "").casefold()
+    if process in _SYSTEM_APPS and control.type in ("button", "checkbox", "split button", "dropdown", "option", "slider"):
+        return True
+    return bool(_GENERIC.match(control.name.strip()) and _GRAVE.search(" ".join([str(window.get("title") or ""), *around])[:4000]))
+
+
+def normal_keys(text) -> str:
+    """"Control and shift T" -> "ctrl+shift+t"; "" when it is not a key Studio presses."""
+    value = re.sub(r"\b(?:the|key|keys|button|arrow)\b", " ", str(text or "").casefold())
+    value = value.replace("control", "ctrl").replace("return", "enter").replace("esc ", "escape ")
+    value = re.sub(r"\bpage\s*(up|down)\b", r"page \1", value)
+    parts = [p.strip() for p in re.split(r"\s*(?:\+|\bplus\b|\band\b|-)\s*|(?<=ctrl)\s+|(?<=shift)\s+|(?<=alt)\s+", value) if p and p.strip()]
+    parts = ["escape" if p == "esc" else p for p in parts]
+    if not parts or any(p not in MODIFIERS for p in parts[:-1]) or not (parts[-1] in KEYS or re.fullmatch(r"[a-z0-9]", parts[-1])):
+        return ""
+    if len(parts) == 1 and parts[0] not in KEYS:
+        return ""
+    order = {"ctrl": 0, "alt": 1, "shift": 2}
+    return "+".join([*sorted(set(parts[:-1]), key=order.get), parts[-1]])
+
+
+def keys_need_yes(keys, window) -> bool:
+    process = str(window.get("process") or "").casefold()
+    if keys.split("+")[-1] in ("enter", "return"):
+        title = str(window.get("title") or "")
+        return process in TERMINALS or process in _SYSTEM_APPS or bool(CHATS.search(process) or CHATS.search(title))
+    if keys == "delete":
+        return process not in ("notepad", "winword", "code")
+    return "+" in keys and keys not in EASY_COMBOS
+
+
+# ---------------------------------------------------------------- keyboard and mouse, only where a control cannot act itself
+
+class _Input(ctypes.Structure):
+    class _U(ctypes.Union):
+        class _K(ctypes.Structure):
+            _fields_ = [("vk", ctypes.c_ushort), ("scan", ctypes.c_ushort), ("flags", ctypes.c_uint32), ("time", ctypes.c_uint32), ("extra", ctypes.c_void_p)]
+
+        class _M(ctypes.Structure):
+            _fields_ = [("dx", ctypes.c_long), ("dy", ctypes.c_long), ("data", ctypes.c_uint32), ("flags", ctypes.c_uint32), ("time", ctypes.c_uint32),
+                        ("extra", ctypes.c_void_p)]
+        _fields_ = [("k", _K), ("m", _M)]
+    _fields_ = [("type", ctypes.c_uint32), ("u", _U)]
+
+
+class RealInput:
+    """SendInput and the few window calls around it."""
+
+    def __init__(self):
+        from ctypes import wintypes as w
+        self.u = ctypes.WinDLL("user32")
+        for name in ("GetForegroundWindow", "GetAncestor", "WindowFromPoint"):
+            getattr(self.u, name).restype = w.HWND
+        self.u.GetAncestor.argtypes = [w.HWND, w.UINT]
+        self.u.WindowFromPoint.argtypes = [w.POINT]
+        self.point = w.POINT
+
+    def _send(self, events):
+        block = (_Input * len(events))(*events)
+        if self.u.SendInput(len(events), block, ctypes.sizeof(_Input)) != len(events):
+            raise RuntimeError("Windows blocked the key presses for that app.")
+
+    @staticmethod
+    def _key(vk=0, scan=0, flags=0):
+        event = _Input(type=1)
+        event.u.k.vk, event.u.k.scan, event.u.k.flags = vk, scan, flags
+        return event
+
+    def keys(self, names):
+        codes = [MODIFIERS.get(n) or KEYS.get(n) or ord(n.upper()) for n in names]
+        extended = lambda vk: 1 if vk in _EXTENDED else 0
+        self._send([self._key(vk, flags=extended(vk)) for vk in codes] + [self._key(vk, flags=2 | extended(vk)) for vk in reversed(codes)])
+
+    def text(self, text):
+        units = [int.from_bytes(text.encode("utf-16-le")[i:i + 2], "little") for i in range(0, len(text.encode("utf-16-le")), 2)]
+        for start in range(0, len(units), 40):
+            self._send([e for unit in units[start:start + 40] for e in (self._key(scan=unit, flags=4), self._key(scan=unit, flags=6))])
+
+    def foreground(self) -> int:
+        return int(self.u.GetAncestor(self.u.GetForegroundWindow(), 2) or 0)  # GA_ROOT
+
+    def click(self, x, y, handle):
+        if int(self.u.GetAncestor(self.u.WindowFromPoint(self.point(x, y)), 2) or 0) != handle:
+            raise RuntimeError("Something is covering that button.")
+        self.u.SetCursorPos(x, y)
+        down, up = _Input(type=0), _Input(type=0)
+        down.u.m.flags, up.u.m.flags = 2, 4
+        self._send([down, up])
+
+
+class DesktopControl:
+    def __init__(self, awareness: DesktopAwareness, inputs=None, focus=None, cancelled=lambda: False, sleep=time.sleep, tick=user_input_tick):
+        import pc_control
+        self.see, self._inputs, self.focus_fn = awareness, inputs, focus or pc_control.win_focus_window
+        self.cancelled, self.sleep, self.tick = cancelled, sleep, tick
+
+    @property
+    def inputs(self):
+        if self._inputs is None:
+            self._inputs = RealInput()
+        return self._inputs
+
+    def allowed(self) -> bool:
+        return self.see.allowed() and str((self.see.config() or {}).get("live_control", "off")).strip().lower() == "on"
+
+    def _need(self):
+        if not self.allowed():
+            raise DesktopOff("I can do that once you let me use apps. You can switch that on under Settings, Voice, Studio Live.")
+
+    # ---- choosing the target (before anything happens)
+    def resolve(self, tool, args) -> dict:
+        """The exact target of a step: {"window", "app", "label", "confirm", "control"}. Raises with a plain sentence when the
+        target is missing, unclear or not allowed."""
+        self._need()
+        args = dict(args or {})
+        handle = int(args["window"]) if str(args.get("window") or "").isdigit() else None
+        if tool == "press_keys":
+            window = self.see.target(handle)
+            keys = normal_keys(args.get("keys"))
+            if not keys:
+                raise ValueError("I don't press that key.")
+            return {"window": window, "app": app_label(window), "keys": keys, "confirm": keys_need_yes(keys, window), "control": None,
+                    "label": f"Press {_spoken_keys(keys)} in {app_label(window)}"}
+        if tool == "scroll":
+            window = self.see.target(handle)
+            return {"window": window, "app": app_label(window), "confirm": False, "control": None, "label": "Scroll"}
+        shot = self.see.look(handle)
+        window, app = shot.window, app_label(shot.window)
+        if tool == "type_text":
+            control = self._field(shot, args.get("field", ""))
+            if control is not None:
+                self._not_secret(control)
+            process = str(window.get("process") or "").casefold()
+            return {"window": window, "app": app, "control": control, "confirm": process in TERMINALS, "shot": shot,
+                    "label": f"Type “{str(args.get('text') or '')[:60]}” in {app}"}
+        control = self._pick(shot, args)
+        around = [c.name for c in shot.controls if c is not control and c.type in ("text", "window", "other", "group", "pane")][:40]
+        return {"window": window, "app": app, "control": control, "confirm": click_needs_yes(control, window, around), "shot": shot,
+                "label": f"Press {control.name[:60]} in {app}"}
+
+    def _pick(self, shot, args):
+        number = str(args.get("number") or "")
+        if number.isdigit():  # chosen from the numbered list of this very window (use_app); the name must still agree
+            control = next((c for c in shot.controls if c.index == int(number)), None)
+            if control is not None and _norm(control.name) == _norm(args.get("name") or control.name):
+                return control
+        name = str(args.get("name") or "").strip()
+        if not name:
+            raise ValueError("Tell me which button you mean.")
+        found = find_controls(shot.controls, name)
+        if not found:
+            if not shot.actionable:
+                raise RuntimeError(f"{app_label(shot.window)} doesn't show me its buttons.")
+            raise RuntimeError(f"I can't find “{name}” in {app_label(shot.window)}.")
+        if len(found) > 1:
+            names = list(dict.fromkeys(c.name[:40] for c in found))
+            if len(names) > 1:
+                raise RuntimeError("Which one did you mean: " + ", ".join(names[:3]) + (" or others" if len(names) > 3 else "") + "?")
+            found = [c for c in found if c.type in ACTIONABLE and c.enabled] or found
+            if len(found) > 1:
+                raise RuntimeError(f"There are {len(found)} things called “{names[0]}” here. Click it yourself, or tell me more.")
+        return found[0]
+
+    def _field(self, shot, name):
+        fields = [c for c in shot.controls if c.type in TEXT_FIELDS and c.enabled]
+        if str(name or "").strip():
+            asked = re.sub(r"\b(?:box|field|bar|input)\b", " ", str(name), flags=re.I).strip() or str(name)
+            found = find_controls(fields, asked)
+            if not found:
+                raise RuntimeError(f"I can't find a “{name}” field in {app_label(shot.window)}.")
+            if len(found) > 1:
+                raise RuntimeError("Which one did you mean: " + ", ".join(c.name[:40] for c in found[:3]) + "?")
+            return found[0]
+        here = next((c for c in fields if c.focused), None)
+        if here is not None:
+            return here
+        writable = [c for c in fields if c.type != "document" or "value" not in c.can]
+        return writable[0] if len(writable) == 1 else None
+
+    @staticmethod
+    def _not_secret(control):
+        if control.password or _SECRET_FIELD.search(control.name) or _SECRET_FIELD.search(control.hint):
+            raise RuntimeError("I don't fill in passwords, codes or card details. Please type that yourself.")
+
+    # ---- acting
+    def _guard(self, window, confirmed, target, args):
+        """After the yes: it must still be the very thing that was asked about."""
+        if target["confirm"] and not confirmed:
+            raise RuntimeError(f"That needs your yes first: {target['label']}.")
+        if confirmed and args.get("target") != target["label"]:
+            raise RuntimeError("The window changed since you said yes, so I did nothing.")
+        if self.cancelled():
+            raise RuntimeError("Cancelled.")
+
+    def _in_front(self, window):
+        handle = window["handle"]
+        if self.inputs.foreground() == handle:
+            return
+        self.focus_fn(handle)
+        for _ in range(15):
+            if self.inputs.foreground() == handle:
+                self.sleep(.05)
+                return
+            self.sleep(.04)
+        raise RuntimeError(f"I couldn't bring {app_label(window)} to the front, so I did nothing.")
+
+    def click(self, args, confirmed=False):
+        target = self.resolve("click_control", args)
+        self._guard(target["window"], confirmed, target, args)
+        control, window, shot = target["control"], target["window"], target["shot"]
+        if not control.enabled:
+            raise RuntimeError(f"{control.name} is greyed out right now.")
+        key = control.key
+
+        def act(uia):
+            # Found again on this thread right before acting: it must be the same control of the same window.
+            now = [c for c in uia.controls(window["handle"])[0] if c.key == key]
+            same = next((c for c in now if c.rect == control.rect), now[0] if len(now) == 1 else None)
+            if same is None or not same.enabled:
+                raise RuntimeError(f"“{control.name}” is no longer there.")
+            if self.cancelled():
+                raise RuntimeError("Cancelled.")
+            if "toggle" in same.can:
+                before = uia.toggle_state(same); uia.toggle(same)
+                return ("toggle", before, uia.toggle_state(same))
+            if "select" in same.can and same.type in ("tab", "option", "item", "row"):
+                uia.select(same); return ("select", None, uia.is_selected(same))
+            if same.type in ("text box", "document"):
+                uia.focus(same); return ("focus", None, None)
+            if "invoke" in same.can:
+                uia.invoke(same); return ("invoke", None, None)
+            if "expand" in same.can:
+                uia.expand(same); return ("expand", None, None)
+            return ("mouse", None, None)
+        try:
+            how, before, after = self.see.reader.run(act)
+        except TimeoutError:
+            how, before, after = "invoke", None, None  # a button that opens a dialog answers only when the dialog closes
+        if how == "mouse":
+            self._in_front(window)
+            if self.cancelled():
+                raise RuntimeError("Cancelled.")
+            self.inputs.click((control.rect[0] + control.rect[2]) // 2, (control.rect[1] + control.rect[3]) // 2, window["handle"])
+        if how == "toggle":
+            return self._done(f"{control.name} is now {'on' if after == 1 else 'off'}." if after != before else f"I pressed {control.name}, but it did not change.", after != before)
+        if how == "select":
+            return self._done(f"{control.name} is selected." if after else f"I chose {control.name}, but it isn't selected.", bool(after))
+        if how == "focus":
+            return self._done(f"The cursor is in {control.name}.", True)
+        changed = self._changed(shot)
+        return self._done(f"Pressed {control.name}." if changed else f"I pressed {control.name}, but I don't see a change.", changed)
+
+    @staticmethod
+    def _done(message, confirmed):
+        return {"ok": True, "message": message, "confirmed": bool(confirmed)}
+
+    def _changed(self, before, wait=1.6) -> bool:
+        ends = time.monotonic() + wait
+        while True:
+            try:
+                front = self.see.front()
+                if front is None or front["handle"] != before.window["handle"] or front["title"] != before.window["title"]:
+                    return True
+                if self.see.look(before.window["handle"]).signature(False) != before.signature(False):
+                    return True
+            except Exception:
+                return True  # the window is gone
+            if time.monotonic() >= ends:
+                return False
+            self.sleep(.08)
+
+    def type_text(self, args, confirmed=False):
+        text = re.sub(r"[\x00-\x1f]+", " ", str(args.get("text") or ""))[:2000]
+        if not text.strip():
+            raise ValueError("Tell me what to type.")
+        target = self.resolve("type_text", args)
+        self._guard(target["window"], confirmed, target, args)
+        window, field, shot = target["window"], target["control"], target["shot"]
+        self._in_front(window)
+        key = field.key if field is not None else None
+        browser = re.search(r"chrom|mozilla", str(window.get("class") or ""), re.I)
+
+        def ready(uia):
+            """Put the cursor where the text goes; fill an empty plain field directly."""
+            spot = None
+            if key is not None:
+                spot = next((c for c in uia.controls(window["handle"])[0] if c.key == key and c.enabled), None)
+                if spot is None:
+                    raise RuntimeError("That field is no longer there.")
+                if not spot.focused:
+                    uia.focus(spot)
+            now = uia.focused()
+            if now is None or now.type not in TEXT_FIELDS and "value" not in now.can and "text" not in now.can:
+                raise RuntimeError("Click where I should type first.")
+            self._not_secret(now)
+            return uia.value(now) if not browser or "value" in now.can else None
+        before = self.see.reader.run(ready)
+        if self.cancelled():
+            raise RuntimeError("Cancelled.")
+        if self.inputs.foreground() != window["handle"]:
+            raise RuntimeError("Another window came to the front, so I did nothing.")
+        self.inputs.text(text)
+
+        def read(uia):
+            now = uia.focused()
+            return uia.value(now) if now is not None and not now.password else None
+        squeeze = lambda s: re.sub(r"\s+", " ", str(s or "")).casefold()
+        for _ in range(8):
+            self.sleep(.06)
+            after = self.see.reader.run(read)
+            if squeeze(text).strip() in squeeze(after) and after != before:
+                return self._done("Typed it.", True)
+        return self._done("I typed it, but I can't check it in this app.", False)
+
+    def press(self, args, confirmed=False):
+        target = self.resolve("press_keys", args)
+        self._guard(target["window"], confirmed, target, args)
+        self._in_front(target["window"])
+        if self.cancelled():
+            raise RuntimeError("Cancelled.")
+        self.inputs.keys(target["keys"].split("+"))
+        return {"ok": True, "message": f"Pressed {_spoken_keys(target['keys'])}."}
+
+    def scroll(self, args):
+        direction = "up" if re.search(r"up|top|ऊपर|वर", str(args.get("direction") or "down"), re.I) else "down"
+        far = bool(re.search(r"top|bottom|end", str(args.get("direction") or ""), re.I))
+        target = self.resolve("scroll", args)
+        window = target["window"]
+        if self.cancelled():
+            raise RuntimeError("Cancelled.")
+
+        def act(uia):
+            area = lambda c: (c.rect[2] - c.rect[0]) * (c.rect[3] - c.rect[1])
+            for control in sorted((c for c in uia.controls(window["handle"])[0] if "scroll" in c.can), key=area, reverse=True)[:3]:
+                before = uia.scroll_position(control)
+                if before < 0:
+                    continue
+                for _ in range(200 if far else 1):
+                    uia.scroll(control, 0 if direction == "up" else 3)
+                    now = uia.scroll_position(control)
+                    if not far or now <= 0 or now >= 100 or self.cancelled():
+                        break
+                return before, now
+            return None
+        moved = self.see.reader.run(act)
+        if moved is None:
+            self._in_front(window)
+            self.inputs.keys(["ctrl", "home" if direction == "up" else "end"] if far else ["page " + direction])
+            return {"ok": True, "message": "Scrolled."}
+        if abs(moved[0] - moved[1]) < .01:
+            return self._done("That's the top." if direction == "up" else "That's the end.", True)
+        return self._done("Scrolled.", True)
+
+    # ---- looking
+    def active_app(self):
+        return {"ok": True, **self.see.describe()}
+
+    def read_screen_text(self, part="all"):
+        chosen = self.see.selected_text()
+        if not chosen and str(part).strip().lower() == "selection":
+            raise RuntimeError("I don't see any selected text.")
+        text = chosen or self.see.text()
+        if not text:
+            raise RuntimeError("I can't find readable text in this window.")
+        spoken = text if len(text) <= 900 else re.split(r"(?<=[.!?।])\s", text[:900])[0:-1]
+        if not isinstance(spoken, str):
+            spoken = (" ".join(spoken) or text[:900]).strip() + " … That's the beginning; there is more."
+        return {"ok": True, "message": spoken}
+
+    # ---- several steps: what the model may choose from
+    MAX_CHOICES = 60
+
+    def choices(self, shot, goal="") -> list:
+        """At most 60 usable controls with what they hold now; when there are more, the goal's own words come first."""
+        usable = [c for c in shot.actionable if c.enabled]
+        if len(usable) > self.MAX_CHOICES:
+            words = {w[:5] for w in re.findall(r"[^\W_]{3,}", str(goal).casefold())}
+            order = {"button": 0, "text box": 0, "split button": 0, "menu item": 1, "tab": 1, "link": 2}
+            said = lambda c: bool(words & {w[:5] for w in re.findall(r"[^\W_]{3,}", c.name.casefold())})
+            keep = sorted(usable, key=lambda c: (not c.focused, not said(c), order.get(c.type, 3), c.index))[:self.MAX_CHOICES]
+            usable = sorted(keep, key=lambda c: c.index)
+        fields = [c for c in usable if c.type == "text box" and not _SECRET_FIELD.search(c.name)][:12]
+        ticks = [c for c in usable if "toggle" in c.can][:30]
+
+        def read(uia):
+            for control in (*fields, *ticks):
+                try:
+                    if "toggle" in control.can:
+                        control.note = "(on)" if uia.toggle_state(control) == 1 else "(off)"
+                    else:
+                        value = re.sub(r"\s+", " ", uia.value(control) or "").strip()
+                        control.note = f'= "{value[:60]}"' if value else "(empty)"
+                except (Excluded, OSError, AttributeError):
+                    pass
+        if fields or ticks:
+            self.see.reader.run(read)
+        return usable
+
+
+def input_mark(tick=user_input_tick):
+    """(time of the last input, mouse position) right after an action of Studio."""
+    from ctypes import wintypes as w
+    point = w.POINT()
+    try:
+        ctypes.windll.user32.GetCursorPos(ctypes.byref(point))
+    except Exception:
+        pass
+    return tick(), point.x, point.y
+
+
+def user_took_over(mark, tick=user_input_tick) -> bool:
+    """A key, a click or a real mouse move since `mark`. A few pixels are a hand resting on the mouse."""
+    now = input_mark(tick)
+    moved = abs(now[1] - mark[1]) + abs(now[2] - mark[2])
+    return now[0] != mark[0] and (moved == 0 or moved > 60)
+
+
+def _spoken_keys(keys):
+    return "+".join(p.upper() if len(p) == 1 or re.fullmatch(r"f\d+", p) else p.capitalize() for p in keys.split("+"))
+
+
+# ---------------------------------------------------------------- "click save", "type hello", "scroll down" without a model
+
+_LEAD = r"^(?:(?:please|now|then|and|ok(?:ay)?|can you|could you)\s+)*"
+_WRITE_REQUEST = re.compile(r"^(?:up\s+)?(?:me\s+)?(?:a|an|the|my|some)\s+(?:\w+\s+){0,3}(?:letter|e-?mail|mail|essay|poem|story|summary|report|note|message|application|"
+                            r"paragraph|article|code|program|script|list|reply|response|answer|post|speech)\b", re.I)
+
+
+def desktop_command(text) -> list[dict] | None:
+    """One step for a whole sentence about the app in front, or None."""
+    raw = re.sub(r"\s+", " ", str(text or "")).strip()
+    if not raw or len(raw) > 400:
+        return None
+    said = re.sub(r"[\s.!?।]+$", "", raw)
+    low = re.sub(_LEAD, "", said.casefold())
+    step = lambda tool, **args: [{"tool": tool, "args": args}]
+    if re.fullmatch(r"(?:which|what) (?:app|application|program|window) (?:is (?:this|open|active|in front)|am i (?:in|using|on))(?: (?:now|right now))?|"
+                    r"where am i(?: right now)?|(?:ye|yeh) (?:kaun ?sa|konsa) app hai|यह कौन ?सा (?:ऐप|एप) है|हे कोणतं (?:ॲप|अॅप) आहे", low):
+        return step("active_app")
+    if re.fullmatch(r"read (?:the |my )?(?:selected text|selection|highlighted text)(?: (?:out loud|aloud|to me))?|read what i(?:'ve| have)? selected", low):
+        return step("read_screen_text", part="selection")
+    if re.fullmatch(r"read (?:this|the|me this)(?: (?:page|window|text|article|document))?(?: (?:out loud|aloud|to me|for me))?|(?:ye|yeh|isko) padho|(?:इसे|यह) पढ़ो|हे वाच", low) and low != "read the":
+        return step("read_screen_text", part="all")
+    m = re.fullmatch(r"scroll(?: (?:the page|it))?(?: (?:to the |all the way )?(up|down|top|bottom))?(?: (?:a (?:bit|little)|more|again|the page|to the (?:top|bottom)))?|"
+                     r"(?:go|page) (up|down)|go to the (top|bottom)(?: of the page)?|(neeche|niche|upar) (?:scroll )?karo|(नीचे|ऊपर) (?:स्क्रॉल )?करो", low)
+    if m:
+        word = next((g for g in m.groups() if g), "down")
+        if "bottom" in low: word = "bottom"
+        elif "top" in low: word = "top"
+        word = {"neeche": "down", "niche": "down", "upar": "up", "नीचे": "down", "ऊपर": "up"}.get(word, word)
+        return step("scroll", direction=word)
+    m = re.fullmatch(r"(?:press|hit|tap)(?: the)? (.+)", low)
+    if m and normal_keys(m[1]):
+        return step("press_keys", keys=normal_keys(m[1]))
+    original = re.sub(_LEAD, "", said, flags=re.I)
+    m = re.fullmatch(r"(?:click|tap|press|select|choose|tick|untick|check|uncheck)(?: on)?(?: the)? (.+)", original, re.I)
+    if m and len(m[1].split()) <= 7 and not re.search(r"\b(?:and|then)\b.*\b(?:click|type|press|open)\b", m[1], re.I):
+        verb = original.split()[0].casefold()
+        if verb in ("click", "tap", "press", "tick", "untick") or re.search(r"\b(?:button|link|tab|box|option|checkbox|menu)\b", m[1], re.I):
+            return step("click_control", name=m[1].strip(" \"“”'"))
+    m = re.fullmatch(r"(?:type|enter|write)(?: in| out)? (.+?) (?:in|into|in to|inside)(?: the)? (.{2,40}?)(?: (box|field|bar))", original, re.I)
+    if m and not _WRITE_REQUEST.match(m[1]):
+        return step("type_text", text=m[1].strip("\"“”"), field=m[2])
+    m = re.fullmatch(r"type(?: in| out)? (.+)", original, re.I)
+    if m and not _WRITE_REQUEST.match(m[1]) and not re.match(r"(?:of|error|safety|\w+ of)\b", m[1], re.I):
+        return step("type_text", text=re.sub(r"\s+(?:here|there)$", "", m[1], flags=re.I).strip("\"“”"))
+    return None

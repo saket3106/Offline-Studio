@@ -7459,7 +7459,7 @@ class App(QMainWindow):
             # Hindi and Marathi arrive in Devanagari; the command rules read Hinglish ("gaana bajao").
             from live_voice import romanize_devanagari
             command_text=romanize_devanagari(text) if re.search('[ऀ-ॿ]',text) else text
-            steps=(pc_control.quick_command(command_text) or agent.contextual_media(text,source,sid)
+            steps=(agent.desktop_steps(text) or agent.desktop_steps(command_text) or pc_control.quick_command(command_text) or agent.contextual_media(text,source,sid)
                    or agent.contextual_radio(text,source,sid))
             if steps and steps[0].get('tool')=='look_at_screen':
                 steps=[{'tool':'look_at_screen','args':{'question':text}}]  # the words as spoken, not romanized
@@ -7476,7 +7476,7 @@ class App(QMainWindow):
                 run=agent.start(text,'assistant-voice',voice_session=sid)
                 App._voice_assistant_follow(self,turn,chat,sid,agent,run['id'])
                 return True
-            if pc_control.action_candidate(command_text):
+            if pc_control.action_candidate(command_text) or agent.desktop_request(command_text):
                 # The rules missed it (e.g. Whisper misheard a word): let the local model plan it.
                 # A plan with steps runs; no steps means it was conversation, so it goes to chat.
                 def planned(steps,reply,route,spoken=text):
@@ -7519,6 +7519,7 @@ class App(QMainWindow):
                'set_radio':f"turn {radio_name} {args.get('state','off')}",
                'weather_forecast':f"look up weather online for {args.get('place','that city')}",
                'power_mode':'switch the power mode','open_file':'open that file'}.get(step.get('tool'),'do that')
+        if step.get('question'):label=step['question'][:1].lower()+step['question'][1:]  # "press Delete in File Explorer"
         return f'Should I {label}? Say yes or no.'
     def _voice_assistant_follow(self,turn,chat,sid,agent,run_id,waited=0):
         """Speak the outcome of an instant voice command, or ask before a confirm-tier step."""
@@ -8858,7 +8859,9 @@ class DesktopBridge(QObject):
                 done.wait(5)
                 return ('Live Screen is on. Ask me about anything on your screen.' if on
                         else "Live Screen is off. I can't see your screen now.")
-            control=pc_control.PCControl(screenshot=grab,notify=timer_done,app_index=self.assistant.index,
+            from desktop_awareness import DesktopAwareness
+            from desktop_control import DesktopControl
+            control=pc_control.PCControl(desktop=DesktopControl(DesktopAwareness(load_config)),screenshot=grab,notify=timer_done,app_index=self.assistant.index,
                                          screen_look=screen_look,screen_switch=screen_switch,reminder_engine=self.assistant.reminders)
             def publish_assistant(payload):
                 self.event.emit(json.dumps(payload))
@@ -8954,7 +8957,7 @@ class DesktopBridge(QObject):
             card=self._assistant_host().plan(text,'chat')
             if not card:
                 import pc_control
-                if pc_control.quick_command(text):
+                if pc_control.quick_command(text) or self._assistant_agent().desktop_steps(text,hint=False):
                     # Instant PC controls typed in chat run through the assistant (risk tiers apply).
                     return json.dumps({'ok':True,'run':self._assistant_agent().start(text,'chat')})
                 # The Assistant page merged into chat (2026-12-13): "next song", "play the radio" and the other
@@ -10497,6 +10500,8 @@ class DesktopBridge(QObject):
             merged['chat_context']=max(2048,min(16384,int(merged.get('chat_context',16384))))
             merged['chat_url']='http://127.0.0.1:1234/v1'
             # Live voice turn-taking: how long a pause ends a turn, and how loud speech must be.
+            for key in ('live_desktop','live_control'):
+                if merged.get(key) not in ('on','off'):merged[key]='off'
             if merged.get('voice_end_silence') not in ('quick','balanced','patient'):merged['voice_end_silence']='balanced'
             if merged.get('voice_vad_sensitivity') not in ('low','medium','high'):merged['voice_vad_sensitivity']='medium'
             cpu=merged.get('chat_gpu')=='cpu' or ('chat_gpu' not in values and type(merged.get('chat_gpu_layers')) is int and merged['chat_gpu_layers']==0)

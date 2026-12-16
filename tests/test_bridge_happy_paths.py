@@ -382,7 +382,7 @@ class AgentAndAssistantRest(unittest.TestCase):
         self.assertEqual(json.loads(B.assistantPlan(bridge, 'QA email me'))['card'], {'id': 'card1'})
         # An ordinary chat message has no card: that is a normal answer, not a bridge failure for run diagnostics.
         host.plan.return_value = None
-        agent.contextual_media.return_value = None; agent.contextual_radio.return_value = None
+        agent.contextual_media.return_value = None; agent.contextual_radio.return_value = None; agent.desktop_steps.return_value = None
         with patch('pc_control.quick_command', return_value=None):
             self.assertEqual(json.loads(B.assistantPlan(bridge, 'compare heat pumps')), {'ok': True, 'card': None})
         # The Assistant page merged into chat (2026-12-13): a media follow-up typed in chat runs from the rules.

@@ -632,7 +632,7 @@ class PCControl:
     def __init__(self, keypress=None, starter=None, runner=None, screenshot=None, notify=None, app_index=None,
                  windows=None, focus=None, clipboard_get=None, clipboard_set=None, intelligence_mode="hybrid",
                  known_folders=None, now_fn=None, power_status_fn=None, reminder_engine=None,
-                 close_window=None, is_window=None, player=None, screen_look=None, screen_switch=None):
+                 close_window=None, is_window=None, player=None, screen_look=None, screen_switch=None, desktop=None):
         self.windows_fn, self.focus_fn = windows or win_list_windows, focus or win_focus_window
         # After opening something, look for its window. Not with an injected starter: nothing real was started then.
         self.checks_windows = starter is None
@@ -660,6 +660,10 @@ class PCControl:
         # name_repair(kind, heard, candidates) -> str: the local model's guess at a misheard name
         # ("Ebit is learns" -> "AP Dhillon"). Set by the Assistant; used only when nothing matched.
         self.name_repair = None
+        # Studio Live: the app in front (desktop_control.DesktopControl), or None where this PC has no such thing.
+        self.desktop = desktop
+        if desktop is not None:
+            desktop.cancelled = lambda: bool(getattr(self._turn, "cancel", None) and self._turn.cancel.is_set())
         self.timers: dict[str, threading.Timer] = {}
         self._timer_lock, self._timer_seq = threading.Lock(), 0
         self.tools = {t.name: t for t in self._catalog()}
@@ -1407,6 +1411,31 @@ Write-Output 'Unverified'
             Tool("play_music", "low", "Play music on YouTube or locally", {"query": "song name", "source": "youtube | local"}, lambda a: self.play_music(a.get("query", ""), a.get("source", "youtube"))),
             Tool("show_player", "low", "Bring the background music/video player window to the front", {}, lambda a: self.show_player()),
             Tool("cancel", "low", "Cancel active action or timer", {}, lambda a: self.cancel_action()),
+            *(self._desktop_catalog() if self.desktop is not None else []),
+        ]
+
+    def _desktop_catalog(self):
+        d = self.desktop
+        where = {"window": "leave empty"}
+        return [
+            Tool("active_app", "low", "Say which app is in front", {}, lambda a: d.active_app()),
+            Tool("read_screen_text", "low", "Read out the selected text, or the text of the window in front", {"part": "selection | all"},
+                 lambda a: d.read_screen_text(a.get("part", "all"))),
+            Tool("click_control", "low", "Press one button, link, tab or menu in the app in front", {"name": "its exact label", "number": "leave empty", **where},
+                 lambda a: d.click(a)),
+            Tool("type_text", "low", "Type text into the app in front", {"text": "the exact text", "field": "name of the field (optional)", **where},
+                 lambda a: d.type_text(a)),
+            Tool("press_keys", "low", "Press a key in the app in front", {"keys": "enter | escape | tab | ctrl+s | page down | ...", **where}, lambda a: d.press(a)),
+            Tool("scroll", "low", "Scroll the window in front", {"direction": "up | down | top | bottom", **where}, lambda a: d.scroll(a)),
+            Tool("use_app", "low", "Reach a goal inside the app in front that needs several clicks or fields",
+                 {"goal": "everything the user wants done there, in their words"}, lambda a: {"ok": True, "message": "Done."}),
+            # The same three actions after the user's yes; never offered to the model (AssistantAgent.catalog).
+            Tool("click_confirmed", "confirm", "Press a button after the user said yes", {"name": "label", "number": "", "target": "what was confirmed", **where},
+                 lambda a: d.click(a, confirmed=True)),
+            Tool("type_confirmed", "confirm", "Type text after the user said yes", {"text": "text", "field": "", "target": "what was confirmed", **where},
+                 lambda a: d.type_text(a, confirmed=True)),
+            Tool("press_confirmed", "confirm", "Press a key after the user said yes", {"keys": "keys", "target": "what was confirmed", **where},
+                 lambda a: d.press(a, confirmed=True)),
         ]
 
     def run(self, name: str, args: dict | None = None) -> dict:

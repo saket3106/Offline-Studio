@@ -1,6 +1,6 @@
 // The Settings window.
 import React, { memo, useCallback, useEffect, useRef, useState } from "react";
-import { Activity, FolderOpen, ImagePlus, Layers, Mic, ShieldCheck, SlidersHorizontal, Sun, WandSparkles, Cpu, Volume2, Globe, Mail, Brain, HardDrive, Monitor, Gauge, LoaderCircle, PowerOff, ArrowLeft, AlertCircle, ChevronRight, FileImage, Search, Square, Trash2, Play, Pause } from "lucide-react";
+import { Activity, AppWindow, FolderOpen, ImagePlus, Layers, Mic, ShieldCheck, SlidersHorizontal, Sun, WandSparkles, Cpu, Volume2, Globe, Mail, Brain, HardDrive, Monitor, Gauge, LoaderCircle, PowerOff, ArrowLeft, AlertCircle, ChevronRight, FileImage, Search, Square, Trash2, Play, Pause } from "lucide-react";
 import { ThemedSelect, SettingsDisclosure } from "./controls.jsx";
 import { showToast, preferenceRequest, AppearancePreferences, DesktopPreferences, DiagnosticsPreferences } from "./product.jsx";
 import { switchedAway } from "./dialogDismiss.js";
@@ -838,6 +838,16 @@ export const SettingsDialog = memo(function SettingsDialog({ bridge, open, setOp
               {field("Names and words", "voice_vocabulary", { placeholder: "e.g. Karan Aujla, Antigravity", hint: "Optional. Open apps and common names are recognized automatically; add any other names here, separated by commas." })}
 
               {field("Reply speed", "voice_end_silence", { options: END_SILENCE_OPTIONS, onChange: (name, next) => { update(name, next); update("voice_transcription_mode", "streaming"); }, hint: "How long you can pause before your turn is sent. In a voice conversation you can also hold the space bar while you talk and let go to send." })}
+
+            </section>}
+
+            {activeSection === "Voice Input" && <section className="settings-section"><div className="section-kicker"><AppWindow size={15} /> Studio Live</div>
+
+              {field("See the app in front", "live_desktop", { toggle: ["on", "off"], value: settings.live_desktop === "on" ? "on" : "off", hint: "Studio may read the window you are using when you ask about it: “Which app is this?”, “Read this page”. Nothing is stored or sent." })}
+
+              {field("Use apps for me", "live_control", { toggle: ["on", "off"], value: settings.live_control === "on" ? "on" : "off", disabled: settings.live_desktop !== "on", hint: settings.live_desktop === "on" ? "Studio may click, type and scroll when you say so: “Click Save”, “Scroll down”. It asks before deleting, sending, buying or installing, and never fills in passwords." : "Turn on “See the app in front” first." })}
+
+              {settings.live_desktop === "on" && field("Private apps", "live_excluded_apps", { placeholder: "e.g. WhatsApp, Diary", hint: "Apps and window titles Studio never looks at, separated by commas. Password managers, banking pages and private browser windows are always left out." })}
 
             </section>}
 

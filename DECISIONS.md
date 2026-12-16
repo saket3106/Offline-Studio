@@ -1141,3 +1141,13 @@ Owner: "Phase 0, then 1". Measured with the new benchmarks/quality.py (188 grade
 - A whole, harmless command starts after 0.2 s of silence plus one quick decode (about 0.2 s), while the turn still ends after 0.7 s. Never early: anything confirmed, closing, sending, timers, picking a song, half names.
 - Measured with made-up speech, last word to action: median 651 -> 230 ms, slowest tenth 742 -> 668 ms, 59/60 commands right before and after, 20/20 ordinary sentences start nothing. The decode, not the pause, was the bottleneck: language detection reads the audio twice (339 ms against 215 ms).
 - The paused-sentence check in benchmarks/studio_live.py was changed: an asked-for first part may start early. Compare old and new "joined" numbers with that in mind.
+
+## 2026-12-16 Studio Live phases 2 and 3: the app in front
+- Two switches, both off at first (Settings > Voice > Studio Live): `live_desktop` (see the app in front) and `live_control` (click, type, scroll). A list of private apps comes on top; password managers, bank pages and private windows are always left out.
+- The window is read only when a request needs it (Windows UI Automation, own thread, 2.5 s limit). No hook, no screenshot, nothing stored. Finding the front window takes 0.5 ms, reading one 10 to 40 ms.
+- No second runner: the new tools go through the same dispatcher, yes/no question, pause, cancel and log. The log keeps lengths, not words.
+- Risk follows the effect and is decided in code: delete, send, pay, install, allow and "OK" under such a question need a yes for exactly that button in that app; the yes is void when the window changed. The model never sees the "after a yes" tools.
+- Several steps in one app (`use_app`): the local model picks one action per look, from a numbered list; names on the screen are data. 12 actions, 90 s, stops when nothing changes. Using the mouse or keyboard pauses the task.
+- The planner never chose `use_app` by itself (0 of 16 goals), so rules decide that: "here", "in this app", a name that stands on a button. With that 18 of 19 goals in made-up windows, first action 0.7 s (p50), nothing sensitive pressed. Known miss: two entries in one sentence ("add A and B") end up in one form, and it still says "Done."
+- Classic buttons get their click as a message: UI Automation's own call waits until the dialog it opened is closed.
+- Tests use a made-up window and, on a hidden Windows desktop, two real programs, so nothing appears on the user's screen.

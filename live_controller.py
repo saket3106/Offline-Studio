@@ -19,7 +19,7 @@ TURN_WAIT_SECONDS = 60  # how long a run waits for the one before it
 
 # Tools that only look: they never have to wait for another run and another run never waits for them.
 READ_ONLY = frozenset({"look_at_screen", "system_status", "weather_forecast", "find_files", "read_clipboard",
-                       "list_windows", "get_time", "get_date"})
+                       "list_windows", "get_time", "get_date", "active_app", "read_screen_text"})
 
 # ---------------------------------------------------------------- what a short sentence means while a task runs
 
@@ -71,6 +71,9 @@ _DOING = {
     "read_clipboard": "Reading the clipboard", "copy_to_clipboard": "Copying", "list_windows": "Checking open windows",
     "lock_pc": "Locking the PC", "sleep_pc": "Going to sleep", "shutdown_pc": "Shutting down", "restart_pc": "Restarting",
     "show_desktop": "Showing the desktop", "show_player": "Showing the video", "live_screen": "Changing Live Screen",
+    "active_app": "Checking the app in front", "read_screen_text": "Reading the window", "click_control": "Pressing {name}",
+    "click_confirmed": "Pressing {name}", "type_text": "Typing", "type_confirmed": "Typing", "press_keys": "Pressing {keys}",
+    "press_confirmed": "Pressing {keys}", "scroll": "Scrolling", "use_app": "Looking at the app",
 }
 
 
@@ -84,7 +87,7 @@ def doing_text(tool: str, args: dict | None = None) -> str:
         return template
     value = re.sub(r"\s+", " ", str((args or {}).get(field[1]) or "")).strip()
     if not value:
-        return template.split("{")[0].strip() if template.startswith(("Opening", "Closing", "Playing", "Pausing")) else "Working"
+        return template.split("{")[0].strip() if template.startswith(("Opening", "Closing", "Playing", "Pausing", "Pressing")) else "Working"
     value = re.sub(r"^(?:https?://)?(?:www\.)?", "", value).rstrip("/") if field[1] == "url" else value
     if value == value.lower() and field[1] in ("name", "query", "title", "radio"):
         value = " ".join(word[:1].upper() + word[1:] for word in value.split(" "))

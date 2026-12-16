@@ -14,6 +14,8 @@ export const TOOL_LABELS = {
   play_music: "Play music", get_time: "Time", get_date: "Date", open_recent_downloads: "Recent download",
   shutdown_pc: "Shut down PC", restart_pc: "Restart PC", abort_shutdown: "Cancel shutdown",
   show_desktop: "Show desktop", open_website: "Open website", show_player: "Show video",
+  active_app: "App in front", read_screen_text: "Read the window", click_control: "Click", type_text: "Type", press_keys: "Press keys", scroll: "Scroll",
+  use_app: "Use the app", click_confirmed: "Click", type_confirmed: "Type", press_confirmed: "Press keys",
 };
 
 export const STATUS_TEXT = {
@@ -30,8 +32,10 @@ function toSentenceCase(str) {
   return s.charAt(0).toUpperCase() + s.slice(1);
 }
 
+const HIDDEN_ARGS = new Set(["window", "number", "target"]);  // window handles and list numbers mean nothing to a person
+
 function argsText(args) {
-  const values = Object.entries(args || {}).filter(([, v]) => v !== "" && v !== null && v !== undefined).map(([k, v]) => (k === "request" ? `“${v}”` : String(v)));
+  const values = Object.entries(args || {}).filter(([k, v]) => !HIDDEN_ARGS.has(k) && v !== "" && v !== null && v !== undefined).map(([k, v]) => (k === "request" ? `“${v}”` : String(v)));
   return values.join(" · ");
 }
 
@@ -89,7 +93,7 @@ export function RunCard({ run, onDecide, onCancel, onOpenFile, onChoiceSelect })
         {step && <div className="assistant-confirm" role="group" aria-label={`Confirm ${TOOL_LABELS[step.tool] || step.tool}`}>
           <p className="assistant-confirm-text">
             <ShieldAlert size={16} aria-hidden="true"/>
-            <span><strong>{TOOL_LABELS[step.tool] || step.tool}</strong><br/>{argsText(step.args)}<small className="assistant-confirm-reason">{RISK_TEXT[step.risk]}</small></span>
+            <span><strong>{TOOL_LABELS[step.tool] || step.tool}</strong><br/>{step.question || argsText(step.args)}<small className="assistant-confirm-reason">{RISK_TEXT[step.risk]}</small></span>
           </p>
           <div className="assistant-step-actions">
             <button className="assistant-primary assistant-small" onClick={() => onDecide(run.id, waiting, true)}>Allow</button>

@@ -222,6 +222,10 @@ DEFAULT_CONFIG = {
     "voice_vad_sensitivity": "medium",
     "voice_end_silence": "balanced",
     "studio_live": "on",  # listen while a PC task runs, separate stop and cancel, quick commands start early; "off" = before 2026-12-16
+    # Studio Live and the app in front: both off until the user switches them on (Settings > Voice).
+    "live_desktop": "off",  # may see which app is in front and the text and buttons of its window
+    "live_control": "off",  # may press buttons, type and scroll there; needs live_desktop
+    "live_excluded_apps": "",  # names separated by commas; password managers, banks and private windows are always excluded
     "voice_vocabulary": "",
     "voice_transcription_mode": "streaming",
     "model_lifecycle_mode": "balanced",
