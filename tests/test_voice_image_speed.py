@@ -28,7 +28,7 @@ class VoiceImageSpeedTests(unittest.TestCase):
         result=build_system_prompt(policy,analysis)
         # 1100 before 2026-11-14; the stable conversation-style block adds ~1000 chars (~250 tokens), read once and
         # then reused from the server's prompt cache because it never changes between turns.
-        self.assertLess(len(result),2200)
+        self.assertLess(len(result),2300)  # 2213 since the 2026-12-16 wording (headings only when useful)
         self.assertIn(CONVERSATION_STYLE,result)
         custom=build_system_prompt('CUSTOM POLICY: always use metric units.',analysis)
         self.assertIn('CUSTOM POLICY:',custom)

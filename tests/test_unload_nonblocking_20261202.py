@@ -58,7 +58,6 @@ class UnloadRequestTests(unittest.TestCase):
     def test_unload_chat_passes_the_choice_to_the_engine(self):
         manager = ir.EngineManager.__new__(ir.EngineManager)
         manager.runtime = mock.Mock()
-        manager.lm_runtime = mock.Mock()
         manager.loaded_model = 'x'
         manager.chat_load_state = 'ready'
         manager._cancel_idle_timer = lambda: None

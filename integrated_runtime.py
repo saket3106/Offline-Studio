@@ -2665,418 +2665,12 @@ class _LocalLlamaServer:
                 pass
 
 
-class _LMStudioRuntime:
-    """Manage Bionic/LM Studio and stream through its loopback OpenAI API."""
-    MODEL_TTL = 600
-    REQUEST_TIMEOUT = 900
-    def __init__(self, cfg, log_dir):
-        self.cfg = cfg
-        self.log_dir = Path(log_dir)
-        self.loaded_model = ""
-        self.last_activity = 0.0
-        # Keep the same content-free generation receipt used by the bundled
-        # runtime.  Without this, the supported loopback adapter could only
-        # report a model label and callers could not distinguish a complete
-        # local response from a truncated stream.
-        self.last_generation_diagnostics = {}
-        self.started_bionic = False
-        self.started_server = False
-        self.bionic_process = None
-        self.lock = threading.RLock()
-    def reload(self, cfg):
-        self.cfg = cfg
-    @property
-    def base(self):
-        return str(self.cfg.get("chat_url", "http://127.0.0.1:1234/v1")).rstrip("/")
-    def _url(self, path):
-        parsed = urllib.parse.urlsplit(self.base)
-        if (parsed.hostname or "").lower() not in {"127.0.0.1", "localhost", "::1"}:
-            raise RuntimeError("LM Studio must use a loopback address so chat stays on this PC.")
-        return urllib.parse.urlunsplit((parsed.scheme, parsed.netloc, parsed.path.rstrip("/") + path, "", ""))
-    def _server_ready(self):
-        try:
-            request = urllib.request.Request(self._url("/models"))
-            with urllib.request.urlopen(request, timeout=2) as response:
-                return response.status == 200
-        except Exception:
-            return False
-    def _models(self):
-        request = urllib.request.Request(self._url("/models"))
-        try:
-            with urllib.request.urlopen(request, timeout=8) as response:
-                return json.loads(response.read().decode("utf-8", "replace")).get("data", [])
-        except Exception as exc:
-            raise RuntimeError(f"Bionic/LM Studio local API is not ready: {exc}") from exc
-    def _lms_path(self):
-        value = str(self.cfg.get("lms_exe", "")).strip()
-        exe = resolve_path(value) if value else Path.home() / ".lmstudio" / "bin" / "lms.exe"
-        if not exe.is_file():
-            raise RuntimeError(f"LM Studio's local CLI was not found: {exe}. Select lms.exe in Settings.")
-        return exe
-    @staticmethod
-    def _bionic_path():
-        profile = Path(os.environ.get("USERPROFILE", str(Path.home())))
-        location_file = profile / ".lmstudio" / ".internal" / "app-install-location.json"
-        try:
-            install = json.loads(location_file.read_text(encoding="utf-8"))
-            candidate = Path(str(install.get("path", ""))).expanduser()
-            if candidate.is_file():
-                return candidate
-        except (OSError, ValueError, TypeError):
-            pass
-        return profile / "AppData" / "Local" / "Programs" / "Bionic" / "Bionic.exe"
-    def _run_lms(self, args, timeout=180, check=True, cancel_event=None, progress=lambda _s: None):
-        exe = self._lms_path()
-        command = [str(exe), *[str(arg) for arg in args]]
-        process = subprocess.Popen(
-            command, cwd=str(exe.parent), stdin=subprocess.DEVNULL,
-            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
-            encoding="utf-8", errors="replace", creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-        )
-        started = time.monotonic()
-        next_update = started + 10
-        while True:
-            if cancel_event is not None and cancel_event.is_set():
-                process.terminate()
-                try:
-                    process.wait(timeout=3)
-                except subprocess.TimeoutExpired:
-                    process.kill()
-                raise RuntimeError("Cancelled")
-            try:
-                stdout, _ = process.communicate(timeout=0.25)
-                break
-            except subprocess.TimeoutExpired:
-                elapsed = time.monotonic() - started
-                if elapsed >= timeout:
-                    process.terminate()
-                    try:
-                        process.wait(timeout=3)
-                    except subprocess.TimeoutExpired:
-                        process.kill()
-                    raise RuntimeError(f"LM Studio command timed out after {timeout} seconds: {' '.join(args)}")
-                if elapsed >= next_update:
-                    model_label = str(args[1]) if len(args) > 1 and args[0] == "load" else "the local model service"
-                    progress(f"Bionic/LM Studio is still preparing {model_label} · {int(elapsed)}s elapsed…")
-                    next_update = elapsed + 10
-        clean = re.sub(r"\x1b\[[0-9;?]*[A-Za-z]", "", (stdout or "")).replace("\r", "\n").strip()
-        result = subprocess.CompletedProcess(command, process.returncode, clean, "")
-        if check and result.returncode:
-            raise RuntimeError(f"LM Studio command failed: {' '.join(args)}\n{clean[-2200:] or 'No details returned.'}")
-        return result
-    def _launch_bionic(self, progress, cancel_event=None):
-        exe = self._bionic_path()
-        if not exe.is_file():
-            raise RuntimeError(f"Bionic/LM Studio was not found: {exe}. Install it or select its local CLI in Settings.")
-        progress("Starting Bionic/LM Studio's local model service…")
-        self.bionic_process = subprocess.Popen(
-            [str(exe)], cwd=str(exe.parent), stdin=subprocess.DEVNULL,
-            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-        )
-        self.started_bionic = True
-        started = time.monotonic()
-        next_update = started + 8
-        while time.monotonic() - started < 90:
-            EngineManager._raise_if_cancelled(cancel_event)
-            if self._server_ready():
-                self.started_server = True
-                return
-            if time.monotonic() >= next_update:
-                progress(f"Waiting for Bionic/LM Studio's local API · {int(time.monotonic() - started)}s elapsed…")
-                next_update = time.monotonic() + 8
-            time.sleep(0.4)
-        # Bionic can start without its API server enabled. Start the API on
-        # loopback only through the official CLI, then wait for readiness.
-        self._run_lms(["server", "start", "--port", urllib.parse.urlsplit(self.base).port or 1234,
-                       "--bind", "127.0.0.1"], timeout=90, progress=progress)
-        self.started_server = True
-        started = time.monotonic()
-        while time.monotonic() - started < 45:
-            if self._server_ready():
-                return
-            time.sleep(0.4)
-        raise RuntimeError("Bionic/LM Studio started, but its local chat API did not become ready on 127.0.0.1:1234.")
-    def ensure_chat(self, progress=lambda _s: None, model=None, cancel_event=None, context=None):
-        with self.lock:
-            EngineManager._raise_if_cancelled(cancel_event)
-            if not self._server_ready():
-                daemon_running = False
-                try:
-                    status = self._run_lms(["daemon", "status", "--json"], timeout=12, check=False, cancel_event=cancel_event, progress=progress).stdout
-                    daemon_running = json.loads(status).get("status") == "running"
-                except Exception:
-                    daemon_running = False
-                if daemon_running:
-                    port = urllib.parse.urlsplit(self.base).port or 1234
-                    self._run_lms(["server", "start", "--port", str(port), "--bind", "127.0.0.1"], timeout=60, cancel_event=cancel_event, progress=progress)
-                    self.started_server = True
-                    started = time.monotonic()
-                    while time.monotonic() - started < 30 and not self._server_ready():
-                        EngineManager._raise_if_cancelled(cancel_event)
-                        time.sleep(0.35)
-                if not self._server_ready():
-                    self._launch_bionic(progress, cancel_event)
-            model = str(model or self.cfg.get("chat_model", DEFAULT_CONFIG["chat_model"])).strip()
-            if model == "gpt-oss-20b-local":
-                model = "openai/gpt-oss-20b"
-            if self.loaded_model == model and time.monotonic() - self.last_activity < self.MODEL_TTL - 30:
-                return model
-            if self.loaded_model != model:
-                progress(f"Releasing any previously loaded local model before loading {model}…")
-                self._run_lms(["unload", "--all"], timeout=180, check=True, cancel_event=cancel_event, progress=progress)
-                self.loaded_model = ""
-            loaded = self._run_lms(["ps"], timeout=20, check=False, cancel_event=cancel_event, progress=progress).stdout.lower()
-            if model.lower() not in loaded:
-                context = max(2048, min(8192, int(context or self.cfg.get("chat_context", 4096))))
-                progress(f"Loading {model} with Bionic/LM Studio's automatic GPU placement…")
-                self._run_lms(
-                    ["load", model, "--context-length", str(context), "--ttl", str(self.MODEL_TTL)],
-                    timeout=900, cancel_event=cancel_event, progress=progress,
-                )
-            self.loaded_model = model
-            self.last_activity = time.monotonic()
-            return model
-    def model_is_loaded(self):
-        if not self.loaded_model:
-            return False
-        if time.monotonic() - self.last_activity < self.MODEL_TTL - 5:
-            return True
-        try:
-            output = self._run_lms(["ps"], timeout=12, check=False).stdout.lower()
-            if self.loaded_model.lower() in output:
-                self.last_activity = time.monotonic()
-                return True
-        except Exception:
-            pass
-        self.loaded_model = ""
-        return False
-    @staticmethod
-    def _estimated_tokens(messages):
-        # Image data URLs are transport payloads, not prompt text. Counting the
-        # base64 bytes as tokens incorrectly makes a single small image appear
-        # to exceed the model's text context by orders of magnitude.
-        chars = 0
-        for message in messages:
-            content = message.get("content", "")
-            if isinstance(content, str):
-                chars += len(content)
-            elif isinstance(content, list):
-                for part in content:
-                    if not isinstance(part, dict):
-                        continue
-                    if part.get("type") == "text":
-                        chars += len(str(part.get("text", "")))
-                    elif part.get("type") in {"image_url", "image"}:
-                        chars += 2400  # conservative allowance for visual tokens
-        return max(1, (chars + 2) // 3)
-    def _fit_messages(self, messages, output_tokens, progress, context=None):
-        context = max(2048, min(16384, int(context or self.cfg.get("chat_context", 4096))))
-        min_reserve = 128
-        budget = max(512, context - min_reserve - 48)
-        fitted = [dict(message) for message in messages]
-        changed = False
-        while len(fitted) > 2 and self._estimated_tokens(fitted) > budget:
-            index = 1 if fitted[0].get("role") == "system" else 0
-            user_positions = [position for position, item in enumerate(fitted) if item.get("role") == "user"]
-            current_user = user_positions[-1] if user_positions else len(fitted) - 1
-            if index >= current_user:
-                break
-            # Keep the active user request and its assistant/tool exchange
-            # intact while removing one complete older conversation turn.
-            end = index + 1
-            while end < current_user and fitted[end].get("role") != "user":
-                end += 1
-            del fitted[index:end]
-            changed = True
-        if self._estimated_tokens(fitted) > budget and len(fitted) >= 2:
-            user_positions = [position for position, item in enumerate(fitted) if item.get("role") == "user"]
-            current_user = user_positions[-1] if user_positions else len(fitted) - 1
-            latest_tool = next((position for position in range(len(fitted) - 1, current_user, -1)
-                                if fitted[position].get("role") == "tool" and isinstance(fitted[position].get("content"), str)), None)
-            if latest_tool is not None and len(fitted[latest_tool]["content"]) > 512:
-                content = fitted[latest_tool]["content"]
-                keep = max(256, int(len(content) * 0.65))
-                fitted[latest_tool]["content"] = content[:keep // 2] + "\n[…local tool output shortened…]\n" + content[-(keep - keep // 2):]
-                changed = True
-            message = fitted[current_user] if current_user < len(fitted) else fitted[-1]
-            content = message.get("content")
-            if isinstance(content, str):
-                keep_chars = max(1800, budget * 3 - 1200)
-                if len(content) > keep_chars:
-                    # Retain the user request at the front and the most recent
-                    # document material at the end; stored files are untouched.
-                    head = min(2400, keep_chars // 3)
-                    message["content"] = content[:head] + "\n[…middle omitted for context…]\n" + content[-(keep_chars - head):]
-                    changed = True
-        if changed:
-            progress("Keeping recent chat context within LM Studio's selected context window…")
-        return fitted
-    def complete(self, messages, max_tokens, temperature, cancel_event, on_token, progress,
-                 connection_callback=None, context=None, reasoning_effort="low", top_p=None, allowed_tools=None):
-        diagnostics = {
-            "finish_reason": None,
-            "stop_reason": None,
-            "generated_token_count": None,
-            "generated_token_count_source": "not_reported_by_runtime",
-            "prompt_token_count": None,
-            "content_chunk_lengths": [],
-            "content_characters": 0,
-            "reasoning_present": False,
-            "tool_call_present": False,
-            "stream_terminated": False,
-            "advertised_tools": [t["function"]["name"] for t in _local_tool_schemas(allowed_tools)],
-        }
-        self.last_generation_diagnostics = diagnostics
-        if not self._server_ready():
-            raise RuntimeError("Bionic/LM Studio's local chat API stopped. Send the message again to restart it.")
-        output_tokens = max(1, min(1200, int(max_tokens)))
-        fitted = self._fit_messages(messages, output_tokens, progress, context)
-        tools = _local_tool_schemas(allowed_tools)
-        payload = {
-            "model": self.loaded_model or self.cfg.get("chat_model", DEFAULT_CONFIG["chat_model"]),
-            "messages": fitted, "stream": True, "max_tokens": output_tokens,
-            "temperature": float(temperature), "top_p": float(0.92 if top_p is None else top_p),
-        }
-        if tools:
-            payload["tools"] = tools
-            payload["tool_choice"] = "required" if getattr(allowed_tools, "required", False) else "auto"
-        if reasoning_effort:
-            payload["reasoning_effort"] = reasoning_effort
-        body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
-        parsed = urllib.parse.urlsplit(self.base)
-        port = parsed.port or (443 if parsed.scheme == "https" else 80)
-        connection_type = http.client.HTTPSConnection if parsed.scheme == "https" else http.client.HTTPConnection
-        connection = connection_type(parsed.hostname, port, timeout=self.REQUEST_TIMEOUT)
-        if connection_callback:
-            connection_callback(connection)
-        visible = _VisibleChatStream()
-        parts = []
-        tool_calls_by_index = {}
-        try:
-            progress("Streaming from the local Bionic/LM Studio model…")
-            path = urllib.parse.urlunsplit(("", "", parsed.path.rstrip("/") + "/chat/completions", parsed.query, ""))
-            connection.request("POST", path, body=body, headers={"Content-Type": "application/json"})
-            EngineManager._raise_if_cancelled(cancel_event)
-            response = connection.getresponse()
-            if response.status < 200 or response.status >= 300:
-                detail = response.read().decode("utf-8", "replace")[-1800:]
-                raise RuntimeError(f"Bionic/LM Studio returned HTTP {response.status}: {detail or response.reason}")
-            for raw in response:
-                EngineManager._raise_if_cancelled(cancel_event)
-                line = raw.decode("utf-8", "replace").strip()
-                if not line.startswith("data:"):
-                    continue
-                data = line[5:].strip()
-                if data == "[DONE]":
-                    diagnostics["stream_terminated"] = True
-                    break
-                try:
-                    item = json.loads(data)
-                except json.JSONDecodeError:
-                    continue
-                if item.get("error"):
-                    raise RuntimeError(str(item["error"]))
-                usage = item.get("usage")
-                if isinstance(usage, dict):
-                    if isinstance(usage.get("completion_tokens"), int):
-                        diagnostics["generated_token_count"] = usage["completion_tokens"]
-                        diagnostics["generated_token_count_source"] = "stream_usage"
-                    if isinstance(usage.get("prompt_tokens"), int):
-                        diagnostics["prompt_token_count"] = usage["prompt_tokens"]
-                    details = usage.get("completion_tokens_details") or {}
-                    if isinstance(details, dict) and isinstance(details.get("reasoning_tokens"), int):
-                        diagnostics["reasoning_tokens"] = details["reasoning_tokens"]
-                choices = item.get("choices") or []
-                if not choices:
-                    continue
-                delta = choices[0].get("delta") or {}
-                choice = choices[0]
-                if choice.get("finish_reason") is not None:
-                    diagnostics["finish_reason"] = choice.get("finish_reason")
-                if choice.get("stop_reason") is not None:
-                    diagnostics["stop_reason"] = choice.get("stop_reason")
-                if isinstance(delta.get("reasoning"), str) and delta["reasoning"].strip():
-                    diagnostics["reasoning_present"] = True
-                if isinstance(delta.get("reasoning_content"), str) and delta["reasoning_content"].strip():
-                    diagnostics["reasoning_present"] = True
-                if delta.get("tool_calls"):
-                    diagnostics["tool_call_present"] = True
-                    _merge_tool_call_deltas(tool_calls_by_index, delta.get("tool_calls"))
-                content = delta.get("content")
-                if isinstance(content, str) and content:
-                    diagnostics["content_chunk_lengths"].append(len(content))
-                    diagnostics["content_characters"] += len(content)
-                    text = visible.feed(content)
-                    if text:
-                        parts.append(text)
-                        on_token(text)
-            tail = visible.finish()
-            if tail:
-                parts.append(tail)
-                on_token(tail)
-        except Exception as exc:
-            diagnostics["stream_error"] = str(exc)[:400]
-            if diagnostics.get("finish_reason") is None:
-                diagnostics["finish_reason"] = "cancelled" if cancel_event is not None and cancel_event.is_set() else "error"
-            raise
-        finally:
-            connection.close()
-            if connection_callback:
-                connection_callback(None)
-            # Assign a new mapping so consumers can reliably tell this
-            # completion's receipt from a previous request's receipt.
-            self.last_generation_diagnostics = dict(diagnostics)
-        tool_calls = _normalized_tool_calls(tool_calls_by_index)
-        if not tool_calls and allowed_tools:
-            from tool_registry import ToolRegistry
-            streamed_text = "".join(parts)
-            extracted = ToolRegistry().parse_tool_calls(streamed_text)
-            if extracted:
-                allowed_set = set(allowed_tools) if allowed_tools is not None else None
-                matching = [c for c in extracted if allowed_set is None or c.get("name") in allowed_set]
-                if matching:
-                    tool_calls = matching
-        if tool_calls:
-            print(f"[TOOL_CALL] Intercepted {len(tool_calls)} tool call(s) from local model output: {[c.get('name') for c in tool_calls]}")
-            self.last_activity = time.monotonic()
-            return ToolCallCompletion(tool_calls)
-        streamed = "".join(parts).strip()
-        answer = visible_assistant_text(streamed).strip() or streamed
-        if not answer:
-            raise EmptyVisibleResponseError("Bionic/LM Studio finished without a visible answer. A safe recovery attempt is required.")
-        self.last_activity = time.monotonic()
-        return answer
-    def unload(self, progress=lambda _s: None, cancel_event=None, stop_server=False):
-        with self.lock:
-            EngineManager._raise_if_cancelled(cancel_event)
-            if self.loaded_model:
-                model = self.loaded_model
-                progress(f"Releasing {model} from Bionic/LM Studio…")
-                self._run_lms(["unload", model], timeout=180, check=False, cancel_event=cancel_event, progress=progress)
-                self.loaded_model = ""
-                self.last_activity = 0.0
-            if stop_server and self.started_server:
-                EngineManager._raise_if_cancelled(cancel_event)
-                self._run_lms(["server", "stop"], timeout=45, check=False, cancel_event=cancel_event, progress=progress)
-                self.started_server = False
-    def unload_all(self, progress=lambda _s: None, cancel_event=None):
-        """Release LM Studio models not tracked by this process after a prior app exit."""
-        with self.lock:
-            EngineManager._raise_if_cancelled(cancel_event)
-            progress("Releasing stale local model allocations…")
-            self._run_lms(["unload", "--all"], timeout=180, check=True, cancel_event=cancel_event, progress=progress)
-            self.loaded_model = ""
-            self.last_activity = 0.0
-
-
 class EngineManager:
     """Manage the private local GPT-OSS engine and one-shot image CLI."""
     def __init__(self):
         self.cfg = load_config()
         self.loaded_model = ""
         self.runtime = None
-        self.lm_runtime = _LMStudioRuntime(self.cfg, CONFIG_PATH.parent / "logs")
         self.active_chat_backend = ""
         self.image_process = None
         self.shutting_down = False
@@ -3093,7 +2687,6 @@ class EngineManager:
         self.vision_test_message = "Use the bundled Qwen3-VL GGUF and matching projector for local image understanding and OCR."
         self.vision_test_answer = ""
         self.vision_test_time = ""
-        self._vision_catalog_cache = (0.0, [], "")
         self.resource_lock = threading.RLock()
         self._image_resource_owner = None
         self.active_gpu_layers = None
@@ -3115,18 +2708,14 @@ class EngineManager:
         previous = resolve_path(self.cfg.get("gpt_oss_gguf", "")) if self.cfg.get("gpt_oss_gguf") else None
         previous_backend = self.cfg.get("chat_backend", "bundled")
         previous_context = self.cfg.get("chat_context")
-        previous_external_model = self.cfg.get("chat_model", "")
         previous_gpu=(self.cfg.get('chat_gpu','auto'),self.cfg.get('chat_gpu_layers',-1),self.cfg.get('chat_engine','auto'))
         self.cfg = load_config()
         self.model_lifecycle_mode = self.cfg.get("model_lifecycle_mode", "balanced")
         self.model_keepalive_seconds = self.cfg.get("model_keepalive_seconds", 90)
         self.emergency_ram_threshold_mb = self.cfg.get("emergency_ram_threshold_mb", 192)
-        self.lm_runtime.reload(self.cfg)
-        self._vision_catalog_cache = (0.0, [], "")
         current = resolve_path(self.cfg.get("gpt_oss_gguf", "")) if self.cfg.get("gpt_oss_gguf") else None
         current_backend = self.cfg.get("chat_backend", "bundled")
-        external_changed = (current_backend == "lmstudio" and previous_external_model != self.cfg.get("chat_model", ""))
-        selection_changed = previous != current or previous_backend != current_backend or previous_context != self.cfg.get("chat_context") or previous_gpu!=(self.cfg.get('chat_gpu','auto'),self.cfg.get('chat_gpu_layers',-1),self.cfg.get('chat_engine','auto')) or external_changed
+        selection_changed = previous != current or previous_backend != current_backend or previous_context != self.cfg.get("chat_context") or previous_gpu!=(self.cfg.get('chat_gpu','auto'),self.cfg.get('chat_gpu_layers',-1),self.cfg.get('chat_engine','auto'))
         if selection_changed:
             self._model_inspection_cache.clear()
             self.chat_test_state = "not-tested"
@@ -3145,14 +2734,6 @@ class EngineManager:
             self.active_gpu_layers = None
             self.requested_gpu_layers = None
             self.chat_memory_profile = None
-        if previous_backend != current_backend or external_changed:
-            try:
-                self.lm_runtime.unload(stop_server=True)
-            except Exception:
-                pass
-            self.loaded_model = ""
-            self.active_chat_backend = ""
-            self.chat_load_state = "not-loaded"
     @staticmethod
     def _hidden_flags():
         return getattr(subprocess, "CREATE_NO_WINDOW", 0)
@@ -3239,28 +2820,6 @@ class EngineManager:
         model = self._voice_model_for(model)
         with self.resource_lock, self.lock:
             self._raise_if_cancelled(cancel_event)
-            if self.cfg.get("chat_backend", "bundled") == "lmstudio":
-                if getattr(self,'secondary_release',None):self.secondary_release()
-                self.chat_load_state = "loading"
-                try:
-                    selected_model = self.lm_runtime.ensure_chat(progress, model, cancel_event)
-                    self.loaded_model = selected_model
-                    self.active_chat_backend = "lmstudio"
-                    self.chat_load_state = "ready"
-                    self.chat_last_error = ""
-                    self.active_gpu_layers = None
-                    self.requested_gpu_layers = None
-                    self.chat_memory_profile = None
-                    progress("GPT-OSS is ready through Bionic/LM Studio on this PC.")
-                    return selected_model
-                except Exception as exc:
-                    self.chat_load_state = "error"
-                    self.chat_last_error = str(exc)
-                    self.loaded_model = ""
-                    self.active_chat_backend = ""
-                    try:self.lm_runtime.unload_all(progress,None)
-                    except Exception:pass
-                    raise
             model_path = self.resolve_model_path(model)
             model_file = Path(model_path)
             if not model_file.is_file():
@@ -3325,40 +2884,6 @@ class EngineManager:
                 if self.runtime and not self.runtime.ready:
                     self.loaded_model = ""
                 raise
-    @staticmethod
-    def _is_qwen_vision_family(item):
-        if not isinstance(item, dict):
-            return False
-        identity = " ".join(str(item.get(key, "")) for key in ("modelKey", "displayName", "path", "indexedModelIdentifier", "architecture")).lower()
-        architecture = str(item.get("architecture", "")).lower().replace("_", "").replace("-", "")
-        return "qwen3vl" in architecture or "qwen3-vl" in identity
-    @classmethod
-    def _is_qwen_vision_model(cls, item):
-        # LM Studio's catalog explicitly marks a text-only Qwen3-VL GGUF as
-        # vision=false when its matching mmproj file is absent. Do not infer
-        # image support from the architecture name alone: that sends image
-        # payloads to a text-only model and produces an HTTP 400 at runtime.
-        if not cls._is_qwen_vision_family(item):
-            return False
-        return item.get("vision") is not False
-    def _vision_catalog(self, refresh=False):
-        now = time.monotonic()
-        cached_at, cached, cached_error = self._vision_catalog_cache
-        if not refresh and now - cached_at < 20:
-            return cached, cached_error
-        try:
-            output = self.lm_runtime._run_lms(["ls", "--json"], timeout=30).stdout
-            models = json.loads(output or "[]")
-            if isinstance(models, dict):
-                models = models.get("models", [])
-            if not isinstance(models, list):
-                raise ValueError("LM Studio returned an unexpected local model list.")
-            rows = [item for item in models if isinstance(item, dict)]
-            error = ""
-        except Exception as exc:
-            rows, error = [], str(exc)
-        self._vision_catalog_cache = (now, rows, error)
-        return rows, error
     def _vision_pair_review(self, model, projector):
         """Bounded header review, cached by file identity; never native acceptance."""
         from model_inspection import ordinary_file,identity,inspect_gguf
@@ -3613,7 +3138,6 @@ class EngineManager:
     def chat_status(self, *, diagnostics=True):
         runtime = self.runtime
         process = getattr(runtime, "process", None)
-        external_process = getattr(self.lm_runtime, "bionic_process", None)
         backend = self.cfg.get("chat_backend", "bundled")
         try:
             model_path = resolve_path(self.cfg.get("gpt_oss_gguf", "")) if backend == "bundled" and self.cfg.get("gpt_oss_gguf") else None
@@ -3653,52 +3177,31 @@ class EngineManager:
                 inspection = None
                 inspection_error = str(exc)
         memory = physical_memory_status() if diagnostics else {}
-        try:
-            lm_cli_present = self.lm_runtime._lms_path().is_file()
-        except Exception:
-            lm_cli_present = False
-        try:
-            bionic_present = self.lm_runtime._bionic_path().is_file()
-        except OSError:
-            bionic_present = False
-        lm_server_running = self.lm_runtime._server_ready() if backend == "lmstudio" else False
-        bionic_present = bionic_present or lm_server_running
         runtime_files = _LocalLlamaServer._runtime_dependencies()
         bundled_present = (APP_DIR / "llama-server.exe").is_file() and all((APP_DIR / name).is_file() for name in runtime_files)
-        runtime_present = ((lm_cli_present and bionic_present) or lm_server_running) if backend == "lmstudio" else bundled_present
+        runtime_present = bundled_present
         bundled_server_running = bool(runtime and (runtime.health_snapshot() if callable(getattr(type(runtime), "health_snapshot", None)) else runtime._is_healthy())) if backend == "bundled" else False
-        runtime_loaded = self.lm_runtime.model_is_loaded() if backend == "lmstudio" else bool(runtime and runtime.ready and bundled_server_running and not getattr(runtime,"projector_path",""))
+        runtime_loaded = bool(runtime and runtime.ready and bundled_server_running and not getattr(runtime,"projector_path",""))
         loaded = runtime_loaded and self.chat_load_state == "ready"
         runtime_path = str(getattr(runtime,"model_path","")) if runtime_loaded and backend == "bundled" else ""
         runtime_descriptor = getattr(runtime,"model_descriptor",None) if runtime_loaded and backend == "bundled" else None
-        runtime_name = (str(self.lm_runtime.loaded_model) if backend == "lmstudio" else runtime_descriptor.display_name if isinstance(runtime_descriptor,ModelInfo) else Path(runtime_path).name) if runtime_loaded else ""
+        runtime_name = (runtime_descriptor.display_name if isinstance(runtime_descriptor,ModelInfo) else Path(runtime_path).name) if runtime_loaded else ""
         if backend == "bundled" and loaded:
             loaded = bool(model_exists and str(model_path.resolve()) == str(getattr(runtime, "model_path", "")) and not getattr(runtime, "projector_path", ""))
         load_state = self.chat_load_state
         if load_state == "ready" and not loaded:
             load_state = "not-loaded"
-        if backend == "lmstudio":
-            model_name = str(self.lm_runtime.loaded_model if loaded else self.cfg.get("chat_model", "")).strip()
-            model_exists = bool(model_name)
-            selection_state = "external-selected" if model_exists else "missing-model"
-            identity_source = "external_runtime" if loaded else "external_configuration"
-        else:
-            model_name = inspection.get("name", "") if inspection else ""
-            if not model_name and model_path:
-                model_name = "".join(c for c in model_path.name if c.isprintable())[:160]
-            selection_state = "inspected" if inspection else "unverified-file" if model_exists else "missing-model"
-            identity_source = "untrusted_gguf_metadata" if inspection and inspection.get("name") else "selected_filename_unverified"
+        model_name = inspection.get("name", "") if inspection else ""
+        if not model_name and model_path:
+            model_name = "".join(c for c in model_path.name if c.isprintable())[:160]
+        selection_state = "inspected" if inspection else "unverified-file" if model_exists else "missing-model"
+        identity_source = "untrusted_gguf_metadata" if inspection and inspection.get("name") else "selected_filename_unverified"
         if not model_exists:
             load_state = "missing-model"
         guidance = ("Choose an existing local GGUF in Settings → Chat, then save and run a response test."
-                    if backend == "bundled" and not model_exists else
-                    "Select the external backend's model ID in Settings → Chat." if not model_exists else
+                    if not model_exists else
                     "Metadata inspection does not establish model compatibility. Run a response test.")
-        context = max(2048, min(8192, int(self.cfg.get("chat_context", 4096)))) if backend == "lmstudio" else (runtime.context if loaded and runtime else self.expected_chat_context())
-        try:
-            bionic_pid = external_process.pid if external_process and external_process.poll() is None else None
-        except Exception:
-            bionic_pid = None
+        context = runtime.context if loaded and runtime else self.expected_chat_context()
         # Never describe a stopped/previous bundled model as the selected or
         # external runtime. These fields describe the actual loaded adapter.
         behavior=getattr(runtime,'behavior',None) if loaded and backend=='bundled' else None
@@ -3717,7 +3220,6 @@ class EngineManager:
             "modelSelectionState": selection_state,
             "modelSelectionMessage": guidance,
             "modelInspectionError": inspection_error,
-            "externalModelId": str(self.cfg.get("chat_model", "")) if backend == "lmstudio" else "",
             "modelPath": str(model_path) if model_path else "",
             "modelExists": model_exists,
             "modelSizeBytes": model_size,
@@ -3744,7 +3246,7 @@ class EngineManager:
             "activeGpuLayers": self.active_gpu_layers if loaded and backend == "bundled" else None,
             "requestedGpuLayers": requested_gpu if backend=='bundled' else None,
             "gpuPlacementEvidence": "launch arguments; actual tensor placement not independently measured" if loaded and backend=='bundled' else 'not-measured',
-            "inferenceMode": ("Offline GPT · CPU inference" if requested_gpu==0 else "Offline GPT · automatic GPU placement") if backend == "bundled" else "LM Studio · external runtime placement",
+            "inferenceMode": ("Offline GPT · CPU inference" if requested_gpu==0 else "Offline GPT · automatic GPU placement"),
             "maxOutputTokens": _LocalLlamaServer.MAX_OUTPUT if backend == "bundled" else 1200,
             "cpuMoeLayers": _LocalLlamaServer.CPU_MOE_LAYERS if backend == "bundled" else None,
             "memoryMappedModel": memory_profile.get('memory_mapped') if type(memory_profile.get('memory_mapped')) is bool else None,
@@ -3752,13 +3254,11 @@ class EngineManager:
             "effectiveContext": context,
             "context": context,
             "runtimePresent": runtime_present,
-            "gpuBackendPresent": runtime_present if backend == "lmstudio" else all((APP_DIR / name).is_file() for name in ("ggml-cuda.dll", "cublas64_12.dll", "cublasLt64_12.dll", "cudart64_12.dll")),
-            "serverRunning": lm_server_running if backend == "lmstudio" else bundled_server_running,
+            "gpuBackendPresent": all((APP_DIR / name).is_file() for name in ("ggml-cuda.dll", "cublas64_12.dll", "cublasLt64_12.dll", "cudart64_12.dll")),
+            "serverRunning": bundled_server_running,
             "backend": backend,
-            "engineName": "Bionic/LM Studio" if backend == "lmstudio" else "Bundled Offline GPT engine",
-            "lmStudioCliPresent": lm_cli_present,
-            "bionicPresent": bionic_present,
-            "backendProcessId": bionic_pid if backend == "lmstudio" else getattr(process, "pid", None) if runtime_loaded else None,
+            "engineName": "Bundled Offline GPT engine",
+            "backendProcessId": getattr(process, "pid", None) if runtime_loaded else None,
             "modelInspection": inspection,
             **(self.vision_model_status() if diagnostics else {}),
         }
@@ -3967,39 +3467,19 @@ class EngineManager:
                 self.ensure_chat(progress, model=model, cancel_event=cancel_event)
                 self.last_request_timing['ensureMs']=round((time.monotonic()-ensure_started)*1000,1)
                 self.last_request_timing['model']=Path(str(self.loaded_model or '')).name[:80]
-                backend = self.cfg.get('chat_backend','bundled')
-                if backend=='bundled':
-                    descriptor=getattr(self.runtime,'model_descriptor',None)
-                    self.last_completion_identity={'backend':'bundled','modelName':self.loaded_model,
-                        'modelPath':getattr(self.runtime,'model_path',None),
-                        'architecture':descriptor.architecture if isinstance(descriptor,ModelInfo) else None,
-                        'headerMetadataSha256':descriptor.header_sha256 if isinstance(descriptor,ModelInfo) else None,
-                        'fileObservation':getattr(self.runtime,'model_file_observation',None),
-                        'context':self.runtime.context,'identityScope':'file observation and inspected metadata; not full tensor verification',
-                        'selectedModel':str(model or self.runtime.model_path),
-                        'requestedModel':str(model or self.cfg.get('gpt_oss_gguf','')),
-                        'configurationDefaultModel':str(self.cfg.get('gpt_oss_gguf','')),
-                        'sessionId':getattr(self.runtime,'session_id',None),
-                        'nativeReady':self.runtime.ready is True,'outputSource':'local_model',
-                        'completionState':'GENERATING'}
-                else:
-                    # LM Studio remains a local loopback route, but its
-                    # process/model is not owned by OfflineGPT. Preserve that
-                    # distinction while exposing the same provenance contract
-                    # as the bundled runtime.
-                    selected = self.lm_runtime.loaded_model or self.cfg.get('chat_model','')
-                    self.last_completion_identity={
-                        'backend':'lmstudio',
-                        'modelName':str(selected),
-                        'selectedModel':str(selected),
-                        'requestedModel':str(model or self.cfg.get('chat_model','')),
-                        'configurationDefaultModel':str(self.cfg.get('chat_model','')),
-                        'identityScope':'loopback runtime reported model identity; process and weights are externally managed',
-                        'nativeAcceptance':'not_established',
-                        'runtimeReady':True,
-                        'outputSource':'local_model',
-                        'completionState':'GENERATING',
-                    }
+                descriptor=getattr(self.runtime,'model_descriptor',None)
+                self.last_completion_identity={'backend':'bundled','modelName':self.loaded_model,
+                    'modelPath':getattr(self.runtime,'model_path',None),
+                    'architecture':descriptor.architecture if isinstance(descriptor,ModelInfo) else None,
+                    'headerMetadataSha256':descriptor.header_sha256 if isinstance(descriptor,ModelInfo) else None,
+                    'fileObservation':getattr(self.runtime,'model_file_observation',None),
+                    'context':self.runtime.context,'identityScope':'file observation and inspected metadata; not full tensor verification',
+                    'selectedModel':str(model or self.runtime.model_path),
+                    'requestedModel':str(model or self.cfg.get('gpt_oss_gguf','')),
+                    'configurationDefaultModel':str(self.cfg.get('gpt_oss_gguf','')),
+                    'sessionId':getattr(self.runtime,'session_id',None),
+                    'nativeReady':self.runtime.ready is True,'outputSource':'local_model',
+                    'completionState':'GENERATING'}
                 adapter = ExistingTextAdapter(self, self.cfg.get("chat_backend", "bundled"))
                 generation_started=time.monotonic()
                 first_visible=[]
@@ -4009,19 +3489,15 @@ class EngineManager:
                         self.last_completion_identity['firstVisibleTokenMs']=round((first_visible[0]-generation_started)*1000,2)
                     on_token(text)
                 structured_options={'response_schema':response_schema} if response_schema is not None else {}
-                if backend=='bundled':self.runtime.thinking_cap=thinking_cap  # a lower limit for this request only
+                self.runtime.thinking_cap=thinking_cap  # a lower limit for this request only
                 result = adapter.complete(
                     messages, max_tokens=max_tokens, temperature=temperature,
                     cancel_event=cancel_event, on_token=attributed_token, progress=progress,
                     connection_callback=connection_callback, top_p=top_p,
                     allowed_tools=allowed_tools, reasoning_effort=reasoning_effort,**structured_options,
                 )
-                diagnostics=(getattr(self.runtime,'last_generation_diagnostics',{})
-                             if backend=='bundled' else
-                             getattr(self.lm_runtime,'last_generation_diagnostics',{}))
+                diagnostics=getattr(self.runtime,'last_generation_diagnostics',{})
                 partial=bool(diagnostics.get('stream_error')) or diagnostics.get('finish_reason') in {'length','cancelled','error'}
-                if backend=='lmstudio' and diagnostics.get('stream_terminated') is False:
-                    partial=True
                 self.last_completion_identity.update({'completionState':'PARTIAL' if partial else 'COMPLETED','responseComplete':not partial,
                     'completionReason':diagnostics.get('finish_reason'),
                     'generatedTokens':diagnostics.get('generated_token_count'),
@@ -4072,10 +3548,6 @@ class EngineManager:
                 self.runtime.stop(graceful=graceful)
             else:
                 self.runtime.stop(graceful=graceful, wait=False)
-        try:
-            self.lm_runtime.unload(stop_server=True)
-        except Exception:
-            pass
         self.loaded_model = ""
         self.active_chat_backend = ""
         self.active_gpu_layers = None
@@ -4158,10 +3630,6 @@ class EngineManager:
     def _unload_chat_cancellable(self, progress, cancel_event):
         self._raise_if_cancelled(cancel_event)
         self.last_unload_reason = "Resource handoff to local vision or image engine"
-        if self.lm_runtime.loaded_model:
-            self.lm_runtime.unload(progress, cancel_event, stop_server=False)
-        elif self.cfg.get("chat_backend") == "lmstudio" and self.lm_runtime.started_server:
-            self.lm_runtime.unload_all(progress,cancel_event)
         if self.runtime and self.runtime.ready:
             progress("Releasing the bundled GPT-OSS engine before image generation…")
             self.runtime.stop()

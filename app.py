@@ -1853,33 +1853,9 @@ class Memory:
         related.sort(key=lambda row:-row[0])
         chosen=standing[:k]+related[:max(0,k-len(standing[:k]))]
         return '\n'.join(f'- [{c}] {t}' for _,t,c in chosen)
-    def relevant(self,query,k=6):
-        rows=self.store.all_memories()
-        if not rows:return []
-        q=embed(query)
-        scored=[]
-        for _,text,cat,blob in rows:
-            score=0
-            if q and blob:
-                try:score=cosine(q,json.loads(blob.decode()))
-                except:pass
-            if score==0:
-                terms=set(re.findall(r'\w+',query.lower())); hits=sum(t in text.lower() for t in terms); score=hits/(len(terms) or 1)
-            scored.append((score,text,cat))
-        scored.sort(reverse=True)
-        return scored[:k]
-    def context(self,query):
-        rows=self.relevant(query)
-        return '\n'.join(f'- [{c}] {t}' for _,t,c in rows)
-    def history_context(self,query,current_id='',limit=8):
-        rows=self.store.relevant_history(query,current_id,limit)
-        return '\n'.join(f'- [{r}] {c}' for r,c in rows)
     def explicit_save(self,text):
         # Persistent memory is intentionally local and instant; do not call the embedding server.
         self.store.add_memory(text,'user instruction',None)
-
-
-ROUTER_SYSTEM='''You are the routing controller for a private offline desktop assistant. Return ONLY valid JSON, no markdown.\nSchema: {"action":"chat|generate_image|edit_image|enhance_image|analyze_image","prompt":"...","memory_candidates":[{"text":"...","category":"preference|project|instruction|fact"}]}\nRules: normal questions -> chat. A request to create a new image -> generate_image. A supplied image plus requested changes -> edit_image. A supplied image and request to improve sharpness/upscale/denoise without changing content -> enhance_image. A supplied image plus a question about what is visible, defects, text, composition, reflections, etc. -> analyze_image. Do not invent image content. Preserve the user's intent in prompt. Only store durable preferences, project facts, instructions, or facts explicitly worth retaining; otherwise memory_candidates is [].'''
 
 
 class CancelableWorker(QObject):
@@ -2513,29 +2489,6 @@ class WhisperTranscriptionWorker(QThread):
                             if keep_warm is not None:timer=threading.Timer(keep_warm,stop_warm_whisper,args=(process,));timer.daemon=True;_WARM_WHISPER['timer']=timer;timer.start()
             with self.process_lock:self.process=None
             if acquired:self.engine.resource_lock.release()
-
-
-class RouterWorker(CancelableWorker):
-    done=Signal(dict); failed=Signal(str);cancelled=Signal();progress=Signal(str)
-    def __init__(self,model,text,has_image,history,mem,engine):super().__init__();self.model=model;self.text=text;self.has_image=has_image;self.history=history;self.mem=mem;self.engine=engine
-    def run(self):
-        try:
-            ctx=self.mem.context(self.text)
-            sysmsg=ROUTER_SYSTEM+'\nRelevant memory:\n'+ctx
-            msgs=[{'role':'system','content':sysmsg}]
-            for r,c,a in self.history[-8:]:
-                if r=='assistant':c=visible_assistant_text(c)
-                if c:msgs.append({'role':r,'content':c})
-            msgs.append({'role':'user','content':('An image is attached. ' if self.has_image else '')+self.text})
-            if self.cancel_event.is_set():raise RuntimeError('Cancelled')
-            s=self.engine.chat_completion(msgs,progress=self.progress.emit,cancel_event=self.cancel_event,max_tokens=500,temperature=0,connection_callback=self._set_connection,allowed_tools=[]).strip()
-            if self.cancel_event.is_set():raise RuntimeError('Cancelled')
-            m=re.search(r'\{.*\}',s,re.S)
-            if not m:raise RuntimeError('Router returned non-JSON: '+s[:500])
-            obj=json.loads(m.group(0)); self.done.emit(obj)
-        except Exception as e:
-            if self.cancel_event.is_set():self.cancelled.emit()
-            else:self.failed.emit(str(e))
 
 
 class MemoryContextWorker(CancelableWorker):
@@ -11827,7 +11780,7 @@ def start_run_diagnostics(application=None):
         DIAG.instrument(Store,category='db')
         DIAG.instrument(EngineManager,['ensure_chat','reload','prepare_speech','prepare_image_engine','release_image_engine','shutdown'],category='model')
         DIAG.instrument(EngineManager,['chat_completion','vision_completions'],category='llm')
-        for worker in (WhisperTranscriptionWorker,RouterWorker,MemoryContextWorker,ChatWorker,ImagePromptWorker,ModelHealthWorker,VisionHealthWorker,
+        for worker in (WhisperTranscriptionWorker,MemoryContextWorker,ChatWorker,ImagePromptWorker,ModelHealthWorker,VisionHealthWorker,
                        VisionWorker,DocumentWorker,CreateDocumentWorker,FluxWorker,ImageTurnWorker,VoiceIntentWorker):
             DIAG.instrument(worker,['run'],category='worker',threshold_ms=DIAGNOSTIC_WORKER_LIMITS.get(worker.__name__),task=True)
     return DIAG

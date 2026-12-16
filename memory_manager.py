@@ -1,27 +1,7 @@
 """Advanced conversation memory, token budgeting, and context management for Offline GPT."""
 from __future__ import annotations
 
-import json
 import re
-import time
-from dataclasses import dataclass, field
-from pathlib import Path
-from typing import Any
-
-
-@dataclass
-class ContextBudget:
-    total_tokens: int = 4096
-    system_tokens: int = 600
-    memory_tokens: int = 350
-    summary_tokens: int = 450
-    document_tokens: int = 1400
-    # Recent turns get the remainder: total - (system + memory + summary + document)
-
-    @property
-    def recent_tokens(self) -> int:
-        used = self.system_tokens + self.memory_tokens + self.summary_tokens + self.document_tokens
-        return max(500, self.total_tokens - used)
 
 
 def estimate_tokens(text: str) -> int:
@@ -64,94 +44,6 @@ SENSITIVE_PATTERNS = [
 def is_sensitive(text: str) -> bool:
     """Detect passwords, tokens, API keys, and sensitive financial strings."""
     return any(p.search(text) for p in SENSITIVE_PATTERNS)
-
-
-class ContextManager:
-    """Manages multi-tier conversation context:
-
-    1. Recent conversation context
-    2. Rolling conversation summary
-    3. Long-term user preferences
-    4. Retrieved document context
-    """
-
-    def __init__(self, budget: ContextBudget | None = None):
-        self.budget = budget or ContextBudget()
-
-    def fit_recent_messages(
-        self,
-        messages: list[dict[str, str]],
-        reserved_budget: int | None = None,
-    ) -> tuple[list[dict[str, str]], list[dict[str, str]]]:
-        """Split message history into: (older_messages_to_summarize, recent_messages_to_keep)."""
-        limit = reserved_budget if reserved_budget is not None else self.budget.recent_tokens
-        if not messages:
-            return [], []
-
-        recent: list[dict[str, str]] = []
-        older: list[dict[str, str]] = []
-        accumulated_tokens = 0
-
-        # Walk backwards from most recent message
-        for msg in reversed(messages):
-            tokens = estimate_tokens(msg.get("content", ""))
-            if accumulated_tokens + tokens <= limit or len(recent) < 2:
-                recent.append(msg)
-                accumulated_tokens += tokens
-            else:
-                older.append(msg)
-
-        recent.reverse()
-        older.reverse()
-        return older, recent
-
-    @staticmethod
-    def extract_preference_candidate(text: str) -> str | None:
-        """Extract durable user preference or instruction from user message while filtering noise/secrets."""
-        if is_sensitive(text):
-            return None
-
-        # Look for explicit preference phrasing
-        match = re.search(
-            r"\b(?:remember that|please remember|my name is|always (?:use|reply|format|write)|"
-            r"i prefer|i like to|never (?:use|include|reply)|i am a|my tech stack is)\b\s*(.*)",
-            text,
-            re.I,
-        )
-        if match:
-            candidate = match.group(0).strip().rstrip(".!")
-            if 10 <= len(candidate) <= 180:
-                return candidate
-        return None
-
-    @staticmethod
-    def generate_rolling_summary(older_messages: list[dict[str, str]], existing_summary: str = "") -> str:
-        """Create or update a concise structured summary of older conversation turns."""
-        if not older_messages:
-            return existing_summary
-
-        topics = []
-        for msg in older_messages:
-            role = msg.get("role", "")
-            content = msg.get("content", "").strip()
-            if not content or role == "system":
-                continue
-            first_sentence = re.split(r"[.!?\n]", content)[0].strip()
-            if first_sentence and len(first_sentence) > 8:
-                summary_line = first_sentence[:90]
-                topics.append(f"{role}: {summary_line}")
-
-        if not topics:
-            return existing_summary
-
-        new_notes = "; ".join(topics[-6:])
-        if existing_summary:
-            combined = f"{existing_summary} | {new_notes}"
-            # Keep summary bounded
-            if len(combined) > 600:
-                combined = combined[-600:]
-            return combined
-        return new_notes
 
 
 def calculate_token_budget(

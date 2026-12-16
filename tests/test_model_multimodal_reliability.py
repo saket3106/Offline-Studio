@@ -105,34 +105,6 @@ class CompletionIdentityTests(unittest.TestCase):
   self.assertEqual(identity['requestedModel'],'conversation-selection');self.assertEqual(identity['modelPath'],'conversation.gguf');self.assertEqual(identity['configurationDefaultModel'],'default.gguf')
   self.assertEqual(m.record_chat_test.call_args.args[0],'passed')
 
- def test_loopback_runtime_exposes_local_provenance_and_completion_integrity(self):
-  diagnostics={'finish_reason':'stop','stream_terminated':True,'generated_token_count':9,
-               'prompt_token_count':17,'reasoning_present':False}
-  m=EngineManager.__new__(EngineManager);m.cfg={'chat_backend':'lmstudio','chat_model':'configured/local-model'}
-  m.loaded_model='configured/local-model';m.lock=threading.RLock();m._active_inference_count=0;m._current_generation_id=0
-  m.resource_lease=lambda _:nullcontext();m._cancel_idle_timer=Mock();m._schedule_idle_unload=Mock();m.check_emergency_memory=Mock();m.record_chat_test=Mock();m.ensure_chat=Mock()
-  m.runtime=SimpleNamespace(last_generation_diagnostics={})
-  m.lm_runtime=SimpleNamespace(loaded_model='actual/local-model',last_generation_diagnostics=diagnostics)
-  with patch('integrated_runtime.ExistingTextAdapter') as adapter:
-   adapter.return_value.complete.return_value='A local answer'
-   self.assertEqual(m.chat_completion([],model='requested/local-model'),'A local answer')
-  identity=m.last_completion_identity
-  self.assertEqual(identity['backend'],'lmstudio');self.assertEqual(identity['modelName'],'actual/local-model')
-  self.assertEqual(identity['outputSource'],'local_model');self.assertEqual(identity['requestedModel'],'requested/local-model')
-  self.assertEqual(identity['completionState'],'COMPLETED');self.assertTrue(identity['responseComplete'])
-  self.assertTrue(identity['streamTerminated']);self.assertEqual(identity['generatedTokens'],9)
-  self.assertEqual(identity['promptTokens'],17);self.assertEqual(identity['nativeAcceptance'],'not_established')
-
- def test_loopback_stream_without_done_marker_is_partial(self):
-  m=self.manager({'finish_reason':None,'stream_terminated':False,'generated_token_count':4})
-  m.cfg={'chat_backend':'lmstudio','chat_model':'configured/local-model'}
-  m.lm_runtime=SimpleNamespace(loaded_model='actual/local-model',last_generation_diagnostics={'finish_reason':None,'stream_terminated':False,'generated_token_count':4})
-  with patch('integrated_runtime.ExistingTextAdapter') as adapter:
-   adapter.return_value.complete.return_value='A truncated local answer'
-   self.assertEqual(m.chat_completion([]),'A truncated local answer')
-  self.assertEqual(m.last_completion_identity['completionState'],'PARTIAL')
-  self.assertFalse(m.last_completion_identity['responseComplete'])
-
 class VisualEvidenceIdentityTests(unittest.TestCase):
  def test_switching_vision_pair_does_not_relabel_cached_pixel_evidence(self):
   with tempfile.TemporaryDirectory() as folder:

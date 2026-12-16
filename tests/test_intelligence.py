@@ -28,7 +28,7 @@ from math_engine import (
     extract_and_evaluate_math,
     safe_eval_expression,
 )
-from memory_manager import ContextBudget, ContextManager, estimate_tokens, is_sensitive
+from memory_manager import estimate_tokens, is_sensitive
 from rag_engine import BM25Index, DocumentChunk, chunk_text, clean_text, format_rag_context
 from router import extract_constraints, route_request
 from tool_registry import CalculatorTool, DateTimeTool, FileSearchTool, SystemInfoTool, ToolRegistry
@@ -256,19 +256,6 @@ class IntelligenceLayerTests(unittest.TestCase):
         self.assertTrue(is_sensitive("my api_key is sk-1234567890abcdef1234567890abcdef"))
         self.assertTrue(is_sensitive("password = SuperSecretPass123!"))
         self.assertFalse(is_sensitive("I enjoy programming in Python and TypeScript."))
-
-        cm = ContextManager(ContextBudget(total_tokens=1000))
-        messages = [
-            {"role": "user", "content": f"Turn {i}: Discussing architecture topic {i}."}
-            for i in range(20)
-        ]
-        older, recent = cm.fit_recent_messages(messages, reserved_budget=150)
-        self.assertGreater(len(older), 0)
-        self.assertGreater(len(recent), 0)
-        self.assertLess(len(recent), len(messages))
-
-        summary = cm.generate_rolling_summary(older)
-        self.assertIn("user: Turn", summary)
 
     # ----------------- TOOLS -----------------
     def test_tool_registry(self):

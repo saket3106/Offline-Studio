@@ -307,7 +307,7 @@ class LoopTests(unittest.TestCase):
         provider = real_providers(NS(fetch=fetch, check=lambda: None), {'research_provider': 'web'})
         with mock.patch.object(research_network, 'WIKI_GAP_SECONDS', (.05, .2)), mock.patch.object(research_network, '_WIKI_LAST', [0.0, 0.0]), mock.patch.object(research_network, '_WIKI_COOLDOWN', [0.0]):
             for _ in range(2): provider._json('https://en.wikipedia.org/w/api.php?x=1')
-        self.assertGreaterEqual(starts[2] - starts[1], .19)
+        self.assertGreaterEqual(starts[2] - starts[1], .15)  # .2 less what the Windows clock rounds away
 
     def test_the_time_limit_ends_the_loop(self):
         packet = self.prepare(Planner(['Basalt Prize winner'], [['Maria Example birthday']]), deadline=time.monotonic() + 3)

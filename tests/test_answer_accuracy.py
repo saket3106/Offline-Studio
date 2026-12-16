@@ -369,7 +369,8 @@ class WikipediaRetryTests(unittest.TestCase):
             return {"url": url, "body": '{"ok": 1}', "sha256": "x", "headers": {"content-type": "application/json"}}
         provider.client = mock.Mock(fetch=fetch)
         provider.responses = []
-        with mock.patch.object(research_network.time, "sleep") as sleep:
+        with mock.patch.object(research_network, "WIKI_GAP_SECONDS", (0, 0)), mock.patch.object(research_network, "_WIKI_LAST", [0.0, 0.0]), \
+                mock.patch.object(research_network.time, "sleep") as sleep:
             data, _ = provider._json("https://en.wikipedia.org/w/api.php?x=1")
         self.assertEqual(data, {"ok": 1})
         self.assertEqual(len(calls), 2)

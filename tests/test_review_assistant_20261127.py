@@ -258,7 +258,7 @@ class AgentTests(unittest.TestCase):
     def test_repair_name_does_not_use_an_unloaded_model(self):
         calls = []
         chat = lambda *a, **k: calls.append(1) or '{"name": "Spotify"}'
-        unloaded = SimpleNamespace(runtime=None, lm_runtime=None, chat_completion=chat)
+        unloaded = SimpleNamespace(runtime=None, chat_completion=chat)
         self.assertEqual(self.make(engine=unloaded).repair_name("app", "spottify", ["Spotify"]), "")
         stopped = SimpleNamespace(runtime=SimpleNamespace(ready=False), chat_completion=chat)
         self.assertEqual(self.make(engine=stopped).repair_name("app", "spottify", ["Spotify"]), "")

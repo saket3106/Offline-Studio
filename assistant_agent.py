@@ -102,10 +102,7 @@ class AssistantAgent:
                 ready = getattr(engine, "ready", True)
                 return bool(ready() if callable(ready) else ready)
             runtime = engine.runtime
-            if runtime is not None and getattr(runtime, "ready", False) is True:
-                return True
-            lm = getattr(engine, "lm_runtime", None)  # LM Studio backend: ask it, never load it
-            return bool(lm is not None and callable(getattr(lm, "model_is_loaded", None)) and lm.model_is_loaded())
+            return runtime is not None and getattr(runtime, "ready", False) is True
         except Exception:
             return False
 

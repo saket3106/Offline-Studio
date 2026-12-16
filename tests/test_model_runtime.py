@@ -6,7 +6,7 @@ import unittest
 from unittest.mock import Mock,patch
 from types import SimpleNamespace
 from model_runtime import ModelInfo,ModelBehavior,Family,TemplateContentStream,estimate_memory,EngineTextRuntime,GIB
-from integrated_runtime import _LocalLlamaServer,_LMStudioRuntime,load_config,EngineManager
+from integrated_runtime import _LocalLlamaServer,load_config,EngineManager
 
 
 def info(arch='qwen3',**overrides):
@@ -364,36 +364,5 @@ class ModelRuntimeTests(unittest.TestCase):
                         self.assertNotIn('hidden reasoning',json.dumps(runtime.last_generation_diagnostics));self.assertNotIn('raw_output_preview',runtime.last_generation_diagnostics)
         finally:server.shutdown();server.server_close();thread.join(2)
         self.assertFalse(thread.is_alive())
-
-    def test_lmstudio_stream_records_bounded_generation_diagnostics(self):
-        class Response:
-            status=200
-            reason='OK'
-            def __iter__(self):
-                rows=[
-                    {'choices':[{'delta':{'content':'hello '}}]},
-                    {'choices':[{'delta':{'content':'world'},'finish_reason':'stop'}]},
-                    {'usage':{'prompt_tokens':5,'completion_tokens':2}},
-                ]
-                return iter([('data: '+json.dumps(row)+'\n\n').encode() for row in rows]+[b'data: [DONE]\n\n'])
-            def read(self):return b''
-
-        class Connection:
-            def __init__(self,*args,**kwargs):self.response=Response()
-            def request(self,*args,**kwargs):pass
-            def getresponse(self):return self.response
-            def close(self):pass
-
-        runtime=_LMStudioRuntime({'chat_url':'http://127.0.0.1:1234/v1','chat_model':'local/model'},Path.cwd())
-        runtime.loaded_model='local/model';runtime._server_ready=lambda:True
-        emitted=[]
-        with patch('integrated_runtime.http.client.HTTPConnection',return_value=Connection()):
-            answer=runtime.complete([{'role':'user','content':'hello'}],100,0,None,emitted.append,lambda _:None,allowed_tools=[])
-        self.assertEqual(answer,'hello world');self.assertEqual(emitted,['hello ','world'])
-        receipt=runtime.last_generation_diagnostics
-        self.assertTrue(receipt['stream_terminated']);self.assertEqual(receipt['finish_reason'],'stop')
-        self.assertEqual(receipt['prompt_token_count'],5);self.assertEqual(receipt['generated_token_count'],2)
-        self.assertEqual(receipt['content_characters'],11);self.assertEqual(receipt['content_chunk_lengths'],[6,5])
-
 
 if __name__=='__main__':unittest.main()

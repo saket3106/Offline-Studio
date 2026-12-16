@@ -222,7 +222,7 @@ class CompatibilityTests(unittest.TestCase):
 class ExistingAdapterTests(unittest.TestCase):
     def setUp(self):
         self.manager=SimpleNamespace(runtime=SimpleNamespace(ready=True,context=3072,complete=Mock(return_value='result')),
-                                     lm_runtime=SimpleNamespace(complete=Mock(return_value='external')),chat_memory_profile={'batch':32})
+                                     chat_memory_profile={'batch':32})
         self.messages=[{'role':'user','content':'Explain TCP.'}]
         self.kwargs=dict(max_tokens=256,temperature=.2,cancel_event=object(),on_token=Mock(),progress=Mock(),
                          connection_callback=Mock(),top_p=.8,allowed_tools=['calculator'],reasoning_effort=None)
@@ -233,17 +233,6 @@ class ExistingAdapterTests(unittest.TestCase):
         args,kwargs=self.manager.runtime.complete.call_args
         self.assertEqual(args,(self.messages,3072,256,.2,self.kwargs['cancel_event'],self.kwargs['on_token'],self.kwargs['progress'],self.manager.chat_memory_profile))
         self.assertEqual(kwargs,{k:self.kwargs[k] for k in ('connection_callback','top_p','allowed_tools','reasoning_effort')})
-        self.manager.lm_runtime.complete.assert_not_called()
-
-    def test_lmstudio_defaults_and_explicit_reasoning_preserved(self):
-        adapter=ExistingTextAdapter(self.manager,'lmstudio')
-        self.assertEqual(adapter.complete(self.messages,**self.kwargs),'external')
-        args,kwargs=self.manager.lm_runtime.complete.call_args
-        self.assertEqual(args,(self.messages,256,.2,self.kwargs['cancel_event'],self.kwargs['on_token'],self.kwargs['progress']))
-        self.assertEqual(kwargs['reasoning_effort'],'low')
-        adapter.complete(self.messages,**{**self.kwargs,'reasoning_effort':'high'})
-        self.assertEqual(self.manager.lm_runtime.complete.call_args.kwargs['reasoning_effort'],'high')
-        self.manager.runtime.complete.assert_not_called()
 
     def test_tool_result_object_is_returned_without_reinterpretation(self):
         sentinel=object();self.manager.runtime.complete.return_value=sentinel
@@ -253,9 +242,7 @@ class ExistingAdapterTests(unittest.TestCase):
         schema={'type':'object'}
         ExistingTextAdapter(self.manager,'bundled').complete(self.messages,**self.kwargs,response_schema=schema)
         self.assertIs(self.manager.runtime.complete.call_args.kwargs['response_schema'],schema)
-        with self.assertRaises(CompatibilityError):
-            ExistingTextAdapter(self.manager,'lmstudio').complete(self.messages,**self.kwargs,response_schema=schema)
-        self.manager.lm_runtime.complete.assert_not_called()
+        with self.assertRaises(CompatibilityError):ExistingTextAdapter(self.manager,'lmstudio')
 
     def test_runtime_errors_are_not_retried_or_hidden(self):
         self.manager.runtime.complete.side_effect=RuntimeError('Cancelled')
@@ -267,11 +254,11 @@ class ExistingAdapterTests(unittest.TestCase):
         self.manager.runtime.ready=False
         with self.assertRaisesRegex(RuntimeError,'stopped'):
             ExistingTextAdapter(self.manager,'bundled').complete(self.messages,**self.kwargs)
-        self.manager.runtime.complete.assert_not_called();self.manager.lm_runtime.complete.assert_not_called()
+        self.manager.runtime.complete.assert_not_called()
 
     def test_unknown_runtime_never_falls_back_to_cloud_or_other_engine(self):
         with self.assertRaises(CompatibilityError):ExistingTextAdapter(self.manager,'unverified-runtime')
-        self.manager.runtime.complete.assert_not_called();self.manager.lm_runtime.complete.assert_not_called()
+        self.manager.runtime.complete.assert_not_called()
 
 
 if __name__=='__main__':unittest.main()

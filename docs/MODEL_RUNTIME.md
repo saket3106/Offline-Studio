@@ -3,7 +3,7 @@
 OfflineGPT retains EngineManager and the existing llama.cpp process, tokenizer,
 prompt fitting, streaming, cancellation, resource lease and unload mechanisms.
 `EngineTextRuntime` is a typed lifecycle facade over that same manager, not
-another loader. The existing GPT-OSS and optional local LM Studio adapters remain.
+another loader. The LM Studio adapter was removed on 2026-12-17: the bundled engine is the only one.
 
 ## Model identity and behavior
 

@@ -164,7 +164,7 @@ class DesktopAgentController(QObject):
         vision=self.backend.engines.vision_model_status()
         from agent_mcp import MCPRegistry,TOOL_FIELDS
         selected=self.backend.store.get_chat_model(self.backend.current) if self.backend.current else ''
-        selected=selected or self.backend.engines.cfg.get('gpt_oss_gguf','') or (getattr(self.backend,'model','') if self.backend.engines.cfg.get('chat_backend')=='lmstudio' else '')
+        selected=selected or self.backend.engines.cfg.get('gpt_oss_gguf','')
         counts={'registered':len(TOOL_FIELDS),'enabled':sum(MCPRegistry.get_default().is_tool_enabled(name) for name in TOOL_FIELDS)}
         from intelligence_host import host
         autonomy=getattr(self,'autonomy','risky_only')

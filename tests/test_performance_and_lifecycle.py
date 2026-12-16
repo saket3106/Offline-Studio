@@ -74,9 +74,6 @@ class ModelHealthIdentityRegressions(unittest.TestCase):
         for item in patches:item.start();self.addCleanup(item.stop)
         self.manager = runtime.EngineManager()
         self.manager.vision_model_status = Mock(return_value={})
-        self.manager.lm_runtime._server_ready = Mock(return_value=False)
-        self.manager.lm_runtime._lms_path = Mock(return_value=self.root/'absent-cli')
-        self.manager.lm_runtime._bionic_path = Mock(return_value=self.root/'absent-external')
 
     def model(self, name, arch='qwen3', path=None):
         try:
@@ -91,7 +88,7 @@ class ModelHealthIdentityRegressions(unittest.TestCase):
         self.model('Qwen3 8B')
         result=self.manager.chat_status()
         self.assertEqual(result['modelName'],'Qwen3 8B')
-        self.assertEqual(result['externalModelId'],'')
+        self.assertNotIn('externalModelId',result)  # no other AI application is ever asked (2026-12-16)
         self.assertEqual(result['modelIdentitySource'],'untrusted_gguf_metadata')
         self.assertFalse(result['modelInspection']['nativeCompatible'])
         self.assertFalse(result['loaded'])
@@ -122,16 +119,6 @@ class ModelHealthIdentityRegressions(unittest.TestCase):
         self.assertTrue(result['modelInspectionError'])
         self.assertFalse(result['loaded'])
 
-    def test_external_model_does_not_require_bundled_file_or_inspection(self):
-        from unittest.mock import patch
-        self.manager.cfg.update(chat_backend='lmstudio',chat_model='owner/external-model')
-        with patch('model_inspection.inspect_gguf',side_effect=AssertionError('Unrelated local model inspection')):
-            result=self.manager.chat_status()
-        self.assertEqual(result['modelName'],'owner/external-model')
-        self.assertEqual(result['modelIdentitySource'],'external_configuration')
-        self.assertEqual(result['modelPath'],'')
-        self.assertTrue(result['modelExists'])
-
     def test_same_mtime_replaced_file_does_not_reuse_identity(self):
         import os
         path=self.model('Qwen A');stamp=path.stat()
@@ -149,16 +136,6 @@ class ModelHealthIdentityRegressions(unittest.TestCase):
         self.assertEqual(self.manager.chat_test_state,'not-tested')
         self.assertEqual(self.manager.chat_test_answer,'')
         self.assertEqual(self.manager._model_inspection_cache,{})
-
-    def test_external_model_switch_unloads_old_selection_and_clears_test(self):
-        from unittest.mock import Mock, patch
-        self.manager.cfg.update(chat_backend='lmstudio',chat_model='old-model')
-        self.manager.chat_test_state='passed';self.manager.lm_runtime.unload=Mock()
-        updated=dict(self.manager.cfg,chat_model='new-model')
-        with patch.object(self.runtime_module,'load_config',return_value=updated):self.manager.reload()
-        self.manager.lm_runtime.unload.assert_called_once_with(stop_server=True)
-        self.assertEqual(self.manager.chat_status()['modelName'],'new-model')
-        self.assertEqual(self.manager.chat_test_state,'not-tested')
 
     def test_healthy_previous_runtime_cannot_label_new_file_loaded(self):
         from types import SimpleNamespace

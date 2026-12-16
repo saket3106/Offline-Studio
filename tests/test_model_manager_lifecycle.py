@@ -55,7 +55,6 @@ class RuntimeIdentity(unittest.TestCase):
    manager=EngineManager();manager.cfg={'chat_backend':'bundled','gpt_oss_gguf':str(default),'chat_context':4096}
    manager.runtime=SimpleNamespace(ready=True,_is_healthy=lambda:True,model_path=str(loaded),projector_path='',model_descriptor=None,process=SimpleNamespace(pid=123),context=2048)
    manager.chat_load_state='ready'
-   manager.lm_runtime=SimpleNamespace(_lms_path=lambda:root/'missing',_bionic_path=lambda:root/'missing')
    manager.vision_model_status=lambda:{}
    memory={'available':4*1024**3,'total':16*1024**3,'pagefile_available':8*1024**3}
    with patch('integrated_runtime.physical_memory_status',return_value=memory),patch('integrated_runtime.available_cuda_memory',return_value=None):

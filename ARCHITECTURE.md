@@ -13,7 +13,10 @@ local `llama-server` and local image/voice runtimes.
 | Intelligence | `intelligence_*.py`, `knowledge_engine.py`, `rag_engine.py` | Knowledge, research, citations. |
 | Images | `image_*.py` | Generation, editing, library. |
 | Voice | `voice_runtime.py`, `live_voice.py` | Dictation, Read aloud, live voice. |
-| Assistant and agent | `assistant_*.py`, `agent_*.py` | Local actions with approvals. |
+| Studio Live | `live_controller.py`, `live_tasks.py`, `desktop_awareness.py`, `desktop_control.py`, `desktop_vision.py` | One PC task at a time: start, pause, change, cancel by voice. Pressing inside other apps goes through the same approvals. |
+| Assistant and agent | `assistant_*.py`, `agent_*.py`, `task_run.py` | Local actions with approvals; a job with several parts is checked part by part. |
+| Memory and styles | `memory_service.py`, `communication_profile.py`, `learning.py` | One service for every answer path; suggestions are saved only after a yes. |
+| Evidence | `evidence_engine.py`, `document_check.py`, `research_evidence.py`, `project_space.py` | Which passages an answer may use, what was found for each part of a question, what a project's chats know. |
 | Frontend | `frontend-source/src` | React 19 + Base UI; `dataAccess.js` is the only native boundary. |
 
 Detailed notes per area live in `docs/` (MAIN_APPLICATION.md, MODEL_RUNTIME.md, INTELLIGENCE_ENGINE.md, ...).

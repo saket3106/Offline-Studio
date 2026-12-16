@@ -33,7 +33,7 @@ class QuickReadsNeverBlockTests(unittest.TestCase):
 
     def test_a_project_save_neither_waits_nor_blocks(self):
         # Projects saves by itself while the user types (2026-12-15), also while a model answers.
-        self.assertEqual(app.WORKSPACE_QUICK_WRITES, {'projectSave', 'projectNote', 'projectAssign'})
+        self.assertEqual(app.WORKSPACE_QUICK_WRITES, {'projectSave', 'projectNote', 'projectAssign', 'projectDelete', 'projectRestore', 'projectDetach'})
         bridge = SimpleNamespace(workspace_jobs={'a': job('projectSave')}, workspace_finished_ids=set())
         self.assertFalse(app.workspace_task_running(bridge))
 
@@ -44,7 +44,7 @@ class QuickReadsNeverBlockTests(unittest.TestCase):
         source = Path(app.__file__).read_text(encoding='utf-8')
         self.assertIn('model_read=model_read or action in WORKSPACE_QUICK_READS', source)
         self.assertNotIn('any(i not in self.workspace_finished_ids for i in self.workspace_jobs)', source)
-        self.assertEqual(app.WORKSPACE_QUICK_READS, {'projectsList', 'projectDetails', 'remindersList'})
+        self.assertEqual(app.WORKSPACE_QUICK_READS, {'projectsList', 'projectDetails', 'projectTrash', 'remindersList'})
 
 
 class LibraryPathKeyTests(unittest.TestCase):

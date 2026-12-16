@@ -128,7 +128,6 @@ class TestRealLlmIntegration(unittest.TestCase):
         manager.cfg = {'chat_backend': 'bundled', 'gpt_oss_gguf': 'default.gguf'}
         manager.loaded_model = ""
         manager.runtime = Mock()
-        manager.lm_runtime = Mock()
         manager.lock = threading.RLock()
         manager.resource_lock = threading.RLock()
         manager.chat_load_state = 'ready'

@@ -188,7 +188,7 @@ class ModelNameRepairTests(unittest.TestCase):
 
     def test_agent_asks_the_model_with_low_reasoning_and_reads_json(self):
         import assistant_agent
-        engine = MagicMock(); engine.chat_completion.return_value = '{"name": "Spotify"}'
+        engine = MagicMock(); engine.runtime.ready = True; engine.chat_completion.return_value = '{"name": "Spotify"}'
         agent = assistant_agent.AssistantAgent.__new__(assistant_agent.AssistantAgent)
         agent.engine_getter = lambda: engine
         with patch('model_runtime.engine_visible_text', side_effect=lambda e, r: r):

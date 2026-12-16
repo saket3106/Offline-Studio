@@ -11,7 +11,7 @@ class UnloadNotifiesTests(unittest.TestCase):
         fake = SimpleNamespace(last_unload_reason='', loaded_model='qwen.gguf', active_chat_backend='bundled', active_gpu_layers=99,
                                chat_memory_profile={}, chat_load_state='ready', state_listeners=[],
                                runtime=SimpleNamespace(stop=lambda graceful=True: stopped.append(graceful)),
-                               lm_runtime=SimpleNamespace(unload=lambda stop_server=True: None), _cancel_idle_timer=lambda: None)
+                               _cancel_idle_timer=lambda: None)
         return fake, stopped
 
     def test_listeners_receive_the_unload_reason(self):

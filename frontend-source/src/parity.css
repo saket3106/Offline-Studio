@@ -313,7 +313,6 @@ html { background: var(--bg-canvas) !important; }
 
 
 /* Projects: Delete asks twice; the armed state reads as a warning without a colour shift on hover. */
-.project-delete-btn.is-armed { border-color: var(--danger, #d14343); color: var(--danger, #d14343); }
 
 /* ---------- Images page (Phase 4, brief §8.1–8.2) */
 .images-page { display: flex; flex-direction: column; padding: 0; overflow: hidden; }

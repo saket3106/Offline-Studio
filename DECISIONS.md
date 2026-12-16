@@ -1220,3 +1220,9 @@ Owner: "Phase 0, then 1". Measured with the new benchmarks/quality.py (188 grade
 - A chat tool call that was refused before running gets one corrected try with the reason named; before, tools ended for that answer. A call that failed tells the model what to do next, by kind of failure: change the arguments, use another tool, or say what is missing.
 - Switches: `folder_offer`, `task_parts`, `tool_recovery`.
 - Tested with scripted models, not with the real one; the 60-task set from the report was not built.
+
+## 2026-12-17 Old LM Studio runtime and other unused code removed; messages no longer cover the text box
+- Removed: the old LM Studio runtime (`_LMStudioRuntime` and every `backend=="lmstudio"` branch in `integrated_runtime.py`, about 560 lines), `RouterWorker` with `ROUTER_SYSTEM`, the unused `ContextManager`/`ContextBudget`, and four `Memory` methods nothing called. The owner wants no other app inside this one (2026-12-15). An old setting `chat_backend: lmstudio` is still read and reset to the bundled engine.
+- Not done: moving `Store` and the workers out of `app.py`. It is large and risky and changes nothing the user can see.
+- Toasts now sit above the message box (or the voice bar) when that is at the bottom of the window. "Remember ...?" stays 9 seconds and covered what was being typed. A question no longer carries a tick.
+- Full suite found 8 tests still describing the old behaviour (LM Studio count, new project actions, Wikipedia pacing shared between tests, prompt length 2213 of 2200); the tests were corrected, no app code was at fault. New: `tests/test_kept_replies_20261217.py` for the replies that are made ahead of time.

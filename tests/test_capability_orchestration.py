@@ -395,7 +395,7 @@ class ToolUseAndSpeedTests(unittest.TestCase):
         self.assertFalse(getattr(["calculator"], "required", False))
         with open(os.path.join(SOURCE, "integrated_runtime.py"), encoding="utf-8") as handle:
             runtime = handle.read()
-        self.assertEqual(runtime.count('"required" if getattr(allowed_tools, "required", False) else "auto"'), 2)
+        self.assertEqual(runtime.count('"required" if getattr(allowed_tools, "required", False) else "auto"'), 1)
         self.assertIn('payload["tool_choice"] = "auto"; diagnostics["tool_choice_fallback"] = True', runtime)
         with open(os.path.join(SOURCE, "app.py"), encoding="utf-8") as handle:
             app = handle.read()

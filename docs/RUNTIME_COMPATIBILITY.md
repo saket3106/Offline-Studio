@@ -1,7 +1,7 @@
 # Runtime compatibility boundary
 
-The existing bundled GPT-OSS and optional LM Studio integrations now dispatch
-through `ExistingTextAdapter`. EngineManager still owns resource leases, model
+The bundled engine (the only one since the LM Studio adapter was removed on
+2026-12-17) dispatches through `ExistingTextAdapter`. EngineManager still owns resource leases, model
 loading, cancellation, warm sessions, unloading and error handling. Existing
 message contents, sampling parameters, callbacks and tool results pass through
 unchanged. No model or backend is automatically selected or downloaded.

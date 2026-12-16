@@ -1,5 +1,7 @@
 """Provider schema/budget/metadata tests. Real public API evidence is separate."""
 import hashlib,json,unittest
+from unittest import mock
+import research_network
 from urllib.parse import parse_qs,urlsplit
 from research_network import SearchProviders,ResearchError,NetworkGrant,SafeWebClient
 
@@ -14,6 +16,10 @@ class Client:
         return {'url':url,'body':body,'headers':{'content-type':content_type},'sha256':hashlib.sha256(body).hexdigest()}
 
 class DiscoveryTests(unittest.TestCase):
+    def setUp(self):
+        # The pause between two Wikipedia requests is shared by the whole app; here it would change which reply goes to which search.
+        for name,value in (('WIKI_GAP_SECONDS',(0,0)),('_WIKI_LAST',[0.0,0.0]),('_WIKI_COOLDOWN',[0.0])):
+            patcher=mock.patch.object(research_network,name,value);patcher.start();self.addCleanup(patcher.stop)
     def provider(self,name,payloads,**config):
         client=Client(payloads);return SearchProviders(client,{'research_provider':name,'research_max_queries':4,**config}),client
     def test_none_does_not_request_network(self):
