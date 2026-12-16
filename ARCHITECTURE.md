@@ -33,7 +33,7 @@ Detailed notes per area live in `docs/` (MAIN_APPLICATION.md, MODEL_RUNTIME.md, 
   disagree, or when a method or event is missing here.
 
 <!-- BEGIN GENERATED BRIDGE CONTRACT -->
-### Methods (165)
+### Methods (166)
 
 | Method | Arguments | Returns | Notes |
 |---|---|---|---|
@@ -74,7 +74,7 @@ Detailed notes per area live in `docs/` (MAIN_APPLICATION.md, MODEL_RUNTIME.md, 
 | `currentChat` | - | json |  |
 | `deleteChat` | cid: str | json |  |
 | `deleteLibraryImage` | image_id: str, delete_file: bool | json |  |
-| `deleteMemory` | mid: int | json |  |
+| `deleteMemory` | mid: str | json |  |
 | `discardTemporaryChat` | cid: str | json |  |
 | `downloadRequest` | raw: str (JSON) | json | Models > Downloads: op list, add (catalog id, or repo and file listed from Hugging Face), pause, resume, cancel, clear, delete (model file to the Recycle Bin). Progress arrives as downloads events. |
 | `draftFlushFinished` | success: bool | none |  |
@@ -125,6 +125,7 @@ Detailed notes per area live in `docs/` (MAIN_APPLICATION.md, MODEL_RUNTIME.md, 
 | `manageChats` | raw_ids: str (JSON), restore: bool | json |  |
 | `markLiveVoiceSpeech` | sid: str, turn: str | none |  |
 | `markTemporaryChat` | cid: str | json | Temporary chat: hidden from history and memory from the first message; deleted when left. |
+| `memoryAction` | raw: str (JSON) | json | {op: suggestions/confirm/refuse/correct, id, text}: suggested memories and corrections; every answer carries the open suggestions. |
 | `navigateMemorySource` | cid: str, mid: int | json |  |
 | `newChat` | - | json |  |
 | `newChatWithModel` | model: str | json |  |

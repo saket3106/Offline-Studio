@@ -1170,3 +1170,11 @@ Owner: "Phase 0, then 1". Measured with the new benchmarks/quality.py (188 grade
 - "Where is the Save button?" is answered from positions, without a model.
 - One picture, of that one window (PrintWindow, so nothing lying over it), in memory only; password fields are painted grey before anything reads it; private apps give none. Nothing is captured in the background, and the voice bar says "Looking at your screen".
 - Switch `live_vision` (Settings > Voice > Studio Live); works only with "See the app in front" on.
+
+## 2026-12-16 One memory service; personal memory in tasks
+- `memory_service.py` is the only reader and writer. It reads `memories` and `studio_memories` in place; everything new is in the side table `memory_meta`. Users: typed chat, voice, saved-knowledge and research answers, Agent tasks, the PC assistant.
+- Choosing: words plus a table of concepts in English, Hindi and Marathi. 120 questions over a made-up person: right fact in 80 of 80, something unrelated in 1 of 40, no leak between projects, 0.7 ms. The table was tuned on these questions; a second person it was not written for: at least 10 of 11. The installed MiniLM model was not used: English only, and the words were enough.
+- Real Qwen3.5-9B, 16 questions: 16 right with the service, 13 with the old word match (it knew no Hindi or Marathi and only four items); first word 239 ms against 253 ms, because less is sent.
+- Stated facts are saved at once; a newer one about the same subject replaces the older (kept, unused); dates such as "until Friday" end it; passwords, cards and keys are refused. "Forget my ..." removes a memory only when exactly one fits.
+- PC assistant (Studio Live phase 7): facts go into the planning prompt, no extra model call. "Open the usual" counts the assistant's own successful actions of the last 30 days near this hour, needs three, and asks when two are close. Saving happens when the run starts, never while planning, which may see half a sentence.
+- Switches: `memory_service`, `live_memory`.

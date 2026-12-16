@@ -915,6 +915,8 @@ class Store:
         self.workspace=LocalWorkspace(self.con,self.lock,DB_PATH.parent)
         from conversation_memory import ConversationMemory
         self.recall=ConversationMemory(self.con,self.lock,DB_PATH.parent)
+        from memory_service import MemoryService
+        self.facts=MemoryService(self.con,self.lock)
         try:
             # After the window is up: at launch it competed with startup for the Store lock and disk
             # (Store.temporary_ids waited 201 ms on the UI thread; DECISIONS "Diagnostics round 3").
@@ -1177,6 +1179,9 @@ class Store:
                     except sqlite3.DatabaseError:pass
                 self.con.execute('DELETE FROM chats WHERE id=?',(cid,))
                 self.con.execute('DELETE FROM chat_trash WHERE chat_id=?',(cid,))
+                # A fact the user had saved stays; open suggestions from this chat go, and it is no longer named as a source.
+                self.con.execute("DELETE FROM memory_meta WHERE source_chat=? AND status IN ('suggested','refused')",(cid,))
+                self.con.execute("UPDATE memory_meta SET source_chat='',source_message=NULL,quote='' WHERE source_chat=?",(cid,))
                 # Everything else that keeps this chat's words or settings. Research a person saved stays: it is their note.
                 for table,where in (('history_entries','chat_id=?'),('history_episodes','chat_id=?'),('history_exclusions','chat_id=?'),
                                     ('assistant_project_chats','chat_id=?'),('chat_effort','chat_id=?'),('studio_research','chat_id=? AND saved=0'),
@@ -1286,7 +1291,7 @@ class Store:
             self.con.execute('DELETE FROM memories WHERE id=?', (mid,))
             self.con.commit()
     def clear_memories(self):
-        with self.lock:self.con.execute('DELETE FROM memories');self.con.commit()
+        with self.lock:self.con.execute('DELETE FROM memories');self.con.execute("DELETE FROM memory_meta WHERE memory_id NOT LIKE 's:%'");self.con.commit()
     def get_library_images(self, query='', sort_by='newest', visibility='active'):
         if visibility not in {'active','hidden','trash'}:raise ValueError('Invalid Library view.')
         with self.lock:
@@ -1818,6 +1823,17 @@ class Memory:
     # carried unrelated memories while a preference was included only by chance (2026-11-15).
     PREFERENCE=re.compile(r"\b(?:prefer\w*|always|never|don'?t|do not|call me|my name|address me|i like|i dislike|i hate|i love|style|tone|format|language|answers?|replies|reply|respond\w*|explain\w*|units?|metric|currency|vegetarian|vegan|allerg\w*)\b",re.I)
     STOP=frozenset('a an the is are was were be been am i me my mine you your it its this that these those to of in on at for with and or but not no do does did can could would should will shall may might what which who whom how why when where there here about from by as into than then so if also just very please tell give show make remember'.split())
+    def for_message(self,query,project='',covered=()):
+        """(text for the prompt, the memories in it): one service for every answer path; memory_service 'off' = the old word match."""
+        if str(load_config().get('memory_service','on')).lower()=='off':return fit_text_to_token_budget(self.context_fast(query),220),[]
+        from memory_service import lines
+        items=self.store.facts.relevant(query,project,covered=covered)
+        if items:
+            def count():
+                try:self.store.facts.used(items)
+                except Exception:swallowed()
+            timer=threading.Timer(3,count);timer.daemon=True;timer.start()  # a database write has no place before the first word
+        return lines(items),items
     def context_fast(self,query,k=4):
         rows=self.store.all_memories()
         if not rows:return ''
@@ -6044,10 +6060,19 @@ class App(QMainWindow):
                 else:image_intent=None
         self.request_image_paths=[p for p in files if Path(p).suffix.lower() in {'.png','.jpg','.jpeg','.webp','.bmp'}][:4]
         self.explicit_memory_saved=False
-        if re.match(r'^(?:please\s+)?remember (?:that|my|to)\b',text,re.I):
+        from assistant_memory import forget as forget_memory,wants_forgetting,wants_saving
+        memory_service=str(load_config().get('memory_service','on')).lower()!='off'
+        if memory_service and wants_forgetting(text):
+            project=(self.store.recall.project_context(self.current) or {}).get('id','')
+            self.explicit_memory_saved='Runtime action: '+json.dumps(forget_memory(self.store.facts,text,project),ensure_ascii=False)+' Tell the user exactly this, in their language.'
+        elif re.match(r'^(?:please\s+)?remember (?:that|my|to)\b',text,re.I) or memory_service and wants_saving(text):
             from memory_manager import is_sensitive
             # A Temporary chat leaves nothing behind, so nothing from it goes to memory; the answer says so.
             if self.current in self.store.temporary_ids():self.explicit_memory_saved='temporary'
+            elif memory_service:
+                saved=self.store.facts.state(text,chat=self.current) if len(text)<=500 else {'saved':False}
+                if saved['saved']:self.explicit_memory_saved='Runtime action: this was saved in memory on this PC, as the user asked'+(' (it replaces what was saved before about the same thing)' if saved['replaced'] else ' (it was already saved)' if saved['duplicate'] else '')+'. Confirm in one short sentence; no file execution was authorized.'
+                elif saved.get('reason')=='sensitive':self.explicit_memory_saved='Runtime fact: nothing was saved, because passwords, card numbers and keys are never kept in memory. Say that briefly.'
             elif len(text)<=500 and not is_sensitive(text):self.memory.explicit_save(text);self.explicit_memory_saved=True
         stored=json.dumps(files,ensure_ascii=False) if len(files)>1 else att
         self.attachment='';self.attach.setToolTip('Attach image or document')
@@ -6365,12 +6390,12 @@ class App(QMainWindow):
             self.operation_bubble=self.bubble('assistant','Searching relevant local history…')
             thr=QThread();worker=MemoryContextWorker(self.store.recall,self.engines,text,self.current,recent,document_unavailable);worker.moveToThread(thr);thr.started.connect(worker.run);worker.progress.connect(self.on_worker_progress)
             self.register_worker('memory',thr,worker,[(worker.done,self._memory_context_ready),(worker.failed,self.answer_failed),(worker.cancelled,self.worker_cancelled)]);thr.start();return
-        ctx=fit_text_to_token_budget(self.memory.context_fast(text),220) if self.store.recall.enabled() else ''
+        ctx,memory_items=self.memory.for_message(text,(self.store.recall.project_context(self.current) or {}).get('id','')) if self.store.recall.enabled() else ('',[])
         prior='' # Cross-chat evidence is selected explicitly and carries source IDs below.
         cfg=load_config()
         route_started=time.perf_counter()
         analysis=analyze_request(text)
-        analysis['retrieval_decision']=retrieval_decision
+        analysis['retrieval_decision']=retrieval_decision;analysis['memory_items']=memory_items
         route_finished=time.perf_counter()
         analysis['routing_duration_ms']=round((route_finished-route_started)*1000,2)
         analysis['t0'] = getattr(self, '_last_send_t0', route_started)
@@ -6515,6 +6540,7 @@ class App(QMainWindow):
         project=self.store.recall.project_context(self.current)
         if project:system+='\nUser-selected project context, subordinate to application security and permissions: '+fit_text_to_token_budget(json.dumps(project,ensure_ascii=False),220)
         if getattr(self,'explicit_memory_saved',False)=='temporary':instruct('Runtime fact: this is a Temporary chat, so nothing was saved to memory. Say that briefly; it can be saved from a normal chat or in Settings > Memory.')
+        elif isinstance(getattr(self,'explicit_memory_saved',False),str):instruct(self.explicit_memory_saved)
         elif getattr(self,'explicit_memory_saved',False):instruct('Runtime action: the user explicitly requested remembering this preference, and it was saved locally. Confirm naturally; no file execution was authorized.')
         if not typed_turn:system+='\nAnswer directly at the requested depth. Help with studying, homework and exam-style answers (for example a 10-mark answer) directly: that is normal learning help, not dishonesty. Never claim the text model itself sees images or hears audio; separate local tools do that. Do not invent capability availability.'
         from tool_registry import is_app_capability_question,capability_context,CAPABILITY_ANSWER,CAPABILITY_SPOKEN
@@ -8895,6 +8921,7 @@ class DesktopBridge(QObject):
                     self.assistantMainCall.emit(speak_result)
             self.assistant_agent=AssistantAgent(self.assistant,control,publish_assistant,load_config,
                 engine_getter=lambda:self.backend.engines)
+            self.assistant_agent.memory=self.backend.store.facts
         return self.assistant
 
     @Slot(object)
@@ -9470,21 +9497,33 @@ class DesktopBridge(QObject):
     @Slot(result=str)
     @checked
     def getMemories(self):
-        rows = self.backend.store.all_memories()
-        return json.dumps([{'id': r[0], 'text': r[1], 'category': r[2]} for r in rows], ensure_ascii=False)
+        facts=self.backend.store.facts
+        return json.dumps([{'id':i['id'],'text':i['text'],'category':i['kind'],'expires':i['expires'],'inferred':i['origin']=='inferred'} for i in facts.items() if i['id'].startswith('m:')],ensure_ascii=False)
     @Slot(str,str,result=str)
     @checked
     def addMemory(self,text,category='instruction'):
         val = (text or '').strip()
         if val:
-            self.backend.store.add_memory(val, category)
-            return json.dumps({'ok':True})
+            result=self.backend.store.facts.state(val,category=category)
+            if not result['saved']:return json.dumps({'ok':False,'error':'Passwords, card numbers and keys are not saved in memory.' if result['reason']=='sensitive' else 'That is too long for one memory.'})
+            return json.dumps({'ok':True,'replaced':len(result['replaced']),'duplicate':result['duplicate']})
         return json.dumps({'ok':False,'error':'Memory text cannot be empty.'})
-    @Slot(int,result=str)
+    @Slot(str,result=str)
     @checked
     def deleteMemory(self,mid):
-        self.backend.store.delete_memory(mid)
-        return json.dumps({'ok':True})
+        return json.dumps({'ok':self.backend.store.facts.forget(mid)})
+    @Slot(str,result=str)
+    @checked
+    def memoryAction(self,raw):
+        """{op: suggestions | confirm | refuse | correct, id, text}: what Studio suggests to remember, and corrections."""
+        args=json.loads(raw or '{}');op=args.get('op');facts=self.backend.store.facts;ident=str(args.get('id') or '');result={}
+        try:
+            if op=='confirm':result=facts.confirm(ident,args.get('text'))
+            elif op=='refuse':facts.refuse(ident)
+            elif op=='correct':result=facts.correct(ident,args.get('text'))
+            elif op!='suggestions':raise ValueError('Unknown memory action.')
+        except ValueError as exc:return json.dumps({'ok':False,'error':str(exc)})
+        return json.dumps({'ok':True,**result,'suggestions':facts.suggestions()},ensure_ascii=False)
     @Slot(result=str)
     @checked
     def clearAllMemories(self):
@@ -10524,6 +10563,8 @@ class DesktopBridge(QObject):
             merged['chat_url']='http://127.0.0.1:1234/v1'
             # Live voice turn-taking: how long a pause ends a turn, and how loud speech must be.
             if merged.get('live_vision') not in ('on','off'):merged['live_vision']='on'
+            for key in ('memory_service','live_memory'):
+                if merged.get(key) not in ('on','off'):merged[key]='on'
             for key in ('live_desktop','live_control'):
                 if merged.get(key) not in ('on','off'):merged[key]='off'
             if merged.get('voice_end_silence') not in ('quick','balanced','patient'):merged['voice_end_silence']='balanced'

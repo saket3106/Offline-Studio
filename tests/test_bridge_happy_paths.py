@@ -171,6 +171,16 @@ class MemoryMethods(StoreBacked):
         self.assertEqual(sorted(r['text'] for r in rows), ['QA prefers short answers', 'QA uses metric units'])
         self.assertTrue(self.call('deleteMemory', rows[0]['id'])['ok'])
         self.assertEqual(len(self.call('getMemories')), 1)
+        fixed = self.call('memoryAction', json.dumps({'op': 'correct', 'id': self.call('getMemories')[0]['id'], 'text': 'QA uses imperial units'}))
+        self.assertTrue(fixed['ok']); self.assertEqual(self.call('getMemories')[0]['text'], 'QA uses imperial units')
+        facts = self.bridge.backend.store.facts
+        for word in ('nurse', 'pilot'):
+            facts.propose(f'I am a {word}', quote=f'I am a {word}', said=f'well, I am a {word}')
+        offers = self.call('memoryAction', json.dumps({'op': 'suggestions'}))['suggestions']
+        self.assertTrue(self.call('memoryAction', json.dumps({'op': 'confirm', 'id': offers[0]['id']}))['saved'])
+        self.assertEqual(self.call('memoryAction', json.dumps({'op': 'refuse', 'id': offers[1]['id']}))['suggestions'], [])
+        self.assertFalse(self.call('memoryAction', json.dumps({'op': 'confirm', 'id': 'p:gone'}))['ok'])
+        self.assertEqual(len(self.call('getMemories')), 2)
         self.assertTrue(self.call('clearAllMemories')['ok'])
         self.assertEqual(self.call('getMemories'), [])
 

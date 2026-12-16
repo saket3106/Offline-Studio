@@ -447,7 +447,7 @@ export const METHODS = {
   "params": [
    [
     "mid",
-    "int",
+    "str",
     false
    ]
   ],
@@ -871,6 +871,17 @@ export const METHODS = {
     "cid",
     "str",
     false
+   ]
+  ],
+  "required": 1,
+  "returns": "json"
+ },
+ "memoryAction": {
+  "params": [
+   [
+    "raw",
+    "str",
+    true
    ]
   ],
   "required": 1,

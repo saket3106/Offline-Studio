@@ -489,6 +489,9 @@ export const SettingsDialog = memo(function SettingsDialog({ bridge, open, setOp
   const [newMemory, setNewMemory] = useState("");
 
   const [loadingMemories, setLoadingMemories] = useState(false);
+  const [suggested, setSuggested] = useState([]);
+  const [memoryNote, setMemoryNote] = useState("");
+  const [editingMemory, setEditingMemory] = useState(null);
 
   const themeAtOpen = useRef(theme);
 
@@ -557,7 +560,15 @@ export const SettingsDialog = memo(function SettingsDialog({ bridge, open, setOp
     setMemories(parse(raw, []) || []);
 
     setLoadingMemories(false);
+    setSuggested(parse(await call(bridge, "memoryAction", JSON.stringify({ op: "suggestions" })), {})?.suggestions || []);
 
+  };
+
+  const memoryAction = async (args) => {
+    const result = parse(await call(bridge, "memoryAction", JSON.stringify(args)), {}) || {};
+    setMemoryNote(result.ok ? "" : result.error || "That could not be saved.");
+    if (result.ok) setEditingMemory(null);
+    loadMemories();
   };
 
   useEffect(() => {
@@ -576,9 +587,10 @@ export const SettingsDialog = memo(function SettingsDialog({ bridge, open, setOp
 
     if (!newMemory.trim()) return;
 
-    await call(bridge, "addMemory", newMemory.trim(), "instruction");
+    const added = parse(await call(bridge, "addMemory", newMemory.trim(), "instruction"), {}) || {};
+    setMemoryNote(added.ok === false ? added.error : added.replaced ? "Saved. It replaces what was saved before about the same thing." : "");
 
-    setNewMemory("");
+    if (added.ok !== false) setNewMemory("");
 
     loadMemories();
 
@@ -876,7 +888,7 @@ export const SettingsDialog = memo(function SettingsDialog({ bridge, open, setOp
 
             {activeSection === "Memory" && <section className="settings-section memory-section">
               <h3 className="pref-group">About you</h3>
-              <p className="settings-section-intro">Short instructions that every chat on this PC follows.</p>
+              <p className="settings-section-intro">Facts and wishes you want remembered. Chat, voice and tasks use the ones a question is about. Saying “remember that …” adds one.</p>
 
               <form className="memory-form" onSubmit={addMemoryItem}>
 
@@ -886,13 +898,24 @@ export const SettingsDialog = memo(function SettingsDialog({ bridge, open, setOp
 
               </form>
 
+              {memoryNote && <p className="settings-section-intro" role="status">{memoryNote}</p>}
+              {suggested.length > 0 && <div className="memory-list" aria-label="Suggested memories">
+                <p className="settings-section-intro">Remember these? Nothing is used until you say yes.</p>
+                {suggested.map((m) => <div key={m.id} className="memory-item">
+                  <div className="memory-text" title={`You wrote: “${m.quote}”`}>{m.text}</div>
+                  <button type="button" className="text-button" onClick={() => memoryAction({ op: "confirm", id: m.id })}>Remember</button>
+                  <button type="button" className="text-button" onClick={() => memoryAction({ op: "refuse", id: m.id })}>No</button>
+                </div>)}
+              </div>}
               <div className="memory-list">
 
                 {memories.length > 0 ? memories.map((m) => <div key={m.id} className="memory-item">
 
-                  <div className="memory-text">{m.text}</div>
+                  {editingMemory?.id === m.id ? <input className="memory-input" aria-label="Correct this memory" autoFocus value={editingMemory.text} onChange={(e) => setEditingMemory({ id: m.id, text: e.target.value })}
+                    onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); memoryAction({ op: "correct", ...editingMemory }); } if (e.key === "Escape") { e.stopPropagation(); setEditingMemory(null); } }} onBlur={() => setEditingMemory(null)} />
+                    : <button type="button" className="memory-text memory-edit" title="Click to correct" onClick={() => setEditingMemory({ id: m.id, text: m.text })}>{m.text}</button>}
 
-                  <span className="memory-badge">{m.category || "instruction"}</span>
+                  {m.expires ? <span className="memory-badge">until {new Date(m.expires * 1000).toLocaleDateString(undefined, { day: "numeric", month: "short" })}</span> : null}
 
                   <button type="button" className="history-action-btn delete" onClick={() => deleteMemoryItem(m.id)} title="Delete memory"><Trash2 size={14} /></button>
 

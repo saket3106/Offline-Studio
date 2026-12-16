@@ -308,6 +308,10 @@ class KnowledgeStore:
             saved.append(doc)
         with self.lock,self.con:self.con.execute('UPDATE studio_research SET saved=1 WHERE id=?',(run_id,))
         return {'savedDocuments':saved,'scope':'Fetched evidence excerpts; no model retraining.'}
+    @staticmethod
+    def unified_memory():
+        from integrated_runtime import load_config
+        return str(load_config().get('memory_service','on')).lower()!='off'
     def memory(self,operation,args):
         if operation=='list':
             with self.lock:rows=self.con.execute('SELECT * FROM studio_memories WHERE project_id=? ORDER BY updated DESC LIMIT 200',(args.get('projectId',''),)).fetchall()
@@ -332,6 +336,9 @@ class KnowledgeStore:
         with self.lock,self.con:self.con.execute('INSERT INTO studio_memories VALUES(?,?,?,?,?,?,?,?,?,1) ON CONFLICT(id) DO UPDATE SET kind=excluded.kind,project_id=excluded.project_id,title=excluded.title,content=excluded.content,provenance=excluded.provenance,expires=excluded.expires,updated=excluded.updated,version=studio_memories.version+1',(ident,args['kind'],args.get('projectId',''),str(args.get('title',''))[:200],content,provenance,time.time(),time.time(),expires))
         return {'id':ident,'saved':True,'executionAuthority':False}
     def relevant_memory(self,query,project=''):
+        if self.con.execute("SELECT 1 FROM sqlite_master WHERE name='memories'").fetchone() and self.unified_memory():
+            from memory_service import MemoryService
+            return [dict(item,title='',content=item['text'],projectId=item['project']) for item in MemoryService(self.con,self.lock).relevant(query,project)]
         requested=set(tokens(query));rows=self.memory('list',{'projectId':project});found=[]
         for row in rows:
             if not row.get('enabled',True) or row['expires'] and row['expires']<time.time():continue

@@ -228,6 +228,8 @@ DEFAULT_CONFIG = {
     # Studio Live and the app in front: both off until the user switches them on (Settings > Voice).
     "live_desktop": "off",  # may see which app is in front and the text and buttons of its window
     "live_control": "off",  # may press buttons, type and scroll there; needs live_desktop
+    "memory_service": "on",  # one memory for chat, voice, Agent tasks and the PC assistant; off = the older word match in chat only
+    "live_memory": "on",  # the PC assistant plans with saved facts, "remember that ...", "open the usual"; needs memory_service
     "live_vision": "on",  # a window without readable text may be read from a picture of it, on request; needs live_desktop
     "live_excluded_apps": "",  # names separated by commas; password managers, banks and private windows are always excluded
     "voice_vocabulary": "",

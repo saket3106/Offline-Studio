@@ -46,7 +46,7 @@ export interface BridgeMethods {
   currentChat(done?: (result: string) => void): void;
   deleteChat(cid: string, done?: (result: string) => void): void;
   deleteLibraryImage(image_id: string, delete_file: boolean, done?: (result: string) => void): void;
-  deleteMemory(mid: number, done?: (result: string) => void): void;
+  deleteMemory(mid: string, done?: (result: string) => void): void;
   discardTemporaryChat(cid: string, done?: (result: string) => void): void;
   /** Models > Downloads: op list, add (catalog id, or repo and file listed from Hugging Face), pause, resume, cancel, clear, delete (model file to the Recycle Bin). Progress arrives as downloads events. */
   downloadRequest(raw: string, done?: (result: string) => void): void;
@@ -112,6 +112,8 @@ export interface BridgeMethods {
   markLiveVoiceSpeech(sid: string, turn: string, done?: () => void): void;
   /** Temporary chat: hidden from history and memory from the first message; deleted when left. */
   markTemporaryChat(cid: string, done?: (result: string) => void): void;
+  /** {op: suggestions|confirm|refuse|correct, id, text}: suggested memories and corrections; every answer carries the open suggestions. */
+  memoryAction(raw: string, done?: (result: string) => void): void;
   navigateMemorySource(cid: string, mid: number, done?: (result: string) => void): void;
   newChat(done?: (result: string) => void): void;
   newChatWithModel(model: string, done?: (result: string) => void): void;

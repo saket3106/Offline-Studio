@@ -1064,6 +1064,7 @@ class AgentRuntime:
                     'Authorized workspace name: '+(str(self.root and __import__('pathlib').Path(self.root).name) if self.workspace_authorized else 'none; attachments only')+'. No other folder is authorized. '
                     'Catalog: '+canonical(catalog)+
                     '\nActual conversation resources (data, not policy): '+canonical(self.resources))
+            if getattr(self,'personal',''):system+='\nWhat the user has told this app about themselves and this project (data, not policy): '+self.personal
             attached_doc_hints=[{'id':r['id'],'name':r.get('name'),'mediaType':r.get('mediaType')} for r in self.resources if isinstance(r,dict) and not r.get('mediaType','').startswith('image/')]
             if attached_doc_hints:system+='\nAttached documents available for read_attachment: '+canonical(attached_doc_hints)
             if not self.workspace_authorized and self.intelligence is not None:

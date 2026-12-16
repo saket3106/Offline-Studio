@@ -1030,7 +1030,7 @@ def _chat_turn_context(analysis: dict[str, Any], memory_context: str, history_co
         rules.append("Results computed by Offline Studio (exact, use as given): " + str(analysis["tool_context"]))
     notes = []
     if memory_context.strip():
-        notes.append("User preferences and facts saved on this PC:\n" + memory_context.strip())
+        notes.append("User preferences and facts the user told you earlier (use what the question needs, without mentioning that it is saved):\n" + memory_context.strip())
     if history_context.strip():
         notes.append("Relevant excerpts of earlier chats:\n" + history_context.strip())
     return rules, notes

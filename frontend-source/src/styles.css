@@ -1281,7 +1281,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 .model-health-actions small { flex-basis: 100%; line-height: 1.6; }
 .model-health-last-test { padding: 12px; border-left: 2px solid rgb(var(--line-strong)); overflow-wrap: anywhere; font-size: 12px; }
 .memory-form { display: flex; gap: 8px; }.memory-form input { flex: 1; min-width: 0; }
-.memory-item { display: flex; align-items: start; gap: 10px; padding: 12px 0; border-bottom: 1px solid rgb(var(--line)); }.memory-text { flex: 1; overflow-wrap: anywhere; }.memory-badge,.memory-empty { font-size: 12px; color: rgb(var(--muted)); }
+.memory-item { display: flex; align-items: start; gap: 10px; padding: 12px 0; border-bottom: 1px solid rgb(var(--line)); }.memory-text { flex: 1; overflow-wrap: anywhere; }.memory-edit { text-align: start; background: none; border: 0; padding: 0; color: inherit; font: inherit; cursor: text; }.memory-badge,.memory-empty { font-size: 12px; color: rgb(var(--muted)); }
 .clear-memories-btn { color: rgb(var(--danger)); background: transparent; border: 1px solid rgb(var(--line)); padding: 8px 12px; border-radius: 8px; }
 .voice-list { display: grid; gap: 8px; }.voice-option,.voice-preview-controls { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 12px; border: 1px solid rgb(var(--line)); border-radius: 8px; }.voice-option label { display: flex; align-items: center; gap: 8px; }.voice-option button { display: inline-flex; gap: 5px; align-items: center; border: 0; background: transparent; }.voice-description { font-size: 12px; line-height: 1.7; color: rgb(var(--muted)); }
 .dialog-overlay[data-starting-style],.dialog-overlay[data-ending-style] { opacity: 0; }

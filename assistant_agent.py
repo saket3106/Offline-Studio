@@ -16,6 +16,7 @@ import time
 import uuid
 
 import assistant_actions as aa
+import assistant_memory
 import desktop_control as dc
 import pc_control as pc
 from live_controller import READ_ONLY, LiveController
@@ -39,6 +40,7 @@ class AssistantAgent:
     def __init__(self, host, control: pc.PCControl, emit, cfg_getter, engine_getter=None, planner=None):
         self.host, self.control, self.emit, self.cfg_getter = host, control, emit, cfg_getter
         self.engine_getter, self.planner = engine_getter, planner
+        self.memory = None  # memory_service.MemoryService, set by the app
         self.runs: dict[str, dict] = {}
         self.decisions: dict[tuple, threading.Event] = {}
         self._announce_gates: dict[str, threading.Event] = {}
@@ -490,6 +492,11 @@ class AssistantAgent:
                            "that app is one use_app step with the user's whole request as goal. Never say that you have no access to it.")
             except Exception:
                 pass
+        if self._memory():
+            try:
+                system += assistant_memory.planner_note(self._memory(), text)
+            except Exception:
+                pass  # planning works without it
         names = [t["name"] for t in self.catalog()]
         schema = {"type": "object", "properties": {
             "steps": {"type": "array", "maxItems": 6, "items": {"type": "object", "properties": {
@@ -514,6 +521,10 @@ class AssistantAgent:
             return {"steps": [], "reply": ""}
 
     # ------------------------------------------------------------------ running
+    def _memory(self):
+        """The memory service, or None while it is switched off (live_memory) or not connected."""
+        return self.memory if self.memory is not None and assistant_memory.enabled(self.cfg_getter()) else None
+
     def start(self, text: str, source: str = "assistant", planned=None, *, voice_session="") -> dict:
         """planned: optional (steps, reply, route) already computed by the caller."""
         run = {"id": uuid.uuid4().hex, "request": text.strip(), "source": source, "status": "planning", "steps": [], "reply": "",
@@ -550,8 +561,13 @@ class AssistantAgent:
         task = task or self.live.track(run)
         try:
             t0 = time.perf_counter()
+            said = ""
+            if planned is None and run["source"] == "assistant" and self._memory():
+                said = assistant_memory.request(self._memory(), run["request"])  # here and not in plan(): planning may run on half a sentence
             again = self.last_reply(run["source"]) if planned is None and self.REPEAT_REQUEST.fullmatch(run["request"].strip()) else ""
-            if again:
+            if said:
+                steps, reply, route = [], said, "memory"
+            elif again:
                 steps, reply, route = [], again, "repeat"
             elif planned is None:
                 if run.get("voiceSession") or run["source"] == "assistant":
@@ -560,6 +576,9 @@ class AssistantAgent:
                     steps, reply, route = self.plan(run["request"])
             else:
                 steps, reply, route = planned
+            if steps and self._memory():
+                steps, question = assistant_memory.fill_usual(assistant_memory.log_path(self), steps)
+                reply = question or reply
             with self.lock:
                 if run["status"] == "cancelled":
                     return

@@ -124,6 +124,10 @@ class AgentWorker(QThread):
             with self.backend.store.lock:
                 row=self.backend.store.con.execute("SELECT id FROM messages WHERE chat_id=? AND role='user' ORDER BY id DESC LIMIT 1",(self.chat,)).fetchone()
             runtime.history=AgentHistory(self.backend.store.recall,row[0] if row else None,(self.backend.store.recall.project_context(self.chat) or {}).get('id',''))
+            from integrated_runtime import load_config
+            if self.backend.store.recall.enabled() and str(load_config().get('memory_service','on')).lower()!='off':
+                from memory_service import lines
+                runtime.personal=lines(self.backend.store.facts.relevant(self.prompt,self.project_id or '',budget=200))
             from intelligence_actions import AgentIntelligence
             runtime.intelligence=AgentIntelligence(self.backend.store.workspace,self.intelligence_config,self.prompt,self.network_grant,self.project_id,self.chat,lambda event:self.activity.emit(json.dumps(event)))
             if self.cancelled:runtime.cancel()
