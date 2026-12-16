@@ -18,7 +18,7 @@ import time
 
 from PySide6.QtCore import QTimer
 
-from live_controller import steering_command
+from live_controller import change_command, same_command, steering_command
 
 logger = logging.getLogger("offline_gpt")
 GRACE_MS = 600          # most commands are done by then, and their answer is simply the reply of this turn
@@ -151,7 +151,8 @@ def hush(backend, run_id) -> None:
 # ---------------------------------------------------------------- steering by voice
 
 def steer(App, backend, live, turn, chat, sid, text) -> bool:
-    """A short sentence about the running task. True when it was handled here."""
+    """A short sentence about the running task. True when it was handled here; a string is what to do instead of `text`
+    ("no, Firefox instead" -> "open Firefox", and the old task has been stopped)."""
     agent = agent_of(backend)
     asked = getattr(live, "task_question", "")
     live.task_question = ""
@@ -178,7 +179,10 @@ def steer(App, backend, live, turn, chat, sid, text) -> bool:
             say("Okay, carrying on." if active else "It was already done.")
             return True
     if word is None:
-        return False
+        changed = change(App, backend, live, sid, text)
+        if changed is True:
+            say("Okay.")
+        return changed or False
     task = current_task(backend, sid)
     if task is None:
         return False
@@ -211,6 +215,62 @@ def steer(App, backend, live, turn, chat, sid, text) -> bool:
         agent.resume(task.id)
         say("Okay, carrying on.")
     return True
+
+
+CHANGE_WINDOW_S = 30  # most commands are done in a moment: "no, Firefox instead" still means the last one
+
+
+def change(App, backend, live, sid, text):
+    """"No, Firefox instead", "and also open Spotify", "use the work folder": True when the running task took it over,
+    a new sentence to carry out, or None when the sentence changes nothing."""
+    import pc_control
+    agent = agent_of(backend)
+    early = (getattr(live, "early", None) or {}).get("run")  # this very sentence may already have started something
+    runs = [r for r in reversed(list(agent.runs.values())) if r.get("voiceSession") == sid and r["id"] != early]
+    active = next((r for r in runs if r.get("status") in RUNNING | {"awaiting"}), None)
+    recent = runs[0] if runs and not active else None
+    if recent is not None and not (recent.get("actedAt") and time.monotonic() - recent["actedAt"] < CHANGE_WINDOW_S
+                                   and recent["actedAt"] > getattr(live, "chat_at", 0)):
+        recent = None
+    base = active or recent
+    if base is None:
+        return None
+    found = change_command(text)
+    command = lambda words: bool(agent.desktop_steps(words) or pc_control.quick_command(words))
+    working = active is not None and any(s["tool"] == "use_app" and s["status"] in ("pending", "running") for s in active.get("steps", []))
+    if working:
+        # A goal in an app takes a correction along: the next look at the window already follows it.
+        if found is None:
+            short = len(text.split()) <= 12 and re.match(r"(?:use|pick|choose|select|take|the|in the|with the|put|call it|name it)\b", text.strip(), re.I)
+            return True if short and agent.correct(active["id"], text)["ok"] else None
+        kind, words, _clear = found
+        other = command(words) and not agent.in_front_request(words)
+        if not other:
+            return True if agent.correct(active["id"], ("also: " if kind == "add" else "") + words)["ok"] else None
+    if found is None:
+        return None
+    kind, words, clear = found
+    steps = base.get("steps") or []
+    step = next((s for s in steps if s.get("status") in ("running", "awaiting")), None) or next((s for s in steps if s.get("status") == "pending"), None) or (steps[-1] if steps else None)
+    if kind == "add":
+        # A task still running goes on; the new one waits for its turn (live_controller.claim).
+        return words if command(words) or pc_control.action_candidate(words) else same_command(step, words) if _known(agent, words) else None
+    new = words if command(words) else None
+    if new is None:
+        new = same_command(step, words) if clear or _known(agent, words) or step and step["tool"] in ("volume", "brightness") else None
+    if new is None and clear and pc_control.action_candidate(words):
+        new = words
+    if new is None:
+        return None
+    if active is not None:
+        cancel(App, backend, active["id"])
+    return new
+
+
+def _known(agent, words) -> bool:
+    import pc_control
+    name = re.sub(r"^the\s+", "", words.strip().casefold())
+    return name in pc_control.KNOWN_SITES or agent._is_an_app(name)
 
 
 def cancel(App, backend, run_id) -> dict:

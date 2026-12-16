@@ -7290,7 +7290,9 @@ class App(QMainWindow):
                 record['phantomTranscript']=True;self._save_voice_profile(turn);live.retry();return
             if App._studio_live(self):
                 import live_tasks
-                if live_tasks.steer(App,self,live,turn,chat,sid,text):return
+                steered=live_tasks.steer(App,self,live,turn,chat,sid,text)
+                if steered is True:return
+                if steered:text=steered  # "no, Firefox instead" -> "open Firefox"
             gated=App._music_gate(self,live,record,turn,text)
             if gated is None:return
             text=gated
@@ -7600,6 +7602,7 @@ class App(QMainWindow):
     def _deliver_voice_transcript(self,turn,chat,sid,text):
         record=self.voice_profiles.get(turn)
         if not record:return
+        if sid and getattr(self,'live_voice_session',None) is not None:self.live_voice_session.chat_at=time.monotonic()
         self.emit_frontend({'type':'voiceText' ,'text':text,'alternatives':[],'turnId':turn,'chatId':chat,
             'liveSessionId':sid,'emittedEpochMs':record['emittedEpochMs'],'releasedEpochMs':record.get('releasedEpochMs',record.get('finalizedEpochMs'))})
         self.emit_frontend({'type':'voiceState','value':'completed','turnId':turn,'chatId':chat})

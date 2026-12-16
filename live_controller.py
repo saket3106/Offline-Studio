@@ -58,6 +58,66 @@ def steering_command(text: str) -> str | None:
     return None
 
 
+# ---------------------------------------------------------------- changing a request: "no, Firefox instead", "and also ..."
+
+_SO = r"(?:(?:ok|okay|oh|hey|please|studio|hey studio)[\s,]+)*"
+_SORRY = r"(?:no|nope|nah|wait|sorry|oops|actually|hold on|not that(?: one)?|नहीं|नही|नाही|nahi|nahin)"
+_ADD = tuple(re.compile(p, re.I) for p in (
+    _SO + r"(?:and then|and also|also|then|after that|afterwards|and|once (?:that|it)(?:'s| is) done|when (?:that|it|you)(?:'s| is|'re| are) done|और|फिर|उसके बाद|आणि|मग|त्यानंतर)[\s,]+(?P<x>.+)",
+    _SO + r"(?P<x>.+?)[\s,]+(?:too|as well|also|after that|afterwards)"))
+_INSTEAD = tuple(re.compile(p, re.I) for p in (
+    rf"{_SO}(?:{_SORRY}[\s,]+)*(?P<x>.+?)[\s,]+instead(?: of .+)?",
+    rf"{_SO}(?:{_SORRY}[\s,]+)*i (?:meant|mean|said|wanted)(?: to say)?[\s,]+(?P<x>.+)",
+    rf"{_SO}(?:{_SORRY}[\s,]+)*not (?:the )?[^,;]+(?:[,;] ?(?:but )?|\s+but\s+)(?P<x>.+)",
+    rf"{_SO}(?:{_SORRY}[\s,]+)*(?:change|switch|make) (?:it|that|this)(?: to)? (?P<x>.+)",
+    rf"{_SO}(?:{_SORRY}[\s,]+)*(?:उसकी जगह|इसकी जगह|उसके बजाय|इसके बजाय|त्याऐवजी|त्याच्या ऐवजी|uski jagah|iski jagah|uske bajay)[\s,]+(?P<x>.+)"))
+_SOFT = re.compile(rf"{_SO}(?:{_SORRY}[\s,]+)+(?P<x>.+)", re.I)
+
+
+def change_command(text: str):
+    """(kind, what, clear) of a sentence that changes a request, else None.
+
+    kind "add": something to do after it. kind "replace": something else in its place; clear is True when the sentence
+    can mean nothing else ("... instead", "I meant ..."), False for a bare "no, ..."."""
+    value = re.sub(r"\s+", " ", str(text or "").replace("’", "'")).strip().rstrip(".!।").strip()
+    if not value or len(value) > 200 or value.endswith("?"):
+        return None
+    for pattern in _INSTEAD:
+        match = pattern.fullmatch(value)
+        if match:
+            return "replace", re.sub(r"^(?:change|switch|make) (?:it|that|this)(?: to)? ", "", match["x"].strip(" ,"), flags=re.I), True
+    match = _SOFT.fullmatch(value)
+    if match:
+        more = next((m for m in (p.fullmatch(match["x"]) for p in _ADD[:1]) if m), None)
+        return ("add", more["x"].strip(" ,"), True) if more else ("replace", match["x"].strip(" ,"), False)
+    for pattern in _ADD:
+        match = pattern.fullmatch(value)
+        if match:
+            return "add", match["x"].strip(" ,"), True
+    return None
+
+
+_SAME_AGAIN = {"open_app": "open {x}", "close_app": "close {x}", "switch_window": "switch to {x}", "open_website": "open {x}", "open_folder": "open the {x} folder",
+               "open_settings": "open {x} settings", "play_music": "play {x}", "volume": "set volume to {x}", "brightness": "set brightness to {x}", "scroll": "scroll {x}",
+               "timer": "set a timer for {x}", "weather_forecast": "weather in {x}", "find_files": "find {x}", "click_control": "click {x}", "type_text": "type {x}",
+               "press_keys": "press {x}", "set_radio": "turn {x}"}
+_NO_OBJECT = re.compile(r"(?:thanks|thank|it|that|this|don'?t|do|not|never|wait|stop|keep|leave|i|you|we|he|she|they|what|why|how|when|where|who|is|are|was|can|could|should|"
+                        r"ok|okay|problem|need|way|idea|worries|go|let|just|really|because|but|if|so)\b", re.I)
+
+
+def same_command(step: dict | None, other: str) -> str | None:
+    """The sentence for doing `step` with another object: open_app + "Firefox" -> "open Firefox"."""
+    template = _SAME_AGAIN.get((step or {}).get("tool"))
+    words = re.sub(r"^(?:(?:the|to|for|with|in|on|at)\s+)+", "", str(other or "").strip(), flags=re.I)
+    if not template or not words or len(words.split()) > 7 or _NO_OBJECT.match(words):
+        return None
+    if step["tool"] in ("volume", "brightness") and not re.search(r"\d|\b(?:ten|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|full|max|maximum|half)\b", words, re.I):
+        return None
+    if step["tool"] == "open_folder":
+        words = re.sub(r"\s+folder$", "", words, flags=re.I)
+    return template.replace("{x}", words)
+
+
 # ---------------------------------------------------------------- the line the voice bar shows
 
 _DOING = {

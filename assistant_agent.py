@@ -590,6 +590,8 @@ class AssistantAgent:
                 if not self.live.ready(task, acts=False):  # paused: wait here
                     break
                 if step["tool"] == "use_app":
+                    if step["status"] == "skipped":
+                        continue
                     chosen = self._app_step(run, step, index, context)
                     if chosen is None:
                         continue
@@ -610,6 +612,8 @@ class AssistantAgent:
                         self._desktop_failed(run, step, exc, task)
                         continue
                     context = self._context(run["steps"], run.get("source", "assistant"), task)
+                    if self._outdated(run, step):
+                        continue
                 if step["risk"] != "low" or not self.auto_low():
                     own_input = None
                     event = threading.Event()
@@ -637,6 +641,8 @@ class AssistantAgent:
                             step.update(status="skipped", message="Confirmation expired." if expired else "Skipped.")
                     if not allowed:
                         self._audit(step["tool"], step["args"], step["risk"], "skipped", step["message"], source=run.get("source", ""))
+                        if step.get("auto") and not self._outdated(run, step):
+                            self._declined_in_app(run)  # a plain no ends the goal; a correction lets it go on
                         self._publish(run)
                         continue
                 try:
@@ -687,8 +693,9 @@ class AssistantAgent:
                         run.update(status="error", error=failed[0], reply=" ".join(
                             before[-2:] + [f"That didn't work: {failed[0]}"] + (["I didn't do the rest."] if rest else [])))
                     else:
-                        done = [s["message"] for s in run["steps"] if s["status"] == "done" and s["message"]]
-                        skipped = [s["message"] for s in run["steps"] if s["status"] == "skipped"]
+                        told = [s for s in run["steps"] if not s.get("auto")]  # the single clicks of a goal are not read out
+                        done = [s["message"] for s in told if s["status"] == "done" and s["message"]]
+                        skipped = [s["message"] for s in told if s["status"] == "skipped"]
                         run.update(status="done", reply=" ".join(done[-2:] + skipped[-1:]) or run["reply"] or "No action ran.")
         except Exception as exc:
             with self.lock:
@@ -709,7 +716,11 @@ class AssistantAgent:
         try:
             if step.get("failures", 0) >= 2:
                 raise RuntimeError(step.get("why") or "That didn't work.")
+            changes = step.get("changes", 0)
             choice = self._next_app_action(run, step)
+            while step.get("changes", 0) != changes:  # corrected while the model was choosing
+                changes = step["changes"]
+                choice = self._next_app_action(run, step)
             if context.cancel is not None and context.cancel.is_set():
                 return None
         except Exception as exc:
@@ -724,11 +735,26 @@ class AssistantAgent:
             return None
         action = choice["steps"][0]
         new = {"tool": action["tool"], "args": dict(action["args"]), "risk": self.risk(action["tool"]), "status": "pending", "message": "",
-               "request": step.get("request"), "auto": True}
+               "request": step.get("request"), "auto": True, "changes": changes}
         with self.lock:
             step["status"] = "pending"
             run["steps"].insert(index, new)
         return new
+
+    def _outdated(self, run, step) -> bool:
+        """The goal was corrected after this action had been chosen: it is dropped."""
+        with self.lock:
+            parent = next((s for s in run["steps"] if s["tool"] == "use_app" and s["status"] in ("pending", "running")), None)
+            if not step.get("auto") or parent is None or parent.get("changes", 0) == step.get("changes", 0):
+                return False
+            step.update(status="skipped", message=step.get("message") or "Changed.")
+            return True
+
+    def _declined_in_app(self, run):
+        with self.lock:
+            parent = next((s for s in run["steps"] if s["tool"] == "use_app" and s["status"] == "pending"), None)
+            if parent is not None:
+                parent.update(status="skipped", message="Stopped, because you said no.")
 
     def _app_step_done(self, run, step):
         """What the model is told about its last action; a first failure is not the end of the goal."""
@@ -945,6 +971,28 @@ class AssistantAgent:
 
     def resume(self, run_id: str | None = None) -> dict:
         return self._steer(run_id, self.live.resume, False, "No task is paused.")
+
+    def correct(self, run_id: str, text: str) -> dict:
+        """"No, the second one": the goal in the app in front takes the correction along. What was already chosen but not yet
+        done is dropped, and a question that was open is answered with no."""
+        with self.lock:
+            run = self.runs.get(run_id)
+            step = next((s for s in (run or {}).get("steps", []) if s["tool"] == "use_app" and s["status"] in ("pending", "running")), None)
+            if step is None or run["status"] not in ("running", "awaiting"):
+                return {"ok": False, "error": "That task is already done."}
+            step["args"]["goal"] = f'{step["args"].get("goal") or run["request"]}. Correction by the user: {str(text).strip()[:200]}'
+            step["changes"] = step.get("changes", 0) + 1
+            if "progress" in step:
+                step["progress"].update(seen=[], count=0, last=None)
+                step["progress"]["log"].append(f'the user corrected: "{str(text).strip()[:120]}"')
+            waiting = next((i for i, s in enumerate(run["steps"]) if s["status"] == "awaiting" and s.get("auto")), None)
+            paused = bool(run.get("paused"))
+        if waiting is not None:
+            self.decide(run_id, waiting, False)
+        if paused:
+            self.resume(run_id)
+        self._publish(run)
+        return {"ok": True}
 
     def _steer(self, run_id, action, paused, missing):
         task = self.live.task(run_id) if run_id else self.live.current()

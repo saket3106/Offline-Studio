@@ -1151,3 +1151,8 @@ Owner: "Phase 0, then 1". Measured with the new benchmarks/quality.py (188 grade
 - The planner never chose `use_app` by itself (0 of 16 goals), so rules decide that: "here", "in this app", a name that stands on a button. With that 18 of 19 goals in made-up windows, first action 0.7 s (p50), nothing sensitive pressed. Known miss: two entries in one sentence ("add A and B") end up in one form, and it still says "Done."
 - Classic buttons get their click as a message: UI Automation's own call waits until the dialog it opened is closed.
 - Tests use a made-up window and, on a hidden Windows desktop, two real programs, so nothing appears on the user's screen.
+
+## 2026-12-16 Studio Live phase 4: changing a running task
+- A sentence that changes the last request is read by rules, not by a model: "no, Firefox instead" stops the task and does the new thing, "and also ..." waits its turn, "use the work folder" corrects a goal inside an app (the next look at the window follows it, what was chosen but not done is dropped).
+- A command counts for 30 s after it was done, because most are done at once; a chat answer in between ends that. A bare "no, ..." changes something only when the rest is a command, an app or a site. 37 sentences in the tests, 0 old actions after a change.
+- A plain "no" at a question ends the goal in the app; "no, the other one" lets it go on.
