@@ -8800,7 +8800,11 @@ class DesktopBridge(QObject):
             folder=Path(cfg.get('backup_directory') or self.backend.store.workspace.directory/'backups')
             try:self.last_auto_backup=max((p.stat().st_mtime for p in folder.glob('conversations-*.sqlite3')),default=0)
             except OSError:self.last_auto_backup=0
-        if time.time()-self.last_auto_backup<hours*3600:return
+        late=time.time()-self.last_auto_backup-hours*3600
+        if late<0:return
+        # Copying holds the chats for a moment: wait until nobody is typing, but no longer than an hour.
+        import idle_work
+        if self.last_auto_backup and late<3600 and idle_work.seconds_since_input()<20:return
         self.last_auto_backup=time.time()
         self.workspaceRequest('backup',json.dumps({'folder':cfg.get('backup_directory') or '', 'retain':cfg.get('backup_retention',10)}))
     @Slot(str,str,result=str)

@@ -184,6 +184,10 @@ DEFAULT_CONFIG = {
     # A ceiling: the loaded window is the largest step the model's attention cache allows (model_runtime.chat_context_for).
     "chat_context": 16384,
     "chat_system_prompt_path": "assistant_system_prompt.md",
+    # A copy of the chats once a day while the app is open (2026-12-18: it was off, and the newest copy was a month old).
+    "backup_schedule_enabled": True,
+    "backup_interval_hours": 24,
+    "backup_retention": 5,
     "chat_validation_retries": 2,
     "gpt_oss_gguf": "Qwen3.5-9B-Q4_K_M.gguf",
     "vision_model": "Qwen3VL-8B-Instruct-Q4_K_M.gguf",

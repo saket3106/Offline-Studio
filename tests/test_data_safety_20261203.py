@@ -191,6 +191,16 @@ class BackupScheduleTests(unittest.TestCase):
                 os.utime(saved, (time.time() - 90000,) * 2)
                 run(bridge()); self.assertEqual(len(asked), 2)
 
+    def test_it_is_on_by_default_and_waits_while_somebody_types(self):
+        self.assertTrue(runtime.DEFAULT_CONFIG['backup_schedule_enabled'])
+        with tempfile.TemporaryDirectory() as folder:
+            asked = []; run = getattr(app.DesktopBridge._scheduled_backup, '__wrapped__', app.DesktopBridge._scheduled_backup)
+            bridge = lambda: SimpleNamespace(backend=SimpleNamespace(busy=False), workspace_jobs={}, workspaceRequest=lambda *a: asked.append(a))
+            saved = Path(folder) / 'conversations-1.sqlite3'; saved.write_bytes(b'x'); os.utime(saved, (time.time() - 86460,) * 2)
+            with patch.object(app, 'load_config', return_value={'backup_schedule_enabled': True, 'backup_directory': folder}):
+                with patch('idle_work.seconds_since_input', return_value=1): run(bridge()); self.assertEqual(asked, [])
+                with patch('idle_work.seconds_since_input', return_value=60): run(bridge()); self.assertEqual(len(asked), 1)
+
 
 class SettingsFileTests(unittest.TestCase):
     def setUp(self):
