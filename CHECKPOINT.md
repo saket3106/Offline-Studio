@@ -1,6 +1,6 @@
 # Offline Studio — checkpoint (2026-12-17, Claude session)
 
-## Reliability and hardware resource management (2026-12-18, DECISIONS same title) = COMMITTED, NOT PUSHED; install pending (owner: full permission, work autonomously)
+## Reliability and hardware resource management (2026-12-18, DECISIONS same title) = INSTALLED InPlace-AnyPC-20261218a (exe fd1a9882…bc16, backup tag pre-InPlace-AnyPC-20261218a, 995 chats, db ok), NOT PUSHED (owner: full permission, work autonomously). Rollback: python -B tools/release_inplace.py rollback --name InPlace-AnyPC-20261218a
 Done: Stage 1 (3eff6d0), Stages 2-4 (4f30359), voice-look + sleep label (7802091), daily backups (8abfbb4). Fixed check: python benchmarks/release_check.py NAME [--minutes N] (refuses while the app is open). One hour: 832/832.
 Counted readiness: OfflineGPT/READINESS.md (ticked only with a test). Not shown: real driver reset, real sleep mid-answer, real microphone, 8 h, other PCs. Left: one 0.95 s native Qt stall in 46 pictures; getAgentStatus after each answer 10-180 ms on the UI thread.
 
