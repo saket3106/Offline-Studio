@@ -79,6 +79,8 @@ D = {
         '{subject} underwater, light rays from the surface, floating particles and a deep blue gradient.'),
     'video-thumbnail': ('a home espresso tutorial',
         'A high-contrast video thumbnail scene of {subject}, one expressive focal point on the right third and a soft, plain, uncluttered background on the left.'),
+    'hand-painted-anime': ('a girl with a straw hat on a grassy hill above a seaside town',
+        '{subject} as a frame from a hand-painted animated film, soft gouache backgrounds, clean thin outlines, gentle flat shading, large expressive eyes, warm daylight and lush painted scenery.'),
     'watercolour': ('a red fox in a snowy birch forest',
         '{subject} in loose watercolour, soft bleeding edges, visible paper texture and light washes with a few crisp details.'),
     'website-hero': ('a cloud backup service for photographers',

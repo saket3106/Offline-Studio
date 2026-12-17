@@ -1,0 +1,29 @@
+{
+  "id": "hand-painted-anime",
+  "title": "Hand-painted anime",
+  "category": "art",
+  "tab": "explore",
+  "thumbnail": null,
+  "prompt": "{subject} as a frame from a hand-painted animated film, soft gouache backgrounds, clean thin outlines, gentle flat shading, large expressive eyes, warm daylight and lush painted scenery.",
+  "slots": [
+    {
+      "key": "subject",
+      "label": "Subject",
+      "required": true
+    }
+  ],
+  "negative": "blurry, low quality, watermark, distorted",
+  "aspect": "4:3",
+  "detail": "detailed",
+  "steps": null,
+  "guidance": null,
+  "requires_photo": false,
+  "reference_strength": 0.85,
+  "tags": [
+    "anime",
+    "animation"
+ ],
+  "preview_subject": "a girl with a straw hat on a grassy hill above a seaside town",
+  "style": "{subject} as a frame from a hand-painted animated film, soft gouache backgrounds, clean thin outlines, gentle flat shading, large expressive eyes, warm daylight and lush painted scenery.",
+  "text_layer": false
+}
