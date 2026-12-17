@@ -555,3 +555,49 @@ select.brief-chip { padding-right:6px; cursor:pointer; }
 .composer-shell .dictation-wave { order: 1; flex: 1 1 0; min-width: 60px; height: 26px; align-self: center; margin: 0 8px; color: var(--text-secondary); }
 .composer-shell.is-dictating .composer-actions { order: 2; }
 .composer-shell .voice-active { background: #2F6BEB !important; color: #FFFFFF !important; border-color: transparent !important; }
+
+/* Pictures in messages. These rules were missing since 1.0, so photos filled the screen and touched the words above them. */
+.user-bubble .message-image-attachment { display: block; width: 360px; max-width: 100%; min-height: 64px; margin: 8px 0 2px; padding: 0; overflow: hidden; border: 0; border-radius: 14px; background: var(--bg-surface-3, #262626); cursor: pointer; }
+.user-bubble .message-image-attachment:first-child { margin-top: 2px; }
+.user-bubble .message-image-attachment:focus-visible { outline: 2px solid var(--text-primary); outline-offset: 2px; }
+.user-bubble .message-image-attachment img { display: block; width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity 160ms ease; }
+.user-bubble .message-image-attachment.is-shown img { opacity: 1; }
+.message-image-missing { display: flex; align-items: center; gap: 10px; width: fit-content; max-width: min(100%, 420px); margin: 8px 0 2px; padding: 10px 14px; border: 1px solid var(--border-subtle); border-radius: 12px; color: var(--text-muted); }
+.message-image-missing svg { flex: none; }
+.message-image-missing span { display: grid; min-width: 0; }
+.message-image-missing strong { overflow: hidden; color: var(--text-secondary); font-weight: 500; font-size: 13px; text-overflow: ellipsis; white-space: nowrap; }
+.message-image-missing small { font-size: 12px; }
+
+/* Styles for an attached photo, above the message box. */
+.composer-wrap .image-strip.photo-styles { box-sizing: border-box; width: 100%; max-width: none; margin: 0 0 8px; padding: 10px 10px 8px 14px; border: 1px solid var(--border-subtle); border-radius: 14px; background: var(--bg-surface-1); }
+.photo-styles-head { display: flex; align-items: center; justify-content: space-between; min-height: 24px; margin-bottom: 8px; color: var(--text-secondary); font-size: 13px; }
+
+/* Small parts that had lost their rules. */
+.document-result { display: flex; align-items: center; gap: 11px; margin-top: 12px; padding: 10px 12px; border: 1px solid var(--border-subtle); border-radius: 12px; }
+.document-result > svg { flex: none; }
+.document-result > div { display: grid; flex: 1; min-width: 0; }
+.document-result strong { overflow: hidden; font-size: 13px; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
+.document-result small { color: var(--text-muted); font-size: 12px; }
+.image-result-notice { display: flex; align-items: flex-start; gap: 8px; margin: 8px 0; color: var(--text-muted); font-size: 13px; }
+.image-result-notice svg { flex: none; margin-top: 2px; }
+.user-text-segment { white-space: pre-wrap; overflow-wrap: anywhere; }
+.user-inline-code { padding: 2px 5px; border-radius: 6px; background: var(--bg-surface-3, rgba(128, 128, 128, .2)); font: 13px Consolas, monospace; }
+.raw-response-text { margin: 0; font: 12px/1.5 Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+.speech-error { margin: 6px 0; color: var(--text-muted); font-size: 12px; }
+.text-success { color: rgb(var(--success)); }
+.memory-input { flex: 1; min-width: 0; height: 36px; padding: 0 12px; border: 1px solid var(--border-subtle); border-radius: 12px; background: transparent; color: var(--text-primary); }
+.memory-list { display: grid; gap: 8px; max-height: 280px; overflow-y: auto; }
+.memory-danger-row { display: flex; justify-content: flex-end; padding-top: 6px; }
+.listening-mark { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+.text-button { padding: 2px 4px; border: 0; background: transparent; color: var(--text-secondary); font-size: 12px; cursor: pointer; }
+.text-button:hover { color: var(--text-primary); text-decoration: underline; }
+.field-hint, .view-recovery-note { margin: 4px 0 0; color: var(--text-muted); font-size: 12px; }
+
+/* Boxes that only cut off what is too big must not scroll: `hidden` still scrolls when a message is jumped to or a button
+   gets the focus, and then the top of a message, or of the whole page, was cut away. */
+.app-shell, .chat-workspace, .conversation, .conversation-scroll { overflow: clip; }
+.conversation-inner .message-row .message-content { overflow-x: clip; overflow-y: visible; }
+/* The gap under a message belongs to the message, so the buttons in it are drawn (a message off the screen is not painted
+   outside its own box, which cut the copy, edit and retry buttons of every message but the last). */
+.conversation-inner > .message-row:not(:last-child) { margin-bottom: 0 !important; padding-bottom: 44px; }
+:root[data-density="compact"] .conversation-inner > .message-row:not(:last-child) { margin-bottom: 0 !important; padding-bottom: 38px; }

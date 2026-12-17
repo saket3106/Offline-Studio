@@ -242,6 +242,15 @@ class FileAndShellMethods(unittest.TestCase):
                 getattr(B, name)(self.bridge, str(self.root / 'missing.png'))
             self.assertEqual(opened.call_count, 1, name)
 
+    def test_chatPicture_answers_with_a_picture_or_says_it_is_gone(self):
+        from PIL import Image
+        Image.new('RGB', (64, 48)).save(self.file)
+        with patch.object(app, 'DATA_DIR', self.root):
+            found = json.loads(B.chatPicture(self.bridge, str(self.file)))
+            gone = json.loads(B.chatPicture(self.bridge, str(self.root / 'gone.png')))
+        self.assertEqual((found['state'], found['width'], found['height']), ('ready', 64, 48))
+        self.assertEqual(gone['state'], 'missing')
+
     def test_saveTextFile_writes_where_the_user_picked(self):
         target = self.root / 'snippet.py'
         with patch.object(app.QFileDialog, 'getSaveFileName', return_value=(str(target), '')) as dialog:

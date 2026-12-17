@@ -18,6 +18,7 @@ import { SelectField } from "./controls.jsx";
 import { ResearchPanel } from "./research.jsx";
 import { ActivityIndicator, FilePill, IconButton, call, copyLocalText, fileUrl, formatDuration, parse, stripUiControlArtifacts, unwrapOuterPromptEnvelope } from "./appCore.jsx";
 import { ImageGenerationProgress, ImageResultCard } from "./imageViews.jsx";
+import { MessagePicture } from "./chatPicture.jsx";
 
 function MessageAttachment({ value, bridge }) {
 
@@ -27,7 +28,7 @@ function MessageAttachment({ value, bridge }) {
 
   if (!file || !file.name || !file.name.trim() || file.name === "{}" || file.name === "[]") return null;
 
-  if (/\.(png|jpe?g|webp|bmp)$/i.test(file.path || file.name || "")) return <button type="button" className="message-image-attachment" onClick={() => bridge?.openImage?.(file.path)} title="Open attached image"><img loading="lazy" decoding="async" src={fileUrl(file.path)} alt={file.name || "Attached image"} /><span>{file.name}</span></button>;
+  if (/\.(png|jpe?g|webp|bmp)$/i.test(file.path || file.name || "")) return <MessagePicture file={file} bridge={bridge} />;
 
   return <FilePill file={{ ...file, kind: file.kind || "Attached file" }} />;
 

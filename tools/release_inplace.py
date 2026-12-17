@@ -40,6 +40,7 @@ NEW_FILES = [
     'frontend-source/src/contracts.generated.js', 'frontend-source/src/presence.js', 'frontend-source/src/jobs.js',
     'frontend-source/src/polish.css', 'frontend-source/src/studio.css',
     # Local assistant actions (imported by app.py; bundled as root modules).
+    'window_graphics.py', 'chat_pictures.py', 'frontend-source/src/chatPicture.jsx',
     'assistant_actions.py', 'assistant_host.py', 'assistant_agent.py', 'pc_control.py',
     # Offline math typesetting (KaTeX, fonts inlined): Vite emits it as its own chunk.
     'ui/assets/katex.css', 'ui/assets/katex.js',

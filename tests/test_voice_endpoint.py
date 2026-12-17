@@ -13,9 +13,9 @@ class EndpointTests(unittest.TestCase):
  for(const amplitude of [0,.001,.003,.006]){const e=new SpeechEndpoint();assert(!feed(e,amplitude,100).finish);assert(!e.speech);}
  let e=new SpeechEndpoint();feed(e,.08,1);assert(!feed(e,0,20).finish);assert(!e.speech);
  e=new SpeechEndpoint();feed(e,.08,3);assert(!feed(e,0,6).finish);assert(feed(e,0,1).finish);
- e=new SpeechEndpoint();feed(e,.08,8);assert(!feed(e,0,6).finish);feed(e,.08,15);assert(!feed(e,0,6).finish);assert(feed(e,0,1).finish);
+ e=new SpeechEndpoint();feed(e,.08,8);assert(!feed(e,0,6).finish);feed(e,.08,15);assert(!feed(e,0,11).finish);assert(feed(e,0,1).finish);
  e=new SpeechEndpoint();feed(e,.08,2);assert(feed(e,0,16).discard);
- e=new SpeechEndpoint();feed(e,.08,100);assert(!feed(e,0,6).finish);assert(feed(e,0,1).finish);
+ e=new SpeechEndpoint();feed(e,.08,100);assert(!feed(e,0,11).finish);assert(feed(e,0,1).finish);
  const current={sessionId:'new',generation:20,revision:7};
  assert(!acceptsSession({sessionId:'old',generation:19,revision:100},current));
  assert(!acceptsSession({sessionId:'new',generation:20,revision:6},current));

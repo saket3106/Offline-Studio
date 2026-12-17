@@ -316,6 +316,17 @@ export const METHODS = {
   "required": 1,
   "returns": "none"
  },
+ "chatPicture": {
+  "params": [
+   [
+    "path",
+    "str",
+    false
+   ]
+  ],
+  "required": 1,
+  "returns": "json"
+ },
  "checkForUpdates": {
   "params": [],
   "required": 0,
@@ -1865,6 +1876,9 @@ export const EVENTS = {
  "chatChanged": {
   "id": "id",
   "messages": "array"
+ },
+ "chatPicture": {
+  "picture": "object"
  },
  "downloads": {
   "active": "int",

@@ -25,6 +25,14 @@ class LanguageChoiceTests(unittest.TestCase):
         self.assertEqual(choose_language({"language_probabilities": {"mr": .5, "hi": .3, "en": .1}}), "mr")
         self.assertIsNone(choose_language({"text": "no probabilities"}))
 
+    def test_a_short_unclear_sentence_stays_in_the_language_of_the_conversation(self):
+        unclear = {"language_probabilities": {"en": .4, "hi": .5}}
+        self.assertEqual(choose_language(unclear), "hi")
+        self.assertEqual(choose_language(unclear, "en"), "en")
+        self.assertEqual(choose_language({"language_probabilities": {"en": .5, "hi": .4}}, "hi"), "hi")
+        self.assertEqual(choose_language({"language_probabilities": {"en": .1, "hi": .8}}, "en"), "hi")
+        self.assertEqual(choose_language({"language_probabilities": {"en": .9, "hi": .05}}, "mr"), "en")
+
     def test_whisper_names_become_codes(self):
         self.assertEqual(whisper_language_code("hindi"), "hi"); self.assertEqual(whisper_language_code("english"), "en")
         self.assertEqual(whisper_language_code("persian"), "fa")

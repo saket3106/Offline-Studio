@@ -96,5 +96,34 @@ class Catalog(unittest.TestCase):
         self.assertEqual(entry['sha256'], 'd75795ecff3f83b5faa89d1900604ad8c780abd5739fae406de19f23ecd98ad1')
 
 
+
+class LiveVoiceHearsLikeTheMicrophoneButton(unittest.TestCase):
+    """Owner 2026-12-17: dictation was right, the same words in Live Voice were not."""
+    def test_every_live_recognition_says_what_it_is_listening_to(self):
+        import app
+        from types import SimpleNamespace as NS
+        from unittest.mock import patch
+        signal = lambda: NS(connect=lambda *_: None)
+        made = []
+        def worker(*_a):
+            made.append(NS(_warm_server_ready=lambda: True, start=lambda: None, state=signal(), completed=signal(), failed=signal(), finished=signal()))
+            return made[-1]
+        backend = NS(_discard_spec=lambda: None, voice_turn_id='t', voice_chat_id=1, _voice_reply_context=lambda: '', _partial_session_language='en',
+                     _spec_state=None, _spec_completed=None, _spec_failed=None, _spec_finished=None)
+        with patch.object(app, 'WhisperTranscriptionWorker', worker), patch.object(app, 'load_config', lambda: {}):
+            app.App._start_speculative_final(backend, b'', 16000)
+        self.assertTrue(made[0].live)
+        self.assertEqual(made[0].usual_language, 'en')
+        text = open(app.__file__, encoding='utf-8').read()
+        self.assertIn("elif getattr(self,'live',False):vocabulary=LIVE_HINT+vocabulary", text)
+        self.assertIn('self._partial_vocabulary=LIVE_HINT+', text)
+        self.assertIn(".get('liveSessionId'):worker.live=True", text)
+
+    def test_the_hint_is_never_taken_for_speech(self):
+        from live_voice import LIVE_HINT, echoes_context
+        self.assertTrue(echoes_context('A request spoken to the Offline Studio application.', LIVE_HINT))
+        self.assertFalse(echoes_context('Hey Studio, go back.', LIVE_HINT))
+
+
 if __name__ == '__main__':
     unittest.main()

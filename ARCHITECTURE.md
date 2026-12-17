@@ -36,7 +36,7 @@ Detailed notes per area live in `docs/` (MAIN_APPLICATION.md, MODEL_RUNTIME.md, 
   disagree, or when a method or event is missing here.
 
 <!-- BEGIN GENERATED BRIDGE CONTRACT -->
-### Methods (169)
+### Methods (170)
 
 | Method | Arguments | Returns | Notes |
 |---|---|---|---|
@@ -64,6 +64,7 @@ Detailed notes per area live in `docs/` (MAIN_APPLICATION.md, MODEL_RUNTIME.md, 
 | `cancelAgent` | - | none |  |
 | `cancelVoiceInput` | - | none |  |
 | `cancelWorkspace` | request_id: str | none |  |
+| `chatPicture` | path: str | json | A right-sized copy of a picture in a message: {state: ready/making/missing, src, width, height}; a chatPicture event follows when it was making. |
 | `checkForUpdates` | - | json | Ask GitHub for the latest release now; the answer arrives as an updateCheck event. |
 | `checkWakeWord` | request_id: str, data: str, rate: int | json | One speech burst (base64 16-bit mono PCM, at most 8 s) to check for the wake phrase; answered by a wakeResult event. |
 | `choosePath` | kind: str | json |  |
@@ -210,7 +211,7 @@ Detailed notes per area live in `docs/` (MAIN_APPLICATION.md, MODEL_RUNTIME.md, 
 | `windowCommand` | command: str | json | Window menu commands: full screen (F11) and page zoom (Ctrl =, Ctrl -, Ctrl 0). Zoom lasts for this session. |
 | `workspaceRequest` | action: str, raw: str (JSON) | json |  |
 
-### Events (50)
+### Events (51)
 
 | Event | Fields | Notes |
 |---|---|---|
@@ -224,6 +225,7 @@ Detailed notes per area live in `docs/` (MAIN_APPLICATION.md, MODEL_RUNTIME.md, 
 | `busy` | value: bool, status: str |  |
 | `chat` | id: id, message: any | A streamed or finished message for chat id. |
 | `chatChanged` | id: id, messages: array |  |
+| `chatPicture` | picture: object | A smaller copy of a large picture is ready for the chat. |
 | `downloads` | jobs: array, active: int | Model downloads: every job with state (queued, downloading, paused, verifying, installing, done, failed), done, total, speed (bytes per second), eta, note and error. |
 | `intelligenceNotice` | chatId: id?, message: str, detail: any? |  |
 | `intelligenceProgress` | runId: str, chatId: id?, stage: str, detail: str?, counts: object?, elapsedMs: number? | Local retrieval / web research stage for the current chat. A4: it was emitted on every turn but missing here, so every

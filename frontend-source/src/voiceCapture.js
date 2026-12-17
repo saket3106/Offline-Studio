@@ -2,6 +2,9 @@
 export const END_SILENCE_MS = 700;
 // Settings > Voice input: how long a pause ends a turn, and how loud speech must be to count.
 export const END_SILENCE_CHOICES = { quick: 500, balanced: 700, patient: 1100 };
+// Who speaks longer than this is thinking while speaking: such a pause is mostly not the end. On the owner's voice (2026-12-17)
+// pauses of 0.8 to 1.2 s cut one sentence into four turns, each heard alone and wrongly. Short commands keep the quick end.
+export const LONG_SPEECH_MS = 2500, THINKING_MS = 500;
 export const SENSITIVITY_SCALE = { low: 0.75, medium: 1, high: 1.35 }; // low = quieter speech still counts
 // A turn never runs longer than this (steady fan / TV sound kept turns open for 22 s and 149 s, 2026-11-29);
 // the audio-native model also hears at most 30 s.
@@ -42,12 +45,14 @@ export class SpeechEndpoint {
       if (!this.speech) this.onset = 0;
       this.noise = Math.max(.001, Math.min(.008, this.noise*.98 + rms*.02));
     }
+    const long = this.speech && this.lastVoice !== null && this.lastVoice - this.speechStart >= LONG_SPEECH_MS;
+    const pause = Math.max(this.endSilenceMs + (long ? THINKING_MS : 0), this.holdMs);
     const released = this.released && this.speech && this.voiced >= 150;
     if (released) this.released = false;
     return { rms, voiced, clipped: clipped / Math.max(1, pcm.length), speech: this.speech,
       discard: !this.held && this.speech && this.voiced < 300 && this.lastVoice !== null && now-this.lastVoice >= 1500,
-      // The chosen pause (700 ms by default) ends the turn; a held key keeps it open until it is let go.
-      finish: released || (!this.held && this.speech && this.voiced >= 300 && this.lastVoice !== null && now-this.lastVoice >= Math.max(this.endSilenceMs, this.holdMs))
+      // The chosen pause (700 ms by default, 1200 ms after longer speech) ends the turn; a held key keeps it open until it is let go.
+      finish: released || (!this.held && this.speech && this.voiced >= 300 && this.lastVoice !== null && now-this.lastVoice >= pause)
         || (!this.held && this.speech && this.speechStart !== null && now-this.speechStart >= MAX_TURN_MS) };
   }
 }

@@ -4,7 +4,7 @@ import { contextMeterTitle, compactTokens, contextEstimate, attachmentOnlyPrompt
 import { usePresence } from "./presence.js";
 import { AudioLines, ArrowUp, Mic, Plus, ShieldCheck, Square, X, Volume2 } from "lucide-react";
 import { quoteForComposer } from "./askSelection.jsx";
-import { ImageTemplateStrip, StyleChip, imageBriefOptions } from "./images.jsx";
+import { ImageTemplateStrip, PhotoStyleStrip, StyleChip, imageBriefOptions } from "./images.jsx";
 import { showToast } from "./product.jsx";
 import { DictationWave, VoiceBar, VoiceOrb, useVoiceSessionCues } from "./VoiceSession.jsx";
 import { ToolChip, COMPOSER_TOOLS, applyComposerTool, PlusMenuList, PLUS_ICONS, EffortMenu } from "./shell.jsx";
@@ -462,6 +462,17 @@ export function Composer({ autoRead = false, onAutoReadChange, bridge, chatId, b
   const [imageStyle, setImageStyle] = useState(null);
   const [stripHidden, setStripHidden] = useState(false);
   useEffect(() => { if (tool !== "image") { setImageStyle(null); setStripHidden(false); } }, [tool]);
+  // One attached photo: the styles are right there, in every chat (owner 2026-12-17: he had to copy prompts by hand).
+  const photo = attachment.length === 1 && /\.(png|jpe?g|webp|bmp)$/i.test(attachment[0]?.path || "") ? attachment[0].path : "";
+  const [stylesHiddenFor, setStylesHiddenFor] = useState("");
+  const styledPhoto = useRef("");
+  useEffect(() => { if (styledPhoto.current && styledPhoto.current !== photo) { styledPhoto.current = ""; setTool(t => (t === "image" ? null : t)); } }, [photo]);
+  const pickPhotoStyle = (style) => {
+    const same = tool === "image" && imageStyle?.id === style.id;
+    styledPhoto.current = same ? "" : photo;
+    setImageStyle(same ? null : style); setTool(same ? null : "image");
+    input.current?.focus();
+  };
   // Thinking effort is saved per chat (Ctrl+Shift+M); a chat without its own level uses the Settings default.
   const [effort, setEffort] = useState({ level: "auto", own: "", default: "auto" });
   useEffect(() => {
@@ -800,13 +811,14 @@ export function Composer({ autoRead = false, onAutoReadChange, bridge, chatId, b
   </div>;
 
   return <div className={`composer-wrap ${className}`}>
+    {photo && !dictating && photo !== stylesHiddenFor && (!tool || tool === "image") && <PhotoStyleStrip selected={tool === "image" ? imageStyle : null} onPick={pickPhotoStyle} onClose={() => { setStylesHiddenFor(photo); input.current?.focus(); }} />}
 
     <div className={`composer-shell ${expanded||dictating?"is-expanded":"is-compact"}${dictating?" is-dictating":""}${attachment.length?" has-attachments":""}`}>
 
       {(attachment.length > 0 || uploads.length > 0) && <div className="attachment-strip">{attachment.map((file) => <FilePill key={file.path} file={file} onRemove={() => setAttachment((files) => files.filter((old) => old.path !== file.path))} />)}{uploads.map((file) => <FilePill key={file.id} file={file} onRemove={() => { if (file.preview) URL.revokeObjectURL(file.preview); cancelledUploads.current.add(file.id); setUploads(items => items.filter(item => item.id !== file.id)); }} />)}</div>}
 
       {queued && <div className="queued-message" role="status"><span className="queued-message-text">Sends when this answer finishes: {queued.value}</span><button type="button" className="secondary-button" onClick={() => { setText(queued.value); setQueued(null); }}>Edit</button></div>}
-      <textarea ref={input} className={spoken ? "is-dictating" : undefined} value={text} onChange={(e) => { clearVoiceError?.(); if (!voiceActive) voiceRange.current = null; else typedWhileSpeaking(e.target.value, e.target.selectionEnd ?? e.target.value.length); setTranscriptOptions([]); draftDirty.current=true;setText(e.target.value); }} onPaste={handlePaste} onScroll={(e) => { if (ghost.current) ghost.current.scrollTop = e.target.scrollTop; }} onKeyDown={(e) => { if (e.key === "Escape" && dictating) { e.preventDefault(); bridge?.cancelVoiceInput?.(); return; } if (e.key === "Escape" && tool === "image" && showImageStrip && !stripHidden) { e.preventDefault(); setStripHidden(true); return; } if (e.key === "Backspace" && tool && !text && !e.ctrlKey) { e.preventDefault(); setTool(null); return; } if (e.key === "ArrowUp" && !text && !attachment.length && !uploads.length && !e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey && !e.nativeEvent.isComposing && onEditLast?.()) { e.preventDefault(); return; } const action = composerKeyAction(e); if (action === "send") { e.preventDefault(); if (!busy) send(); else queueMessage(); } else if (action === "indent") { e.preventDefault(); const textarea = input.current; if (textarea) { const start = textarea.selectionStart ?? 0; const end = textarea.selectionEnd ?? 0; const nextVal = text.substring(0, start) + "    " + text.substring(end); setText(nextVal); requestAnimationFrame(() => { textarea.selectionStart = textarea.selectionEnd = start + 4; }); } } }} placeholder={dictating ? "Listening…" : (tool === "image" && imageStyle ? (attachment.length ? "Add a note for the restyle (optional)…" : "Subject…") : "") || COMPOSER_TOOLS[tool]?.placeholder || (attachment.length ? "Tell Offline Studio what to do with this file…" : "Ask anything")} rows={1} aria-label="Message input" aria-describedby="composer-shortcuts" />
+      <textarea ref={input} className={spoken ? "is-dictating" : undefined} value={text} onChange={(e) => { clearVoiceError?.(); if (!voiceActive) voiceRange.current = null; else typedWhileSpeaking(e.target.value, e.target.selectionEnd ?? e.target.value.length); setTranscriptOptions([]); draftDirty.current=true;setText(e.target.value); }} onPaste={handlePaste} onScroll={(e) => { if (ghost.current) ghost.current.scrollTop = e.target.scrollTop; }} onKeyDown={(e) => { if (e.key === "Escape" && dictating) { e.preventDefault(); bridge?.cancelVoiceInput?.(); return; } if (e.key === "Escape" && tool === "image" && showImageStrip && !stripHidden) { e.preventDefault(); setStripHidden(true); return; } if (e.key === "Backspace" && tool && !text && !e.ctrlKey) { e.preventDefault(); setTool(null); return; } if (e.key === "ArrowUp" && !text && !attachment.length && !uploads.length && !e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey && !e.nativeEvent.isComposing && onEditLast?.()) { e.preventDefault(); return; } const action = composerKeyAction(e); if (action === "send") { e.preventDefault(); if (!busy) send(); else queueMessage(); } else if (action === "indent") { e.preventDefault(); const textarea = input.current; if (textarea) { const start = textarea.selectionStart ?? 0; const end = textarea.selectionEnd ?? 0; const nextVal = text.substring(0, start) + "    " + text.substring(end); setText(nextVal); requestAnimationFrame(() => { textarea.selectionStart = textarea.selectionEnd = start + 4; }); } } }} placeholder={dictating ? "Listening…" : (tool === "image" && imageStyle ? (attachment.length ? "Add a note (optional)…" : "Subject…") : "") || COMPOSER_TOOLS[tool]?.placeholder || (attachment.length ? "Tell Offline Studio what to do with this file…" : "Ask anything")} rows={1} aria-label="Message input" aria-describedby="composer-shortcuts" />
       {spoken && <div ref={ghost} className="dictation-words" aria-hidden="true">{text.slice(0, spoken.start)}<i>{text.slice(spoken.start, spoken.end)}</i>{text.slice(spoken.end) + "\u200b"}</div>}
 
       <div className="composer-toolbar">
@@ -871,7 +883,7 @@ export function Composer({ autoRead = false, onAutoReadChange, bridge, chatId, b
 
     {voiceError && !voiceMode && <div className="voice-error">{voiceError}</div>}
 
-    {tool === "image" && showImageStrip && !stripHidden && !voiceMode && <ImageTemplateStrip selected={imageStyle} onClose={() => { setStripHidden(true); input.current?.focus(); }} onPick={t => { setImageStyle(s => (s?.id === t.id ? null : t)); input.current?.focus(); }} />}
+    {tool === "image" && !photo && showImageStrip && !stripHidden && !voiceMode && <ImageTemplateStrip selected={imageStyle} onClose={() => { setStripHidden(true); input.current?.focus(); }} onPick={t => { setImageStyle(s => (s?.id === t.id ? null : t)); input.current?.focus(); }} />}
 
     <div className="sr-only" id="composer-shortcuts">Press Enter to send, Shift + Enter for a new line.</div>
 

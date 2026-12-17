@@ -255,6 +255,26 @@ export function ImageTemplateStrip({ selected, onPick, onClose }) {
   </div>;
 }
 
+/** Styles that can redraw someone's own photo: no mock-ups, no lettering layouts, no other subject. */
+const NOT_FOR_PHOTOS = new Set(["interior-design", "aerial-view", "product-photo", "icon-set", "app-mockup", "packaging", "tshirt-mockup", "underwater"]);
+const PHOTO_FIRST = ["hand-painted-anime", "watercolour", "pencil-sketch", "paper-cut-out", "avatar-3d", "caricature", "claymation-figure", "studio-headshot", "cinematic-still"];
+export const PHOTO_STYLES = IMAGE_TEMPLATES.filter(t => !t.text_layer && !NOT_FOR_PHOTOS.has(t.id))
+  .map((t, i) => [PHOTO_FIRST.includes(t.id) ? PHOTO_FIRST.indexOf(t.id) : 100 + i, t]).sort((a, b) => a[0] - b[0]).map(([, t]) => t);
+
+/** One row above the message box while a photo is attached: tap a style, press Send. */
+export function PhotoStyleStrip({ selected, onPick, onClose }) {
+  const thumbs = useTemplateThumbs();
+  const row = useRef(null);
+  const turn = e => { if (row.current && Math.abs(e.deltaY) > Math.abs(e.deltaX)) row.current.scrollLeft += e.deltaY; };
+  return <div className="image-strip photo-styles" role="region" aria-label="Styles for this photo" onKeyDown={e => { if (e.key === "Escape") { e.stopPropagation(); onClose?.(); } }}>
+    <div className="photo-styles-head"><span>{selected ? `${selected.title}: press Send to apply` : "Apply a style to this photo"}</span>
+      <button type="button" className="composer-tool-chip-x" aria-label="Hide styles" title="Hide styles" onClick={onClose}><X size={14} /></button></div>
+    <div className="image-strip-row" ref={row} onWheel={turn}>
+      {PHOTO_STYLES.map(t => <TemplateCard key={t.id} compact template={t} thumb={thumbs[t.id]} selected={selected?.id === t.id} onPick={onPick} />)}
+    </div>
+  </div>;
+}
+
 /** Removable style chip shown in a composer once a template is chosen. */
 export function StyleChip({ style, onRemove }) {
   if (!style) return null;

@@ -31,14 +31,16 @@ def whisper_language_code(name):
     return _WHISPER_NAMES.get(value,value if len(value)<=3 else '')
 
 
-def choose_language(result):
+def choose_language(result,usual=''):
     """'en', 'hi' or 'mr' from a verbose_json result: English against every language Whisper mixes up
-    with Hindi and Marathi. None when the server gave no probabilities."""
+    with Hindi and Marathi. None when the server gave no probabilities. usual: what this conversation was in so far; a short
+    sentence needs a clear majority (70%) to leave it, as one or two words are often heard as another language."""
     probs=result.get('language_probabilities') if isinstance(result,dict) else None
     if not isinstance(probs,dict) or not probs:return None
     try:
         english=float(probs.get('en',0));indic=sum(float(probs.get(k,0)) for k in _INDIC_SPEECH)
-        if english>=indic:return 'en'
+        share=english/(english+indic) if english+indic else .5
+        if share>={'en':.3,'hi':.7,'mr':.7}.get(usual,.5):return 'en'
         return 'mr' if float(probs.get('mr',0))>float(probs.get('hi',0)) else 'hi'
     except (TypeError,ValueError):return None
 
@@ -174,6 +176,10 @@ def whisper_prompt(cfg,extra=(),common=None):
 # language fixed after the first words and up to 15 s of sound at a time, "my off-hand short application" became "my Offline Studio
 # application" and "Again, I get this" became "Can I get this".
 DICTATION_HINT='A message typed by voice in the Offline Studio application: '
+# Live Voice had no such sentence. The same recording, 2026-12-17: without it "Can I get this in my offhand sword application",
+# with it "Again, I get this in my Offline Studio application". It names the wake phrase: with the dictation sentence a quiet
+# "Hey Studio, play the brown one" became "A studio, play the brown one".
+LIVE_HINT='Hey Studio. A request spoken to the Offline Studio application: '
 def echoes_prompt(text,prompt):
     """True when Whisper only repeated its prompt (it can, on a breath or near-silence): two or more
     pieces of the list and nothing else, even cut mid-name. Owner test 2026-11-26: quiet gaps came back

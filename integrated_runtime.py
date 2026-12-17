@@ -1424,7 +1424,8 @@ def chat_fit_target_mb(projector=False, reserve_mb=0):
 
     """MiB llama.cpp --fit leaves free on the GPU: the base margin plus any reservation (Live Voice)."""
 
-    return (1024 if projector else 512) + max(0, int(reserve_mb or 0))
+    import window_graphics
+    return (1024 if projector else 512) + max(0, int(reserve_mb or 0)) + window_graphics.reserve_mb()
 
 
 def _loaded_fit_target(runtime, projector=False):

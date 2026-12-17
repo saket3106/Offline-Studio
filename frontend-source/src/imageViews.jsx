@@ -1,8 +1,9 @@
 // Pictures inside the chat: progress while one is drawn, the result card and the full-screen view.
 import React, { useEffect, useRef, useState } from "react";
-import { Square, Check, Copy, Download, FolderOpen, Info, Maximize2, Pencil, SlidersHorizontal, X, ZoomIn, ZoomOut, RotateCcw, MoreHorizontal } from "lucide-react";
+import { Square, Check, Copy, Download, FolderOpen, Info, ImageOff, Maximize2, Pencil, SlidersHorizontal, X, ZoomIn, ZoomOut, RotateCcw, MoreHorizontal } from "lucide-react";
 import { onDismiss } from "./dialogDismiss.js";
 import { Dialog } from "@base-ui/react/dialog";
+import { useChatPicture } from "./chatPicture.jsx";
 import { imageDisplayName, humanImageTitle, imageMetaLine } from "./presentation.js";
 import { ThemedSelect } from "./controls.jsx";
 import { Menu as ActionMenu } from "@base-ui/react/menu";
@@ -493,6 +494,15 @@ function BriefChips({ brief, onRegenerate, disabled }) {
   </div>;
 }
 
+function ResultPicture({ path, bridge, onShown, onMissing }) {
+  const picture = useChatPicture(path, bridge);
+  const missing = picture.state === "missing";
+  useEffect(() => { if (missing) onMissing?.(); }, [missing]);
+  if (!picture.src || missing) return null;
+  return <img loading="lazy" decoding="async" src={fileUrl(picture.src)} alt={path.split(/[\\/]/).pop() || "Generated result"} className="image-preview"
+    onLoad={e => onShown?.(e, picture)} onError={() => onMissing?.()} />;
+}
+
 export function ImageResultCard({ message, bridge, onOpenLightbox, canRegenerate, onPrefillPrompt }) {
 
   const imageArrival=useRef(performance.now()),imagePaintReported=useRef(false);
@@ -506,6 +516,8 @@ export function ImageResultCard({ message, bridge, onOpenLightbox, canRegenerate
   const [promptCopied, setPromptCopied] = useState(false);
 
   const [imageSizes, setImageSizes] = useState({});
+
+  const [gone, setGone] = useState({});
 
   const [actionError, setActionError] = useState("");
 
@@ -601,29 +613,15 @@ export function ImageResultCard({ message, bridge, onOpenLightbox, canRegenerate
 
         {paths.map((path) => (
 
+          gone[path] ? <div className="message-image-missing" role="note" key={path}><ImageOff size={18} aria-hidden="true" /><span><strong>{path.split(/[\\/]/).pop()}</strong><small>This picture is no longer on this PC</small></span></div> :
           <div className="image-result-frame" key={path}>
 
             <div className="image-preview-wrapper" style={imagePreviewStyle(imageSizes[path]?.label || message.dimensions)} onClick={() => onOpenLightbox?.(path, String(imageSizes[path]?.label || message.dimensions || "").replace(/\s*x\s*/, " × "), message.userPrompt || message.prompt || "")}>
 
               <div className="image-dot-field image-result-reveal" aria-hidden="true"><span/><i/></div>
 
-              <img
-
-                loading="lazy"
-
-                decoding="async"
-
-                src={fileUrl(path)}
-
-                alt={path.split(/[\\/]/).pop() || "Generated result"}
-
-                onLoad={(e)=>{const size=imageSizeFromPixels(e.currentTarget.naturalWidth,e.currentTarget.naturalHeight);if(size)setImageSizes(old=>({...old,[path]:size}));e.currentTarget.classList.add("image-loaded");e.currentTarget.parentElement.classList.add("image-revealed");if(!imagePaintReported.current){imagePaintReported.current=true;requestAnimationFrame(()=>requestAnimationFrame(()=>bridge?.recordRendering?.(JSON.stringify({requestId:message.requestId||message.id,imageRenderDelayMs:performance.now()-imageArrival.current}))));}}}
-
-                onError={e=>{e.currentTarget.parentElement.classList.add("image-revealed");setActionError("The saved image could not be read. Use Show in folder to find it.");}}
-
-                className="image-preview"
-
-              />
+              <ResultPicture path={path} bridge={bridge} onMissing={()=>setGone(old=>({...old,[path]:true}))}
+                onShown={(e,picture)=>{const size=imageSizeFromPixels(picture.width||e.currentTarget.naturalWidth,picture.height||e.currentTarget.naturalHeight);if(size)setImageSizes(old=>({...old,[path]:size}));e.currentTarget.classList.add("image-loaded");e.currentTarget.parentElement.classList.add("image-revealed");if(!imagePaintReported.current){imagePaintReported.current=true;requestAnimationFrame(()=>requestAnimationFrame(()=>bridge?.recordRendering?.(JSON.stringify({requestId:message.requestId||message.id,imageRenderDelayMs:performance.now()-imageArrival.current}))));}}} />
 
               <div className="image-hover-overlay image-card-actions" onClick={(e) => e.stopPropagation()}>
                 <button type="button" className="overlay-btn" onClick={() => onOpenLightbox?.(path, String(imageSizes[path]?.label || message.dimensions || "").replace(/\s*x\s*/, " × "), message.userPrompt || message.prompt || "")}><Maximize2 size={14} aria-hidden="true" />Open</button>

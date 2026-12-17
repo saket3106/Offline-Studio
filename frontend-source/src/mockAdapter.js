@@ -421,6 +421,7 @@ export function createMockAdapter({
         recovery: { operations: [], pendingCount: 0 },
       }),
     refreshLibrary: () => {},
+    pickAttachment: (kind, cb) => reply(cb, [{ path: location.origin + "/src/fixtures/sample-image.jpg", name: "sample-image.jpg", kind: "image" }]),
     getPromptDraft: (id, cb) =>
       reply(cb, drafts.get(id) || { text: "", attachments: [] }),
     savePromptDraft: (id, raw, cb) => {

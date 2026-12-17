@@ -103,5 +103,14 @@ test('an unfinished sentence gets one longer pause, and the next one is normal a
   endpoint.wait(1700);
   assert.equal(feed(quiet, 10), false, 'waits past 0.7 s');
   assert.equal(feed(loud, 5), false); assert.equal(endpoint.holdMs, 0);
-  assert.equal(feed(quiet, 6), false); assert.equal(feed(quiet, 2), true);
+  // Who has just paused to think keeps the longer pause of long speech (1.2 s), not the 1.7 s of the unfinished sentence.
+  assert.equal(feed(quiet, 11), false); assert.equal(feed(quiet, 2), true);
+});
+
+// 2026-12-17, the owner's own voice: pauses of 0.8 to 1.2 s cut one sentence into four turns and each piece was misheard.
+test('a thinking pause inside a long sentence does not cut it; a short command still ends quickly', () => {
+  const long = silenceUntilFinish(new SpeechEndpoint(), { speechMs: 3500 });
+  const short = silenceUntilFinish(new SpeechEndpoint(), { speechMs: 1500 });
+  assert.ok(long >= 1200 && long <= 1300, `long ${long}`);
+  assert.ok(short >= 700 && short <= 800, `short ${short}`);
 });

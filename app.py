@@ -2438,8 +2438,9 @@ class WhisperTranscriptionWorker(QThread):
             except Exception:
                 automatic=[]
             vocabulary='' if keep else whisper_prompt(self.cfg,automatic)
-            from live_voice import decode_prompt,DECODE_BEAM,DICTATION_HINT
+            from live_voice import decode_prompt,DECODE_BEAM,DICTATION_HINT,LIVE_HINT
             if getattr(self,'dictated',False):vocabulary=DICTATION_HINT+vocabulary
+            elif getattr(self,'live',False):vocabulary=LIVE_HINT+vocabulary
             context=str(getattr(self,'context','') or '')
             prompt=decode_prompt(context,vocabulary)
             if prompt:fields['prompt']=prompt  # the previous reply, then the person's names and words; see live_voice.py
@@ -2464,7 +2465,7 @@ class WhisperTranscriptionWorker(QThread):
             if auto_language and isinstance(result,dict):
                 from live_voice import choose_language,whisper_language_code
                 heard=whisper_language_code(result.get('language') or result.get('detected_language'))
-                chosen=choose_language(result) or heard or 'en'
+                chosen=choose_language(result,getattr(self,'usual_language','')) or heard or 'en'
                 self.metrics['language']=chosen
                 if chosen!=heard:
                     # Whisper's first guess was another language (Marathi heard as Persian, short English as Welsh):
@@ -2482,7 +2483,7 @@ class WhisperTranscriptionWorker(QThread):
             if not text and isinstance(result.get('segments'),list):text=' '.join(str(part.get('text','')).strip() for part in result['segments']).strip()
             if vocabulary or context:
                 from live_voice import echoes_prompt,echoes_context
-                if echoes_prompt(text,vocabulary) or echoes_context(text,context) or echoes_context(text,DICTATION_HINT):text=''
+                if echoes_prompt(text,vocabulary) or echoes_context(text,context) or echoes_context(text,DICTATION_HINT) or echoes_context(text,LIVE_HINT):text=''
             if getattr(self,'dictated',False):text=' '.join(text.split())  # Whisper starts a new line every 30 s
             if not text:
                 self.keep_server=True  # the server works; there was nothing to hear
@@ -5169,7 +5170,8 @@ class FluxWorker(CancelableWorker):
         vram_budget=None
         if selected_backend.startswith('cuda'):
             # Reserve 1.2 GiB for CUDA runtime, Windows compositor, and WebEngine
-            reserve=1.2 if optimized_cuda else 1.8
+            import window_graphics
+            reserve=(1.2 if optimized_cuda else 1.8)+window_graphics.reserve_mb()/1024
             vram_budget=max(2.5,min(6.2,(free_vram/1024**3-reserve) if free_vram else 5.5))
         override_seed=getattr(self,'config_overrides',{}).get('flux_seed',cfg.get('flux_seed'))
         seed=int(override_seed) if override_seed is not None else random.randint(1,2**31-1)
@@ -7166,17 +7168,17 @@ class App(QMainWindow):
         App._discard_spec(self);self._spec_enabled=bool(live)
         if live:
             try:
-                from live_voice import PartialTranscriptPolicy,whisper_prompt
+                from live_voice import LIVE_HINT,PartialTranscriptPolicy,whisper_prompt
                 cfg=load_config()
                 if self.voice_partials is None or self._partial_session!=live['sessionId']:
-                    self.voice_partials=PartialTranscriptPolicy(cfg);self._partial_session=live['sessionId']
+                    self.voice_partials=PartialTranscriptPolicy(cfg);self._partial_session=live['sessionId'];self._partial_session_language=''
                     language=str(cfg.get('voice_language','auto')).strip().lower()
                     self._partial_language='' if language in {'','auto','detect'} else language
                 self.voice_partials.new_turn()
                 try:
                     import pc_control;names=list(pc_control.RECENT_APP_NAMES)
                 except Exception:names=[]
-                self._partial_vocabulary=whisper_prompt(cfg,names);self._partial_context=self._voice_reply_context()
+                self._partial_vocabulary=LIVE_HINT+whisper_prompt(cfg,names);self._partial_context=self._voice_reply_context()
                 self._partial_live=self.voice_partials.enabled
                 self._early_live=App._studio_live(self);self._early_bytes=0
             except Exception:self._partial_live=False
@@ -7267,7 +7269,8 @@ class App(QMainWindow):
         self._discard_spec()
         worker=WhisperTranscriptionWorker(pcm,rate,load_config(),self)
         if not worker._warm_server_ready():worker.deleteLater();return
-        worker.turn_id=self.voice_turn_id;worker.chat_id=self.voice_chat_id;worker.context=self._voice_reply_context()
+        worker.turn_id=self.voice_turn_id;worker.chat_id=self.voice_chat_id;worker.context=self._voice_reply_context();worker.live=True
+        worker.usual_language=getattr(self,'_partial_session_language','')
         worker.spec=self._spec={'worker':worker,'bytes':len(pcm),'rate':rate,'turn':self.voice_turn_id,'startedAt':time.perf_counter(),
                                 'result':None,'finished':False,'adopted':False,'discarded':False}
         worker.state.connect(self._spec_state);worker.completed.connect(self._spec_completed);worker.failed.connect(self._spec_failed)
@@ -7325,7 +7328,7 @@ class App(QMainWindow):
             with _WARM_WHISPER['lock']:
                 process=_WARM_WHISPER.get('process');port=_WARM_WHISPER.get('port');key=_WARM_WHISPER.get('key') or ()
             if not process or process.poll() is not None or not port or len(key)<4 or key[3]!='cuda' and not processor:return None
-            from live_voice import DICTATION_HINT,decode_prompt,echoes_prompt,echoes_context,phantom_transcript
+            from live_voice import DICTATION_HINT,LIVE_HINT,decode_prompt,echoes_prompt,echoes_context,phantom_transcript
             from voice_transport import transcribe_request
             fields={'response_format':'json' if spoken is None or language!='auto' else 'verbose_json','temperature':'0.0','language':language}
             prompt=decode_prompt(context,vocabulary)
@@ -7341,11 +7344,11 @@ class App(QMainWindow):
             except Exception:result={'text':raw}
             if fields['response_format']=='verbose_json':
                 from live_voice import choose_language,whisper_language_code
-                guess=whisper_language_code(result.get('language') or result.get('detected_language'));chosen=choose_language(result) or guess
+                guess=whisper_language_code(result.get('language') or result.get('detected_language'));chosen=choose_language(result,getattr(self,'_partial_session_language','') if getattr(self,'_partial_live',False) else '') or guess
                 if chosen:spoken.append(chosen)
                 if chosen and chosen!=guess:return App._quick_words(self,pcm,rate,chosen,vocabulary,context,processor)
             text=' '.join(str((result or {}).get('text','') if isinstance(result,dict) else result).split())
-            if phantom_transcript(text) or echoes_prompt(text,vocabulary) or echoes_context(text,context) or echoes_context(text,DICTATION_HINT):text=''
+            if phantom_transcript(text) or echoes_prompt(text,vocabulary) or echoes_context(text,context) or echoes_context(text,DICTATION_HINT) or echoes_context(text,LIVE_HINT):text=''
             return text,ms
     def _run_voice_partial(self,pcm,rate,turn,ended=False):
         text='';ms=None
@@ -7392,6 +7395,7 @@ class App(QMainWindow):
         worker=WhisperTranscriptionWorker(pcm,rate,load_config(),self);self.voice_worker=worker
         worker.turn_id=self.voice_turn_id;worker.chat_id=self.voice_chat_id
         worker.context=self._voice_reply_context();worker.dictated=dictation is not None
+        if self.voice_profiles[self.voice_turn_id].get('liveSessionId'):worker.live=True;worker.usual_language=getattr(self,'_partial_session_language','')
         worker.state.connect(self._voice_state_received);worker.completed.connect(self._voice_text_received);worker.failed.connect(self._voice_error_received)
         worker.finished.connect(self._voice_thread_finished);worker.start()
     def _voice_reply_context(self):
@@ -10270,6 +10274,15 @@ class DesktopBridge(QObject):
         except Exception as exc:return json.dumps({'ok':False,'error':str(exc)})
     @Slot(str,result=str)
     @checked
+    def chatPicture(self,path):
+        """A picture in a message, small enough for the window's graphics memory (chat_pictures.py)."""
+        import chat_pictures
+        try:
+            found=chat_pictures.request(path,DATA_DIR/'thumbnails',lambda picture:self.event.emit(json.dumps({'type':'chatPicture','picture':picture},ensure_ascii=False)))
+        except OSError:found={'state':'missing','path':path}
+        return json.dumps(found,ensure_ascii=False)
+    @Slot(str,result=str)
+    @checked
     def choosePath(self,kind):
         if kind=='directory':path=QFileDialog.getExistingDirectory(self.window,'Choose folder',str(Path.home()))
         else:path,_=QFileDialog.getOpenFileName(self.window,'Choose local file','', 'All files (*)')
@@ -11554,6 +11567,20 @@ def close_for_session_end(window):
     window.close()
 
 
+def reopen_lost_window(window):
+    """The graphics chip that draws the window was reset (a driver fault, waking from sleep). Qt cannot draw in this
+    process any more and crashes on the next resize, so the app opens again in a fresh one."""
+    import window_graphics
+    try:
+        if window is not None:save_window_geometry(window)
+        window_graphics.start_again()
+    except Exception:
+        logger.exception('The window could not be opened again');return
+    ending=threading.Timer(10,lambda:os._exit(0));ending.daemon=True;ending.start()  # a stuck shutdown must not hold up the new window
+    if window is None:os._exit(0)
+    close_for_session_end(window)
+
+
 TRAY_COMMANDS=('newChat','voiceConversation')
 _tray_window=None
 
@@ -11897,6 +11924,8 @@ if __name__=='__main__':
         from thread_diagnostics import ThreadDiagnostics
         _thread_diagnostics_session=ThreadDiagnostics(DATA_DIR/'logs'/'thread-diagnostics.log',20).start()
 
+    import window_graphics
+    window_graphics.prepare()  # the models' card must not be the one that draws the window
     app=QApplication(sys.argv)
     if _thread_diagnostics_session is not None:
         app.aboutToQuit.connect(_thread_diagnostics_session.close)
@@ -11929,6 +11958,8 @@ if __name__=='__main__':
         ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID('OfflineStudio.Desktop')
     app.setWindowIcon(QIcon(str(APP_DIR/'ui'/'brand'/'offline-gpt.ico')))
     _main_window=[]
+    window_graphics.watch(lambda:reopen_lost_window(_main_window[0] if _main_window else None))
+    window_graphics.wait_for_previous()
     try:_single_instance=claim_single_instance(DATA_DIR,lambda:_main_window and bring_window_forward(_main_window[0]))
     except Exception:
         logger.warning('Single-instance check failed; starting anyway',exc_info=True);_single_instance=True
