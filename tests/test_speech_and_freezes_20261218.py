@@ -134,5 +134,54 @@ class WindowThreadTests(unittest.TestCase):
             host._model_classify('open the thing')
 
 
+class WindowInFrontTests(unittest.TestCase):
+    """Live Voice read the window in front on the window's own thread: 0.35-1 s without drawing (2026-12-17)."""
+    def say(self, found, allowed=True):
+        import threading as th
+        reads, back, chat = [], [], []
+        agent = Mock(); agent.control.desktop.allowed.return_value = allowed
+        agent.desktop_steps.side_effect = lambda text: (reads.append(th.current_thread() is th.main_thread()), found)[1]
+        agent.look_before_guessing.return_value = agent.contextual_media.return_value = agent.contextual_radio.return_value = None
+        agent.start.return_value = {'id': 'r1'}; agent.desktop_request.return_value = False; agent.runs = {}
+        host = Mock(); host.pending_voice_card.return_value = None; host.plan.return_value = None; host.needs_model = None
+        me = SimpleNamespace(current='c', voice_profiles={}, live_voice_session=SimpleNamespace(matches=lambda *a, **k: True, early=None),
+                             frontend_bridge=SimpleNamespace(_assistant_host=lambda: host, _assistant_agent=lambda: agent, assistantMainCall=SimpleNamespace(emit=back.append)))
+        with patch.object(app.App, '_voice_assistant_follow'), patch.object(app.App, '_voice_to_chat', lambda *a: chat.append(a[4])):
+            handled = app.App._voice_assistant(me, 't', 'c', 's', 'the sentence in question')
+            for t in th.enumerate():
+                if t.name == 'voice-look': t.join(5)
+            for job in back: job()
+        return handled, reads, agent, chat
+
+    def test_it_is_read_on_another_thread_and_then_carried_out(self):
+        steps = [{'tool': 'click_control', 'args': {'name': 'Save'}}]
+        handled, reads, agent, chat = self.say(steps)
+        self.assertTrue(handled); self.assertEqual(reads, [False]); self.assertEqual(chat, [])
+        self.assertEqual(agent.start.call_args.kwargs['planned'][0], steps)
+
+    def test_what_is_no_command_still_reaches_the_chat_once(self):
+        handled, reads, agent, chat = self.say(None)
+        self.assertTrue(handled); self.assertNotIn(True, reads); self.assertEqual(chat, ['the sentence in question']); agent.start.assert_not_called()
+
+    def test_switched_off_nothing_changes(self):
+        handled, reads, agent, chat = self.say(None, allowed=False)
+        self.assertFalse(handled); self.assertNotIn(False, reads)
+
+
+class SleepIsNoFreezeTests(unittest.TestCase):
+    def test_nine_hours_of_sleep_are_not_reported(self):
+        import thread_diagnostics as td
+        d = td.RunDiagnostics.__new__(td.RunDiagnostics); now = [100.0]; looks = [0]
+        d.last_beat, d.waiting, d.gpu, d.helpers_running, d.main_ident, d.source_root = 99.9, 0, {}, False, 0, ''
+        d._sample = d._sample_gpu = lambda *a: None; d._record_freeze = Mock()
+        def wait(_s):
+            looks[0] += 1; now[0] += 32400 if looks[0] == 5 else .1
+            if looks[0] in (2, 8): d.last_beat = now[0]
+            return looks[0] > 12
+        d.stop_event = SimpleNamespace(wait=wait)
+        with patch.object(td.time, 'monotonic', lambda: now[0]): d._watchdog_loop()
+        d._record_freeze.assert_not_called()
+
+
 if __name__ == '__main__':
     unittest.main()

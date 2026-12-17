@@ -724,7 +724,10 @@ class RunDiagnostics:
                         self._record_freeze(duration, frozen_place, frozen_stack)
                     freeze_start = None
             elif suspended:
+                # The PC slept. The old beat is from before it, so without this the next look called nine hours a freeze.
                 freeze_start = None
+                if beat is not None:
+                    self.last_beat = now
             if now >= next_sample:
                 next_sample = now + SAMPLE_S
                 self._sample(proc, now)

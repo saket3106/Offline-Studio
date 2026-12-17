@@ -7539,6 +7539,11 @@ class App(QMainWindow):
                 App._voice_assistant(self,turn,chat,sid,text,assistant_surface=True)
                 return
             if App._voice_assistant(self,turn,chat,sid,text):return
+        App._voice_to_chat(self,turn,chat,sid,text)
+
+    def _voice_to_chat(self,turn,chat,sid,text):
+        """A sentence that is no command: it may want to end the call, otherwise it is a chat message."""
+        if sid:
             from live_voice import voice_intent_candidate
             if voice_intent_candidate(text):
                 worker=VoiceIntentWorker(self.engines,text,self);self.voice_intent_worker=worker
@@ -7607,15 +7612,16 @@ class App(QMainWindow):
         receipt=json.loads(self.frontend_bridge.speakResponse(mid,'Would you like to end Live Voice? Say yes to end it, or no to keep listening.'))
         if not receipt.get('ok'):live.pending_intent='';live.fail('Voice clarification could not play: '+str(receipt.get('error','Playback unavailable.')))
 
-    def _voice_assistant(self,turn,chat,sid,text,assistant_surface=False):
-        """Handle explicit approvals and keep Assistant speech on its own conversation surface."""
+    def _voice_assistant(self,turn,chat,sid,text,assistant_surface=False,looked=None):
+        """Handle explicit approvals and keep Assistant speech on its own conversation surface.
+        looked: [steps] when the sentence was already compared with the window in front, off the window's thread."""
         try:host=self.frontend_bridge._assistant_host()
         except Exception:
             if assistant_surface:
                 App._speak_voice_assistant(self,turn,chat,sid,'The local Assistant could not start.')
             return False
         from assistant_host import spoken_answer
-        if assistant_surface:
+        if assistant_surface and looked is None:
             live=getattr(self,'live_voice_session',None)
             if not live or not live.claim_submission(sid,turn):return True
         pending=host.pending_voice_card(sid)
@@ -7674,8 +7680,22 @@ class App(QMainWindow):
             # Hindi and Marathi, in Devanagari or Latin letters, become the English sentence the command rules know.
             from voice_commands_hi import command_text as as_command
             command_text=as_command(text)
-            steps=(agent.desktop_steps(text) or agent.desktop_steps(command_text) or agent.look_before_guessing(text,pc_control.quick_command(command_text)) or agent.contextual_media(text,source,sid)
-                   or agent.contextual_radio(text,source,sid))
+            def find():
+                return (agent.desktop_steps(text) or agent.desktop_steps(command_text) or agent.look_before_guessing(text,pc_control.quick_command(command_text)) or agent.contextual_media(text,source,sid)
+                        or agent.contextual_radio(text,source,sid))
+            desktop=getattr(getattr(agent,'control',None),'desktop',None)
+            if looked is None and desktop is not None and desktop.allowed() is True:
+                # Reading the window in front takes 0.1-1 s (up to 3 s when that app hangs): never on the window's thread.
+                def look():
+                    try:found=find()
+                    except Exception:found=None;swallowed()
+                    def back():
+                        live=getattr(self,'live_voice_session',None)
+                        if live is None or not live.matches(sid,turn=turn) or self.current!=chat:return
+                        if not App._voice_assistant(self,turn,chat,sid,text,assistant_surface,looked=[found]):App._voice_to_chat(self,turn,chat,sid,text)
+                    self.frontend_bridge.assistantMainCall.emit(back)
+                threading.Thread(target=look,name='voice-look',daemon=True).start();return True
+            steps=find() if looked is None else looked[0]
             if steps and steps[0].get('tool')=='look_at_screen':
                 steps=[{'tool':'look_at_screen','args':{'question':text}}]  # the words as spoken, not romanized
             live=getattr(self,'live_voice_session',None)
