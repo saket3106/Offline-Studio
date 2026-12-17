@@ -67,7 +67,7 @@ class SourceContractTests(unittest.TestCase):
 
     def test_own_vision_is_tried_first_and_needs_only_projector_ram(self):
         self.assertIn('model, projector = own or self._resolve_vision_model(refresh=True)', self.src)
-        self.assertIn('required_ram=projector_bytes+512*1024**2', self.src)
+        self.assertIn('required_ram=projector_bytes+beside', self.src)
 
     def test_image_answers_skip_hybrid_thinking(self):
         self.assertIn('"chat_template_kwargs": {"enable_thinking": False}', self.src)

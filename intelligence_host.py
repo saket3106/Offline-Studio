@@ -4,6 +4,7 @@ import hashlib,json,re,threading,uuid
 from PySide6.QtCore import QObject,QThread,Signal,Slot,QUrl
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import QFileDialog,QMessageBox
+import resource_manager
 from intelligence_engine import IntelligenceEngine,NetworkGrant,settings,needs_web,research_request,DEFAULTS,ASK_WEB,NO_WEB
 from intelligence_actions import regular_path
 
@@ -355,7 +356,7 @@ class IntelligenceHost(QObject):
         if getattr(backend,'voice_mode_active',False):raise RuntimeError('End Live Voice before acquiring the image engine.')
         reference=ReferenceStore(backend.store.workspace).get(ident,project)
         if not str(prompt).strip() or len(prompt)>8000:raise ValueError('Enter an editing prompt under 8,000 characters.')
-        if physical_memory_status().get('available',0)<4*1024**3:raise RuntimeError('Native reference generation is waiting for 4 GiB available RAM; CPU subject composition remains available.')
+        if resource_manager.verdict('reference_image',physical_memory_status().get('available'))=='short':raise RuntimeError('Native reference generation is waiting for 4 GiB available RAM; CPU subject composition remains available.')
         cli=backend.engines.image_path('sd_cli');flags=backend.engines.image_capabilities(cli)
         if not {'-r','--ref-image'}&set(flags):raise RuntimeError('The installed image backend did not expose a native reference input.')
         if not backend.current:backend.new_chat()

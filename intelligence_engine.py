@@ -2,6 +2,7 @@
 from pathlib import Path
 from urllib.parse import urlsplit
 import ctypes,base64,hashlib,json,re,threading,time,uuid
+import resource_manager
 from research_network import NetworkGrant,SafeWebClient,SearchProviders,ResearchError,canonical_url,extract_page,FRESH,PAGES,_WIKI_COOLDOWN
 from knowledge_engine import KnowledgeStore,tokens
 from research_evidence import (coverage_rows,check_counted,counted_back,last_editions,list_pages,edition_line,edition_note,edition_rows,source_conflicts,asked_conflicts,newest_counts,clean_link,page_key,rank_pages,unique_pages,source_kind,without_instructions,
@@ -1727,7 +1728,7 @@ class IntelligenceEngine:
         embedding=None;self.last_retrieval_mode='lexical'
         if self.health()['embeddingAvailable']:
             from integrated_runtime import physical_memory_status
-            if physical_memory_status().get('available',0)<2*1024**3:
+            if resource_manager.verdict('embedding',physical_memory_status().get('available'))=='short':
                 # The encoder stays unloaded below the 2 GiB gate. Lexical FTS5
                 # retrieval continues instead of failing the whole request.
                 self.last_retrieval_mode='lexical_low_memory'

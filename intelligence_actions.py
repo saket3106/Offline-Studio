@@ -1,6 +1,7 @@
 """Workspace/Agent adapters to the single IntelligenceEngine; no separate model manager."""
 from pathlib import Path
 import hashlib,json,threading,time,uuid
+import resource_manager
 from intelligence_engine import IntelligenceEngine,NetworkGrant
 from knowledge_engine import LocalEmbedding,tokens
 
@@ -41,7 +42,7 @@ def execute(workspace,config,args,cancel,emit=lambda _:None,engines=None):
             if not records:raise ValueError('No unchanged indexed sources are available for semantic indexing.')
             if not engine.health()['embeddingAvailable']:raise ValueError('Configure a local ONNX encoder and vocabulary in Intelligence settings before building the semantic index.')
             from integrated_runtime import physical_memory_status
-            if physical_memory_status().get('available',0)<2*1024**3:raise RuntimeError('Local embeddings require 2 GiB available RAM; lexical indexing remains available without an embedding model.')
+            if resource_manager.verdict('embedding',physical_memory_status().get('available'))=='short':raise RuntimeError('Local embeddings require 2 GiB available RAM; lexical indexing remains available without an embedding model.')
             embedding=LocalEmbedding(engine.config['embedding_model_path'],engine.config['embedding_vocab_path'],cancel);results=[]
             for row in records:
                 if cancel and cancel.is_set():raise InterruptedError('Semantic indexing cancelled.')
@@ -56,7 +57,7 @@ def execute(workspace,config,args,cancel,emit=lambda _:None,engines=None):
         paths=[str(regular_path(path)) for path in paths];embedding=None
         if engine.health()['embeddingAvailable']:
             from integrated_runtime import physical_memory_status
-            if physical_memory_status().get('available',0)<2*1024**3:raise RuntimeError('Local embeddings require 2 GiB available RAM; lexical indexing remains available without an embedding model.')
+            if resource_manager.verdict('embedding',physical_memory_status().get('available'))=='short':raise RuntimeError('Local embeddings require 2 GiB available RAM; lexical indexing remains available without an embedding model.')
             embedding=LocalEmbedding(engine.config['embedding_model_path'],engine.config['embedding_vocab_path'],cancel)
         return {'indexed':knowledge.index(paths,project,cancel,emit,embedding),'semantic':bool(embedding)}
     if operation=='remove':knowledge.remove(args['documentId']);return {'removed':True,'originalFilePreserved':True}

@@ -129,10 +129,17 @@ def capability_catalog(vision=None):
     return result
 
 
+_SDK_FOUND_BY=None  # the lookup that found the right version: an installed package does not change while the app runs
+
+
 def sdk_ready():
+    global _SDK_FOUND_BY
     if SDK_STARTUP_ERROR:return False
+    if _SDK_FOUND_BY is importlib.metadata.version:return True
     try:
-        return all(importlib.metadata.version(name) == SDK_VERSION for name in ('mcp','mcp-types'))
+        found=all(importlib.metadata.version(name) == SDK_VERSION for name in ('mcp','mcp-types'))
+        if found:_SDK_FOUND_BY=importlib.metadata.version
+        return found
     except importlib.metadata.PackageNotFoundError:
         return False
 

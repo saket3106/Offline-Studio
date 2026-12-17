@@ -117,7 +117,15 @@ def watch(on_loss):
     def messages(mode, context, message):
         if not _state['recovering'] and is_loss(message):
             _state['recovering'] = True
-            QTimer.singleShot(0, QCoreApplication.instance(), on_loss)
+            # Qt can crash in the very call that prints this ("Device loss detected in ResizeBuffers()", then an access
+            # violation, 2026-12-17), so the new copy is started here and now; it waits until this process has ended.
+            try:
+                start_again()
+            except Exception:
+                logger.exception('The window could not be opened again')
+                _state['recovering'] = False
+            else:
+                QTimer.singleShot(0, QCoreApplication.instance(), on_loss)
         if previous:
             previous(mode, context, message)
         elif sys.stderr is not None:

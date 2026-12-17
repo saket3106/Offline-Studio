@@ -98,11 +98,10 @@ class LostChip(unittest.TestCase):
         window = SimpleNamespace()
         calls = []
         with patch.object(app, 'save_window_geometry', lambda w: calls.append('place')), \
-                patch.object(wg, 'start_again', lambda: calls.append('again')), \
                 patch.object(app, 'close_for_session_end', lambda w: calls.append('close')), \
                 patch.object(app.threading, 'Timer', lambda *a: SimpleNamespace(daemon=False, start=lambda: calls.append('limit'))):
             app.reopen_lost_window(window)
-        self.assertEqual(calls, ['place', 'again', 'limit', 'close'])
+        self.assertEqual(calls, ['place', 'limit', 'close'])
 
 
 class ChatPictures(unittest.TestCase):

@@ -42,6 +42,8 @@ import queue
 
 import http.client
 
+import resource_manager
+
 
 import io
 
@@ -1732,6 +1734,18 @@ class _LocalLlamaServer:
         self.stop(graceful=False)
         return False
 
+    def answers_one_word(self, timeout=20):
+        """A real one-token request: /health only proves that the process runs, not that its graphics memory is alive."""
+        try:
+            body = json.dumps({'messages': [{'role': 'user', 'content': 'Hi'}], 'max_tokens': 1, 'cache_prompt': False}).encode('utf-8')
+            request = urllib.request.Request(self._url('/v1/chat/completions'), data=body, method='POST',
+                                             headers={'Content-Type': 'application/json', 'Authorization': f'Bearer {self.api_key}'})
+            with self._local_opener.open(request, timeout=timeout) as response:
+                return response.status == 200 and bool(json.loads(response.read()).get('choices'))
+        except Exception as exc:
+            _runtime_logger.info('One-word check of the local model failed: %s', type(exc).__name__)
+            return False
+
     def _is_healthy(self):
         if not self.ready:
             return False
@@ -1746,22 +1760,42 @@ class _LocalLlamaServer:
         except OSError:
             return ""
     ENGINE_STOPPED = "The local model engine stopped while loading."
+    ROUTE_RETRY_S = 600
 
     def start(self, model_path, context, gpu_layers, progress, cancel_event=None, memory_profile=None, projector_path=None, audio_projector_path=None):
         """Load a chat model, configuring itself to this PC (2026-12-01, owner: "it should itself configure in what
         system it is installed"): when the engine crashes while loading on the graphics card (old driver, a card the
         CUDA build does not support), retry on the Vulkan engine, then on the processor. The working route is kept per
-        model for the rest of the session, so its next load goes straight to it and other models still try the GPU."""
+        model for the rest of the session, so its next load goes straight to it and other models still try the GPU.
+        A model that already ran on the normal engine in this session has shown that the PC can do it: one loss while
+        loading (a driver reset, waking from sleep) is tried again on the same engine, and a fallback is left after
+        ROUTE_RETRY_S. It used to stay on the far slower engine until the app was restarted (2026-12-18: 3.3 tokens a
+        second and 6 GB more RAM after one loss)."""
         self.wait_for_stop()  # an engine unloaded with wait=False must be gone before the next one takes the GPU
         key = str(Path(model_path).resolve())
         route = getattr(self, "engine_routes", {}).get(key)
+        worked = self.__dict__.setdefault("engine_worked", set())
+        since = self.__dict__.setdefault("engine_route_since", {})
+        if route and key in worked and time.monotonic() - since.get(key, 0) > self.ROUTE_RETRY_S:
+            route = None
+        again = key in worked and not route
         while True:
             try:
-                return self._start_once(model_path, context, gpu_layers, progress, cancel_event, memory_profile,
-                                        projector_path, audio_projector_path, route=route)
+                result = self._start_once(model_path, context, gpu_layers, progress, cancel_event, memory_profile,
+                                          projector_path, audio_projector_path, route=route)
+                if route is None:
+                    worked.add(key)
+                    self.engine_routes = {k: v for k, v in getattr(self, "engine_routes", {}).items() if k != key}
+                return result
             except RuntimeError as exc:
                 if not str(exc).startswith(self.ENGINE_STOPPED) or (cancel_event is not None and cancel_event.is_set()):
                     raise
+                if again:
+                    again = False
+                    _runtime_logger.warning("The chat engine stopped while loading a model it ran before; trying the same engine once more")
+                    progress("The local model stopped while loading. Trying once more…")
+                    (cancel_event or threading.Event()).wait(1.5)  # a driver that is restarting needs a moment
+                    continue
                 following = self._next_engine_route(bool(projector_path or audio_projector_path))
                 if following is None:
                     raise
@@ -1776,6 +1810,7 @@ class _LocalLlamaServer:
                 progress(f"The graphics engine could not start on this PC; continuing on {label}…")
                 route = following
                 self.engine_routes = {**getattr(self, "engine_routes", {}), key: route}
+                since[key] = time.monotonic()
 
     def _next_engine_route(self, multimodal):
         """After a crash while loading: (engine, gpu layers) to try next, or None when nothing is left.
@@ -2478,6 +2513,7 @@ class _LocalLlamaServer:
                         # answer can be preserved and logged.
                         stream_error = str(value)
                         continue
+                    self.last_stream_at = time.monotonic()
                     if kind == "done":
                         generation_diagnostics = value if isinstance(value, dict) else {}
                         stream_error = stream_error or str(generation_diagnostics.get("stream_error") or "")
@@ -2871,6 +2907,7 @@ class EngineManager:
                 self.chat_last_error = ""
                 return self.loaded_model
             self.requested_gpu_layers = gpu_layers
+            self._note_engine_loss()
             if getattr(self,'secondary_release',None):self.secondary_release(purpose='chat')
             self.chat_load_state = "loading"
             self.last_reload_reason = self.last_unload_reason or f"Starting model {model_file.name}"
@@ -2888,6 +2925,7 @@ class EngineManager:
                 })
                 self.chat_memory_profile = profile
                 self.runtime.companion_sees = bool(audio_projector) and not hears
+                promised = self._admit_chat(model_file, audio_projector, context, kv_bytes, gpu_layers, reserve, progress)
                 try:
                     self.runtime.start(model_path, context, gpu_layers, progress, cancel_event, profile, audio_projector_path=audio_projector or None)
                 except RuntimeError as exc:
@@ -2897,6 +2935,9 @@ class EngineManager:
                     self._eyes_off, self.runtime.companion_sees = True, False
                     _runtime_logger.warning('The chat model did not start with its picture part: %s', str(exc)[:200])
                     self.runtime.start(model_path, context, gpu_layers, progress, cancel_event, profile)
+                finally:
+                    promised.release()
+                self.chat_loaded_at = time.monotonic()
                 if type(getattr(self.runtime,'context',None)) is int:profile['context']=self.runtime.context
                 self.active_gpu_layers = gpu_layers
                 self.loaded_model = self.cfg.get("chat_model", "gpt-oss-20b-local")
@@ -2914,6 +2955,72 @@ class EngineManager:
                 if self.runtime and not self.runtime.ready:
                     self.loaded_model = ""
                 raise
+    ENGINE_LOSS_LIMIT, ENGINE_LOSS_WINDOW_S = 4, 600
+    def _note_engine_loss(self):
+        """The model process ended by itself (a driver reset, out of memory, waking from sleep). It is started again for the
+        next request, but not for ever: after ENGINE_LOSS_LIMIT losses in ten minutes the user is told instead."""
+        runtime, now = self.runtime, time.monotonic()
+        process = getattr(runtime, 'process', None) if runtime else None
+        code = process.poll() if process is not None else None
+        losses = self._engine_losses = [t for t in getattr(self, '_engine_losses', []) if now - t < self.ENGINE_LOSS_WINDOW_S]
+        if type(code) is int and getattr(runtime, 'model_path', ''):
+            losses.append(now)
+            _runtime_logger.warning('The local model process ended by itself (exit code %s); loss %d in the last ten minutes', code, len(losses))
+            runtime.stop()
+            self.loaded_model = ''
+            self.chat_load_state = 'unloaded'
+        if len(losses) >= self.ENGINE_LOSS_LIMIT:
+            raise RuntimeError(f'The local model stopped by itself {len(losses)} times in ten minutes, so it is not started again for now. '
+                               'Your chats are safe. Close other programs that use the graphics card or restart the PC, then try again in a few minutes.')
+    def after_wake(self, wait_s=30):
+        """Windows woke up: the graphics driver may have dropped the model's memory while the process still looks alive.
+        An idle engine must answer one word; one that was answering must go on within ``wait_s``. Otherwise it is ended, and
+        the next request starts a fresh one. Returns 'none' | 'fine' | 'restarted' (call it off the window's thread)."""
+        runtime = self.runtime
+        process = getattr(runtime, 'process', None) if runtime else None
+        if process is None:
+            return 'none'
+        woke = time.monotonic()
+        while self._active_inference_count > 0 and runtime.process is process:
+            if getattr(runtime, 'last_stream_at', 0) > woke:
+                return 'fine'
+            if time.monotonic() - woke > wait_s:
+                _runtime_logger.warning('The answer did not go on after waking up; the model process is ended')
+                runtime.stop()  # the waiting request fails at once and keeps what was already written
+                return 'restarted'
+            time.sleep(.5)
+        if not self.resource_lock.acquire(timeout=1):
+            return 'fine'  # another model user just started: its own checks apply
+        try:
+            if self.runtime is not runtime or runtime.process is not process:
+                return 'none'
+            if process.poll() is None and runtime.answers_one_word():
+                return 'fine'
+            _runtime_logger.warning('The local model did not survive sleep; it is unloaded and starts again with the next message')
+            self._unload_chat(reason='The local model did not answer after the PC woke up')
+            return 'restarted'
+        finally:
+            self.resource_lock.release()
+    def _admit_chat(self, model_file, projector, context, kv_bytes, gpu_layers, reserve, progress):
+        """Is there room for this chat model? Idle document search goes first; a load that would leave the PC crawling is
+        refused with the numbers. Returns the reservation that other loads see until this one has its memory."""
+        memory = physical_memory_status()
+        free = None if gpu_layers == 0 else available_cuda_memory()
+        weights = sum(Path(p).stat().st_size for p in (model_file, projector) if p and Path(p).is_file())
+        ask = lambda available: resource_manager.chat_plan(weights, (kv_bytes or 0) * int(context), free,
+            chat_fit_target_mb(False, reserve) * 1024**2, available, processor_only=gpu_layers == 0)
+        plan = ask(memory.get('available'))
+        if plan['verdict'] != 'ok':
+            from knowledge_engine import LocalEmbedding
+            LocalEmbedding.clear_cache()
+            memory = physical_memory_status()
+            plan = ask(memory.get('available'))
+        self.last_chat_plan = {**plan, 'availableHostBytes': memory.get('available'), 'availableCudaBytes': free, 'weights': weights}
+        if plan['verdict'] == 'short':
+            raise RuntimeError(resource_manager.refusal(model_file.stem, plan['host'] + resource_manager.RULES['chat'].least, memory.get('available')))
+        if plan['verdict'] == 'tight' and plan['host']:
+            progress('Memory is nearly full: the first answers may be slower…')
+        return resource_manager.reserve('chat', plan['host'] + resource_manager.RULES['chat'].least, 300)
     def _vision_pair_review(self, model, projector):
         """Bounded header review, cached by file identity; never native acceptance."""
         from model_inspection import ordinary_file,identity,inspect_gguf
@@ -3132,13 +3239,14 @@ class EngineManager:
             # Reserve full input staging until a measured compatible allocator
             # contract establishes a lower safe envelope for this exact pair.
             vram_avail=available_cuda_memory()
-            required_ram=model_bytes+projector_bytes+512*1024**2
+            beside=resource_manager.RULES['vision'].least
+            required_ram=model_bytes+projector_bytes+beside
             if own:
                 # The chat model is memory-mapped from the OS file cache exactly as for text chat; only the projector
                 # is new. Measured: free RAM was the same with and without the projector (about 1 GB on 16 GB).
-                required_ram=projector_bytes+512*1024**2
+                required_ram=projector_bytes+beside
             available_ram = physical_memory_status().get('available')
-            if available_ram is None or available_ram<required_ram:
+            if available_ram is None or resource_manager.verdict('vision',available_ram,required_ram-beside)=='short':
                 raise RuntimeError('VISION_RESOURCE_BLOCKED: the supplied image remains available. '
                     f'Vision load needs conservative host headroom of {required_ram/1024**3:.2f} GiB for these model/projector inputs; '
                     f'available RAM is {(available_ram or 0)/1024**3:.2f} GiB after releasing text inference. '
@@ -3605,14 +3713,14 @@ class EngineManager:
     def prepare_speech(self, cancel_event=None):
         """Reserve CPU memory for Kokoro without holding up the Qt GUI thread."""
         with self.resource_lease(cancel_event), self.lock:
-            available = physical_memory_status().get('available')
-            if available is not None and available < 2 * 1024**3:
+            if resource_manager.verdict('speech', physical_memory_status().get('available')) != 'ok':
                 if getattr(self,'secondary_release',None):self.secondary_release(purpose='speech')
-                self._unload_chat(reason='Memory reserved for local speech playback')
+                resource_manager.release_chat(self, 'Memory reserved for local speech playback')
             self._raise_if_cancelled(cancel_event)
-            available = physical_memory_status().get('available')
-            if available is not None and available < 700 * 1024**2:
+            if resource_manager.verdict('speech', physical_memory_status().get('available')) == 'short':
                 raise RuntimeError('Not enough memory is available for local speech playback. Retry when more memory is available.')
+            # The voice takes it in the next seconds; a load starting now must see that.
+            resource_manager.reserve('speech', resource_manager.RULES['speech'].least, 10)
     def _unload_chat(self, graceful=True, reason="", wait=True):
         if reason:
             self.last_unload_reason = reason

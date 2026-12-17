@@ -247,6 +247,7 @@ from integrated_runtime import (quiet_child_errors, stage_voice_audio, default_d
                                 physical_memory_status, available_cuda_memory, resolve_path)
 
 
+import resource_manager
 from model_runtime import message_visible_text,engine_visible_text,starts_tool_call
 
 
@@ -2288,7 +2289,7 @@ class WhisperTranscriptionWorker(QThread):
                 if warm_backend is not None:model = lighter_whisper_model(model)
             # Reusing a warm server needs no new memory, so it never unloads the chat model (that unload
             # forced a full chat reload in the middle of a Live Voice turn).
-            ram_pressure = bool(warm_backend is None and available is not None and available < model_size + 700 * 1024**2)
+            ram_pressure = bool(warm_backend is None and resource_manager.verdict('whisper', available, model_size) != 'ok')
 
             # 2. VRAM pressure: User explicitly requested CUDA, but VRAM is insufficient.
             #    We attempt to unload the chat model to free up VRAM for CUDA Whisper.
@@ -2300,8 +2301,7 @@ class WhisperTranscriptionWorker(QThread):
 
             if self.engine and (ram_pressure or vram_pressure):
                 self.state.emit('loading')
-                self.engine._unload_chat(graceful=False, reason='Memory reserved for local microphone recognition')
-                self.unloaded_chat = True
+                self.unloaded_chat = resource_manager.release_chat(self.engine, 'Memory reserved for local microphone recognition', graceful=False)
                 gpu_free = available_cuda_memory()
                 for _ in range(15):  # the driver can report the freed memory a moment late
                     if gpu_free is None or gpu_free >= need_vram:break
@@ -2342,9 +2342,8 @@ class WhisperTranscriptionWorker(QThread):
                 else:
                     stop_warm_whisper()
                     available=physical_memory_status().get('available')
-                    minimum=model.stat().st_size+384*1024**2
-                    if available is not None and available<minimum and self.engine:
-                        self.engine._unload_chat(graceful=False,reason='Memory reserved for local microphone recognition')
+                    size=model.stat().st_size;minimum=size+resource_manager.RULES['whisper'].least
+                    if resource_manager.verdict('whisper',available,size)=='short' and self.engine and resource_manager.release_chat(self.engine,'Memory reserved for local microphone recognition',graceful=False):
                         # Windows can report the old working set briefly after
                         # a model process exits. Wait for actual reclamation,
                         # with cancellation, instead of failing on that sample.
@@ -3468,6 +3467,19 @@ class ChatWorker(CancelableWorker):
                         self.partial.emit(visible)
                         return visible,visible
 
+                    if visible and runtime_diag.get('stream_error') and not self.cancel_event.is_set():
+                        # The model process ended in the middle of the answer (a driver reset, out of memory). The half text used to
+                        # be stored as a finished answer. Go on once with a fresh process; a second loss is marked as incomplete.
+                        retained_visible=visible;self.partial.emit(visible)
+                        if recovered or is_multi_task:
+                            self.analysis['response_incomplete']=True
+                            return visible,visible
+                        recovered=True;recovery_retry_count+=1;self.analysis['engine_lost_mid_answer']=True
+                        recovery_prefix[0]=visible
+                        from live_voice import continuation_messages
+                        active_messages=continuation_messages(active_messages,raw_user,visible)
+                        self.progress.emit('The local model stopped. Starting it again and continuing the answer…')
+                        continue
                     if visible:
                         if recovered:recovery_output_length=len(visible)
                         return visible,visible
@@ -5250,7 +5262,7 @@ class FluxWorker(CancelableWorker):
             # than 1024x576 + ESRGAN 4x, at the same total time; ESRGAN on the 2K image added 108 s for no visible gain.
             needs_detail_upscale=up_ratio>=(2.05 if distilled else 1.5)
             current_free_ram=physical_memory_status().get('available')
-            memory_tight=current_free_ram is not None and current_free_ram<2*1024**3
+            memory_tight=resource_manager.verdict('upscale',current_free_ram)=='short'
             if needs_detail_upscale and upscaler and Path(upscaler).is_file() and not memory_tight:
                 upscaled=self._target(cfg,'flux-esrgan','png')
                 upscale_command=[str(cli),'-M','upscale','--upscale-model',str(upscaler),'-i',str(base_target),'-o',str(upscaled),'--backend',selected_backend,'--upscale-tile-size','128','-t',str(threads)]
@@ -5610,7 +5622,29 @@ class App(QMainWindow):
     # One source of truth for chat-model state: every unload (keepalive, memory
     # guard, voice or FLUX reservation) is pushed to the status bar and Models page.
     modelStateChanged=Signal(str)
+    memoryPressure=Signal(str)
     suggestionReady=Signal(str)
+
+    @Slot(str)
+    def _memory_pressure(self,raw):
+        """Say it once when an idle model was released, or when the PC is nearly out of memory during work."""
+        event=json.loads(raw);text=''
+        if event['released']=='chat':text='This PC was almost out of memory, so the idle chat model was unloaded. It loads again with your next message.'
+        elif event['level']==resource_manager.CRITICAL and event['before']!=resource_manager.CRITICAL and not event['released'] and self.busy:
+            text='This PC is almost out of memory. Close other programs to keep answers fast.'
+        if text and time.monotonic()-getattr(self,'_memory_told',-1e9)>300:
+            self._memory_told=time.monotonic();self.emit_frontend({'type':'notice','text':text})
+        if event['released']=='helpers':
+            speech=getattr(getattr(self,'frontend_bridge',None),'speech',None)
+            if speech is not None and getattr(speech,'process',None) and not getattr(speech,'token','') and not getattr(speech,'warmup_id',''):speech._release()
+
+    def _release_idle_helpers(self):
+        """Idle speech recognition and document search give their memory back (called by the memory watch)."""
+        from knowledge_engine import LocalEmbedding
+        freed=bool(LocalEmbedding.cached()['sessions']);LocalEmbedding.clear_cache()
+        if warm_whisper_status() and not _WHISPER_AT_WORK['count']:stop_warm_whisper();freed=True
+        if getattr(getattr(getattr(self,'frontend_bridge',None),'speech',None),'process',None):freed=True
+        return freed
 
     @Slot(str)
     def _push_model_health(self,reason=''):
@@ -5642,7 +5676,7 @@ class App(QMainWindow):
             from imaging.residency import after_heavy_job,on_image_screen
             cfg=load_config();runtime=getattr(self.engines,'runtime',None)
             resident=bool(runtime and runtime.ready and not getattr(runtime,'projector_path',''))
-            plan=after_heavy_job(kind,physical_memory_status().get('available'),
+            plan=after_heavy_job(kind,resource_manager.left_for('warm_chat',physical_memory_status().get('available')),
                 flux_bytes=(getattr(self.engines,'last_image_residency',None) or {}).get('fluxBytes',0),
                 queued_images=1 if self.busy else 0,on_images_page=on_image_screen(App._current_screen()),chat_resident=resident,
                 low_ram_mode=str(cfg.get('model_lifecycle_mode','balanced')).lower()=='low_ram',
@@ -5705,6 +5739,8 @@ class App(QMainWindow):
         super().__init__();self.workerThreadFinished.connect(self._worker_thread_finished);self.voicePartialReady.connect(self._voice_partial_ready,Qt.QueuedConnection);self.voice_partials=None;self._partial_session='';self._partial_live=False;self._partial_language='';self.setWindowTitle('Offline Studio');self.resize(1320,860);self.engines=startup_step('engines',EngineManager);self.engines.state_listeners=[lambda reason='':self.modelStateChanged.emit(str(reason or ''))];self.modelStateChanged.connect(self._push_model_health,Qt.QueuedConnection);self.store=startup_step('store',lambda:Store(background_discovery=True));self.memory=startup_step('memory',lambda:Memory(self.store));self.current='';self.busy=False;self.stopping=False;self.active_worker=None;self.active_thread=None;self.active_kind='';self.operation_bubble=None;self.operation_event_id='';self.response_started=False;self.progress_text='';self.close_after_stop=False;self.attachment='';self.follow_output=True;self.frontend_bridge=None;self.model_ids=models();self.model=pick_model(self.model_ids,ROUTER_MODEL) or ROUTER_MODEL;self.voice_worker=None;self.voice_audio=bytearray();self.voice_sample_rate=16000;self.voice_lock=threading.Lock();self.voice_recording=False;self.voice_mode_active=False
         self.engines.secondary_release=self._release_whisper_for_model;self.voice_profiles={};self._whisper_rewarm=False
         self.engines.speech_resident=warm_whisper_status
+        self.memory_watch=resource_manager.PressureWatch(physical_memory_status,self.engines,lambda:App._release_idle_helpers(self),lambda:not getattr(self,'voice_mode_active',False),lambda event:self.memoryPressure.emit(json.dumps(event)))
+        self.memoryPressure.connect(self._memory_pressure,Qt.QueuedConnection)
         self.whisper_rewarm_timer=QTimer(self);self.whisper_rewarm_timer.setInterval(500);self.whisper_rewarm_timer.timeout.connect(self._maybe_rewarm_whisper)  # runs only while a re-warm is pending
         self.suggestionReady.connect(lambda raw:self.emit_frontend({'type':'suggestion',**json.loads(raw)}),Qt.QueuedConnection);self.idle_timer=QTimer(self);self.idle_timer.timeout.connect(self._idle_tick);self.idle_timer.start(30000)
         self.reminder_seen=set();self.reminder_timer=QTimer(self);self.reminder_timer.timeout.connect(self._poll_reminders);self.reminder_timer.start(15000)
@@ -8464,7 +8500,7 @@ class WorkspaceTask(QObject):
                 while not self.engines.resource_lock.acquire(timeout=.2):
                     if self.cancel_event.is_set():raise RuntimeError('Cancelled')
                 acquired=True
-                if action in ('index','imageEdit') and physical_memory_status().get('available',0)<2*1024**3:self.engines._unload_chat(reason='Memory reserved for local workspace processing')
+                if action in ('index','imageEdit') and resource_manager.verdict('workspace',physical_memory_status().get('available'))!='ok':resource_manager.release_chat(self.engines,'Memory reserved for local workspace processing')
             if self.cancel_event.is_set():raise RuntimeError('Cancelled')
             if action.startswith(('memory','projectSave','projectAssign','projectsList','projectNote','projectDetails','projectDelete','projectRestore','projectTrash','projectAttach','projectDetach','reminder')):
                 from conversation_memory import memory_action
@@ -8621,8 +8657,7 @@ class DesktopBridge(QObject):
                 except Exception:return 'resident'
             elif after_voice:return 'idle'
             # The swap frees the voice model's memory first, so the free-RAM check applies only to a cold start.
-            available=physical_memory_status().get('available') or 0
-            if not after_voice and available and available<3*1024**3:return 'memory'
+            if not after_voice and resource_manager.verdict('warm_chat',physical_memory_status().get('available') or None)=='short':return 'memory'
         except Exception:
             logger.debug('Warm start check failed',exc_info=True);return 'error'
         def load():
@@ -10945,7 +10980,9 @@ class DesktopBridge(QObject):
         self.window._draft_close_waiting=False
         if success:
             self.window._draft_close_done=True;QTimer.singleShot(0,self.window.close)
-        else:QMessageBox.warning(self.window,'Draft not saved','The prompt draft could not be saved. The application remains open so you can copy it or retry closing.')
+        else:
+            self.window._leaving=False  # it stays open and answers a second launch again
+            QMessageBox.warning(self.window,'Draft not saved','The prompt draft could not be saved. The application remains open so you can copy it or retry closing.')
     @Slot(str,result=str)
     @checked
     def getPromptDraft(self,cid):
@@ -11359,7 +11396,20 @@ class DesktopWindow(QMainWindow):
         settings.setAttribute(QWebEngineSettings.PlaybackRequiresUserGesture,False)
         self.view.page().featurePermissionRequested.connect(self._on_feature_permission_requested)
         self.channel=QWebChannel(self.view.page());self.channel.registerObject('offline',self.bridge);self.view.page().setWebChannel(self.channel)
+        self._page_losses=[];self.view.page().renderProcessTerminated.connect(self._page_lost)
         self.view.load(QUrl.fromLocalFile(str(self.ui_dir/'index.html')))
+    PAGE_LOSS_LIMIT,PAGE_LOSS_WINDOW_S=3,300
+    def _page_lost(self,status,code):
+        """The process that draws the page ended (out of memory, a graphics fault): the window stayed blank until the app was
+        restarted. It is loaded again; chats, running answers and the models live in other processes."""
+        if status==QWebEnginePage.RenderProcessTerminationStatus.NormalTerminationStatus or self._leaving_now():return
+        now=time.monotonic();self._page_losses=[t for t in self._page_losses if now-t<self.PAGE_LOSS_WINDOW_S]+[now]
+        logger.warning('The page process ended (%s, code %s); loss %d in five minutes',getattr(status,'name',status),code,len(self._page_losses))
+        if len(self._page_losses)<=self.PAGE_LOSS_LIMIT:
+            QTimer.singleShot(300*len(self._page_losses),self.view.reload);return
+        self._draft_close_done=True  # there is no page left that could save a draft
+        QMessageBox.warning(self,'Offline Studio','The window could not be drawn several times in a row. Your chats are saved. Close Offline Studio and open it again.')
+    def _leaving_now(self):return bool(getattr(self,'_leaving',False) or self._allow_close)
     def _on_feature_permission_requested(self,origin,feature):
         if feature==QWebEnginePage.Feature.MediaAudioCapture:
             # The app's own bundled UI (file:// origin) asks once; the answer is
@@ -11643,6 +11693,74 @@ class SessionEndFilter(QAbstractNativeEventFilter):
         return False,0
 
 
+class PowerFilter(QAbstractNativeEventFilter):
+    """Sleep and wake, as Windows tells every window (WM_POWERBROADCAST). Windows may send both of its wake messages;
+    after_wake counts them once."""
+    WM_POWERBROADCAST,SUSPEND,RESUMES=0x0218,0x0004,(0x0007,0x0012)
+
+    def __init__(self,on_sleep,on_wake):
+        super().__init__();self.on_sleep,self.on_wake=on_sleep,on_wake;self.asleep=False
+
+    def handles(self,message,code):
+        if message!=self.WM_POWERBROADCAST:return
+        if code==self.SUSPEND and not self.asleep:self.asleep=True;self.on_sleep()
+        elif code in self.RESUMES:self.asleep=False;self.on_wake()
+
+    def nativeEventFilter(self,event_type,message):
+        try:
+            if 'windows' in str(event_type):
+                import ctypes.wintypes
+                msg=ctypes.wintypes.MSG.from_address(int(message));self.handles(msg.message,msg.wParam)
+        except Exception:logger.debug('Power filter failed',exc_info=True)
+        return False,0
+
+
+def warm_status(engines):
+    """Works out, off the window's thread, what getAgentStatus remembers afterwards: the headers of the vision model and what
+    the picture engine can do (it is started once to ask). The first chat of a session paid 0.5 s for it (2026-12-18)."""
+    def work():
+        for ask in (engines.vision_model_status,lambda:engines.image_capabilities(engines.image_path('sd_cli'))):
+            try:ask()
+            except Exception:swallowed()
+    thread=threading.Thread(target=work,name='status-warm',daemon=True);thread.start()
+    return thread
+
+
+def before_sleep(window):
+    """Windows gives a program about two seconds: the microphone is let go and the draft is kept. A running answer stays; it
+    goes on after waking or is reported then."""
+    logger.info('The PC goes to sleep')
+    try:
+        if getattr(window.backend,'voice_mode_active',False):window.bridge.setLiveVoiceMode(False)
+        elif window.backend.voice_recording:window.backend.cancel_voice_input()
+    except Exception:swallowed()
+    try:window.view.page().runJavaScript('void(window.offlineFlushDraft && window.offlineFlushDraft())')
+    except Exception:swallowed()
+
+
+_woke=[-1e9]
+
+
+def after_wake(window,delay_s=3):
+    """The graphics driver may have thrown the models' memory away while their processes still run: they are asked, and
+    replaced when they do not answer. Called by Windows' message and, where that does not come (Modern Standby), by the
+    memory watch when it notices the missing time."""
+    if time.monotonic()-_woke[0]<30:return None
+    _woke[0]=time.monotonic()
+    logger.info('The PC woke up')
+    def check():
+        time.sleep(delay_s)  # the driver is still coming back
+        try:
+            if not _WHISPER_AT_WORK['count']:stop_warm_whisper()  # starts again in about a second when it is needed
+            result=window.backend.engines.after_wake()
+            logger.info('Local model after waking up: %s',result)
+            if result=='restarted':
+                window.bridge.assistantMainCall.emit(lambda:(window.backend._push_model_health('wake'),
+                    None if window.backend.busy else window.bridge._warm_chat_model()))
+        except Exception:logger.warning('The check after waking up failed',exc_info=True)
+    thread=threading.Thread(target=check,name='after-wake',daemon=True);thread.start();return thread
+
+
 def close_for_session_end(window):
     logger.info('Windows asked Offline Studio to close (sign-out, shutdown or an installer update)')
     if window.backend.busy and not window._closing:  # what answering Yes to "stop the running task?" does
@@ -11664,10 +11782,8 @@ def reopen_lost_window(window):
     process any more and crashes on the next resize, so the app opens again in a fresh one."""
     import window_graphics
     try:
-        if window is not None:save_window_geometry(window)
-        window_graphics.start_again()
-    except Exception:
-        logger.exception('The window could not be opened again');return
+        if window is not None:save_window_geometry(window)  # the new copy is already waiting (window_graphics.watch)
+    except Exception:swallowed()
     ending=threading.Timer(10,lambda:os._exit(0));ending.daemon=True;ending.start()  # a stuck shutdown must not hold up the new window
     if window is None:os._exit(0)
     close_for_session_end(window)
@@ -12082,6 +12198,8 @@ if __name__=='__main__':
         try:set_main_tray(w,load_config().get('tray_icon',True) is not False)
         except Exception:logger.warning('Tray icon unavailable',exc_info=True)
         _session_end=SessionEndFilter(lambda:close_for_session_end(w));app.installNativeEventFilter(_session_end)
+        _power=PowerFilter(lambda:before_sleep(w),lambda:after_wake(w));app.installNativeEventFilter(_power)
+        backend.memory_watch.on_gap=lambda:after_wake(w);backend.memory_watch.start();warm_status(backend.engines);app.aboutToQuit.connect(backend.memory_watch.stop)
         try:apply_windows_titlebar_theme(w,load_config().get('theme','dark')!='light')
         except Exception:swallowed()
         sys.exit(app.exec())
