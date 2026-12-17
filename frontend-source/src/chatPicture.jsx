@@ -15,8 +15,9 @@ export function useChatPicture(path, bridge) {
   const [found, setFound] = useState(() => (plain ? null : known.get(path)) || null);
   useEffect(() => {
     if (plain) return undefined;
-    let live = true;
-    const take = (value) => { if (!live || !value || value.path !== path) return; if (value.state === "ready") remember(path, value); setFound(value); };
+    let live = true, settled = false;
+    // The finished picture may arrive before the answer "still making it": that late answer must not hide it again.
+    const take = (value) => { if (!live || !value || value.path !== path || (settled && value.state === "making")) return; settled = value.state !== "making"; if (value.state === "ready") remember(path, value); if (value.state !== "making" || !known.has(path)) setFound(value); };
     const onEvent = (raw) => { const event = read(raw); if (event?.type === "chatPicture") take(event.picture); };
     bridge.event?.connect?.(onEvent);
     setFound(known.get(path) || null);

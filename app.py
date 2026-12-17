@@ -7431,9 +7431,17 @@ class App(QMainWindow):
     @Slot(str)
     def _voice_error_received(self,error,worker=None):
         worker=self._voice_sender_active(worker)
-        if worker:self.voice_transcription_failed(error,worker.metrics)
         live=getattr(self,'live_voice_session',None)
-        if worker and live and live.active:live.fail(str(error))
+        if worker and live and live.active:
+            # A sound without words (a breath, a chair) ended the whole call with an error. A call listens again;
+            # only a speech engine that keeps failing needs the user.
+            if any(p in str(error) for p in RecordingWorker.NO_SPEECH):
+                self._voice_nothing_heard(worker.metrics);live.retry();return
+            self.voice_transcription_failed(error,worker.metrics);live.turn_failed(str(error));return
+        if worker:self.voice_transcription_failed(error,worker.metrics)
+    def _voice_nothing_heard(self,metrics=None):
+        self.store.workspace.finish(self.voice_turn_id,'cancelled','NO_SPEECH')
+        record=self.voice_profiles[self.voice_turn_id];record.update({k:v for k,v in (metrics or {}).items() if k!='stages'});record['stages'].update((metrics or {}).get('stages',{}));record['status']='no_speech';self._save_voice_profile(self.voice_turn_id)
     @Slot()
     def _voice_thread_finished(self):self._voice_worker_finished(self.sender())
     def voice_transcription_done(self,text,metrics=None):
@@ -7809,6 +7817,9 @@ class App(QMainWindow):
                 else:live.fail('No usable voice response was returned. Retry or end Live Voice.')
         except Exception as exc:live.fail('Voice response failed: '+str(exc))
     def voice_transcription_failed(self,error,metrics=None):
+        if any(p in str(error) for p in RecordingWorker.NO_SPEECH):
+            self._voice_nothing_heard(metrics);self.emit_frontend({'type':'voiceState','value':'error'})
+            self.emit_frontend({'type':'voiceError','message':'I didn\'t hear any words. Click the microphone, speak, then click it again when you have finished.'});return
         self.store.workspace.finish(self.voice_turn_id,'failure','TRANSCRIPTION_FAILED')
         record=self.voice_profiles[self.voice_turn_id];record.update({k:v for k,v in (metrics or {}).items() if k!='stages'});record['stages'].update((metrics or {}).get('stages',{}));record['status']='failure';self._save_voice_profile(self.voice_turn_id)
         self.emit_frontend({'type':'voiceState','value':'error'})

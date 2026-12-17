@@ -17,6 +17,7 @@ SUFFIXES = {'.png', '.jpg', '.jpeg', '.webp', '.bmp'}
 _pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix='chat-picture')
 _lock = threading.Lock()
 _making = set()
+_answers = {}                 # path -> (modified, size, answer); the file is only checked, not read, the next time
 
 
 def _size(image):
@@ -76,20 +77,33 @@ def make(path, folder):
 
 
 def request(path, folder, done):
-    """look(), and when a copy is needed make it in the background and call done(answer) once."""
-    found = look(path, folder)
-    if found['state'] == 'making':
-        with _lock:
-            if found['path'] in _making:
-                return found
-            _making.add(found['path'])
+    """A known picture is answered at once. Otherwise {state: making}, and done(answer) once from the background:
+    reading the first photo of a chat held the window for 135 ms (2026-12-17)."""
+    raw = str(path or '')
+    try:
+        info = os.stat(raw)
+    except (OSError, ValueError):
+        return {'state': 'missing', 'path': raw}
+    mark = (info.st_mtime_ns, info.st_size)
+    with _lock:
+        known = _answers.get(raw)
+        if known and known[0] == mark and os.path.isfile(known[1]['src']):
+            return known[1]
+        if raw in _making:
+            return {'state': 'making', 'path': raw, 'src': ''}
+        _making.add(raw)
 
-        def work():
-            try:
-                answer = make(found['path'], folder)
-            finally:
-                with _lock:
-                    _making.discard(found['path'])
+    def work():
+        answer = {'state': 'missing', 'path': raw}
+        try:
+            answer = make(raw, folder)
+        finally:
+            with _lock:
+                _making.discard(raw)
+                if answer['state'] == 'ready':
+                    if len(_answers) >= 2000:
+                        _answers.clear()
+                    _answers[raw] = (mark, answer)
             done(answer)
-        _pool.submit(work)
-    return found
+    _pool.submit(work)
+    return {'state': 'making', 'path': raw, 'src': ''}

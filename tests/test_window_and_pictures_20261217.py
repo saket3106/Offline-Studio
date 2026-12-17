@@ -122,13 +122,23 @@ class ChatPictures(unittest.TestCase):
         path = self.photo('phone.jpg', (4000, 3000))
         answers, ready = [], threading.Event()
         found = chat_pictures.request(path, self.cache, lambda a: (answers.append(a), ready.set()))
-        self.assertEqual((found['state'], found['width'], found['height']), ('making', 4000, 3000))
+        self.assertEqual(found['state'], 'making')
         self.assertTrue(ready.wait(10))
         from PIL import Image
         with Image.open(answers[0]['src']) as small:
             self.assertEqual(small.size, (1280, 960))
+        self.assertEqual((answers[0]['state'], answers[0]['width'], answers[0]['height']), ('ready', 4000, 3000))
         again = chat_pictures.request(path, self.cache, lambda a: self.fail('made twice'))
         self.assertEqual((again['state'], again['src']), ('ready', answers[0]['src']))
+
+    def test_the_window_never_waits_for_a_photo_to_be_read(self):
+        path, ready = self.photo('first.jpg', (800, 600)), threading.Event()
+        with patch.object(chat_pictures, 'make', side_effect=lambda p, f: (time.sleep(.3), {'state': 'ready', 'path': p, 'src': p})[1]):
+            started = time.perf_counter()
+            self.assertEqual(chat_pictures.request(path, self.cache, lambda a: ready.set())['state'], 'making')
+            self.assertLess(time.perf_counter() - started, .1)
+            self.assertTrue(ready.wait(5))
+        self.assertEqual(chat_pictures.request(str(self.root / 'gone.jpg'), self.cache, self.fail)['state'], 'missing')
 
     def test_a_photo_stored_on_its_side_stands_upright(self):
         from PIL import Image

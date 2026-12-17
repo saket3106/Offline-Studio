@@ -243,10 +243,16 @@ class FileAndShellMethods(unittest.TestCase):
             self.assertEqual(opened.call_count, 1, name)
 
     def test_chatPicture_answers_with_a_picture_or_says_it_is_gone(self):
+        import time
+        import chat_pictures
         from PIL import Image
         Image.new('RGB', (64, 48)).save(self.file)
         with patch.object(app, 'DATA_DIR', self.root):
-            found = json.loads(B.chatPicture(self.bridge, str(self.file)))
+            # The first look happens in the background; the page gets an event, and the next call answers at once.
+            self.assertEqual(json.loads(B.chatPicture(self.bridge, str(self.file)))['state'], 'making')
+            deadline = time.monotonic() + 10
+            while (found := json.loads(B.chatPicture(self.bridge, str(self.file))))['state'] == 'making' and time.monotonic() < deadline:
+                time.sleep(.02)
             gone = json.loads(B.chatPicture(self.bridge, str(self.root / 'gone.png')))
         self.assertEqual((found['state'], found['width'], found['height']), ('ready', 64, 48))
         self.assertEqual(gone['state'], 'missing')

@@ -184,6 +184,8 @@ def echoes_prompt(text,prompt):
     """True when Whisper only repeated its prompt (it can, on a breath or near-silence): two or more
     pieces of the list and nothing else, even cut mid-name. Owner test 2026-11-26: quiet gaps came back
     as "R. Rahman, Shubh, Sonu Nigam, Lata Mangeshkar." A single listed word ("Antigravity.") is a real answer."""
+    # Only the names: "Hey, Studio" is made of the hint's own words and was thrown away (owner's app, 2026-12-17).
+    for hint in (LIVE_HINT,DICTATION_HINT):prompt=str(prompt or '').replace(hint,'')
     if not prompt:return False
     listed=re.sub(r"\s+"," ",prompt.casefold())
     said=[w.strip(" .!?\"'").casefold() for w in re.split(r"[,;\n]+",str(text or '').strip()) if w.strip(" .!?\"'")]

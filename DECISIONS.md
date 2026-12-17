@@ -1271,3 +1271,9 @@ Owner test of Studio Live: error 10054, only fixed commands, no look at the scre
 - `.message-content` was `overflow: hidden`, which still scrolls: "jump to message" cut the top off bubbles, and the buttons under every earlier message were never drawn (paint containment). The gap now belongs to the message and outer boxes use `overflow: clip`.
 - One attached photo shows the styles above the message box in every chat; one tap and Send applies it.
 - Live Voice against dictation: same Whisper model, no Gemma involved. Two differences cost the accuracy: a 0.7 s pause cut sentences into pieces (the owner's 14 s sentence became 4 turns; now 1), and Live Voice gave Whisper no hint ("my offhand sword application" instead of "my Offline Studio application"). Long speech (over 2.5 s) now waits 1.2 s; `LIVE_HINT` names the wake phrase; a short unclear sentence stays in the language of the conversation.
+
+## 2026-12-17 Live Voice stopped after a sound without words
+- Owner's diagnostic report 22:22: two `TRANSCRIPTION_FAILED` after the 20261217c install. 22:05 was a 1.1 s dictation tap with 0.4 s of sound. 21:57 was a Live Voice turn with 1.6 s of voice and no text; the text is not stored, so which cause hit it is not proven.
+- Fault from 20261217c: `echoes_prompt` compared the words with the prompt including `LIVE_HINT`, so "Hey, Studio" (with Whisper's comma) counted as an echo and was dropped. The hints are now taken out first; a full echo of a hint is still caught by `echoes_context`.
+- Older fault: "nothing heard" called `live.fail`, which ends the call. It now listens again (`live.retry`) and is journalled as `cancelled / NO_SPEECH`; a failing speech engine goes through `turn_failed` (three in a row need the user).
+- `chat_pictures.request` no longer opens a photo on the UI thread (first one took 135 ms); known pictures are answered from memory after a file check.
