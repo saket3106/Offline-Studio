@@ -1,5 +1,9 @@
 # Offline Studio — checkpoint (2026-12-17, Claude session)
 
+## Reliability and hardware resource management (2026-12-18, DECISIONS same title) = COMMITTED, NOT PUSHED; install pending (owner: full permission, work autonomously)
+Done: Stage 1 (3eff6d0), Stages 2-4 (4f30359), voice-look + sleep label (7802091), daily backups (8abfbb4). Fixed check: python benchmarks/release_check.py NAME [--minutes N] (refuses while the app is open). One hour: 832/832.
+Counted readiness: OfflineGPT/READINESS.md (ticked only with a test). Not shown: real driver reset, real sleep mid-answer, real microphone, 8 h, other PCs. Left: one 0.95 s native Qt stall in 46 pictures; getAgentStatus after each answer 10-180 ms on the UI thread.
+
 ## Studio Live, 2.0 phases 1-7, look-then-act, live dictation (2026-12-16/17, DECISIONS same dates) = v1.5.0 INSTALLED (InPlace-AnyPC-20261217b) and published on GitHub (owner 2026-12-17)
 Done: live_controller/live_tasks (one task at a time, early start, change or cancel by voice), desktop_awareness/control/vision (off until switched on), Hindi/Marathi commands, memory_service + communication_profile + learning (suggestions ask first), evidence_engine + document_check, research coverage + "Answer now" + save to project, project_space, task_run (parts of a job, folder offer), LM Studio runtime and dead code removed. Plans (local only): docs/engineering/STUDIO_LIVE_IMPLEMENTATION_PLAN.md, OFFLINE_STUDIO_2.0_MASTER_REPORT.md. Numbers: DECISIONS 2026-12-17. Real mouse (live_mouse, live_web.py: search_in_app, open_result; pauses when the user moves the mouse). Voice tests on the real screen only with a fence to the test browser (DECISIONS "The real mouse"). Test version for the owner: Recovery/TestVersion-20261217 (own data). Report: docs/STATUS_REPORT_20261217.md.
 NEXT: real-microphone test by the owner, second laptop; each needs an owner yes: downloads for R15 (MTP model, 5.87 GB) and R10b steps 5-6 (search/rerank models). R14 decided not worth it. Not done: research changes on the live web, the 60-task set for chat hand-over, splitting Store/workers out of app.py. Known: "Unmute" toggles; no minimise/maximise or dark-mode command; two commands in one breath without a pause keep only the last; picture questions wait ~16 s for the vision model.
@@ -114,8 +118,3 @@ Phases A-C committed (db056e6, suite 2806/0) and installed as 20261127d. Phase D
 - Phase B languages: whisper "auto" now really auto (verbose_json + live_voice.choose_language: English vs sum of Indic probs; Marathi was heard as Persian), Devanagari wake phrase, romanize_devanagari for command rules, voice_runtime.hinglish_for_speech, reply_language_instruction, localized_announcement. tests/test_voice_languages_20261127.py.
 - Phase C WhatsApp: assistant_actions.press_whatsapp_send (Enter only if WhatsApp Desktop is foreground before and after 1.5 s settle), Hindi/Marathi/"open WhatsApp and send X to Y" detection, Devanagari yes/no (romanized first), voice send runs off the UI thread, Assistant surface now confirms WhatsApp cards. cfg `assistant_whatsapp_autosend` (default on). tests/test_whatsapp_send_20261127.py.
 - Not verified: a real spoken turn (no virtual mic; never use speakers); real WhatsApp send (never send real messages in testing).
-## Findings ledger
-- `frontend-source/src/assistantWorkspace.css:2` — `.assistant-workspace` needs `width:100%` (column-flex parent).
-- `assistant_actions.py:203` — "Which app did you mean: A or B?" text parsed by `assistant_agent._clarifying_choices`; keep formats in sync.
-- Email detect falls back to the clock regex: a past "today at 5 pm" schedules tomorrow (visible on the card).
-- Bash heredocs collapse `\\` (broke twice on 2026-11-27): write patch scripts with the Write tool.

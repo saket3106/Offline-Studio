@@ -1277,3 +1277,15 @@ Owner test of Studio Live: error 10054, only fixed commands, no look at the scre
 - Fault from 20261217c: `echoes_prompt` compared the words with the prompt including `LIVE_HINT`, so "Hey, Studio" (with Whisper's comma) counted as an echo and was dropped. The hints are now taken out first; a full echo of a hint is still caught by `echoes_context`.
 - Older fault: "nothing heard" called `live.fail`, which ends the call. It now listens again (`live.retry`) and is journalled as `cancelled / NO_SPEECH`; a failing speech engine goes through `turn_failed` (three in a row need the user).
 - `chat_pictures.request` no longer opens a photo on the UI thread (first one took 135 ms); known pictures are answered from memory after a file check.
+
+## 2026-12-18 Reliability and hardware resource management
+Owner brief "Reliability and hardware resource management" (2026-12-18), then "full permission, work autonomously". Stages 1-4 done; reused the existing engine manager, bridge, diagnostics and benchmarks; no new server, IPC or framework.
+- One memory manager: resource_manager.py (RULES per kind of load, verdict ok/tight/short, time-limited reservations, PressureWatch NORMAL/ELEVATED/HIGH/CRITICAL with hysteresis). Every heavy load asks it first; a model that is answering is never unloaded (release_chat).
+- Losses: model process (goes on once from the last words, then marks the answer incomplete; 4 losses in 10 min = a clear message), page process (reload up to 3 times in 5 min), graphics chip (replacement started inside the Qt message handler, before Qt can crash), sleep and wake (WM_POWERBROADCAST + a gap in the memory watch; a hung engine is replaced).
+- A loss while loading no longer moves a model that already ran on CUDA to Vulkan for the rest of the session: same engine once more, and any fallback is retried after 10 min. Measured before: 3.3 tokens/s and 70 MB free RAM; after: normal speed.
+- getAgentStatus work (vision headers, sd-cli --help) is done once in the background at start (warm_status); sdk_ready is cached once true. First-chat stall 0.5-0.7 s -> 0.18 s.
+- Live Voice compares a sentence with the window in front on a thread (voice-look), not the window thread.
+- Diagnostics: a sleep no longer ends as a nine-hour "freeze".
+- Backups: on by default, daily, 5 kept, only after 20 s without typing (at most 1 h late). The owner's newest copy was a month old.
+- benchmarks/release_check.py is the fixed release check (startup, chat, PC requests, voice in, voice out, document, switch, picture, the four losses, sleep messages, data kept, shutdown, never two engines). One hour: 46 rounds, 832/832, 506 answers kept, lowest free RAM 2.48 GB.
+- Not shown: real driver reset, real sleep during an answer, real microphone, 8 hours, other PCs.
