@@ -27,6 +27,27 @@ export const call = typeof desktopCall === "function" ? desktopCall : (bridge, m
 
 });
 
+// assistantPlan and routeMessage may ask the chat model: they run off the window's thread and answer with an event.
+let backgroundRequests = 0;
+export const askInBackground = async (bridge, method, ...args) => {
+  if (!bridge?.askInBackground || !bridge.event?.connect) return call(bridge, method, ...args);
+  const id = `bg-${Date.now()}-${++backgroundRequests}`;
+  let receive, timer;
+  try {
+    const reply = new Promise((resolve, reject) => {
+      receive = (raw) => {
+        if (typeof raw !== "string" || !raw.includes(id)) return;
+        const event = parse(raw, {});
+        if (event.type === "backgroundReply" && event.id === id) resolve(event.reply);
+      };
+      bridge.event.connect(receive);
+      timer = window.setTimeout(() => reject(new Error("The request took too long.")), 45000);
+    });
+    const taken = parse(await call(bridge, "askInBackground", id, method, JSON.stringify(args)), {});
+    return taken.ok ? await reply : JSON.stringify(taken);
+  } finally { window.clearTimeout(timer); bridge.event.disconnect?.(receive); }
+};
+
 export const settingsRequest = async (bridge, method, ...args) => {
 
   if (!bridge?.[method]) throw new Error("The desktop connection is unavailable. Reopen settings after the application connects.");

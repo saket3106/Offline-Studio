@@ -1180,6 +1180,7 @@ def background_process_class():
 # Set by the desktop bridge: callable(payload: dict) that forwards audio to the web UI.
 WEB_AUDIO_SINK = None
 WEB_AUDIO_TIMEOUT_MS = 2500
+ANSWER_LIMIT_MS = 30000  # a sentence takes 0.2-2 s; loading the voice on a full PC about 10
 
 
 def make_controller(parent, asset_dir, config, save_config, cache_dir=None, cfg_getter=None):
@@ -1328,6 +1329,10 @@ def make_controller(parent, asset_dir, config, save_config, cache_dir=None, cfg_
             self.current = None
 
             self.inflight = 0
+            self.requests = {}; self.recovered_for = ''
+            # A worker that hangs sends nothing: without this clock "Preparing voice…" stayed for ever.
+            self.answer_clock = QTimer(self); self.answer_clock.setSingleShot(True); self.answer_clock.setInterval(ANSWER_LIMIT_MS)
+            self.answer_clock.timeout.connect(self._no_answer)
             self.chunks = []
             self.next_index = 0
             self.next_play = 0
@@ -2056,6 +2061,7 @@ def make_controller(parent, asset_dir, config, save_config, cache_dir=None, cfg_
             if self.process.write((json.dumps(request) + '\n').encode()) < 0:
                 self._fail('Could not queue local speech synthesis.')
                 return
+            self.requests[i] = request; self.answer_clock.start()
             self.emit()
             self._request_next()
         def _read(self, process):
@@ -2099,6 +2105,9 @@ def make_controller(parent, asset_dir, config, save_config, cache_dir=None, cfg_
                     continue
 
                 self.inflight = max(0, int(self.inflight) - 1)
+                self.requests.pop(result.get('index'), None)
+                if self.inflight: self.answer_clock.start()
+                else: self.answer_clock.stop()
                 if result.get('error'):
 
                     self._fail(result['error'])
@@ -2292,6 +2301,7 @@ def make_controller(parent, asset_dir, config, save_config, cache_dir=None, cfg_
                 self._cancel_worker(self.token)
             self.token = ''
             self.inflight = 0
+            self.requests = {}; self.answer_clock.stop()
             self.next_play = 0
             self.paused = False
 
@@ -2347,9 +2357,33 @@ def make_controller(parent, asset_dir, config, save_config, cache_dir=None, cfg_
                 self._fail(process.errorString())
         def _process_exit(self, process, code):
 
+            if process is self.process and self._start_again(): return
             if process is self.process and ((self.token and self.inflight) or getattr(self,'warmup_id','')):
 
                 self._fail('Local voice worker exited: ' + bytes(process.readAllStandardError()).decode('utf-8', 'replace')[-600:])
+        def _start_again(self):
+            """The voice worker died or hangs in the middle of a reply: once per reply a new one gets the sentences that are
+            still missing, so the reply goes on where it was. A second loss is reported."""
+            if not self.token or not self.requests or self.recovered_for == self.token:
+                return False
+            self.recovered_for = self.token
+            lost, self.process, self.warmup_id = self.process, None, ''
+            if lost is not None and lost.state() != QProcess.ProcessState.NotRunning:
+                lost.kill()
+            self.metrics['worker_restarts'] = 1
+            try:
+                self._start_worker()
+                for index in sorted(self.requests):
+                    if self.process.write((json.dumps(self.requests[index]) + '\n').encode()) < 0:
+                        return False
+            except Exception:
+                return False
+            self.answer_clock.start()
+            return True
+        def _no_answer(self):
+            if self.token and self.inflight and not self._start_again():
+                self._release()
+                self._fail('The local voice did not answer. Press Read aloud to try again.')
         def _fail(self, error):
 
             self.stop()

@@ -7681,12 +7681,27 @@ class App(QMainWindow):
         if assistant_surface:
             App._speak_voice_assistant(self,turn,chat,sid,'The local Assistant could not start.')
             return True
+        def offer(card):
+            self.emit_frontend({'type':'assistantAction','card':card,'chatId':chat})
+            spoken=card.get('spoken') or card.get('summary') or 'Okay.'
+            if card.get('kind')=='email' and card.get('status')=='drafting':spoken="Okay, I'm writing that email. Check it on screen, then say send it."
+            App._speak_voice_assistant(self,turn,chat,sid,spoken)
+        if getattr(host,'needs_model',None) and host.needs_model(text) is True:
+            def ask():
+                try:card=host.plan(text,'voice',sid)
+                except Exception:card=None;swallowed()
+                def back():
+                    live=getattr(self,'live_voice_session',None)
+                    if live is not None and (not live.matches(sid,turn=turn) or self.current!=chat):
+                        if card:host.cancel(card['id'])
+                        return
+                    if card:offer(card)
+                    else:App._deliver_voice_transcript(self,turn,chat,sid,text)
+                self.frontend_bridge.assistantMainCall.emit(back)
+            threading.Thread(target=ask,name='voice-plan',daemon=True).start();return True
         card=host.plan(text,'voice',sid)
         if not card:return False
-        self.emit_frontend({'type':'assistantAction','card':card,'chatId':chat})
-        spoken=card.get('spoken') or card.get('summary') or 'Okay.'
-        if card.get('kind')=='email' and card.get('status')=='drafting':spoken="Okay, I'm writing that email. Check it on screen, then say send it."
-        App._speak_voice_assistant(self,turn,chat,sid,spoken);return True
+        offer(card);return True
 
     _live_metric=staticmethod(_voice_stage_metric)
     def _studio_live(self):
@@ -9015,7 +9030,7 @@ class DesktopBridge(QObject):
             pending['cancel'].set();self.backend.store.workspace.finish(pending['id'],'cancelled')
     def _start_speech_request(self,message_id,text,preview=False):
         self._cancel_pending_speech()
-        if self.speech_prepare_thread and self.speech_prepare_thread.is_alive():raise ValueError('The previous voice handoff is stopping. Try again in a moment.')
+        previous=self.speech_prepare_thread  # a cancelled hand-over may still be ending: the new one waits for it, off this thread
         self.speech.stop()
         available=physical_memory_status().get('available')
         if available is None or available>=2*1024**3:
@@ -9026,6 +9041,7 @@ class DesktopBridge(QObject):
         self.event.emit(json.dumps({'type':'speechPlayback','playback':self._speech_snapshot()}))
         def prepare():
             error=''
+            if previous is not None and previous.is_alive():previous.join(30)
             try:self.backend.engines.prepare_speech(pending['cancel'])
             except Exception as exc:error=str(exc)
             self.speechPrepared.emit(pending['id'],error)
@@ -9199,7 +9215,9 @@ class DesktopBridge(QObject):
             if route=='maybe':
                 route='chat';engine=self.backend.engines
                 if getattr(getattr(engine,'runtime',None),'ready',False):
-                    result=engine.chat_completion([{'role':'system','content':AGENT_ROUTE_SYSTEM},{'role':'user','content':str(text)[:1500]}],max_tokens=20,temperature=0,allowed_tools=[],response_schema=AGENT_ROUTE_SCHEMA)
+                    given_up=threading.Event();limit=threading.Timer(8,given_up.set);limit.daemon=True;limit.start()
+                    try:result=engine.chat_completion([{'role':'system','content':AGENT_ROUTE_SYSTEM},{'role':'user','content':str(text)[:1500]}],max_tokens=20,temperature=0,allowed_tools=[],response_schema=AGENT_ROUTE_SCHEMA,cancel_event=given_up)
+                    finally:limit.cancel()
                     try:
                         from model_runtime import engine_visible_text
                         raw=engine_visible_text(engine,result)
@@ -9207,6 +9225,23 @@ class DesktopBridge(QObject):
                     route='agent' if re.search(r'"route"\s*:\s*"agent"',raw or '') else 'chat';how='model'
             return json.dumps({'ok':True,'route':route,'how':how})
         except Exception as exc:return json.dumps({'ok':False,'route':'chat','error':str(exc)[:300]})
+    @Slot(str,str,str,result=str)
+    @checked
+    def askInBackground(self,request_id,method,raw):
+        """assistantPlan and routeMessage off the window's thread: both can ask the chat model or read the window in front,
+        which froze the app for up to a second (2026-12-17). The answer follows as a backgroundReply event."""
+        slot={'assistantPlan':DesktopBridge.assistantPlan,'routeMessage':DesktopBridge.routeMessage}.get(method)
+        if slot is None:return json.dumps({'ok':False,'error':'Unknown request.'})
+        try:
+            args=json.loads(raw or '[]')
+            if method=='assistantPlan':self._assistant_host();self._assistant_agent()  # they own timers: made on this thread
+        except Exception as exc:return json.dumps({'ok':False,'error':str(exc)[:300]})
+        def work():
+            try:reply=slot(self,*args)
+            except Exception as exc:reply=json.dumps({'ok':False,'error':str(exc)[:300]})
+            self.event.emit(json.dumps({'type':'backgroundReply','id':request_id,'reply':reply}))
+        threading.Thread(target=work,name='background-'+method,daemon=True).start()
+        return json.dumps({'ok':True})
     @Slot(str,result=str)
     @checked
     def assistantPlan(self,text):
@@ -11389,7 +11424,7 @@ class DesktopWindow(QMainWindow):
         if not getattr(self,'_draft_close_done',False):
             event.ignore()
             if not getattr(self,'_draft_close_waiting',False):
-                self._draft_close_waiting=True
+                self._draft_close_waiting=True;self._leaving=True
                 def initiated(value):
                     if value is False:self.bridge.draftFlushFinished(True)
                 self.view.page().runJavaScript('Boolean(window.offlineFlushDraft && (window.offlineFlushDraft(), true))',initiated)
@@ -11397,9 +11432,10 @@ class DesktopWindow(QMainWindow):
                     if getattr(self,'_draft_close_waiting',False):self.bridge.draftFlushFinished(False)
                 QTimer.singleShot(3000,timed_out)
             return
-        # Stopping the model servers takes ~4 s (Run diagnostics: EngineManager.shutdown 4.1-4.3 s on every exit);
-        # the window goes away first so closing feels instant. The data lock stays held until the process exits.
-        self.hide()
+        # Stopping the model servers takes a moment; the window goes away first so closing feels instant. The data lock
+        # stays held until the process exits, and a launch in that moment waits for it.
+        self._leaving=True;self.hide()
+        if leave_single_instance():end_stuck_shutdown()
         if self.bridge.speech is not None:self.bridge.speech.shutdown()
         try:self.backend.engines.shutdown()
         except Exception:swallowed()
@@ -11456,7 +11492,7 @@ def single_instance_name(data_dir):
     return 'OfflineStudio-'+hashlib.sha256(str(Path(data_dir).resolve()).lower().encode('utf-8')).hexdigest()[:16]
 
 
-def claim_single_instance(data_dir,on_activate=None,wait_ms=300):
+def claim_single_instance(data_dir,on_activate=None,wait_ms=300,closing_s=30):
     """Make this process the only Offline Studio on data_dir, or hand over to the one already running.
 
     A second copy would open the same chat database and, worse, stop_orphaned_helpers would kill the first copy's
@@ -11470,16 +11506,27 @@ def claim_single_instance(data_dir,on_activate=None,wait_ms=300):
     name=single_instance_name(folder)
     lock=QLockFile(str(folder/'offline-studio.lock'))
     lock.setStaleLockTime(0)  # only a dead owner makes the lock stale, never its age
-    if not lock.tryLock(wait_ms):
+    def shown():
+        """The running copy answered that its window is in front. A copy that is closing does not answer."""
         socket=QLocalSocket()
         socket.connectToServer(name)
-        if socket.waitForConnected(1000):
-            if sys.platform=='win32':
-                try:
-                    import ctypes;ctypes.windll.user32.AllowSetForegroundWindow(-1)  # ASFW_ANY
-                except Exception:swallowed()
-            socket.write(b'activate\n');socket.flush();socket.waitForBytesWritten(1000);socket.disconnectFromServer()
-        return None
+        if not socket.waitForConnected(1000):return False
+        if sys.platform=='win32':
+            try:
+                import ctypes;ctypes.windll.user32.AllowSetForegroundWindow(-1)  # ASFW_ANY
+            except Exception:swallowed()
+        socket.write(b'activate\n');socket.flush();socket.waitForBytesWritten(1000)
+        answered=socket.waitForReadyRead(1500) and b'shown' in bytes(socket.readAll())
+        socket.disconnectFromServer()
+        return answered
+    # The last copy hides its window first and stops its engines after that: wait for it instead of handing the
+    # click to a window that is already gone (2026-12-18).
+    give_up=time.monotonic()+closing_s
+    while not lock.tryLock(wait_ms):
+        if shown():return None
+        if time.monotonic()>give_up:
+            logger.warning('Another copy holds the data folder and does not answer');return None
+        time.sleep(.1)
     server=QLocalServer()
     server.setSocketOptions(QLocalServer.SocketOption.UserAccessOption)
     QLocalServer.removeServer(name)  # a crashed copy's leftover endpoint
@@ -11487,12 +11534,39 @@ def claim_single_instance(data_dir,on_activate=None,wait_ms=300):
         def accept():
             while server.hasPendingConnections():
                 connection=server.nextPendingConnection()
-                connection.readyRead.connect(lambda c=connection:(c.readAll(),on_activate and on_activate()))
+                def asked(c=connection):
+                    c.readAll()
+                    if on_activate is None or on_activate() is not False:c.write(b'shown\n');c.flush()
+                connection.readyRead.connect(asked)
                 connection.disconnected.connect(connection.deleteLater)
         server.newConnection.connect(accept)
     else:
         logger.info('Single-instance activation endpoint unavailable: %s',server.errorString())
+    _owned_instance[:]=[lock,server]
     return lock,server
+
+
+_owned_instance=[]
+
+
+def leave_single_instance(owned=None):
+    """This copy is closing: it answers no more, so a new launch waits for the data lock and then opens. The lock itself
+    stays until the process ends. True when this process owned the data."""
+    owned=owned or _owned_instance
+    if not owned:return False
+    try:owned[1].close()
+    except Exception:swallowed()
+    return True
+
+
+def end_stuck_shutdown(seconds=20,end=os._exit):
+    """The window is gone and the draft is saved: a shutdown that hangs must not keep the data locked for ever. Engines it
+    leaves behind are stopped by the next start (stop_orphaned_helpers)."""
+    def stuck():
+        logger.warning('Shutdown did not finish in %s s; the process is ended',seconds)
+        end(0)
+    timer=threading.Timer(seconds,stuck);timer.daemon=True;timer.start()
+    return timer
 
 
 SUMMON_SHORTCUT_LABEL='Ctrl+Alt+Space'
@@ -11576,6 +11650,13 @@ def close_for_session_end(window):
         except Exception:swallowed()
     window._closing=True
     window.close()
+
+
+def show_running_window(window):
+    """Another launch asks for this window. False = it is closing: the other launch waits and opens by itself."""
+    if window is None:return True  # still starting: the window is on its way
+    if getattr(window,'_leaving',False):return False
+    bring_window_forward(window);return True
 
 
 def reopen_lost_window(window):
@@ -11971,7 +12052,7 @@ if __name__=='__main__':
     _main_window=[]
     window_graphics.watch(lambda:reopen_lost_window(_main_window[0] if _main_window else None))
     window_graphics.wait_for_previous()
-    try:_single_instance=claim_single_instance(DATA_DIR,lambda:_main_window and bring_window_forward(_main_window[0]))
+    try:_single_instance=claim_single_instance(DATA_DIR,lambda:show_running_window(_main_window[0] if _main_window else None))
     except Exception:
         logger.warning('Single-instance check failed; starting anyway',exc_info=True);_single_instance=True
     if _single_instance is None:

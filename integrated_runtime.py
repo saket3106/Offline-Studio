@@ -2663,13 +2663,8 @@ class _LocalLlamaServer:
         if process and process.poll() is None:
             try:
                 if os.name == "nt":
-                    if graceful:
-                        try:
-                            subprocess.run(["taskkill", "/PID", str(process.pid), "/T"], stdout=subprocess.DEVNULL,
-                                           stderr=subprocess.DEVNULL, timeout=3, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-                            process.wait(timeout=3)
-                        except Exception:
-                            pass
+                    # No polite "please close" first: the engine has no window to receive it, so it only cost 3 s on every
+                    # close, unload and hand-over to the voice (measured 3.67 s, 2026-12-18). It holds nothing to save.
                     if process.poll() is None:
                         subprocess.run(["taskkill", "/PID", str(process.pid), "/T", "/F"], stdout=subprocess.DEVNULL,
                                        stderr=subprocess.DEVNULL, timeout=10, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))

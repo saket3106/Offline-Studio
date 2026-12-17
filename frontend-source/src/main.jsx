@@ -83,7 +83,7 @@ import {workspaceCall,useSlow} from "./workspaceCore.jsx";
 import {FolderOffer} from "./folderOffer.jsx";
 // Loaded on first use; their stylesheets are imported above.
 import { ModelManager, WelcomeDialog, KnowledgeWorkspace, DocumentWorkspace, ProjectWorkspace, AgentWorkspacePanel, MCPServersManagerPanel, AgentLiveSteps, preloadParts } from "./lazyParts.jsx";
-import { IconButton, call, copyLocalText, formatDuration, parse, replyPhase, settingsRequest, stripUiControlArtifacts, writeTheme } from "./appCore.jsx";
+import { IconButton, askInBackground, call, copyLocalText, formatDuration, parse, replyPhase, settingsRequest, stripUiControlArtifacts, writeTheme } from "./appCore.jsx";
 import { ModelSelector } from "./modelSelector.jsx";
 import { ImageLightbox } from "./imageViews.jsx";
 import { ImageLibrary } from "./imageLibrary.jsx";
@@ -2098,7 +2098,7 @@ function App() {
     // Local assistant actions (open/play an app, gaming mode, email) become a confirm card
     // instead of a chat turn; nothing runs until the user confirms on the card.
     if (!useAgent && !imageBrief && !edited && !(file || []).length && bridge?.assistantPlan) {
-      let plan = {}; try { plan = parse(await call(bridge, "assistantPlan", text), {}); } catch { plan = {}; }
+      let plan = {}; try { plan = parse(await askInBackground(bridge, "assistantPlan", text), {}); } catch { plan = {}; }
       if (plan?.ok && plan.card) { setAssistantCards(cards => mergeAssistantCard(cards, plan.card)); return true; }
       if (plan?.ok && plan.run) {
         // The command runs in the Tasks tray and is also answered here, in the conversation.
@@ -2116,7 +2116,7 @@ function App() {
 
     // One smart chat box: multi-step file / project / code jobs go to the local Agent automatically.
     if (!useAgent && !plainAnswer && !imageBrief && !voiceMode && agentInfo?.available === true && bridge?.routeMessage) {
-      let route = {}; try { route = parse(await call(bridge, "routeMessage", text, !!(file || []).length), {}); } catch { route = {}; }
+      let route = {}; try { route = parse(await askInBackground(bridge, "routeMessage", text, !!(file || []).length), {}); } catch { route = {}; }
       if (route?.route === "agent") { useAgent = true; autoAgentRef.current = true; setAgentMode(true); }
       else if (route?.offer) { setFolderOffer({ text, studio }); return true; }
     }
@@ -2320,7 +2320,8 @@ function App() {
     const text=stripUiControlArtifacts(last.content||"").trim();
     if(!text||/^(?:Error:|Image engine error:|Vision error:|Document error:|Routing error:)/i.test(text))return;
     autoReadPrev.current.id=String(last.id);
-    call(bridge,"speakResponse",String(last.id),text).catch(()=>{});
+    call(bridge,"speakResponse",String(last.id),text).then(raw=>parse(raw,{}),error=>({ok:false,error:error.message})).then(result=>{
+      if(result?.ok===false)showToast(`This answer could not be read aloud. ${result.error || "Try Read aloud under the answer."}`);});
   },[busy,autoRead,voiceMode,bridge,messages]);
   // The code preview and the workspace inspector share the right-hand column: one at a time.
   const closeInspectorForArtifact=useCallback(()=>setInspectorOpen(false),[]);

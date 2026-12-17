@@ -38,6 +38,7 @@ def _answer_words(text: str) -> str:
     return re.sub(r"\s+", " ", re.sub(r"[^\w' ]+", " ", t)).strip()
 VOICE_CARD_TTL = 300.0
 MAX_CARDS = 200
+CLASSIFY_LIMIT_S = 8.0
 
 
 def spoken_answer(text: str):
@@ -146,6 +147,10 @@ class AssistantHost:
                 "reminders": [r for r in self.reminders.list(status="pending")][-20:] if self.reminders else []}
 
     # ------------------------------------------------------------- planning
+    def needs_model(self, text: str) -> bool:
+        """plan() would ask the chat model about this sentence: never do that on the window's thread."""
+        return bool(self.enabled() and not aa.detect(text) and aa.action_candidate(text))
+
     def plan(self, text: str, source: str = "chat", session: str = "") -> dict | None:
         if not self.enabled():
             return None
@@ -263,9 +268,17 @@ class AssistantHost:
         system = ("Classify the user's message for a desktop assistant. action: open_app (open/launch/play an installed app or game; "
                   "target = its name), play_music, gaming_mode, normal_mode, power_saver, email (target = topic), or none for anything "
                   "else (questions, writing tasks, conversation). Reply with JSON only.")
-        result = engine.chat_completion([{"role": "system", "content": system}, {"role": "user", "content": text}],
-                                        max_tokens=40, temperature=0, allowed_tools=[], response_schema=aa.MODEL_INTENT_SCHEMA,
-                                        **aa.loaded_model_kw(engine))
+        # Waiting for a busy model or a stuck engine ends here: the sentence is then an ordinary chat message.
+        given_up = threading.Event()
+        limit = threading.Timer(CLASSIFY_LIMIT_S, given_up.set)
+        limit.daemon = True
+        limit.start()
+        try:
+            result = engine.chat_completion([{"role": "system", "content": system}, {"role": "user", "content": text}],
+                                            max_tokens=40, temperature=0, allowed_tools=[], response_schema=aa.MODEL_INTENT_SCHEMA,
+                                            cancel_event=given_up, **aa.loaded_model_kw(engine))
+        finally:
+            limit.cancel()
         try:
             from model_runtime import engine_visible_text
             raw = engine_visible_text(engine, result)

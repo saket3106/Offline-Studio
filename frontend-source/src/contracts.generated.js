@@ -90,6 +90,27 @@ export const METHODS = {
   "required": 2,
   "returns": "json"
  },
+ "askInBackground": {
+  "params": [
+   [
+    "request_id",
+    "str",
+    false
+   ],
+   [
+    "method",
+    "str",
+    false
+   ],
+   [
+    "args",
+    "str",
+    true
+   ]
+  ],
+  "required": 3,
+  "returns": "json"
+ },
  "assistantCancel": {
   "params": [
    [
@@ -1864,6 +1885,10 @@ export const EVENTS = {
  },
  "assistantRun": {
   "run": "object"
+ },
+ "backgroundReply": {
+  "id": "str",
+  "reply": "str"
  },
  "busy": {
   "status": "str",

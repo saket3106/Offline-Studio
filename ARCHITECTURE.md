@@ -36,7 +36,7 @@ Detailed notes per area live in `docs/` (MAIN_APPLICATION.md, MODEL_RUNTIME.md, 
   disagree, or when a method or event is missing here.
 
 <!-- BEGIN GENERATED BRIDGE CONTRACT -->
-### Methods (170)
+### Methods (171)
 
 | Method | Arguments | Returns | Notes |
 |---|---|---|---|
@@ -45,6 +45,7 @@ Detailed notes per area live in `docs/` (MAIN_APPLICATION.md, MODEL_RUNTIME.md, 
 | `approveAgent` | task: str, rid: str, digest: str, allow: bool | json |  |
 | `approveAgentAlways` | task: str, rid: str, digest: str | json |  |
 | `archiveChats` | raw_ids: str (JSON), archived: bool | json | Archive or restore chats; archived chats leave Recents and keep every message. |
+| `askInBackground` | request_id: str, method: str, args: str (JSON) | json | assistantPlan or routeMessage off the window's thread; the answer follows as a backgroundReply event |
 | `assistantCancel` | card_id: str | json |  |
 | `assistantCommand` | text: str | json |  |
 | `assistantDecide` | run_id: str, index: int, allow: bool | json |  |
@@ -211,7 +212,7 @@ Detailed notes per area live in `docs/` (MAIN_APPLICATION.md, MODEL_RUNTIME.md, 
 | `windowCommand` | command: str | json | Window menu commands: full screen (F11) and page zoom (Ctrl =, Ctrl -, Ctrl 0). Zoom lasts for this session. |
 | `workspaceRequest` | action: str, raw: str (JSON) | json |  |
 
-### Events (51)
+### Events (52)
 
 | Event | Fields | Notes |
 |---|---|---|
@@ -222,6 +223,7 @@ Detailed notes per area live in `docs/` (MAIN_APPLICATION.md, MODEL_RUNTIME.md, 
 | `assistantAction` | card: object, chatId: id? |  |
 | `assistantNotice` | message: str |  |
 | `assistantRun` | run: object |  |
+| `backgroundReply` | id: str, reply: str | The answer to askInBackground: what the named method returned. |
 | `busy` | value: bool, status: str |  |
 | `chat` | id: id, message: any | A streamed or finished message for chat id. |
 | `chatChanged` | id: id, messages: array |  |
