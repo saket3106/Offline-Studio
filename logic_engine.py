@@ -255,6 +255,11 @@ def solve_structured_planning(text: str) -> dict[str, Any] | None:
             "starts_immediately": starts_immediately,
         }
 
+    # Durations alone are no plan: "the walk takes 25 minutes, the shower 15, one after the other; when must I start?" was
+    # answered with a table of parallel tasks and "40 minutes" (2026-12-19). What waits for what has to be stated.
+    if not any(info["deps"] for info in tasks.values()) and not re.search(r"\b(?:parallel|simultaneous\w*|at the same time|independent\w*)\b", text, re.I):
+        return None
+
     # Deterministic topological solver with cycle detection
     schedule: dict[str, dict[str, Any]] = {}
     remaining = dict(tasks)

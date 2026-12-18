@@ -106,6 +106,14 @@ def to_work_out(query):
     return bool(_WORK_OUT.search(str(query)))
 
 
+_TOTAL=re.compile(r"\b(?:in\s+total|total|altogether|in\s+all|all\s+together|overall|combined|sum\s+of|add(?:ed)?\s+up|(?:whole|entire|full)\s+\w+)\b",re.I)
+
+
+def asks_total(query):
+    """"How many hours in the whole week?": a figure the pages give in parts."""
+    return bool(re.search(r"\bhow\s+(?:many|much|long)\b|\b(?:total|sum)\b",str(query),re.I) and _TOTAL.search(str(query)))
+
+
 WORK_OUT_NOTE='\nThis answer has to be worked out. First write each figure or date needed, as its source states it, then the calculation, and only then the result.'
 
 

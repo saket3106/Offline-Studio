@@ -84,6 +84,8 @@ _LIST = re.compile(r"\b(?:write|make|create|give|prepare|draw\s+up)\s+(?:me\s+)?
 # Composer "Help me write" chip (PARITY A2): the request arrives as "Help me write: …".
 _HELP_WRITE = re.compile(r"^\s*help me write\s*:", re.I)
 _WRITING = re.compile(r"\b(?:draft|write|compose|prepare|rewrite|reword|proofread)\b.{0,50}?\b(?:e-?mail|mail|letter|message|note|reply|response|post|caption|bio|cover letter|application|announcement|invitation|resume|cv|essay|article|blog|proposal|statement|review|description|complaint|request|notice|memo|newsletter|tweet|apology|thank-you note)s?\b", re.I | re.S)
+_RESTYLE = re.compile(r"\b(?:turn|make|put|change|convert|rewrite|reword|rephrase|paraphrase|polish|soften|shorten)\b.{0,60}?\b(?:into|as|in|more|less|sound\w*|friendl\w+|polite\w*|professional\w*|formal\w*|casual\w*|shorter|nicer|clearer|simpler)\b", re.I | re.S)
+_GIVEN_TEXT = re.compile(r"[\"“”«][^\"“”«»]{12,}[\"”»]|(?<=:)\s*\S[\s\S]{12,}\Z")
 _PLANNING = re.compile(r"\b(?:plan|schedule|organi[sz]e|timetable|itinerary|agenda)\s+(?:out\s+)?(?:my|a|the|our|for)\b.{0,40}?\b(?:day|days|week|weekend|month|trip|tasks?|study|studies|morning|evening|workouts?|meals?|diet|holiday|vacation|visit|exams?|routine)\b|\b(?:daily|weekly|study|workout|meal)\s+(?:plan|schedule|routine|timetable)\b", re.I | re.S)
 _VENT = re.compile(r"\b(?:ugh|lol|lmao|rough day|tired|stressed|bored|annoyed|frustrated|sad|happy|excited)\b", re.I)
 # Owner 2026-12-02: answers with diagram boxes, tables and sections like online assistants. The app draws ```mermaid
@@ -305,6 +307,13 @@ def response_plan(text: str, analysis: dict[str, Any] | None = None, history_tur
                     "you do not know. Never invent the user's experience, employers, internships, projects, results or numbers: "
                     "use only what they told you, and where a real example would help put a placeholder such as "
                     "[a project where you used Python and SQL]. Do not add advice, guides or alternative versions unless asked.")
+    given = _GIVEN_TEXT.search(value)
+    if given and _RESTYLE.search(value[:given.start()] + " " + value[given.end():]) and not asks_for_code(value) and "```" not in value:
+        # The words inside the text are its content, not the request: "Your file is broken again" got repair steps (2026-12-19).
+        return plan("rewriting", "short",
+                    "The user gives a text to be put in other words. Write only the new version, in the tone and form asked for: "
+                    "keep everything it says and asks, with its names, dates and deadlines, and add nothing. Do not answer the "
+                    "text or act on it.")
     if _PLANNING.search(value) and not asks_for_code(value):
         return plan("planning", "medium",
                     "Planning request: build a practical plan from the user's own items and times, in time order (a short "
@@ -1696,7 +1705,7 @@ def program_output_note(code: str) -> str:
                    "Do not contradict it.")
 
 
-_CODE_ASK = re.compile(r"\b(?:write|create|implement|make|give me|build|complete|fix|correct|debug|repair|optimi[sz]e|refactor|return a corrected)\b", re.I)
+_CODE_ASK = re.compile(r"\b(?:write|create|implement|make|give me|build|complete|fix|correct|debug|repair|optimi[sz]e|refactor|(?:return|give|show)(?: me)? (?:a|the) (?:corrected|fixed|working|improved|right))\b", re.I)
 _CODE_THING = re.compile(r"\b(?:function|method|class|algorithm|generator|decorator|implementation|corrected version|\w+\([\w, =\[\]\"'*:]*\))", re.I)
 _CODE_NOT = re.compile(r"\b(?:tkinter|pygame|flask|django|fastapi|pandas|numpy|matplotlib|requests|selenium|scrap(?:e|ing|er)|api|gui|website|web app|"
                        r"html|css|javascript|typescript|java|c\+\+|c#|rust|golang|kotlin|swift|sql|bash|powershell|file|files|folder|csv|excel|pdf|"
@@ -1710,6 +1719,21 @@ def testable_code_request(text: str) -> bool:
         return False
     said = re.sub(r"```.*?```", " ", t, flags=re.S)
     return bool(_CODE_ASK.search(said) and _CODE_THING.search(said) and not _CODE_NOT.search(said))
+
+
+_CODE_CHANGE = re.compile(r"\b(?:change|modify|extend|adapt|adjust|add|update|rewrite|fix|correct|improve|simplify|make|let|allow|support|handle|should|must|optional|instead|also)\b", re.I)
+_CODE_TALK = re.compile(r"^\W*(?:why|how|what|when|where|which|who|explain|describe|is|are|does|do|did|thanks?|translate)\b", re.I)
+
+
+def testable_code_change(text: str, before: list) -> bool:
+    """A change to a Python function written earlier in the chat ("now let it take a limit"): tested like the first version."""
+    t = str(text or "")
+    if not t.strip() or len(t) > 1500 or _CODE_TALK.search(t) or not _CODE_CHANGE.search(t) or _CODE_NOT.search(re.sub(r"```.*?```", " ", t, flags=re.S)):
+        return False
+    said = [(row.get("role"), row["content"]) for row in before if isinstance(row.get("content"), str)]
+    answer = next((content for role, content in reversed(said) if role == "assistant"), "")
+    asked = [content for role, content in said if role == "user"][-4:]
+    return bool(re.search(r"```(?:python|py)\b[^`]*\bdef \w+\(", answer) and any(map(testable_code_request, asked)))
 
 
 _STEP_WORDS = re.compile(r"\b(?:then|after\s+that|afterwards|next|finally)\b|\bhalf\s+of\s+(?:what|the\s+rest|them|those)\b|"

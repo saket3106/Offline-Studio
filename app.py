@@ -266,7 +266,7 @@ from image_pipeline import ImageValidationError, validate_image_file, write_norm
 from grounding import decompose_request_tasks, normalize_task_id
 
 
-from intelligence import (calendar_facts, earlier_turns_digest, percent_facts, finance_facts, statistics_facts, word_problem_steps, numeric_word_problem, numeric_follow_up, researched_calculation, compute_question, puzzle_question, compute_note, suspicious_result, program_to_run, program_output_note, testable_code_request, requested_tools, analyze_request, build_correction_messages, build_task_correction_messages, build_system_prompt,
+from intelligence import (calendar_facts, earlier_turns_digest, percent_facts, finance_facts, statistics_facts, word_problem_steps, numeric_word_problem, numeric_follow_up, researched_calculation, compute_question, puzzle_question, compute_note, suspicious_result, program_to_run, program_output_note, testable_code_change, testable_code_request, requested_tools, analyze_request, build_correction_messages, build_task_correction_messages, build_system_prompt,
                           load_system_prompt, log_validation_event, validate_response,
                           response_plan, response_guidance_message,
                           resolve_deterministic_task, is_standalone_greeting, NO_DOCUMENT, NOT_IN_HISTORY)
@@ -4686,6 +4686,9 @@ class DocumentWorker(CancelableWorker):
                     rag_context=doc_context, runtime_identity=(self.engine.chat_identity_context() if hasattr(self.engine,'chat_identity_context') else None),
                 )
                 if getattr(self,'profile_text',''):doc_system+='\n\n'+self.profile_text
+                from evidence_state import WORK_OUT_NOTE,asks_total,to_work_out
+                # "How many hours in the whole week?": the total came first, guessed, and the figures after it (12 for 3 + 9 + 6).
+                if not is_table(self.path) and not analysis.get('multi_task') and (asks_total(self.text) or to_work_out(self.text)):doc_system+=WORK_OUT_NOTE
                 # Spreadsheets: the model computes over every row with the calculator instead of reading a
                 # truncated text copy (owner 2026-12-01: "code interpreter"). Counting, totals, averages and rankings
                 # must call it before answering.
@@ -6584,7 +6587,7 @@ class App(QMainWindow):
             from document_tools import pasted_table
             if not getattr(self,'voice_mode_active',False):
                 analysis['run_program']=program_to_run(text)
-                analysis['check_code']=not analysis['run_program'] and testable_code_request(text)
+                analysis['check_code']=not analysis['run_program'] and (testable_code_request(text) or testable_code_change(text,recent))
                 if not analysis['run_program'] and not analysis['check_code'] and table_question(text):analysis['pasted_table']=pasted_table(text)
             analysis['puzzle']=not analysis.get('run_program') and not analysis.get('check_code') and puzzle_question(text)
             if not analysis.get('run_program') and not analysis.get('check_code') and (analysis.get('pasted_table') or analysis['puzzle'] or compute_question(text)):

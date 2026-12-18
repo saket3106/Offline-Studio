@@ -1852,7 +1852,9 @@ def check_written_code(answer: str, ask, cancelled=None, quiet: bool = False, in
             rows = run_checks(candidate, checks, cancelled) if candidate_names else None
             if rows and (second is None or sum(row[0] for row in rows) > sum(row[0] for row in second)):
                 other, second = candidate, rows
-            if 2 * max(outcome['passed'], sum(row[0] for row in second or ())) >= len(checks):
+            reached = sum(row[0] for row in second or ())
+            # Two or more checks fail and the second version, from the same thought, does no better: one freer attempt.
+            if 2 * max(outcome['passed'], reached) >= len(checks) and (reached > outcome['passed'] or len(checks) - outcome['passed'] < 2):
                 break
         if second:
             outcome['second'] = ''.join(str(int(row[0])) for row in second)
