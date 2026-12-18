@@ -24,7 +24,7 @@ test("a web turn shows its query, the sites it reads and the source count", () =
 
 test("a local-only turn never claims it searched or wrote from sources", () => {
   assert.equal(researchLabel(play([{ stage: "UNDERSTANDING" }])), "Understanding the question");
-  assert.equal(researchLabel(play([...steps, { stage: "CHECKING", counts: { analyzed: 2 } }])), "Checking what is still missing · 2 read");
+  assert.equal(researchLabel(play([{ stage: "READING", detail: "https://a.example/x" }, { stage: "CHECKING", counts: { analyzed: 2 } }])), "Checking what is still missing · 2 read");
   const local = play([{ stage: "LOCAL_RETRIEVAL" }, { stage: "READY_FOR_SYNTHESIS" }]);
   assert.equal(researchLabel(local), "");
   assert.equal(researchLabel(null), "");

@@ -59,7 +59,7 @@ NEW_FILES = [
     # PDF editor: OCR for scanned pages (models in Models\OCR) and the click-to-edit / place / fill engine (root modules).
     'pdf_ocr.py', 'pdf_editor.py',
     # Updates, memory, projects, learning and document answers (root modules).
-    'app_update.py', 'assistant_memory.py', 'memory_service.py', 'communication_profile.py', 'project_space.py', 'learning.py', 'evidence_engine.py',
+    'app_update.py', 'assistant_memory.py', 'memory_service.py', 'communication_profile.py', 'project_space.py', 'learning.py', 'evidence_engine.py', 'evidence_state.py', 'passage_ranker.py',
     'document_check.py', 'document_followup.py', 'quick_facts.py', 'idle_work.py', 'task_run.py',
     # Studio Live: turn taking, tasks, seeing and using the app in front, web search by mouse (root modules).
     'live_controller.py', 'live_screen.py', 'dictation_live.py', 'live_tasks.py', 'live_web.py', 'voice_turns.py', 'voice_commands_hi.py', 'desktop_awareness.py', 'desktop_control.py', 'desktop_vision.py',

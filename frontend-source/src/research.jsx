@@ -32,7 +32,7 @@ const plural=(n,word,many=word+'s')=>`${n} ${n===1?word:many}`;
 export function researchSummary(packet){
   const counts=packet?.counts||{},sources=(packet?.sources||[]).length;
   const read=counts.analyzed??(counts.fetched||sources);
-  if(['SEARCHING','FETCHING','LOCAL_RETRIEVAL','ANALYZING','PREPARING'].includes(packet?.stage||packet?.state))return read?`Researching · ${plural(read,'page')} read`:'Researching…';
+  if(['UNDERSTANDING','SEARCHING','CHECKING','FETCHING','LOCAL_RETRIEVAL','ANALYZING','PREPARING'].includes(packet?.stage||packet?.state))return read?`Researching · ${plural(read,'page')} read`:'Researching…';
   if(packet?.mode==='offline'||!(counts.queries||counts.fetched))return `Used ${plural(sources,'saved source')}`+(counts.cited?` · ${counts.cited} cited`:'');
   const lead=counts.queries?'Searched the web · ':'';
   if(!read)return `${lead||'Opened the link · '}no page could be read`+(counts.cited?` · ${plural(counts.cited,'search summary','search summaries')} used`:'');
