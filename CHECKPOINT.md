@@ -1,5 +1,10 @@
 # Offline Studio — checkpoint (2026-12-17, Claude session)
 
+## 2.0 mission, next milestone (2026-12-18 night): INSTALLED = InPlace-AnyPC-20261218c (exe c6884556...862f, 995 chats, db ok); candidate InPlace-AnyPC-20261218d BUILT (exe 63b0646a...b979), NOT INSTALLED, NOT PUSHED
+Done: hour on c 838/838; 7b5f5dc scroll + invisible menu; fa9302a chat_recall (34/38, was 7); suite 4239/0, vitest 378, node 134, browser 34. Report: OfflineGPT/OFFLINE_STUDIO_NEXT_MILESTONE_REPORT.md. Readiness 30/43.
+Owner rule 12-18: no canned or trained answers, no rules shaped for test questions. Computed answers without the model (intelligence.resolve_deterministic_task: arithmetic, clock, schedule, exact search) = owner asked to decide.
+RUNNING: 8 h on d: benchmarks/results/installed-eight1.json, from OfflineGPT/Application-candidate-test (hard links; remove that folder after the run). NEXT: summarise it in the report, ask to install d, then meaning-based search.
+
 ## 2.0 mission, first assignment: Phase 1 reliability (2026-12-18, DECISIONS "Phase 1 reliability") = candidate InPlace-AnyPC-20261218b BUILT (exe 03074cf7…f0d9), NOT INSTALLED, NOT PUSHED (brief: no install, push or release without an explicit yes)
 Commits 6549325 typing check, cd4b841 status off the window, d322b9f Stop in prefill 32 ms (quiet second before the next use), c4ee3f8 first picture 834 -> 69 ms (no model header on the window thread; modules warmed). Suite 4228/0, vitest 378, node 126, lint 0. Report: OfflineGPT/MILESTONE_REPORT_20261218.md. Readiness 28/41.
 NEXT: owner yes to install 20261218b (release_inplace.py install --name InPlace-AnyPC-20261218b, app closed); then the hour run again; scroll restore after a lost page; Phase 3 memory recall.
