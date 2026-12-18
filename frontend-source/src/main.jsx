@@ -363,8 +363,10 @@ function App() {
   const [agentError, setAgentError] = useState("");
 
   const agentRequest = async (method, ...args) => parse(await call(bridge, method, ...args), null);
+  // Off the window's thread: the status waits for the knowledge lock while a finished answer is indexed.
+  const refreshAgentInfo = () => askInBackground(bridge, "getAgentStatus").then(raw => { const info = parse(raw, null); if (info && !info.error) setAgentInfo(info); }).catch(() => {});
 
-  useEffect(() => { if (bridge?.getAgentStatus) agentRequest("getAgentStatus").then(setAgentInfo); }, [bridge]);
+  useEffect(() => { if (bridge?.getAgentStatus) refreshAgentInfo(); }, [bridge]);
 
   useEffect(() => { if (agentInfo && agentInfo.available !== true) setAgentMode(false); }, [agentInfo]);
 
@@ -1472,7 +1474,7 @@ function App() {
         const elsewhere = !!(event.chatId && currentChatRef.current && event.chatId !== currentChatRef.current);
         setBusyChatId(isBusy ? (event.chatId || null) : null);
 
-        if (!isBusy && bridge?.getAgentStatus) agentRequest("getAgentStatus").then(setAgentInfo);
+        if (!isBusy && bridge?.getAgentStatus) refreshAgentInfo();
 
         if (isBusy && !taskStartedAt.current) { taskStartedAt.current = Date.now(); renderClock.current = {started: performance.now()}; completedDuration.current = null; setElapsedSeconds(0); setResearch(null); }
         if (!isBusy) setResearch(null);

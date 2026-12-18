@@ -9288,8 +9288,9 @@ class DesktopBridge(QObject):
     @checked
     def askInBackground(self,request_id,method,raw):
         """assistantPlan and routeMessage off the window's thread: both can ask the chat model or read the window in front,
-        which froze the app for up to a second (2026-12-17). The answer follows as a backgroundReply event."""
-        slot={'assistantPlan':DesktopBridge.assistantPlan,'routeMessage':DesktopBridge.routeMessage}.get(method)
+        which froze the app for up to a second (2026-12-17). The answer follows as a backgroundReply event.
+        getAgentStatus too: after each answer it waited 10-180 ms for the knowledge lock that indexing holds (2026-12-18)."""
+        slot={'assistantPlan':DesktopBridge.assistantPlan,'routeMessage':DesktopBridge.routeMessage,'getAgentStatus':DesktopBridge.getAgentStatus}.get(method)
         if slot is None:return json.dumps({'ok':False,'error':'Unknown request.'})
         try:
             args=json.loads(raw or '[]')

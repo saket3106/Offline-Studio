@@ -120,6 +120,20 @@ class WindowThreadTests(unittest.TestCase):
         self.assertEqual(b.sent[0]['id'], 'r1')
         self.assertEqual(json.loads(b.sent[0]['reply'])['route'], 'agent')
 
+    def test_the_status_after_an_answer_leaves_the_window_free(self):
+        # 2026-12-18: getAgentStatus waited 10-180 ms on the window's thread for the knowledge lock.
+        seen, b = [], self.bridge(None)
+
+        def status():
+            seen.append(threading.current_thread()); time.sleep(.4); return {'available': True}
+        b.agent = SimpleNamespace(status=status)
+        started = time.monotonic()
+        self.assertTrue(json.loads(B.askInBackground(b, 's1', 'getAgentStatus', '[]'))['ok'])
+        self.assertLess(time.monotonic() - started, .2)
+        self.assertTrue(pump(lambda: b.sent))
+        self.assertIsNot(seen[0], threading.main_thread())
+        self.assertEqual(json.loads(b.sent[0]['reply']), {'available': True})
+
     def test_only_the_two_known_questions_are_taken(self):
         self.assertFalse(json.loads(B.askInBackground(self.bridge(None), 'r', 'deleteChat', '["1"]'))['ok'])
 
