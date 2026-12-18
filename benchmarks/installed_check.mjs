@@ -168,16 +168,21 @@ const S = {
   },
   // Only when named (ORDER or --only): the test copy itself is ended by force in the middle of an answer.
   async killed() {
-    await newChat(); expect("before the kill", await ask("Reply with only the number: 6 times 7."), /42/); const kept = () => JSON.parse(execFileSync(PYTHON, [join(HERE, "installed_watch.py"), "--chats", profile]).toString());
+    await newChat(); expect("before the kill", await ask("Name the planet called the red planet. One word."), /mars/i); const kept = () => JSON.parse(execFileSync(PYTHON, [join(HERE, "installed_watch.py"), "--chats", profile]).toString());
     const before = kept().reduce((n, c) => n + c[1], 0); await type("Write a 600 word story about a lighthouse."); await enter(); await until(BUSY, 20000); await sleep(4000);
     const gone = new Promise((r) => child.once("exit", r)); child.kill("SIGKILL"); await gone; await sleep(1500); const left = engines();
     note("engines end with a killed app", Array.isArray(left) && left.length === 0, { left }); const o = await open(), after = kept().reduce((n, c) => n + c[1], 0);
-    note("open after a kill", o.ok && after >= before + 1, { ms: o.ms, before, after }); await newChat(); expect("answer after a kill", await ask("Reply with only the number: 8 times 7."), /56/);
+    note("open after a kill", o.ok && after >= before + 1, { ms: o.ms, before, after }); await newChat(); expect("answer after a kill", await ask("Name the planet closest to the sun. One word."), /mercury/i);
   },
   async enginecrash() {
-    await newChat(); expect("before the engine crash", await ask("Reply with only the number: 9 times 7."), /63/);
+    await newChat(); expect("before the engine crash", await ask("Name the planet known for its rings. One word."), /saturn/i);
     const ended = execFileSync(PYTHON, [join(HERE, "installed_watch.py"), "--end-model", profile]).toString().trim(); await sleep(1500);
-    const r = await ask("Reply with only the number: 5 times 7."); expect("answer after the engine ended", r, /35/); note("the model was ended", ended === "1", { ended, left: engines() });
+    const r = await ask("And which planet is the largest? One word."); expect("answer after the engine ended", r, /jupiter/i); note("the model was ended", ended === "1", { ended, left: engines() });
+  },
+  async sleepwake() {  // only when named: Windows' messages, not a real sleep
+    const told = Number(execFileSync(PYTHON, [join(HERE, "installed_watch.py"), "--sleep-wake", String(child.pid)]).toString());
+    await sleep(3000); await connect(15000); await hook();  // Chromium closes its sockets for a sleep, also the one of this check
+    await newChat(); const r = await ask("Name the planet closest to the sun. One word."); note("after sleep and wake messages", told > 0 && r.finished && /mercury/i.test(r.text), { told, seconds: r.seconds });
   },
   async reopen() {
     const kept = () => JSON.parse(execFileSync(PYTHON, [join(HERE, "installed_watch.py"), "--chats", profile]).toString());  // read from the file: loadChat here would change the chat behind the page
@@ -195,11 +200,13 @@ const o = await open(); note("start", o.ok, { ms: o.ms });
 do {
   rounds++;
   for (const name of order) {
-    if (name === "web" && rounds % 3 !== 1) continue;  // a public search engine is asked sparingly
+    if (name === "web" && rounds % Number(opt("--web-every", "3")) !== 1) continue;  // a public search engine is asked sparingly
+    if (["pagecrash", "reopen", "sleepwake"].includes(name) && rounds % Number(opt("--reopen-every", "1")) !== 0) continue;  // a long stay shows what grows
     try { await S[name](); } catch (error) { note(name, false, { error: String(error).slice(0, 300) }); }
     if (!running()) { note("program is gone", false, { after: name }); await sleep(1500); await open(); }
     else if (await js("1", 8000) !== 1) { note("page does not answer", false, { after: name }); await close(); await open(); }
   }
+  await sleep(1000 * Number(opt("--rest", "0")));
 } while ((Date.now() - started) / 60000 < MINUTES);
 const c = await close(); note("close at the end", c.ok, { ms: c.ms, enginesLeft: engines() }); watch.kill();
 console.log(`rounds ${rounds}, steps ${steps.length}, failed ${steps.filter((s) => !s.ok).length}`); process.exit(steps.some((s) => !s.ok) ? 1 : 0);

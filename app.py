@@ -6467,6 +6467,16 @@ class App(QMainWindow):
     def _memory_context_ready(self,packet):
         if self.stopping:return
         self.answer(packet['requestText'],packet.get('missingDocument',False),packet)
+    def _told_earlier(self,text,memory_items=()):
+        """What the person told in an earlier chat that this question is about; [] when nothing matches or the search fails."""
+        if str(load_config().get('chat_recall','on')).lower()=='off':return []
+        try:
+            from chat_recall import recall_statements
+            current=getattr(self,'current','')
+            saved=max((item.get('updated') or 0 for item in memory_items if item.get('kind')!='preference'),default=0)  # a saved fact counts unless something newer was said
+            return recall_statements(self.store.recall,text,current,(self.store.recall.project_context(current) or {}).get('id',''),saved)
+        except Exception:
+            logger.exception('Looking in earlier chats failed');return []
     def answer(self,text,document_unavailable=False,memory_packet=None):
         from intelligence_host import begin
         if begin(self,text):return
@@ -6515,6 +6525,11 @@ class App(QMainWindow):
             # Direct conversational turns preserve multi-turn history via history_msgs.
             # Keeping the system prompt invariant guarantees 100% KV prefix cache hit in llama-server.
             prior = ''
+        # "When does my flight leave?", told in another chat: the person's own matching sentences, or nothing (chat_recall.py).
+        told=self._told_earlier(text,memory_items) if recall_on and style['memory'] and memory_packet is None and not compact and not document_unavailable and not analysis.get('multi_task') else []
+        if told:
+            from chat_recall import statements_note
+            prior=statements_note(told);retrieval_decision.update(retrieve=True,reason='found in earlier chats',statements=len(told),chats=list(dict.fromkeys(item['chat'] for item in told)))
         if memory_packet:
             if analysis.get('multi_task'):apply_history_task_context(analysis,memory_packet)
             analysis['memory_request']=bool(memory_packet.get('intent',{}).get('historyOnly',memory_packet.get('intent',{}).get('retrieve')))
@@ -6617,6 +6632,9 @@ class App(QMainWindow):
             nonlocal system
             if typed_turn:turn_rules.append(line)
             else:system+='\n'+line
+        if told:
+            from chat_recall import USE_RULE
+            instruct(USE_RULE)
         # Date, country, time zone and currency of this PC: "launch price" means the user's price, "tomorrow" their date.
         if not typed_turn:  # fixed_chat_prompt has the line already
             try:system+='\n'+user_context_line()

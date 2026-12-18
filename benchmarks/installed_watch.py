@@ -3,6 +3,7 @@
     python installed_watch.py PROFILE OUT.csv [seconds]      one row every few seconds until it is ended
     python installed_watch.py --engines PROFILE              the engines of that profile that still run, as JSON
     python installed_watch.py --end-model PROFILE            end the model of that profile by force
+    python installed_watch.py --sleep-wake PID               tell that program's windows that the PC sleeps and wakes
     python installed_watch.py --chats PROFILE                every stored chat: id, messages, messages of the person"""
 import csv
 import json
@@ -29,6 +30,7 @@ def mine(profile):
             else:
                 try: known[key] = os.path.normcase(os.path.abspath(p.environ().get('OFFLINE_GPT_DATA_DIR', ''))) == want
                 except (psutil.Error, OSError): known[key] = any(known.get((q.pid, q.create_time())) for q in _parents(p))
+                if not known[key] and time.time() - p.info['create_time'] < 20: del known[key]; continue  # just starting: its environment may not be readable yet
         if known[key]: found.append(p)
     return found
 
@@ -52,6 +54,19 @@ if __name__ == '__main__':
         models = [p for p in mine(sys.argv[2]) if p.name().lower() == 'llama-server.exe']
         for p in models: p.kill()
         print(len(models)); sys.exit()
+    if sys.argv[1] == '--sleep-wake':  # Windows' own messages to the windows of one program; the PC does not sleep
+        import ctypes
+        user, found = ctypes.windll.user32, []
+        kind = ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p)
+        def look(window, _):
+            pid = ctypes.c_ulong(); user.GetWindowThreadProcessId(ctypes.c_void_p(window), ctypes.byref(pid))
+            if pid.value == int(sys.argv[2]): found.append(window)
+            return True
+        user.EnumWindows(kind(look), None)
+        for wait, code in ((2, 4), (0.5, 0x12), (0, 7)):  # going to sleep, awake, awake with the person there
+            for window in found: user.PostMessageW(ctypes.c_void_p(window), 0x218, ctypes.c_void_p(code), None)
+            time.sleep(wait)
+        print(len(found)); sys.exit()
     if sys.argv[1] == '--chats':
         con = sqlite3.connect(f"file:{os.path.join(sys.argv[2], 'offline_gpt.sqlite3').replace(os.sep, '/')}?mode=ro", uri=True)
         print(json.dumps(con.execute("SELECT chat_id, COUNT(*), SUM(role='user') FROM messages GROUP BY chat_id ORDER BY chat_id").fetchall())); sys.exit()
