@@ -1144,11 +1144,16 @@ _RUN_COMMAND = re.compile(r"\b(?:run|execute|launch)\s+(?:the\s+|this\s+|a\s+)?(
 _WORKSPACE_IMAGE = re.compile(r"(?:^|[\s'\"(`])[\w.-]+(?:[/\\][\w.-]+)*\.(?:png|jpe?g|gif|webp|bmp|tiff?)\b", re.I)
 
 
+_WEB_ADDRESS = re.compile(r"(?:\b(?:https?|ftp)://|\bwww\.)[^\s<>\"'`]+", re.I)
+
+
 def agent_route(text: str, has_files: bool = False) -> str:
     """'agent', 'chat' or 'maybe' for a chat message."""
     low = str(text or "").strip()
     if len(low) < 8:
         return "chat"
+    # A web address is a page, whatever its ending: "Read https://…/rfc4193.html" asked for a folder and was never sent (2026-12-19).
+    low = _WEB_ADDRESS.sub("that page", low)
     if _RUN_COMMAND.search(low) and not _QUESTION.search(low):
         return "agent"
     # Real app 13s: "Describe what is in the image assets/logo.jpg" went to chat, which cannot open workspace files.

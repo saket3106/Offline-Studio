@@ -81,6 +81,24 @@ def assess(query,parts,sources,conflicts=()):
     return {'state':state,'parts':rows}
 
 
+_WORK_OUT=re.compile(r"\bhow\s+(?:many|much)\s+(?:\w+\s+){0,2}(?:lie|lay|passed?|elapsed|are\s+there\s+between|between|separate|apart|older|younger|longer|shorter|higher|taller|deeper|larger|bigger|smaller|heavier|lighter|faster|slower|more|less|fewer|later|earlier|further|farther|closer)\b"
+                     r"|\bby\s+how\s+(?:many|much|far)\b|\b(?:difference|ratio|gap|total|sum|average|combined)\s+(?:in|of|between)\b|\bhow\s+many\s+times\b|\bhow\s+old\s+(?:was|were|is)\b|\bat\s+what\s+age\b|\btogether\b[^?]*\bhow\s+(?:many|much)\b",re.I)
+
+
+def to_work_out(query):
+    """True when the pages give the figures and the answer is a calculation with them ("how many years lie between")."""
+    return bool(_WORK_OUT.search(str(query)))
+
+
+WORK_OUT_NOTE='\nThis answer has to be worked out. First write each figure or date needed, as its source states it, then the calculation, and only then the result.'
+
+
+def memory_note(rows):
+    """One line under an answer for figures no page states, or ''. Many of them mean a page kind that was misread, not a slip."""
+    figures=list(dict.fromkeys(figure.rstrip(',.') for row in rows for figure in row['figures']))
+    return f"Not stated on the pages read: {', '.join(figures[:4])}. Check {'this' if len(figures)==1 else 'these'} yourself." if 0<len(figures)<=4 else ''
+
+
 def open_parts(result):
     """The questions no passage answers yet, as they are asked."""
     return [row['question'][:160] for row in result['parts'] if row['state']==INCOMPLETE]

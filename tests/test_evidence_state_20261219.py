@@ -1,7 +1,7 @@
 """Is what was read enough? States worked out from the pages (2026-12-19)."""
 import unittest
 
-from evidence_state import CONFLICTING, INCOMPLETE, SUFFICIENT, asked_of, assess, open_parts, unstated, wants
+from evidence_state import CONFLICTING, INCOMPLETE, SUFFICIENT, asked_of, assess, memory_note, open_parts, to_work_out, unstated, wants
 
 
 def page(text, title="Harbour bridge", url="https://a.example/x"):
@@ -47,6 +47,17 @@ class EvidenceStateTests(unittest.TestCase):
         self.assertEqual([row["figures"] for row in unstated("It opened in 1987. It cost 715 million euros.", pages)], [["715"]])
         self.assertEqual([row["figures"] for row in unstated("It opened in 1986.", pages)], [["1986"]])  # a year is never rounded
         self.assertEqual(unstated("Run `wait 777` first.", pages), [])
+
+    def test_a_calculation_is_recognised_by_its_question_words(self):
+        for question in ("How many years passed between the two floods?", "Which tower is taller, and by how much?", "How old was she when the war ended?", "What is the difference between their populations?"):
+            self.assertTrue(to_work_out(question), question)
+        for question in ("How many moons does Mars have?", "Who built the tower?", "How much does a pass cost?"):
+            self.assertFalse(to_work_out(question), question)
+
+    def test_the_note_names_the_figures(self):
+        self.assertEqual(memory_note([]), "")
+        self.assertIn("936", memory_note([{"claim": "", "figures": ["936"]}]))
+        self.assertEqual(memory_note([{"claim": "", "figures": [str(n) for n in range(11, 20)]}]), "")
 
 
 if __name__ == "__main__":

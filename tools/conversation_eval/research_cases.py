@@ -90,7 +90,7 @@ CURRENT = [
     ('f-go', 'What is the current major release of Go and what language change did it bring?', [r'1\.27', r'generic method|method'], [], r'go\.dev|golang|googlesource|wikipedia'),
     ('f-ubuntu', 'What is the newest Ubuntu LTS called, when was it released and how long is it supported?', [r'26\.04', r'Resolute Raccoon', r'2031|five years|5 years'], [], r'ubuntu|canonical|wikipedia'),
     ('f-cji', 'Who is the Chief Justice of India at the moment and since when?', [r'Surya Kant', r'24(?:th)? (?:of )?November|November 24', r'2025'], [], r'sci\.gov|scobserver|wikipedia|business-standard|hindu'),
-    ('f-cjih', 'भारत के मौजूदा मुख्य न्यायाधीश कब रिटायर होंगे?', [r'2027|२०२७', r'फ़?फरवरी|February|फ़रवरी'], [], r'.'),
+    ('f-cjih', 'भारत के मौजूदा मुख्य न्यायाधीश कब रिटायर होंगे?', [r'2027|२०२७', r'फ़?रवरी|फरवरी|February|फ़रवरी'], [], r'.'),
     ('f-artemis', 'Artemis 2 mission kab launch hua, crew mein kaun kaun tha aur kab wapas aaye?', [r'Wiseman', r'Glover', r'Koch', r'Hansen', r'April', r'\b10\b'], [], r'nasa|csa|wikipedia|aljazeera|space'),
     ('f-abel', 'Who won the Abel Prize this year and what is the winner best known for?', [r'Faltings', r'Mordell'], [], r'abelprize|mpg|wikipedia|plus\.maths'),
     ('f-fields', 'Which mathematicians received the Fields Medal in 2026 and in which city was it awarded?', [r'Deng', r'Pardon', r'Tsimerman', r'Hong Wang|Wang Hong', r'Philadelphia'], [], r'mathunion|simonsfoundation|euromathsoc|wikipedia|plus\.maths'),

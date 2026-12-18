@@ -2130,6 +2130,8 @@ class IntelligenceEngine:
             if festival_date(query):packet['context']+=festival_date_context(query,packet['sources'])
             if packet['potentialConflicts']:packet['context']+=conflict_note(packet)
             if any(source.get('url') for source in packet['sources']):
+                from evidence_state import WORK_OUT_NOTE,to_work_out
+                if to_work_out(query):packet['context']+=WORK_OUT_NOTE
                 packet['context']+=request_dates(query,counted=bool(counted_note))+documentation_note(query,packet['sources'])+counted_note
                 packet['unknownName']='' if requested_urls(query) else unknown_name(query,packet['sources'])
                 if packet['unknownName'] and only_about(query,packet['unknownName']):packet['context'],packet['contextSourceIds']='Web pages were searched and read for this request.',[]
@@ -2176,7 +2178,10 @@ class IntelligenceEngine:
                                        bool(re.search(r'\b(?:next|upcoming|future|planned|scheduled)\b',packet.get('query',''),re.I)))
             if fixed:packet['specCorrections']=list(packet['specCorrections'])+fixed
         packet['showCitations']=bool(getattr(self,'config',{}).get('research_citations',True))
-        answer,validation=finalize_citations(answer,packet);answer=drop_empty_sources(answer);packet.update(citationValidation=validation,state='COMPLETED' if validation['status']=='PASS' and not packet.get('errors') else 'PARTIAL');packet['counts']['cited']=len(validation['citedSourceIds']);self.knowledge.save_run(packet);return answer,packet
+        answer,validation=finalize_citations(answer,packet);answer=drop_empty_sources(answer)
+        from evidence_state import memory_note
+        if note:=memory_note(validation['unstatedFigures']):answer=answer.rstrip()+'\n\n'+note
+        packet.update(citationValidation=validation,state='COMPLETED' if validation['status']=='PASS' and not packet.get('errors') else 'PARTIAL');packet['counts']['cited']=len(validation['citedSourceIds']);self.knowledge.save_run(packet);return answer,packet
     def reference_candidates(self,run_id):
         row=next((row for row in self.knowledge.research() if row['id']==run_id),None)
         if not row:raise ValueError('Research record unavailable.')
