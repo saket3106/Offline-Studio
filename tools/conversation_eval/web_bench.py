@@ -1,6 +1,6 @@
 """Live web benchmark: does the app search, read pages, cite them and build tables, diagrams and formulas from them?
 
-    python tools/conversation_eval/web_bench.py run <label> <profile folder> [case ids..., or first / new / docs / held / held2 / held3 / held4 / held5]
+    python tools/conversation_eval/web_bench.py run <label> <profile folder> [case ids..., or first / new / docs / held / held2 / held3 / held4 / held5 / research]
     python tools/conversation_eval/web_bench.py report <label> [baseline]
     python tools/conversation_eval/web_bench.py compare <label> <baseline>
 
@@ -22,10 +22,11 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import accuracy as kit  # noqa: E402
+from research_cases import RESEARCH  # noqa: E402
 from web_heldout import HELD, HELD2, HELD3, HELD4, HELD5  # noqa: E402
 
-SETS = {"held": HELD, "held2": HELD2, "held3": HELD3, "held4": HELD4, "held5": HELD5}
-HELD = HELD + HELD2 + HELD3 + HELD4 + HELD5
+SETS = {"held": HELD, "held2": HELD2, "held3": HELD3, "held4": HELD4, "held5": HELD5, "research": RESEARCH}
+HELD = HELD + HELD2 + HELD3 + HELD4 + HELD5 + RESEARCH
 
 FACTS_DATE = '2026-12-04'
 OUT = Path(__file__).resolve().parents[3] / 'Recovery' / 'Engineering' / 'reports' / 'answer-eval'
