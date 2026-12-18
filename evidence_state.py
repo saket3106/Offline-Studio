@@ -142,7 +142,8 @@ def _figures(text):
 
 _N=r'\d+(?:,\d{2,3})*(?:\.\d+)?'
 _U=r'(?:[ \u00a0]?(?:[A-Za-z°²³%]{1,14}))?(?:[ ]?\[[^\]\n]{1,20}\])?'
-_SUM=re.compile(rf'(?<![\w.,:/^(=+×*÷−–-])(?<![=+×*÷−–-] )(?P<left>{_N}{_U}(?:[ \u00a0]?[+×*÷−–-][ \u00a0]?{_N}{_U}){{1,5}})(?P<is>[ \u00a0]?(?:=|≈)[ \u00a0]?(?:\*\*)?)(?P<said>[−-]?{_N})(?![\w:/^]|[.,]\d)(?P<unit>[ \u00a0]?[A-Za-z°²³%]{{1,14}})?')
+# Before it: no other operator. "**Sum:** 3 + 9", "- 3 + 9" and "* 3 + 9" at a line's start are bold and bullets.
+_SUM=re.compile(rf'(?<![\w.,:/^(=+×÷−–-])(?<![^*]\*)(?<![^\n][=+×÷−–-] )(?<![^*\n]\* )(?P<left>{_N}{_U}(?:[ \u00a0]?[+×*÷−–-][ \u00a0]?{_N}{_U}){{1,5}})(?P<is>[ \u00a0]?(?:=|≈)[ \u00a0]?(?:\*\*)?)(?P<said>[−-]?{_N})(?![\w:/^]|[.,]\d)(?P<unit>[ \u00a0]?[A-Za-z°²³%]{{1,14}})?')
 
 
 _CALLED_WRONG=re.compile(r"\b(?:wrong|incorrect\w*|mistake\w*|error|not|isn't|instead|rather|false|galat)\b|≠|गलत",re.I)
@@ -174,6 +175,9 @@ def _sums_once(answer,question):
         units={unit.lower().rstrip('s') for unit in re.findall(r'[A-Za-z°²³%]+',left+' '+(match.group('unit') or ''))}
         if len(signs)!=len(values)-1 or units&{'bc','bce','x'}:continue
         sums=all(sign in '+−–-' for sign in signs);own={unit.lower().rstrip('s') for unit in re.findall(r'[A-Za-z°²³%]+',left)}
+        # "2P + 100 = 130" is an equation to solve, "67 ÷ 4 = 16 remainder 3" is right as it stands.
+        terms=len(re.findall(_N+r'[ \u00a0]?[A-Za-z°²³%]',left));result=(match.group('unit') or '').strip().lower().rstrip('s')
+        if sums and own and (terms<len(values) or result not in own) or re.search(r'\d[A-Zabcnpqxyz]\b',left) or re.match(r'\W*(?:remainder|rest|r\s?\d|mod|and\s+a\s+remainder|with)',plain[match.end('said'):],re.I):continue
         if sums and len(own)>1 or '%' in units or not sums and any(sign in '−–-+' for sign in signs):continue
         total=number(values[0])
         for sign,value in zip(signs,map(number,values[1:])):
@@ -183,6 +187,7 @@ def _sums_once(answer,question):
             said=match.group('said');places=len(said.partition('.')[2]);worth=number(said)
             # Rounded on the way ("≈ 3.1", "= 1,070") is not wrong; multiplied figures carry the rounding of their parts and units.
             loose=.51*10**-places if sums and '≈' not in match.group('is') else max(.51*10**-places,.02*abs(total))
+            if '÷' in signs and worth==total//1:continue  # whole boxes: "75 ÷ 4 = 18"
             if abs(total-worth)<=loose or not sums and (not total or not .2<abs(worth/total)<5):continue
             if sums and abs(worth)>=100 and not worth%10 and abs(total-worth)<=.02*abs(total):continue
             places=max(places,max(len(value.partition('.')[2]) for value in values)) if sums else places

@@ -70,6 +70,8 @@ class EvidenceStateTests(unittest.TestCase):
         self.assertEqual(checked_sums("It took 64 years: 1967 − 1904 = 64 years.")[0], "It took 63 years: 1967 − 1904 = 63 years.")
         self.assertEqual(checked_sums("12.5 + 3.25 = 14.75 kg")[0], "12.5 + 3.25 = 15.75 kg")
         self.assertEqual(checked_sums("48 × 25 = 1,300")[0], "48 × 25 = 1,200")
+        self.assertEqual(checked_sums("**7 hours** in total.\n\n**Sum:** 4 + 0 + 5 = 7 hours.")[0], "**9 hours** in total.\n\n**Sum:** 4 + 0 + 5 = 9 hours.")
+        self.assertEqual(checked_sums("- 4 + 5 = 8\n* 6 + 6 = 13")[0], "- 4 + 5 = 9\n* 6 + 6 = 12")
 
     def test_a_sum_that_uses_a_corrected_one_follows(self):
         self.assertEqual(checked_sums("3 + 2 + 11 = 26 minutes\n26 minutes × 2 = 52 minutes")[0], "3 + 2 + 11 = 16 minutes\n16 minutes × 2 = 32 minutes")
@@ -80,7 +82,7 @@ class EvidenceStateTests(unittest.TestCase):
 
     def test_right_rounded_and_unclear_sums_stay(self):
         for text in ("6,000 m - 4,500 m = 1,500 m", "10 ÷ 3 = 3.33", "1,642 − 571 ≈ 1,070 m", "3 km - 500 m = 2.5 km", "`2 + 2 = 5`", "(4 + 5) × 2 = 18", "2 + 3 × 4 = 14", "x2 - 3 = 7",
-                     "Uruguay won 4-2 and 2021-22 = a season", "44 BC + 14 = 57 years", "200 × 15% = 30", "2026-12-19 = Saturday", "5 × 12 months = 5 years", "3 − 5 = -2", "2^3 + 1 = 9", "10:30 + 45 = 11:15",
+                     "Uruguay won 4-2 and 2021-22 = a season", "44 BC + 14 = 57 years", "200 × 15% = 30", "2026-12-19 = Saturday", "5 × 12 months = 5 years", "3 − 5 = -2", "75 ÷ 4 = 18 remainder 3", "75 ÷ 4 = 18 R3", "75 ÷ 4 = 18 full boxes", "3P + 40 = 100", "2x + 3x = 10", "4y × 3 = 60", "a * 4 + 5 = 8", "2 * 4 + 5 = 14", "2*4 + 5 = 14", "2^3 + 1 = 9", "10:30 + 45 = 11:15",
                      "```\n2 + 2 = 5\n```", "It costs 2 × 1,500 = 3,000 rupees", "100 - 10 - 5 = 85"):
             self.assertEqual(checked_sums(text), (text, []), text)
 
