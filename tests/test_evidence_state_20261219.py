@@ -1,7 +1,7 @@
 """Is what was read enough? States worked out from the pages (2026-12-19)."""
 import unittest
 
-from evidence_state import CONFLICTING, INCOMPLETE, SUFFICIENT, asked_of, assess, memory_note, open_parts, to_work_out, unstated, wants
+from evidence_state import CONFLICTING, INCOMPLETE, SUFFICIENT, asked_of, assess, checked_sums, memory_note, open_parts, to_work_out, unstated, wants
 
 
 def page(text, title="Harbour bridge", url="https://a.example/x"):
@@ -62,6 +62,27 @@ class EvidenceStateTests(unittest.TestCase):
             self.assertTrue(to_work_out(question), question)
         for question in ("How many moons does Mars have?", "Who built the tower?", "How much does a pass cost?"):
             self.assertFalse(to_work_out(question), question)
+
+    def test_a_wrong_sum_is_put_right_everywhere(self):
+        text, fixes = checked_sums("The ridge is higher by about 2,400 metres.\n\nCalculation: 4,310 m [1] - 2,910 m [2] = 2,400 m")
+        self.assertEqual(text, "The ridge is higher by about 1,400 metres.\n\nCalculation: 4,310 m [1] - 2,910 m [2] = 1,400 m")
+        self.assertEqual(len(fixes), 1)
+        self.assertEqual(checked_sums("It took 64 years: 1967 − 1904 = 64 years.")[0], "It took 63 years: 1967 − 1904 = 63 years.")
+        self.assertEqual(checked_sums("12.5 + 3.25 = 14.75 kg")[0], "12.5 + 3.25 = 15.75 kg")
+        self.assertEqual(checked_sums("48 × 25 = 1,300")[0], "48 × 25 = 1,200")
+
+    def test_a_sum_that_uses_a_corrected_one_follows(self):
+        self.assertEqual(checked_sums("3 + 2 + 11 = 26 minutes\n26 minutes × 2 = 52 minutes")[0], "3 + 2 + 11 = 16 minutes\n16 minutes × 2 = 32 minutes")
+
+    def test_a_wrong_sum_that_is_talked_about_stays(self):
+        for text, question in (("Your 17 + 25 = 43 is a slip; it makes 42.", "Is 17 + 25 = 43 right?"), ("17 + 25 = 43 is wrong.", "")):
+            self.assertEqual(checked_sums(text, question), (text, []))
+
+    def test_right_rounded_and_unclear_sums_stay(self):
+        for text in ("6,000 m - 4,500 m = 1,500 m", "10 ÷ 3 = 3.33", "1,642 − 571 ≈ 1,070 m", "3 km - 500 m = 2.5 km", "`2 + 2 = 5`", "(4 + 5) × 2 = 18", "2 + 3 × 4 = 14", "x2 - 3 = 7",
+                     "Uruguay won 4-2 and 2021-22 = a season", "44 BC + 14 = 57 years", "200 × 15% = 30", "2026-12-19 = Saturday", "5 × 12 months = 5 years", "3 − 5 = -2", "2^3 + 1 = 9", "10:30 + 45 = 11:15",
+                     "```\n2 + 2 = 5\n```", "It costs 2 × 1,500 = 3,000 rupees", "100 - 10 - 5 = 85"):
+            self.assertEqual(checked_sums(text), (text, []), text)
 
     def test_the_note_names_the_figures(self):
         self.assertEqual(memory_note([]), "")

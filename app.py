@@ -3895,6 +3895,9 @@ class ChatWorker(CancelableWorker):
             self._emit_activity('Finalizing response',task_result.completed_tasks if task_result else [],statuses=task_result.statuses if task_result else {})
             req_t6 = time.perf_counter()
             visible_total = finalize_response_text(visible_total, ctx_final, raw_user)
+            from evidence_state import checked_sums
+            visible_total, sums = checked_sums(visible_total, raw_user)
+            if sums:logger.info('Written calculations corrected: %d',len(sums))
             if not visible_total.strip():
                 raise EmptyVisibleResponseError('The local model returned no displayable answer after final checks. Diagnostic: '+workflow.reference)
             if self.analysis.get('memory_request') and not is_multi_task and not self.analysis.get('memory_project_notes'):

@@ -132,6 +132,65 @@ def _figures(text):
     return out
 
 
+_N=r'\d+(?:,\d{2,3})*(?:\.\d+)?'
+_U=r'(?:[ \u00a0]?(?:[A-Za-z°²³%]{1,14}))?(?:[ ]?\[[^\]\n]{1,20}\])?'
+_SUM=re.compile(rf'(?<![\w.,:/^(=+×*÷−–-])(?<![=+×*÷−–-] )(?P<left>{_N}{_U}(?:[ \u00a0]?[+×*÷−–-][ \u00a0]?{_N}{_U}){{1,5}})(?P<is>[ \u00a0]?(?:=|≈)[ \u00a0]?(?:\*\*)?)(?P<said>[−-]?{_N})(?![\w:/^]|[.,]\d)(?P<unit>[ \u00a0]?[A-Za-z°²³%]{{1,14}})?')
+
+
+_CALLED_WRONG=re.compile(r"\b(?:wrong|incorrect\w*|mistake\w*|error|not|isn't|instead|rather|false|galat)\b|≠|गलत",re.I)
+
+
+def checked_sums(answer,question=''):
+    """The answer with its written calculations right (`_sums_once`), worked through again when a later one uses a corrected result."""
+    fixes=[]
+    for _ in range(4):
+        answer,found=_sums_once(answer,question)
+        if not found:break
+        fixes+=found
+    return answer,fixes
+
+
+def _sums_once(answer,question):
+    """(answer, corrections): every calculation written out in the answer is worked out again; a wrong result is put right, also
+    where the answer repeats it ("higher by 3,067 metres … 6,962 m - 5,895 m = 3,067 m").
+
+    Only what can be read without doubt: plain numbers, one unit for sums, no brackets, powers or code. A sum the user wrote, or one the line calls wrong,
+    is being talked about and stays."""
+    fixes=[]
+    def number(text):return float(text.replace(',','').replace('−','-'))
+    asked=re.sub(r'\s','',str(question));plain=re.sub(r'(?s)```.*?```|`[^`\n]*`|\$\$.*?\$\$|\\\[.*?\\\]',lambda m:'\x00'*len(m.group()),str(answer))
+    for match in _SUM.finditer(plain):
+        line=plain[plain.rfind('\n',0,match.start())+1:(plain+'\n').index('\n',match.end())]
+        if _CALLED_WRONG.search(line) or re.sub(r'\s','',match.group('left')+match.group('is')+match.group('said')) in asked:continue
+        left=re.sub(r'\[[^\]]*\]','',match.group('left'));values=re.findall(_N,left);signs=re.findall(r'(?<=[\w \u00a0°²³%])[+×*÷−–-](?=[ \u00a0]?\d)',left)
+        units={unit.lower().rstrip('s') for unit in re.findall(r'[A-Za-z°²³%]+',left+' '+(match.group('unit') or ''))}
+        if len(signs)!=len(values)-1 or units&{'bc','bce','x'}:continue
+        sums=all(sign in '+−–-' for sign in signs);own={unit.lower().rstrip('s') for unit in re.findall(r'[A-Za-z°²³%]+',left)}
+        if sums and len(own)>1 or '%' in units or not sums and any(sign in '−–-+' for sign in signs):continue
+        total=number(values[0])
+        for sign,value in zip(signs,map(number,values[1:])):
+            if sign=='÷' and not value:break
+            total=total+value if sign=='+' else total-value if sign in '−–-' else total*value if sign in '×*' else total/value
+        else:
+            said=match.group('said');places=len(said.partition('.')[2]);worth=number(said)
+            # Rounded on the way ("≈ 3.1", "= 1,070") is not wrong; multiplied figures carry the rounding of their parts and units.
+            loose=.51*10**-places if sums and '≈' not in match.group('is') else max(.51*10**-places,.02*abs(total))
+            if abs(total-worth)<=loose or not sums and (not total or not .2<abs(worth/total)<5):continue
+            if sums and abs(worth)>=100 and not worth%10 and abs(total-worth)<=.02*abs(total):continue
+            places=max(places,max(len(value.partition('.')[2]) for value in values)) if sums else places
+            right=f'{total:,.{places}f}' if ',' in left+said or abs(total)<1000 else f'{total:.{places}f}'
+            fixes.append({'said':said,'right':right,'unit':(match.group('unit') or '').strip(),'sum':match.group('left')})
+    text=str(answer)
+    for fix in fixes:
+        inputs=set(re.findall(_N,fix['sum']));said=re.escape(fix['said'])
+        text=re.sub(rf"({re.escape(fix['sum'])}[ \u00a0]?(?:=|≈)[ \u00a0]?(?:\*\*)?){said}(?!\d)",lambda m:m.group(1)+fix['right'],text)
+        # Elsewhere only a figure that is clearly the same one: three digits or more, or the same unit behind it.
+        if fix['said'] not in inputs:
+            behind='' if len(re.sub(r'\D','',fix['said']))>=3 else r'(?=[ \u00a0-]?'+re.escape(fix['unit'])+r'\b)' if fix['unit'] else r'(?!)'
+            text=re.sub(rf'(?<![\w.,\[]){said}(?![\w\]]|[.,]\d){behind}' if not behind.startswith('(?=') else rf'(?<![\w.,\[]){said}(?![\]\d]|[.,]\d){behind}',lambda m:fix['right'],text)
+    return text,fixes
+
+
 def unstated(answer,sources,known=''):
     """[{'claim','figures'}]: sentences with a figure that stands in no source, not in `known` (question, notes, dates) and is not
     worked out from two figures that do. Such a figure comes from the model's memory; the pages cannot vouch for it.

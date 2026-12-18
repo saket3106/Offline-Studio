@@ -2168,8 +2168,10 @@ class IntelligenceEngine:
                                        bool(re.search(r'\b(?:next|upcoming|future|planned|scheduled)\b',packet.get('query',''),re.I)))
             if fixed:packet['specCorrections']=list(packet['specCorrections'])+fixed
         packet['showCitations']=bool(getattr(self,'config',{}).get('research_citations',True))
+        from evidence_state import checked_sums,memory_note
+        answer,sums=checked_sums(answer,packet.get('query',''))  # "6,962 m - 5,895 m = 3,067 m": arithmetic is not the model's to decide
+        if sums:packet['specCorrections']=list(packet.get('specCorrections') or [])+[{'spec':'calculation','was':row['said'],'now':row['right']} for row in sums]
         answer,validation=finalize_citations(answer,packet);answer=drop_empty_sources(answer)
-        from evidence_state import memory_note
         if note:=memory_note(validation['unstatedFigures']):answer=answer.rstrip()+'\n\n'+note
         packet.update(citationValidation=validation,state='COMPLETED' if validation['status']=='PASS' and not packet.get('errors') else 'PARTIAL');packet['counts']['cited']=len(validation['citedSourceIds']);self.knowledge.save_run(packet);return answer,packet
     def reference_candidates(self,run_id):
