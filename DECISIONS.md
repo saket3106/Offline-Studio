@@ -1289,3 +1289,10 @@ Owner brief "Reliability and hardware resource management" (2026-12-18), then "f
 - Backups: on by default, daily, 5 kept, only after 20 s without typing (at most 1 h late). The owner's newest copy was a month old.
 - benchmarks/release_check.py is the fixed release check (startup, chat, PC requests, voice in, voice out, document, switch, picture, the four losses, sleep messages, data kept, shutdown, never two engines). One hour: 46 rounds, 832/832, 506 answers kept, lowest free RAM 2.48 GB.
 - Not shown: real driver reset, real sleep during an answer, real microphone, 8 hours, other PCs.
+
+## Phase 1 reliability (2.0 mission, first assignment)
+- Typing into another app: a read that times out after the keys were sent is a busy app, not a failure; the answer says it typed but could not check (test fails on the old code).
+- The status after each answer (getAgentStatus) is asked on a worker thread; the window was held 10-180 ms per answer.
+- Stop during a long prompt: the socket is closed at once (app free in 32-33 ms, was ~1 s). The engine notices a dropped client only if nobody asks it anything for about a second, so the next use waits that quiet second (settle_after_cancel) and stops the engine only if it is still busy 1.5 s later. 0.5 s was too short in measurements.
+- First picture: the window thread never reads a model header (chat_status reads it behind and shows the file name meanwhile); numpy, Pillow, the agent and voice modules are imported on a thread at launch. 834 ms -> 69 ms (5 s after start), 402-407 ms if a picture is asked within 2 s of the window showing (numpy import race, by the PySide import hook).
+- The candidate is built but not installed: the 2.0 brief forbids replacing the installed app without an explicit yes.
