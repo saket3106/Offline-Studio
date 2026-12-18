@@ -320,16 +320,18 @@ ORDER = ['chat', 'pc', 'voice', 'speech', 'document', 'switch', 'image', 'lost_m
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('name'); ap.add_argument('--minutes', type=float, default=0); ap.add_argument('--only', default=''); ap.add_argument('--no-image', action='store_true')
+    ap.add_argument('--settle', type=float, default=0, help='seconds the window runs before the first step (a person starts a few seconds after the window shows)')
     args = ap.parse_args()
     import psutil
     if any((p.info['name'] or '').lower() == 'offline studio.exe' for p in psutil.process_iter(['name'])):
         sys.exit('Offline Studio is open: close it first.')
     order = [s for s in ORDER if (not args.only or s in args.only.split(',')) and not (args.no_image and s == 'image')]
     started = time.monotonic(); check = Check(psutil, args.minutes); rounds = 0
+    if args.settle: check.pump(lambda: False, args.settle)
     path = SOURCE / 'benchmarks' / 'results' / f'release-{args.name}.json'; path.parent.mkdir(exist_ok=True)
 
     def save():
-        path.write_text(json.dumps({'name': args.name, 'when': time.strftime('%Y-%m-%d %H:%M'), 'minutes': round((time.monotonic() - started) / 60, 1), 'rounds': rounds,
+        path.write_text(json.dumps({'name': args.name, 'settleSeconds': args.settle, 'when': time.strftime('%Y-%m-%d %H:%M'), 'minutes': round((time.monotonic() - started) / 60, 1), 'rounds': rounds,
                                     'failed': sum(not s['ok'] for s in check.steps), 'freeRamBeforeGB': round(check.free_before / GiB, 2), 'memory': check.watch.summary(),
                                     'memoryLevel': check.backend.memory_watch.level, 'sameEngineTwice': check.watch.twice, 'notices': check.notices, 'stalls': check.stalls, 'steps': check.steps,
                                     'notCoveredHere': BY_HAND}, indent=1, ensure_ascii=False), encoding='utf-8')

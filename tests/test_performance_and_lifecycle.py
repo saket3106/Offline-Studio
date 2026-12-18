@@ -93,6 +93,25 @@ class ModelHealthIdentityRegressions(unittest.TestCase):
         self.assertFalse(result['modelInspection']['nativeCompatible'])
         self.assertFalse(result['loaded'])
 
+    def test_the_window_thread_never_reads_a_model_header(self):
+        # 2026-12-18: getModelStatus read the chat model's header (0.4-0.6 s) on the window's thread on a new profile.
+        import threading
+        from unittest.mock import patch
+        import model_inspection
+        self.model('Qwen3 8B'); readers, kept = [], {}
+        def read(path, **k):  # like inspect_gguf: a file read once is remembered
+            if str(path) not in kept:
+                readers.append(threading.current_thread()); kept[str(path)] = model_inspection._inspect_gguf(model_inspection.ordinary_file(path)[0])
+            return kept[str(path)]
+        with patch.object(model_inspection, 'CACHE_MIN_BYTES', 0), patch.object(model_inspection, 'cached_inspection', return_value=None), \
+                patch.object(model_inspection, 'inspect_gguf', side_effect=read):
+            first = self.manager.chat_status()
+            self.manager._header_reader.join(5)
+            self.assertNotIn(threading.main_thread(), readers); behind = len(readers); self.assertGreater(behind, 0)
+            self.assertEqual(first['modelName'], 'selected.gguf')  # the file name stands in for a moment
+            self.assertEqual(self.manager.chat_status()['modelName'], 'Qwen3 8B')
+            self.assertNotIn(threading.main_thread(), readers)
+
     def test_gpt_oss_inspected_identity_and_restart(self):
         self.model('GPT-OSS 20B','gpt-oss')
         self.assertEqual(self.manager.chat_status()['modelName'],'GPT-OSS 20B')

@@ -3379,6 +3379,17 @@ class EngineManager:
             return model_chat_context(self.resolve_model_path(), self.cfg.get("chat_context", 16384))[0]
         except Exception:
             return max(2048, min(4096, int(self.cfg.get("chat_context", 4096) or 4096)))
+    def _read_header_behind(self):
+        if getattr(self, "_header_reader", None) is not None and self._header_reader.is_alive():
+            return
+        def read():
+            try:
+                self.chat_status(diagnostics=False)
+            except Exception:
+                _runtime_logger.debug("Reading the chat model header failed", exc_info=True)
+        self._header_reader = threading.Thread(target=read, name="model-header", daemon=True)
+        self._header_reader.start()
+
     def chat_status(self, *, diagnostics=True):
         runtime = self.runtime
         process = getattr(runtime, "process", None)
@@ -3391,16 +3402,23 @@ class EngineManager:
             model_path, model_exists, model_size = None, False, 0
         inspection = None
         inspection_error = ""
+        header_behind = False
         if model_exists and model_path and model_path.suffix.lower() == ".gguf":
             try:
                 import model_inspection
                 _, info = model_inspection.ordinary_file(model_path)
                 observation = model_inspection.identity(info)
                 cached = getattr(self, "_model_inspection_cache", {}).get(str(model_path))
+                on_window = threading.current_thread() is threading.main_thread() and info.st_size >= model_inspection.CACHE_MIN_BYTES
+                res = None if cached and cached[0] == observation or not on_window else model_inspection.cached_inspection(model_path)
                 if cached and cached[0] == observation:
                     inspection = cached[1]
+                elif on_window and res is None:
+                    # The window's thread reads no model header (0.4-0.6 s on a new profile, 2026-12-18): it is read
+                    # behind, and the next status has the name. Until then the file name stands in.
+                    self._read_header_behind(); header_behind = True
                 else:
-                    res = model_inspection.inspect_gguf(model_path)
+                    res = res or model_inspection.inspect_gguf(model_path)
                     meta = res.get("metadata", {})
                     arch = meta.get("general.architecture", "unknown")
                     ctx = meta.get(f"{arch}.context_length", meta.get("general.context_length", 4096))
@@ -3445,7 +3463,8 @@ class EngineManager:
         guidance = ("Choose an existing local GGUF in Settings → Chat, then save and run a response test."
                     if not model_exists else
                     "Metadata inspection does not establish model compatibility. Run a response test.")
-        context = runtime.context if loaded and runtime else self.expected_chat_context()
+        # The window size comes from the same header: until it is read, the configured ceiling stands in.
+        context = runtime.context if loaded and runtime else int(self.cfg.get("chat_context", 16384) or 16384) if header_behind else self.expected_chat_context()
         # Never describe a stopped/previous bundled model as the selected or
         # external runtime. These fields describe the actual loaded adapter.
         behavior=getattr(runtime,'behavior',None) if loaded and backend=='bundled' else None

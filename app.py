@@ -11744,7 +11744,8 @@ def warm_status(engines):
     """Works out, off the window's thread, what getAgentStatus remembers afterwards: the headers of the vision model and what
     the picture engine can do (it is started once to ask). The first chat of a session paid 0.5 s for it (2026-12-18)."""
     def work():
-        for ask in (engines.vision_model_status,lambda:engines.image_capabilities(engines.image_path('sd_cli'))):
+        # chat_status: the chat model's header, which getModelStatus read on the window's thread at the first picture (2026-12-18)
+        for ask in (engines.vision_model_status,lambda:engines.image_capabilities(engines.image_path('sd_cli')),engines.chat_status):
             try:ask()
             except Exception:swallowed()
     thread=threading.Thread(target=work,name='status-warm',daemon=True);thread.start()
@@ -12124,11 +12125,20 @@ def warm_status_calls():
     # Its own thread, first: the page's first getAgentStatus (~3 s after launch) waits for this probe, and behind
     # the model-header scan of a fresh profile it froze the window 900 ms (first-run diagnostics, 2026-12-01).
     probe=threading.Thread(target=probe_sd_cli,name='sd-cli-probe',daemon=True);probe.start()
-    with DIAG.span('startup.status_warmup','startup',threshold_ms=10000):
-        warm_model_inspections()
-        for name in ('agent_mcp','intelligence_host','reference_workflow','voice_runtime'):
+    def modules():
+        # assistant_agent pulls desktop_vision and numpy, and Pillow loads its formats on first use: on the window's thread
+        # PySide's import hook reads each module's source, 0.4-0.8 s at the first picture or PC request (2026-12-18).
+        # Their own thread, at once: behind the header reads they came too late for a request made right after start.
+        for name in ('numpy','assistant_agent','assistant_host','PIL.Image','agent_mcp','intelligence_host','reference_workflow','voice_runtime'):
             try:__import__(name)
             except Exception:swallowed()
+        try:
+            import PIL.Image;PIL.Image.preinit()
+        except Exception:swallowed()
+    imports=threading.Thread(target=modules,name='module-warmup',daemon=True);imports.start()
+    with DIAG.span('startup.status_warmup','startup',threshold_ms=10000):
+        warm_model_inspections()
+        imports.join(timeout=30)
         probe.join(timeout=30)
 def start_run_diagnostics(application=None):
     """Settings ▸ Diagnostics (on by default): this run's slow steps, freezes and errors go to UserData/diagnostics."""
