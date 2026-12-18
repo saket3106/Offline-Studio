@@ -28,7 +28,10 @@ def mine(profile):
             name = (p.info['name'] or '').lower()
             if name not in (*ENGINES, 'offline studio.exe', 'qtwebengineprocess.exe'): known[key] = False
             else:
-                try: known[key] = os.path.normcase(os.path.abspath(p.environ().get('OFFLINE_GPT_DATA_DIR', ''))) == want
+                try:
+                    told = p.environ().get('OFFLINE_GPT_DATA_DIR')
+                    if told is None: raise OSError  # the page's process gets a trimmed environment: its parent tells
+                    known[key] = os.path.normcase(os.path.abspath(told)) == want
                 except (psutil.Error, OSError): known[key] = any(known.get((q.pid, q.create_time())) for q in _parents(p))
                 if not known[key] and time.time() - p.info['create_time'] < 20: del known[key]; continue  # just starting: its environment may not be readable yet
         if known[key]: found.append(p)
