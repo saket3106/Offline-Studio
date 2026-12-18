@@ -197,5 +197,30 @@ class SleepIsNoFreezeTests(unittest.TestCase):
         d._record_freeze.assert_not_called()
 
 
+class ResearchHostThread(unittest.TestCase):
+    """The status is asked on a worker thread (cd4b841). It made the research host there, and a web request then hung."""
+    def test_the_research_host_lives_on_the_windows_thread_whoever_asks_first(self):
+        import threading, types
+        from PySide6.QtCore import QCoreApplication, QObject, QTimer
+        from PySide6.QtWidgets import QApplication
+        import intelligence_host
+        self.qt = QApplication.instance() or QApplication([])
+        class Bridge(QObject): pass
+        bridge = Bridge(); backend = types.SimpleNamespace(frontend_bridge=bridge); bridge.backend = backend
+        made = []
+        threads = [threading.Thread(target=lambda: made.append(intelligence_host.host(backend))) for _ in range(4)]
+        for t in threads: t.start()
+        for t in threads: t.join(20)
+        self.assertEqual(len({id(h) for h in made}), 1)
+        self.assertIs(made[0].thread(), bridge.thread())
+        # Events sent to it are delivered, as a finished research must be.
+        heard = []
+        QTimer.singleShot(0, made[0], lambda: heard.append('turn'))
+        for _ in range(50):
+            QCoreApplication.processEvents()
+            if 'turn' in heard: break
+        self.assertIn('turn', heard)
+
+
 if __name__ == '__main__':
     unittest.main()

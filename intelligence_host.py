@@ -158,7 +158,9 @@ def unavailable_packet(chat,project,text,reason,error=''):
 
 class IntelligenceHost(QObject):
     def __init__(self,bridge):
-        super().__init__(bridge);self.bridge=bridge;self.backend=bridge.backend;self.path_grants={}
+        # No Qt parent from another thread: Qt refuses it, and a parented object cannot be moved to the window's thread.
+        super().__init__(bridge if not isinstance(bridge,QObject) or bridge.thread() is QThread.currentThread() else None)
+        self.bridge=bridge;self.backend=bridge.backend;self.path_grants={}
         # The local search engine takes several seconds to start; start it now so the first web answer does not wait.
         try:
             from integrated_runtime import load_config
@@ -374,10 +376,19 @@ def public_packet(packet):
     return public
 
 
+_HOST_LOCK=threading.RLock()
+
+
 def host(backend):
     bridge=getattr(backend,'frontend_bridge',None)
     if bridge is None:return None
-    if not hasattr(bridge,'_intelligence_host'):bridge._intelligence_host=IntelligenceHost(bridge)
+    with _HOST_LOCK:
+        if not hasattr(bridge,'_intelligence_host'):
+            current=IntelligenceHost(bridge)
+            # It must live on the window's thread whoever asks first: the status asked on a worker thread made it there,
+            # and once that thread ended no research result ever reached it, so a web request hung (2026-12-18).
+            if isinstance(bridge,QObject) and current.thread() is not bridge.thread():current.moveToThread(bridge.thread())
+            bridge._intelligence_host=current
     return bridge._intelligence_host
 
 
