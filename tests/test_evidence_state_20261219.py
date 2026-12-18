@@ -27,6 +27,15 @@ class EvidenceStateTests(unittest.TestCase):
         self.assertEqual(len(open_parts(result)), 1)
         self.assertIn("tunnel", open_parts(result)[0])
 
+    def test_a_part_that_leans_on_the_one_before_starts_no_search(self):
+        pages = [page("The harbour bridge was designed by Nora Lindqvist.")]
+        self.assertEqual(assess("Who designed the harbour bridge, and what was it called before?", [], pages)["state"], SUFFICIENT)
+
+    def test_a_page_in_other_words_counts_when_the_names_are_there(self):
+        pages = [page("Applications using REPEATABLE READ must retry failed transactions.", title="Isolation")]
+        self.assertEqual(assess("What must an application be ready to do under REPEATABLE READ?", [], pages)["state"], SUFFICIENT)
+        self.assertEqual(assess("What must an application be ready to do under SERIALIZABLE?", [], pages)["state"], INCOMPLETE)
+
     def test_conflicts_are_told_not_counted(self):
         pages = [page("The harbour bridge was opened in 1987."), page("The harbour bridge was opened in 1989.", url="https://b.example/y")]
         self.assertEqual(assess("When was the harbour bridge opened?", [], pages, [{"unit": "year"}])["state"], CONFLICTING)

@@ -18,7 +18,7 @@ _YEAR=re.compile(r'\b(?:1\d{3}|20\d\d)\b|\b\d{1,2}(?:st|nd|rd|th)\s+century\b|\b
 _DATE=re.compile(_YEAR.pattern+r'|\b'+_MONTH+r'\.?\s+\d{1,2}\b|\b\d{1,2}(?:st|nd|rd|th)?\s+(?:of\s+)?'+_MONTH+r'\b|\b\d{4}-\d\d-\d\d\b',re.I)
 _NUMBER=re.compile(r'\d|\b(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|dozen|hundred|thousand|million|billion|half|zero|none)\b',re.I)
 _NAME=re.compile(r"(?<![.!?:]\s)(?<!^)\b[A-Z][\w'’-]+|\b[A-Z][\w'’-]+\s+(?:(?:de|van|von|der|da|bin|al|of)\s+)*[A-Z][\w'’-]+|[^\x00-\u024f\W]{2,}")
-KINDS=(('date',re.compile(r"\b(?:when|since\s+when|(?:in\s+)?(?:which|what)\s+(?:year|month|date|day|century)|(?:year|date)\s+of|how\s+old)\b",re.I),_DATE),
+KINDS=(('date',re.compile(r"^\W*(?:and\s+|since\s+)?when\b|\bwhen\s+(?:was|were|did|is|are|does|do|will|has|had|have)\b|\b(?:(?:in\s+)?(?:which|what)\s+(?:year|month|date|day|century)|(?:year|date)\s+of|how\s+old)\b",re.I),_DATE),
        ('number',re.compile(r"\bhow\s+(?:many|much|long|far|high|tall|deep|fast|big|large|old|often|heavy|hot|cold|wide)\b|\b(?:percentage|number|distance|height|depth|length|population|price|rate|speed|score|limit|maximum|minimum|port|size|temperature|value)\b",re.I),_NUMBER),
        ('name',re.compile(r"\b(?:who|whom|whose|where|(?:which|what)\s+(?:\w+\s+)?(?:country|city|state|person|company|university|team|club|author|king|president|film|novel|book|song|element|planet))\b",re.I),_NAME))
 
@@ -42,6 +42,21 @@ def asked_of(question):
     return question
 
 
+def named(question):
+    """What a part names, as stems: names, codes, figures. "which battle gave him the idea" names nothing a page can be checked for."""
+    from research_evidence import _ASKING,_stems
+    marked=[word for place,word in enumerate(re.findall(r"[^\s,;:!?()\"“”]+",str(question))) if place and word[:1].isupper() and word!='I' or re.search(r"\d|[_./-]\w|\w[A-Z]",word)]
+    return _stems(' '.join(marked))-_ASKING
+
+
+_LEANS=re.compile(r"\b(?:it|its|he|him|his|she|her|they|them|their|this|that|these|those)\b",re.I)
+
+
+def _leans(place,question,own,names):
+    """"what was it called before", "what stays untouched": a later part that means the subject named before it. Its words alone decide nothing."""
+    return not names and bool(place and len(own)<=2 or _LEANS.search(question))
+
+
 def _holds(kinds,text):return all(pattern.search(text) for kind,_,pattern in KINDS if kind in kinds)
 
 
@@ -61,21 +76,22 @@ def assess(query,parts,sources,conflicts=()):
         from evidence_engine import split_question
         questions=split_question(str(query)) or [str(query)]
     rows=[]
-    for question in questions[:8]:
+    for place,question in enumerate(questions[:8]):
         question=asked_of(question)
         # A table or an explanation is not one sentence somewhere; a part with one word of its own leans on the part before it.
         if not question or not planned and (_WHOLE_JOB.search(question) or _WHOLE_JOB.search(str(query))):continue
-        own=_stems(question)-_ASKING;kinds=wants(question);need=max(1,-(-len(own)*3//5)) if own else 0;held=[];best=(0,'')
+        own=_stems(question)-_ASKING;kinds=wants(question);need=max(1,-(-len(own)*3//5)) if own else 0;held=[];best=(0,'');names=named(question)&own
         for source in sources:
             title=_stems(str(source.get('title','')));top=(0,'')
             for window in _windows(source.get('excerpt','')):
                 here=own&_stems(window);hits=len(here)+.5*len((own&title)-here)
-                if here and hits>=need and _holds(kinds,window) and hits>top[0]:top=(hits,window)
+                # Pages say "must retry" for "has to be ready to": the names have to be there, the other words mostly.
+                if here and (hits>=need or names and names<=here|title and hits>=.34*len(own)) and _holds(kinds,window) and hits>top[0]:top=(hits,window)
             if top[0]:
                 held.append(source)
                 if top[0]>best[0]:best=top
         sites={urlsplit(str(source.get('url',''))).hostname for source in held}
-        rows.append({'question':question,'wants':kinds,'state':SUFFICIENT if held or len(own)<2 else INCOMPLETE,'sourceIds':[source.get('id') for source in held][:4],'sites':len(sites),'passage':best[1][:240],
+        rows.append({'question':question,'wants':kinds,'state':SUFFICIENT if held or not planned and (len(own)<2 or _leans(place,question,own,names)) else INCOMPLETE,'sourceIds':[source.get('id') for source in held][:4],'sites':len(sites),'passage':best[1][:240],
                      'published':next((str(source.get('published') or '') for source in held if source.get('published')),'')})
     state=INCOMPLETE if any(row['state']==INCOMPLETE for row in rows) else CONFLICTING if conflicts else SUFFICIENT
     return {'state':state,'parts':rows}
