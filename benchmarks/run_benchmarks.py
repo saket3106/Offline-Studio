@@ -244,6 +244,8 @@ def _app_stream(rt, messages, max_tokens, stop_after=None, stop_at_s=None):
         alive = bool(rt.process and rt.process.poll() is None and rt.port)
         out['engineKept'] = alive
         if alive:  # Stop is complete when the engine is free for the next request
+            if getattr(rt, '_release_due', None) is not None:
+                rt.settle_after_cancel()  # what the app's next use does after a Stop mid-prompt (asking at once kept it busy)
             while _slots_busy(rt) and time.perf_counter() - marks['cancelAt'] < 10:
                 time.sleep(0.01)
             out['engineIdleMs'] = round((time.perf_counter() - marks['cancelAt']) * 1000, 1)

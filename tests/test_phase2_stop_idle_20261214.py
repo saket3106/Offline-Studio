@@ -49,6 +49,36 @@ class StopKeepsTheModel(unittest.TestCase):
         self.assertFalse(s._free_after_cancel())
         s.stop.assert_not_called()
 
+    def test_stop_mid_prompt_frees_the_app_at_once_and_asks_the_engine_nothing(self):
+        # 2026-12-18: the engine notices a closed connection 0.5-1 s after a Stop mid-prompt, but read the whole prompt
+        # (4.6 s for 10k tokens) when it was asked anything meanwhile. The app no longer waits that second.
+        import time
+        s = server([True, False]); asked = []
+        real = s._slot_busy; s._slot_busy = lambda: asked.append(1) or real()
+        s.CANCEL_QUIET_SECONDS = 0.2; started = time.monotonic()
+        self.assertIsNone(s._release_later())
+        self.assertLess(time.monotonic() - started, 0.05); self.assertEqual(asked, [])
+        s.settle_after_cancel()  # the next use: quiet first, then the engine has let go and stays loaded
+        self.assertGreaterEqual(time.monotonic() - started, 0.2); s.stop.assert_not_called()
+        self.assertNotIn('_release_due', s.__dict__)
+
+    def test_an_engine_still_busy_at_its_next_use_is_stopped_once(self):
+        s = server([True]); s.CANCEL_QUIET_SECONDS = 0; s.CANCEL_RELEASE_SECONDS = 0.1
+        s._release_later(); s.settle_after_cancel(); s.stop.assert_called_once_with(graceful=False)
+        s.settle_after_cancel(); s.stop.assert_called_once_with(graceful=False)
+
+    def test_nothing_pending_costs_nothing(self):
+        import time
+        s = server([True]); started = time.monotonic(); s.settle_after_cancel()
+        self.assertLess(time.monotonic() - started, 0.05); s.stop.assert_not_called()
+
+    def test_stop_mid_answer_keeps_the_quick_check_and_the_next_load_and_chat_settle_first(self):
+        import inspect
+        source = inspect.getsource(_LocalLlamaServer._complete_once)
+        self.assertIn('self._free_after_cancel() if heard[0] else self._release_later()', source)
+        self.assertIn('self.settle_after_cancel()', inspect.getsource(_LocalLlamaServer.start))
+        self.assertIn('settle_after_cancel()', inspect.getsource(integrated_runtime.EngineManager.ensure_chat))
+
     def test_slot_reader_handles_answers_and_failures(self):
         s = _LocalLlamaServer.__new__(_LocalLlamaServer); s.port = 5555; s.api_key = 'k'
         class Response:

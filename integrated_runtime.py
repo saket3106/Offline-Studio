@@ -1485,6 +1485,25 @@ def _shrink_evidence(content, target, floor=160):
     return _EVIDENCE_BLOCK.sub(lambda m: m.group(1) + trim(m.group(3)) + m.group(4), content)
 
 
+def _drop_socket(connection, response):
+    """Really close a streaming request's socket without waiting for the thread that reads it."""
+    sock, raw = connection.sock, getattr(getattr(response, "fp", None), "raw", None)
+    try:
+        if sock is not None:
+            sock.close()  # marked closed; the stream's file still holds it open
+        if raw is not None:
+            raw.close()  # the last holder: the socket closes and a blocked read fails
+    except OSError:
+        pass
+
+
+def _close_quietly(connection):
+    try:
+        connection.close()
+    except (OSError, ValueError):  # ValueError: the socket was already closed under the reader (Stop)
+        pass
+
+
 class _LocalLlamaServer:
     """App-owned llama.cpp runtime with a loopback-only, hidden child process."""
     CONTEXT = 4096
@@ -1738,6 +1757,35 @@ class _LocalLlamaServer:
         self.stop(graceful=False)
         return False
 
+    CANCEL_QUIET_SECONDS = 1.0
+
+    def _release_later(self):
+        """Stop while the engine still read the prompt: it notices the closed connection 0.5-1 s later, but only when
+        nothing else is sent to it meanwhile (measured 2026-12-18, Qwen3.5 9B, 10k tokens: asked at once it read the whole
+        prompt, 4.6 s). The app is free now; the engine's next use waits for that (settle_after_cancel)."""
+        now = time.monotonic()
+        self._release_quiet = now + self.CANCEL_QUIET_SECONDS
+        self._release_due = now + self.CANCEL_QUIET_SECONDS + self.CANCEL_RELEASE_SECONDS
+        return None
+
+    def settle_after_cancel(self):
+        """Before the engine's next use, after a Stop while it read the prompt: its quiet second, then the usual grace.
+        Still busy after that: stopped, as a Stop always did, and the caller loads it again."""
+        due, quiet = self.__dict__.pop("_release_due", None), self.__dict__.pop("_release_quiet", 0)
+        process = getattr(self, "process", None)
+        if due is None or not (process and process.poll() is None and self.port):
+            return
+        time.sleep(max(0.0, quiet - time.monotonic()))
+        while True:
+            busy = self._slot_busy()
+            if busy is False:
+                return
+            if busy is None or time.monotonic() >= due:
+                break
+            time.sleep(0.02)
+        _runtime_logger.warning("The chat engine was still busy after a Stop; stopping it")
+        self.stop(graceful=False)
+
     def answers_one_word(self, timeout=20):
         """A real one-token request: /health only proves that the process runs, not that its graphics memory is alive."""
         try:
@@ -1776,6 +1824,7 @@ class _LocalLlamaServer:
         ROUTE_RETRY_S. It used to stay on the far slower engine until the app was restarted (2026-12-18: 3.3 tokens a
         second and 6 GB more RAM after one loss)."""
         self.wait_for_stop()  # an engine unloaded with wait=False must be gone before the next one takes the GPU
+        self.settle_after_cancel()
         key = str(Path(model_path).resolve())
         route = getattr(self, "engine_routes", {}).get(key)
         worked = self.__dict__.setdefault("engine_worked", set())
@@ -2417,10 +2466,13 @@ class _LocalLlamaServer:
                             connection_callback(connection)
                         connection.request("POST", "/v1/chat/completions", body=json.dumps(payload, ensure_ascii=False).encode("utf-8"), headers=headers)
                         response = connection.getresponse()
+                    state["response"] = response
                     if response.status < 200 or response.status >= 300:
                         events.put(("error", response.read().decode("utf-8", "replace")[-1800:] or f"HTTP {response.status}"))
                         return
                     for raw in response:
+                        if cancel_event is not None and cancel_event.is_set():
+                            break  # Stopped: no more reading, so the connection closes and the engine lets the task go
                         line = raw.decode("utf-8", "replace").strip()
                         if not line.startswith("data:"):
                             continue
@@ -2492,7 +2544,7 @@ class _LocalLlamaServer:
                     diagnostics["raw_output"] = "".join(diagnostics.pop("raw_output_parts", []))
                     events.put(("done", diagnostics))
                     if connection:
-                        connection.close()
+                        _close_quietly(connection)
                     if connection_callback:
                         connection_callback(None)
             reader = threading.Thread(target=read_stream, name="OfflineGPT-local-stream", daemon=True)
@@ -2503,6 +2555,7 @@ class _LocalLlamaServer:
             stream_error = ""
             looped = False
             shown = checked = 0
+            heard = [False]  # the engine answered: past the prompt, so it notices a Stop at its next word
             try:
                 progress(f"Reading {prompt_tokens:,} local prompt tokens · reserving {output_tokens:,} answer tokens…")
                 while True:
@@ -2517,7 +2570,7 @@ class _LocalLlamaServer:
                         # answer can be preserved and logged.
                         stream_error = str(value)
                         continue
-                    self.last_stream_at = time.monotonic()
+                    self.last_stream_at = time.monotonic(); heard[0] = True
                     if kind == "done":
                         generation_diagnostics = value if isinstance(value, dict) else {}
                         stream_error = stream_error or str(generation_diagnostics.get("stream_error") or "")
@@ -2559,21 +2612,24 @@ class _LocalLlamaServer:
                         if connection.sock:connection.sock.shutdown(socket.SHUT_RDWR)
                     except OSError:
                         pass
-                    try:
-                        connection.close()
-                    except OSError:
-                        pass
+                    if cancelled:
+                        # close() waits for the reader, which stays in its read until the engine has read the whole
+                        # prompt (2026-12-18: 0.7 s of a 1.1 s Stop). The socket is closed under the reader instead:
+                        # its read ends at once and the engine sees the client gone.
+                        _drop_socket(connection, state.get("response"))
+                    else:
+                        _close_quietly(connection)
                 if cancelled:
                     # Stop and voice barge-in keep the loaded model when the engine lets the task go (DECISIONS
                     # 2026-12-14 "Stop keeps the model loaded"); only an engine still busy is stopped, as before.
-                    kept = self._free_after_cancel()
+                    kept = self._free_after_cancel() if heard[0] else self._release_later()
                     self._log_generation_diagnostics({'finish_reason':'cancelled','prompt_token_count':prompt_tokens,
                         'requested_output_tokens':output_tokens,'generated_token_count':None,
                         'partial_visible_characters':sum(len(p) for p in parts),'timings':{},
                         'prompt_fit':dict(self.last_prompt_fit),'engine_kept_after_cancel':kept})
                 raise
             finally:
-                reader.join(timeout=0.1 if cancel_event is not None and cancel_event.is_set() else 1)
+                reader.join(timeout=0.01 if cancel_event is not None and cancel_event.is_set() else 1)  # a stopped reader ends by itself
             if looped:
                 generation_diagnostics.update({"finish_reason": "repetition", "repetition_cut_at": len(parts[0])})
                 generation_diagnostics.pop("stream_error", None); stream_error = ""
@@ -2885,6 +2941,7 @@ class EngineManager:
                 raise RuntimeError(f"The chat model {Path(str(model_path)).name} was not found at {model_path}. Fix in Settings ▸ Models.")
             if self.runtime is None:
                 self.runtime = _LocalLlamaServer(self.log_dir)
+            if hasattr(self.runtime, 'settle_after_cancel'):self.runtime.settle_after_cancel()  # a Stop mid-prompt, before the loaded check
             gpu_layers=0 if self.cfg.get('chat_gpu')=='cpu' or self.cfg.get('chat_gpu_layers')==0 else 'auto'
 
             reserve=getattr(self,'voice_vram_reserve_mb',0)
