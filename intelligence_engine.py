@@ -2,7 +2,6 @@
 from pathlib import Path
 from urllib.parse import urlsplit
 import ctypes,base64,hashlib,json,re,threading,time,uuid
-import resource_manager
 from research_network import NetworkGrant,SafeWebClient,SearchProviders,ResearchError,canonical_url,extract_page,FRESH,PAGES,_WIKI_COOLDOWN
 from knowledge_engine import KnowledgeStore,tokens
 from research_evidence import (coverage_rows,check_counted,counted_back,last_editions,list_pages,edition_line,edition_note,edition_rows,source_conflicts,asked_conflicts,newest_counts,clean_link,page_key,rank_pages,unique_pages,source_kind,without_instructions,
@@ -1137,18 +1136,20 @@ _LEANS_BACK=re.compile(r"(?:therefore|thus|hence|consequently|as a result|for th
 _VERSION_NOTE=re.compile(r"(?:changed|new|added|deprecated|removed)\s+(?:in|since)\s+(?:version\s+)?v?\d",re.I)
 
 
-def fitting_passages(blocks,words,limit,most=0,fill=False):
+def fitting_passages(blocks,words,limit,most=0,fill=False,order=None):
     """The passages of one page that fit the question, in page order, up to `limit` characters (and `most` passages).
 
     A word counts more the rarer it is on this page: in an HTTP standard "428" names the passage and "status" names none. The
     passage after a chosen short one (a heading, "428 Precondition Required") comes with it, because the explanation follows.
-    `fill`: room left over goes to the page from its beginning (a summary of a link, a question in other words)."""
+    `fill`: room left over goes to the page from its beginning (a summary of a link, a question in other words).
+    `order`: the passages best first when they were ranked elsewhere (passage_ranker); by shared words without it."""
     import math
     words={word_stem(word) for word in words};sets=[{word_stem(word) for word in tokens(re.sub(r'(?<=[a-z])[-_=](?=[A-Za-z])',' ',block)+' '+block)} for block in blocks];count={}
     for found in sets:
         for word in found&words:count[word]=count.get(word,0)+1
     weight={word:math.log(1+len(blocks)/number) for word,number in count.items()}
-    order=sorted(range(len(blocks)),key=lambda i:(-sum(weight[word] for word in sets[i]&words),i))
+    ranked=order is not None
+    if not ranked:order=sorted(range(len(blocks)),key=lambda i:(-sum(weight[word] for word in sets[i]&words),i))
     chosen=set();used=0
     def take(i):
         nonlocal used
@@ -1156,7 +1157,7 @@ def fitting_passages(blocks,words,limit,most=0,fill=False):
         chosen.add(i);used+=len(blocks[i])+1
     for i in order:
         if used>=limit or (most and len(chosen)>=most):break
-        if not sets[i]&words and chosen:break
+        if not ranked and not sets[i]&words and chosen:break
         take(i)
         # A heading or opening line: what it announces stands in the next passages.
         following=i+1;room=600
@@ -1724,19 +1725,20 @@ class IntelligenceEngine:
         with self.knowledge.lock,self.knowledge.con:
             self.knowledge.con.execute('CREATE TABLE IF NOT EXISTS studio_provider_status(id TEXT PRIMARY KEY,value TEXT)');self.knowledge.con.execute('INSERT OR REPLACE INTO studio_provider_status VALUES(?,?)',(self.provider_key(),json.dumps(value)))
         return value
-    def search(self,query,project='',cancel=None):
-        embedding=None;self.last_retrieval_mode='lexical'
-        if self.health()['embeddingAvailable']:
-            from integrated_runtime import physical_memory_status
-            if resource_manager.verdict('embedding',physical_memory_status().get('available'))=='short':
-                # The encoder stays unloaded below the 2 GiB gate. Lexical FTS5
-                # retrieval continues instead of failing the whole request.
-                self.last_retrieval_mode='lexical_low_memory'
-                return self.knowledge.search(query,project,embedding=None)
-            self.last_retrieval_mode='hybrid'
-            from knowledge_engine import LocalEmbedding
-            embedding=LocalEmbedding(self.config['embedding_model_path'],self.config['embedding_vocab_path'],cancel)
-        return self.knowledge.search(query,project,embedding=embedding)
+    def encoder(self,cancel=None):
+        """The local text encoder, or None when it is not installed or memory is short; `last_retrieval_mode` says which."""
+        from knowledge_engine import local_encoder
+        encoder,self.last_retrieval_mode=local_encoder(self.config,cancel);return encoder
+    def search(self,query,project='',cancel=None):return self.knowledge.search(query,project,embedding=self.encoder(cancel))
+    def ranker(self,cancel=None):
+        """Ranks the passages of web pages by words and meaning; by words alone when the encoder cannot be used."""
+        from passage_ranker import PassageRanker
+        mode=getattr(self,'last_retrieval_mode','lexical')
+        try:return PassageRanker(self.encoder(cancel))
+        except InterruptedError:raise
+        except Exception as exc:
+            ranker=PassageRanker();ranker.error=str(exc)[:200];return ranker
+        finally:self.last_retrieval_mode=mode
     def discover_images(self,query,grant,project='',chat='',cancel=None):
         client,provider=self.network(query,grant,cancel);rows=provider.search(query,images=True,limit=8);sources=[]
         for row in rows:
@@ -1836,7 +1838,7 @@ class IntelligenceEngine:
                             packet['errors'].append(str(exc)[:500])
                         discovered.extend(results);packet['counts']['discovered']+=len(results)
                     terms=set(tokens(compact_query(query)))-{'research','search','latest','recent','please','compare','official','information','about','specifications','current'}
-                    anchors=[(word.casefold(),number) for word,number in re.findall(r'([A-Za-z][A-Za-z-]+)\s+(\d{2,4})',compact_query(query)) if word.casefold() not in {'year','since','from','in','model','version'}
+                    anchors=[(word.casefold(),number) for word,number in re.findall(r'([A-Za-z][A-Za-z-]+)\s+(\d{2,4})',compact_query(query)) if word.casefold() not in _LOOSE_WORDS|{'year','since','from','in','model','version','or','and','have','has','than','with','about','of','at','to','for','is','are','was','were','by','last','top','first','next','only','over','under'}
                              and not (word.islower() and re.fullmatch(r'(?:19|20)\d\d',number))]  # "where batteries stand 2026" names no "Stand 2026" (0 of 75 results were read)
                     compared=comparison_items(query)
                     def on_topic(row):
@@ -1865,6 +1867,7 @@ class IntelligenceEngine:
                     if plan:
                         urls=interleave_by_search(relevant)  # every search gets pages read, not only the first
                         if len(urls)<3:urls+=[url for url in interleave_by_search(discovered) if url not in urls]
+                    elif not urls and not compared and not product:urls=interleave_by_search(discovered)  # the word rules turned down every result: the engine's own order is better than nothing
                     if compared:urls=interleave_by_search(relevant)+[url for url in interleave_by_search(price_fill) if url not in {row['url'] for row in relevant}]  # each compared item gets read pages, not only head-to-head ones
                     if wants_visual and provider.capabilities(cfg['research_provider']).get('images') and provider.query_count<cfg['research_max_queries']:
                         try:
@@ -1916,9 +1919,9 @@ class IntelligenceEngine:
                     if orders or more_orders:
                         packet.setdefault('removedInstructions',[]).append({'url':page['url'],'count':orders+more_orders})
                         page=dict(page,text=clean,title=title.strip() or str(urlsplit(page['url']).hostname))
-                    words=set(tokens(query+' '+search));paragraphs=page_blocks(page['text'])
-                    if linked:excerpt=chr(10).join(fitting_passages(paragraphs,words-_LOOSE_WORDS,linked,fill=True)) or page['text'][:linked]
-                    else:excerpt=chr(10).join(fitting_passages(paragraphs,words-_LOOSE_WORDS,int(2400*scale),int(6*scale))) or page['text'][:int(2400*scale)]
+                    words=set(tokens(query+' '+search));paragraphs=page_blocks(page['text']);ranked=ranker.order([query,search],paragraphs,words-_LOOSE_WORDS)
+                    if linked:excerpt=chr(10).join(fitting_passages(paragraphs,words-_LOOSE_WORDS,linked,fill=True,order=ranked)) or page['text'][:linked]
+                    else:excerpt=chr(10).join(fitting_passages(paragraphs,words-_LOOSE_WORDS,int(2400*scale),int(6*scale),order=ranked)) or page['text'][:int(2400*scale)]
                     if depth=='deep' and not linked:
                         named=own_article(query,page)  # the subject's own article gets more room and ranks facts, not its name
                         excerpt=fact_notes(page['text'],(query+' '+search).strip(),int((2000 if named else 1400)*scale),page.get('title','') if named else '') or excerpt
@@ -1940,7 +1943,7 @@ class IntelligenceEngine:
                     if linked:source['linked']=True
                     if counts and page.get('tables'):listed.append((source['id'],title.strip() or page.get('title',''),page['text'],page['tables']))
                     packet['sources'].append(source);packet['counts']['analyzed']+=1;event('ANALYZED',page['title']);return True
-                compared=product_items(query)
+                compared=product_items(query);ranker=self.ranker(cancel)
                 read=0
                 for url,page,failure in outcomes:
                     if read>=cfg['research_max_pages']:break
@@ -2073,6 +2076,7 @@ class IntelligenceEngine:
                         packet['sources'].append({'id':'K'+hashlib.sha256((row['url']+excerpt).encode()).hexdigest()[:16],'url':row['url'],'title':row.get('title') or row['url'],
                             'excerpt':excerpt,'fetchStatus':'SEARCH_RESULT_SNIPPET','provider':row.get('provider',''),'published':row.get('published',''),'retrievedAt':time.time(),
                             'contentFingerprint':hashlib.sha256(excerpt.encode()).hexdigest(),'scope':'search result summary; page not read','license':'Not established; source attribution is not a redistribution license.'})
+                timings['ranking']=ranker.seconds;packet['ranking']={'by':'words and meaning' if ranker.compared else 'words','passages':ranker.compared,**({'error':ranker.error} if ranker.error else {})}
                 timings['research']=round(time.monotonic()-started,1);record['seconds']=timings['research'];record['retried']=int(getattr(client,'retried',0))
                 # Which parts of the request the evidence covers; the answer and the sources panel both say what is missing.
                 web_sources=[source for source in packet['sources'] if source.get('url')]

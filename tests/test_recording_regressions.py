@@ -26,7 +26,7 @@ class LowMemoryRetrievalTests(unittest.TestCase):
 
     def test_low_ram_uses_lexical_retrieval_without_loading_encoder(self):
         self.assertTrue(self.engine.health()['embeddingAvailable'])
-        with mock.patch('integrated_runtime.physical_memory_status',return_value={'available':1*1024**3}), \
+        with mock.patch('integrated_runtime.physical_memory_status',return_value={'available':400*1024**2}), \
              mock.patch('knowledge_engine.LocalEmbedding',side_effect=AssertionError('encoder must stay unloaded')):
             sources=self.engine.search('orchid calibration')
         self.assertEqual('lexical_low_memory',self.engine.last_retrieval_mode)

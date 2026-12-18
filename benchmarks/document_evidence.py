@@ -23,6 +23,19 @@ TOPICS = {
     "City budget": ["road repairs", "street lighting", "public libraries", "water supply", "school kitchens", "bus services", "parks and trees", "flood defences"],
     "Research report": ["soil moisture", "crop yield", "rainfall pattern", "pest damage", "seed treatment", "labour hours", "market prices", "storage losses"],
 }
+# The same things as a reader who does not know the document's words would call them (2026-12-19, written before any run).
+REWORDED = {
+    "hotel stays": "overnight accommodation", "rail tickets": "going by train", "taxi fares": "cab rides", "flight upgrades": "business class seats on a plane", "meal allowances": "money for food",
+    "visa costs": "entry permits for other countries", "mileage claims": "driving my own car", "currency exchange": "changing money abroad", "late delivery": "shipments that arrive after the agreed date",
+    "faulty goods": "defective products", "early termination": "ending the agreement before it runs out", "price changes": "raising what we charge", "insurance cover": "protection against damage claims",
+    "data protection": "privacy of personal information", "subcontractors": "outside firms that do part of the work", "dispute settlement": "resolving a disagreement", "cooling pump": "the machine that moves the coolant",
+    "main boiler": "the big water heater", "pressure valve": "the part that lets off steam", "conveyor belt": "the moving band that carries parts", "control cabinet": "the box with the electrical switches",
+    "air filter": "what keeps dust out of the intake", "emergency stop": "shutting everything down in danger", "fuel tank": "where the diesel is kept", "vaccine storage": "keeping the shots cold",
+    "patient records": "medical files", "waste disposal": "getting rid of rubbish", "night shifts": "working after midnight", "visitor access": "guests coming in", "lab samples": "blood and tissue specimens",
+    "hand hygiene": "washing your fingers", "equipment loans": "borrowing devices", "road repairs": "fixing the streets", "street lighting": "lamps along the road", "public libraries": "places to borrow books",
+    "water supply": "drinking water for homes", "school kitchens": "where pupils' lunches are cooked", "bus services": "public transport", "parks and trees": "green areas", "flood defences": "protection against high water",
+    "soil moisture": "how wet the ground is", "crop yield": "how much was harvested", "rainfall pattern": "when and how much it rained", "pest damage": "losses caused by insects",
+    "seed treatment": "coating the grains before sowing", "labour hours": "time people worked", "market prices": "what the harvest sold for", "storage losses": "grain that spoiled in the barn"}
 OWNERS = ["Anita Rao", "Daniel Meyer", "Farah Khan", "George Lee", "Ines Costa", "Jon Berg", "Kavita Shah", "Luis Ortega", "Mina Park", "Omar Aziz", "Petra Novak", "Ravi Iyer"]
 FILLER = ["The purpose of this section is to set out how {t} is handled across all sites.", "Staff who deal with {t} should read the general rules first and ask when something is unclear.", "Earlier versions of these rules treated {t} differently and are no longer valid.",
           "Questions about {t} are collected every month and discussed in the regular meeting.", "A short training on {t} is offered twice a year and takes about half a day.", "Records about {t} are kept in the shared archive and reviewed on a regular basis.",
@@ -59,6 +72,18 @@ def build(seed):
         page_map.append({"page": number, "start": len(text), "end": len(text) + len(page)})
         text += page + "\n\n"
     return f"{title} {seed}.pdf", text, {"pages": len(pages), "page_map": page_map, "headings": [{"page": p, "heading": h} for p, h in headings]}, facts
+
+
+def reworded():
+    """48 questions that name every topic in other words; what is asked for keeps its usual word or gets another one."""
+    out = []
+    for seed in range(12):
+        document = build(seed)
+        facts, rnd = document[3], random.Random(300 + seed)
+        a, b, c, d = rnd.sample(list(facts), 4)
+        out += [("other words", document, f"Who is in charge of {REWORDED[a]}?", [facts[a]["owner"]]), ("other words", document, f"What is the most I can ask for when it comes to {REWORDED[b]}?", [facts[b]["limit"]]),
+                ("other words", document, f"How long do I have to send in a request about {REWORDED[c]}?", [facts[c]["deadline"]]), ("other words", document, f"What led to the rule about {REWORDED[d]}?", [facts[d]["reason"]])]
+    return out
 
 
 def questions():
@@ -136,6 +161,8 @@ def main():
     parser.add_argument("--budget", type=int, default=9000)
     parser.add_argument("--old", action="store_true")
     parser.add_argument("--verbose", action="store_true")
+    parser.add_argument("--reworded", action="store_true", help="questions that name the topics in other words")
+    parser.add_argument("--meaning", action="store_true", help="with the local text encoder, as the app does")
     parser.add_argument("--model", type=int, default=0)
     parser.add_argument("--seed", type=int, default=3, help="another number: another sample of the questions")
     options = parser.parse_args()
@@ -144,8 +171,12 @@ def main():
     import rag_engine
     if options.old:
         rag_engine.EVIDENCE_ENGINE = False
+    if options.meaning:
+        from knowledge_engine import LocalEmbedding
+        folder = Path(__file__).resolve().parents[2] / "Models" / "Embedding" / "all-MiniLM-L6-v2"
+        rag_engine.document_encoder = lambda: LocalEmbedding(folder / "onnx" / "model_quint8_avx2.onnx", folder / "vocab.txt")
     rows, spent = {}, []
-    for kind, (name, text, meta, _), question, needed in questions():
+    for kind, (name, text, meta, _), question, needed in reworded() if options.reworded else questions():
         started = time.perf_counter()
         context = " ".join(rag_engine.document_evidence([(name, text, meta)], question, options.budget).split())
         spent.append((time.perf_counter() - started) * 1000)

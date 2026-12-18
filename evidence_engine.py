@@ -133,10 +133,16 @@ class Passages:
             self.name.append(label[:90])
             self.title.append(title)
         self.known_sections = current > 0
+        self.vectors = {}  # chunk -> vector, filled while questions are asked and kept with the document
 
     def weight(self, word):
         found = self.freq.get(word, 0)
         return math.log((len(self.chunks) - found + .5) / (found + .5) + 1) if found else 0.0
+
+    def unknown_share(self, part):
+        """How much of what a question names stands nowhere in the document: 0 "taxi fares", 1 "cab rides"."""
+        words = subject_words(part)
+        return sum(word not in self.freq for word in words) / len(words) if words else 0.0
 
     def score(self, words, hints, index):
         counts, total = self.terms[index], 0.0
@@ -160,6 +166,39 @@ class Passages:
         return [(index, score) for score, index in sorted(scored, key=lambda row: (-row[0], row[1]))[:depth] if score > 0]
 
 
+MEANING_SECONDS = 5.0  # encoding of one document for one question; a long one is finished by the next questions
+
+
+def by_meaning(passages: Passages, parts, encoder, pools) -> list[list[int]]:
+    """Per part, the chunks whose text is closest to it, best first. "Cab rides" has no word in common with "taxi fares".
+
+    A chunk is read together with the name of its section. The chunks that share words come first, then an even spread over the
+    document, so a document too long for the time still has every region compared."""
+    import time
+    import numpy as np
+    from passage_ranker import readable
+    asked = [part if readable(part) else "" for part in parts]
+    if not any(asked):
+        return [[] for _ in parts]
+    until = time.perf_counter() + MEANING_SECONDS
+    count = len(passages.chunks)
+    step = max(1, count // 64)
+    order = list(dict.fromkeys([index for pool in pools for index, _ in pool] + [index for offset in range(step) for index in range(offset, count, step)]))
+    waiting = [index for index in order if index not in passages.vectors]
+    for at in range(0, len(waiting), 32):
+        if time.perf_counter() > until:
+            break
+        group = sorted(waiting[at:at + 32], key=lambda index: len(passages.chunks[index].text))
+        texts = [(passages.name[index] + ". " if passages.name[index] else "") + passages.chunks[index].text[:1100] for index in group]
+        passages.vectors.update(zip(group, np.asarray(encoder.encode_batch(texts, 16), dtype=np.float32)))
+    known = sorted(passages.vectors)
+    if not known:
+        return [[] for _ in parts]
+    matrix = np.stack([passages.vectors[index] for index in known])
+    like = np.asarray(encoder.encode_batch([part or "-" for part in asked], 8), dtype=np.float32) @ matrix.T
+    return [[known[place] for place in np.argsort(-row, kind="stable")] if part else [] for part, row in zip(asked, like)]
+
+
 def _without_overlap(before: str, text: str) -> str:
     """Neighbouring chunks share about 24 words; the second copy is cut."""
     head = text[:60]
@@ -167,13 +206,26 @@ def _without_overlap(before: str, text: str) -> str:
     return text[len(before) - at:].lstrip() if at >= 0 and text.startswith(before[at:]) else text
 
 
-def choose(passages: Passages, queries, room: int) -> list[tuple]:
-    """[(chunk, score)] for the questions, at most `room` characters, the best of every part first."""
+def choose(passages: Passages, queries, room: int, encoder=None) -> list[tuple]:
+    """[(chunk, score)] for the questions, at most `room` characters, the best of every part first.
+
+    `encoder`: the local text encoder; with it the chunks are ranked by words and by meaning together, else by words."""
     parts = list(dict.fromkeys(part for query in queries for part in split_question(query)))
     if not parts:
         return []
     depth = max(8, room // 500)
     pools = [passages.search(part, depth) for part in parts]
+    if encoder is not None:
+        strange = [passages.unknown_share(part) for part in parts]
+        near = by_meaning(passages, [part if share else "" for part, share in zip(parts, strange)], encoder, pools) if any(strange) else []
+        for place, found in enumerate(near):
+            if found:  # the words the document does not know weigh for meaning, those it does know for the words
+                total = {}
+                for share, ranking in ((1 - strange[place], [index for index, _ in pools[place]]), (strange[place], found[:depth])):
+                    for rank, index in enumerate(ranking):
+                        total[index] = total.get(index, 0) + share / (20 + rank + 1)
+                scores = dict(pools[place])
+                pools[place] = [(index, scores.get(index, 0.0)) for index in sorted(total, key=lambda index: (-total[index], index))[:depth]]
     taken, left = {}, room
 
     def take(index, score):

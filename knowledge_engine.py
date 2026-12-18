@@ -148,6 +148,17 @@ class LocalEmbedding:
         return {'model':self.model.name,'modelPath':str(self.model),'modelSha256':self.model_sha,'vocabSha256':self.vocab_sha,'fingerprint':self.fingerprint,'indexVersion':self.VERSION,'dimensions':self.last_dimensions,'provider':'CPUExecutionProvider','threads':2,'maxTokens':self.max_length,'pooling':'attention-mask mean + L2','loadMs':self.load_ms,'languages':'English semantic encoder when using all-MiniLM-L6-v2; Unicode lexical retrieval remains available for other languages.'}
 
 
+def local_encoder(config,cancel=None):
+    """(the local text encoder or None, why): None when it is not installed ('lexical') or memory is short ('lexical_low_memory')."""
+    model,vocab=config.get('embedding_model_path'),config.get('embedding_vocab_path')
+    if not (model and vocab and Path(model).is_file() and Path(vocab).is_file()):return None,'lexical'
+    import resource_manager
+    from integrated_runtime import physical_memory_status
+    # Search by words continues instead of failing the whole request.
+    if resource_manager.verdict('embedding',physical_memory_status().get('available'))=='short':return None,'lexical_low_memory'
+    return LocalEmbedding(model,vocab,cancel),'hybrid'
+
+
 class KnowledgeStore:
     def __init__(self,workspace):
         self.ws=workspace;self.con=workspace.con;self.lock=workspace.lock;self.directory=Path(workspace.directory)

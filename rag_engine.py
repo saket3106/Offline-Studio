@@ -381,7 +381,7 @@ def prepare_document_context(content: str, query: str = '', source_name: str = '
         passages=getattr(index,'passages',None)
         if passages is None:passages=index.passages=evidence_engine.Passages(index.chunks if pages else evidence_engine.split_plain(clean_text(content),source_name),(metadata or {}).get('headings'))
         head_room=min(len(document_metadata_context(metadata,source_name)),max(180,cap//3))
-        picked=evidence_engine.choose(passages,asked,cap-head_room-650)
+        picked=_chosen(evidence_engine,passages,asked,cap-head_room-650)
         if picked:ranked,chosen=picked,True
     spread=bool(asked) and not ranked
     if spread:
@@ -426,6 +426,25 @@ def prepare_document_context(content: str, query: str = '', source_name: str = '
                          pages_read=sorted({c.metadata['page'] for c,_ in selected if c.metadata.get('page')}),
                          retrieval_ms=round((time.perf_counter()-started)*1000,2), context_characters=len(context))
     return context
+
+
+def document_encoder():
+    """The local text encoder for attached documents, or None (not installed, memory short)."""
+    from integrated_runtime import load_config
+    from knowledge_engine import local_encoder
+    return local_encoder(load_config())[0]
+
+
+def _chosen(engine,passages,asked,room):
+    try:encoder=document_encoder()
+    except Exception:encoder=None
+    if encoder is not None:
+        try:return engine.choose(passages,asked,room,encoder)
+        except InterruptedError:raise
+        except Exception as exc:
+            import logging
+            logging.getLogger(__name__).warning('Document ranked by words only: %s',exc)
+    return engine.choose(passages,asked,room)
 
 
 EVIDENCE_ENGINE = True  # setting evidence_engine; off = the plain word search of v1.4

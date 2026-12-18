@@ -33,7 +33,7 @@ RULES = {
     'speech': Rule(2 * GiB, 700 * MiB),            # Kokoro on the processor
     'whisper': Rule(700 * MiB, 384 * MiB),         # beside the model file
     'vision': Rule(512 * MiB, 512 * MiB),          # beside model and projector
-    'embedding': Rule(2 * GiB, 2 * GiB),
+    'embedding': Rule(768 * MiB, 512 * MiB),       # measured 2026-12-19: 37 MB loaded, 130 MB at its peak
     'workspace': Rule(2 * GiB, 0),                 # indexing, picture composition
     'reference_image': Rule(4 * GiB, 4 * GiB),
     'upscale': Rule(2 * GiB, 2 * GiB),

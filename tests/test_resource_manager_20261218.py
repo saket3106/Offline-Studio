@@ -25,13 +25,15 @@ class RuleTests(unittest.TestCase):
         self.assertEqual(rm.verdict('speech', 600 * MiB), 'short')
         self.assertEqual(rm.verdict('whisper', 900 * MiB, size=574 * MiB), 'short')
         self.assertEqual(rm.verdict('embedding', None), 'ok')
+        self.assertEqual(rm.verdict('embedding', 1 * GiB), 'ok')  # 130 MB at its peak: usual beside a loaded chat model
+        self.assertEqual(rm.verdict('embedding', 400 * MiB), 'short')
 
     def test_memory_promised_to_another_load_is_not_given_twice(self):
         promised = self.ledger.reserve('chat', 2 * GiB)
-        self.assertEqual(rm.verdict('embedding', 3 * GiB), 'short')
+        self.assertEqual(rm.verdict('upscale', 3 * GiB), 'short')
         self.assertEqual(rm.verdict('chat', 3 * GiB), 'ok')  # its own promise is not counted against it
         promised.release()
-        self.assertEqual(rm.verdict('embedding', 3 * GiB), 'ok')
+        self.assertEqual(rm.verdict('upscale', 3 * GiB), 'ok')
 
     def test_a_promise_lapses(self):
         now = [0]; ledger = rm.Ledger(clock=lambda: now[0]); ledger.reserve('speech', GiB, 10)
