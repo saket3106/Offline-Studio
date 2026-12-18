@@ -5594,11 +5594,17 @@ class ImageTurnWorker(QThread):
 class DocumentTurnWorker(QThread):
     """Does this message go on about the chat's document? Outside the window's thread: a long file may have to be read again."""
     result=Signal(bool)
-    def __init__(self,text,path,rows,parent=None):
-        super().__init__(parent);self.text=text;self.path=path;self.rows=rows
+    def __init__(self,text,paths,rows,parent=None):
+        super().__init__(parent);self.text=text;self.paths=list(paths);self.rows=rows
     def run(self):
         from document_followup import about_document
-        try:yes,why=about_document(self.text,self.rows,extract_document_cached(self.path)[0])
+        # Every file of the message counts, not only the first: the question may be about the second one.
+        contents=[];yes,why=False,'no readable document'
+        for path in self.paths:
+            try:contents.append(str(extract_document_cached(path)[0] or ''))
+            except Exception as exc:why=type(exc).__name__
+        try:
+            if contents:yes,why=about_document(self.text,self.rows,'\n\n'.join(contents))
         except Exception as exc:yes,why=False,type(exc).__name__
         logger.info('Follow-up on the document: %s (%s)',yes,why)
         self.result.emit(yes)
@@ -6449,7 +6455,7 @@ class App(QMainWindow):
         rows=self.store.messages(self.current)[:-1]
         documents=[] if getattr(self,'voice_mode_active',False) else active_documents(rows,attachment_paths,is_document)
         if not documents:self.answer(text);return
-        worker=DocumentTurnWorker(text,documents[0],rows,self);self.document_turn_worker=worker;chat=self.current
+        worker=DocumentTurnWorker(text,documents,rows,self);self.document_turn_worker=worker;chat=self.current
         worker.result.connect(lambda yes,w=worker,c=chat:self._document_turn_done(w,c,text,documents,yes))
         worker.finished.connect(worker.deleteLater);worker.start()
     def _document_turn_done(self,worker,chat,text,documents,yes):

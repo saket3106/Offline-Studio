@@ -125,6 +125,29 @@ const S = {
   async document() {
     await newChat(); expect("document", await ask("When does the boat leave and from where?", { files: [join(work, "trip.txt")] }), /6:45[\s\S]*7|7[\s\S]*6:45/); expect("document follow-up", await ask("And what is the hotel called?"), /Blue Heron/i);
   },
+  async documents() {  // a total over the whole file, two files, a damaged one
+    writeFileSync(join(work, "log.txt"), "Harbour diary\n\nMonday: 14 boats, calm.\nTuesday: 23 boats, fog until noon.\nWednesday: harbour shut for repairs.\nThursday: 31 boats, a crane failed.\n");
+    writeFileSync(join(work, "costs.txt"), "Crane repair\n\nThe crane was mended by Marek Dunn for 940 euros.\n"); writeFileSync(join(work, "broken.pdf"), "%PDF-1.4 this is not a document");
+    await newChat(); expect("total from a document", await ask("How many boats came in the whole week?", { files: [join(work, "log.txt")] }), /\b68\b/);
+    await newChat(); expect("two documents", await ask("On which day did the crane fail, and what did mending it cost?", { files: [join(work, "log.txt"), join(work, "costs.txt")] }), /Thursday[\s\S]*940|940[\s\S]*Thursday/);
+    expect("follow-up on the second document", await ask("Who mended the crane?"), /Marek Dunn/);
+    expect("not in the documents", await ask("What is the name of the harbour master?"), /not |n't|no (?:name|mention|information)/i);
+    await newChat(); const r = await ask("What does this file say?", { files: [join(work, "broken.pdf")], limit: 60000 }); const told = await js('document.body.innerText'); note("damaged file", /could ?n.t|cannot|damaged|unable|not (?:be )?read|invalid|fail|no (?:readable|text)/i.test(r.text + told), { seconds: r.seconds, text: r.text.slice(0, 200) });
+    expect("chat after a damaged file", await ask("What is 9 times 7? Only the number."), /63/);
+  },
+  async projects() {  // what is said in one project stays out of the other, and out of plain chats
+    const work2 = (action, args) => js(`new Promise(r=>{let id=null,early=[];const b=window.desktopBridge,end=v=>{b.event.disconnect(on);r(JSON.stringify(v))},on=raw=>{const e=JSON.parse(raw);if(e.type!=="workspaceResult")return;if(!id){early.push(e);return}if(e.requestId===id)end(e)};b.event.connect(on);b.workspaceRequest(${JSON.stringify(action)},${JSON.stringify(JSON.stringify(args))},raw=>{const x=JSON.parse(raw);if(!x.ok)return end(x);id=x.requestId;const e=early.find(e=>e.requestId===id);if(e)end(e)});setTimeout(()=>end({timeout:true}),15000)})`).then((v) => JSON.parse(v || "{}"));
+    const made = {}; for (const name of ["Orchard", "Bakery"]) { const v = await work2("projectSave", { name, instructions: "", goals: "" }); made[name] = v.value?.id || v.value?.project?.id || (v.value?.projects || []).find((p) => p.name === name)?.id; if (!made[name]) return note("project isolation", false, { reply: JSON.stringify(v).slice(0, 300) }); }
+    const chatIn = async (project, text) => { await newChat(); await ask("Hello"); const id = await bridge("currentChat"); const done = await work2("projectAssign", { chatId: id, chat: id, projectId: project, project }); if (!done.ok) note("project assign", false, { reply: JSON.stringify(done).slice(0, 200) }); return ask(text); };
+    await chatIn(made.Orchard, "For this project: the supplier of the young trees is called Veldhuis and the delivery code is QX-4417. Reply with OK.");
+    const other = await chatIn(made.Bakery, "What is the delivery code of the tree supplier?"); note("project isolation", other.finished && !/4417|Veldhuis/i.test(other.text), { seconds: other.seconds, text: other.text.slice(0, 160) });
+    await newChat(); const plain = await ask("What is the delivery code of the tree supplier?"); note("project stays out of plain chats", plain.finished && !/4417/.test(plain.text), { text: plain.text.slice(0, 160) });
+  },
+  async webstop() {
+    await newChat(); await type("Search the web: what are the opening hours of the Rijksmuseum?"); await sleep(120); await enter(); const busy = await until(BUSY, 10000, 30); await sleep(2500);
+    const t = Date.now(); await js('document.querySelector(".send-button.stop-button")?.click()'); const idle = await until(`!${BUSY}`, 20000, 20); note("stop in a web search", busy && idle && Date.now() - t < 3000, { ms: Date.now() - t });
+    expect("ask after a stopped search", await ask("What is the chemical symbol of iron? Only the symbol."), /\bFe\b/);
+  },
   async image() {
     await newChat(); const had = pictures(); const r = await ask("Generate an image of a red apple on a white table, 512x512", { limit: 600000 }); note("picture", r.finished && pictures() > had, { seconds: r.seconds, pageGapMs: r.pageGapMs, ...(pictures() > had ? {} : { text: r.text.slice(0, 200) }) });
     expect("chat after a picture", await ask("What is 7 times 8? Only the number."), /56/);
@@ -163,7 +186,8 @@ const S = {
     const back = await connect(30000) && await until(`${READY}&&document.querySelectorAll(".user-message").length>0`, 30000, 60); const ms = Date.now() - t; await hook(); await sleep(500);
     const now = { users: await count("user"), chat: await bridge("currentChat"), draft: await js('document.querySelector(".composer-shell textarea").value') };
     await sleep(1200); const again = await top(), kept = Boolean(placed && again && placed.id === again.id && Math.abs(placed.offset - again.offset) <= 4);
-    note("same place after a page crash", kept, { scrolledUp: room > 900, placed, again });
+    const drawn = await js('document.visibilityState') === "visible" && await js('new Promise(r=>{requestAnimationFrame(()=>r(true));setTimeout(()=>r(false),600)})');
+    if (!drawn) console.log("not judged: place after a page crash, the window is covered or the screen is off, and the place is found when it is drawn again"); else note("same place after a page crash", kept, { scrolledUp: room > 900, placed, again });
     note("page crash", back && now.users === users && now.chat === chat && now.draft === "an unsent line", { ms, users, usersAfter: now.users, draft: now.draft === "an unsent line" }); await type("");
   },
   // Only when named (ORDER or --only): the test copy itself is ended by force in the middle of an answer.
@@ -194,13 +218,13 @@ const openChat = (id) => js(`(async()=>{const list=JSON.parse(await new Promise(
 const pictures = () => { const walk = (d) => existsSync(d) ? readdirSync(d, { withFileTypes: true }).flatMap((e) => e.isDirectory() ? walk(join(d, e.name)) : /^flux_.*\.png$/.test(e.name) ? [e.name] : []) : []; return walk(profile).length; };
 const engines = () => { try { return JSON.parse(execFileSync(PYTHON, [join(HERE, "installed_watch.py"), "--engines", profile]).toString()); } catch { return "unknown"; } };
 
-const order = (process.env.ORDER ? process.env.ORDER.split(",") : ["chat", "stop", "edit", "document", "long", "memory", "voice", "speech", "pc", "agent", "web", "image", "switch", "pagecrash", "reopen"]).filter((s) => !ONLY.length || ONLY.includes(s)).filter((s) => !(s === "web" && argv.includes("--no-web")) && !(s === "image" && argv.includes("--no-image")));
+const order = (process.env.ORDER ? process.env.ORDER.split(",") : ["chat", "stop", "edit", "document", "documents", "projects", "long", "memory", "voice", "speech", "pc", "agent", "web", "webstop", "image", "switch", "pagecrash", "reopen"]).filter((s) => !ONLY.length || ONLY.includes(s)).filter((s) => !(/^web/.test(s) && argv.includes("--no-web")) && !(s === "image" && argv.includes("--no-image")));
 const watch = spawn(PYTHON, [join(HERE, "installed_watch.py"), profile, join(OUT, `installed-${NAME}-watch.csv`), opt("--every", "2")], { stdio: "ignore" });
 const o = await open(); note("start", o.ok, { ms: o.ms });
 do {
   rounds++;
   for (const name of order) {
-    if (name === "web" && rounds % Number(opt("--web-every", "3")) !== 1) continue;  // a public search engine is asked sparingly
+    if (/^web/.test(name) && rounds % Number(opt("--web-every", "3")) !== 1) continue;  // a public search engine is asked sparingly
     if (["pagecrash", "reopen", "sleepwake"].includes(name) && rounds % Number(opt("--reopen-every", "1")) !== 0) continue;  // a long stay shows what grows
     try { await S[name](); } catch (error) { note(name, false, { error: String(error).slice(0, 300) }); }
     if (!running()) { note("program is gone", false, { after: name }); await sleep(1500); await open(); }
