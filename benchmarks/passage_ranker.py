@@ -1,4 +1,7 @@
-"""The order in which a page's passages fit a question: by shared words and by meaning, joined.
+"""The order in which a page's passages fit a question: by shared words and by meaning, joined. An experiment, not in the app.
+
+It was built into web search and taken out again on 2026-12-19: 3 s more per question for a gain of 0.803 to 0.808 NDCG@10.
+Kept to measure a cross-encoder against, should one be added.
 
 Words find names, numbers and exact terms; meaning finds the passage that answers in other words ("half is gone after" for
 "half-life"). Neither replaces the other, so the two orders are joined by reciprocal rank, as Knowledge search does. Measured on
@@ -12,6 +15,7 @@ import math
 import re
 import time
 
+from evidence_engine import readable
 from knowledge_engine import tokens
 
 MOST=48  # passages of one page that are compared by meaning
@@ -43,12 +47,6 @@ def fuse(*orders,k=K):
     for order in orders:
         for place,item in enumerate(order):total[item]=total.get(item,0)+1/(k+place+1)
     return sorted(total,key=lambda item:(-total[item],item))
-
-
-def readable(text):
-    """The encoder knows Latin script only: a Hindi question is ranked by the English search words that found the page."""
-    letters=[char for char in str(text) if char.isalpha()]
-    return len(letters)>=3 and sum(char<'\u0250' for char in letters)>=.7*len(letters)
 
 
 class PassageRanker:

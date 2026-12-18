@@ -120,7 +120,7 @@ def wanted(sentences):
     return [group for sentence in sentences for pattern in KEYS.values() for match in [re.search(pattern, sentence)] if match for group in match.groups()]
 
 
-def with_model(count, old, seed=3):
+def with_model(count, old, seed=3, asked_for=None):
     """The real way: a PDF attached to a new chat in a temporary profile, the local model answers, 8k context."""
     import json
     import tempfile
@@ -131,7 +131,7 @@ def with_model(count, old, seed=3):
     try:
         config = run.app.load_config()
         run.app.save_config({**config, "evidence_engine": "off" if old else "on"})
-        asked = random.Random(seed).sample(questions(), count)  # the same mixed sample for old and new
+        asked = random.Random(seed).sample((asked_for or questions)(), count)  # the same mixed sample for old and new
         for kind, (name, text, meta, _), question, needed in asked:
             path = folder / name
             if not path.exists():
@@ -167,7 +167,7 @@ def main():
     parser.add_argument("--seed", type=int, default=3, help="another number: another sample of the questions")
     options = parser.parse_args()
     if options.model:
-        return with_model(options.model, options.old, options.seed)
+        return with_model(options.model, options.old, options.seed, reworded if options.reworded else questions)
     import rag_engine
     if options.old:
         rag_engine.EVIDENCE_ENGINE = False

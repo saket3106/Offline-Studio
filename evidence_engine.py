@@ -166,6 +166,12 @@ class Passages:
         return [(index, score) for score, index in sorted(scored, key=lambda row: (-row[0], row[1]))[:depth] if score > 0]
 
 
+def readable(text) -> bool:
+    """The encoder knows Latin script only; a Hindi question is ranked by its words."""
+    letters = [char for char in str(text) if char.isalpha()]
+    return len(letters) >= 3 and sum(char < "\u0250" for char in letters) >= .7 * len(letters)
+
+
 MEANING_SECONDS = 5.0  # encoding of one document for one question; a long one is finished by the next questions
 
 
@@ -176,7 +182,6 @@ def by_meaning(passages: Passages, parts, encoder, pools) -> list[list[int]]:
     document, so a document too long for the time still has every region compared."""
     import time
     import numpy as np
-    from passage_ranker import readable
     asked = [part if readable(part) else "" for part in parts]
     if not any(asked):
         return [[] for _ in parts]

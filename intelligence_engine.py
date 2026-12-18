@@ -1142,7 +1142,7 @@ def fitting_passages(blocks,words,limit,most=0,fill=False,order=None):
     A word counts more the rarer it is on this page: in an HTTP standard "428" names the passage and "status" names none. The
     passage after a chosen short one (a heading, "428 Precondition Required") comes with it, because the explanation follows.
     `fill`: room left over goes to the page from its beginning (a summary of a link, a question in other words).
-    `order`: the passages best first when they were ranked elsewhere (passage_ranker); by shared words without it."""
+    `order`: the passages best first when they were ranked elsewhere (benchmarks/retrieval_bench.py); by shared words without it."""
     import math
     words={word_stem(word) for word in words};sets=[{word_stem(word) for word in tokens(re.sub(r'(?<=[a-z])[-_=](?=[A-Za-z])',' ',block)+' '+block)} for block in blocks];count={}
     for found in sets:
@@ -1735,15 +1735,6 @@ class IntelligenceEngine:
         from knowledge_engine import local_encoder
         encoder,self.last_retrieval_mode=local_encoder(self.config,cancel);return encoder
     def search(self,query,project='',cancel=None):return self.knowledge.search(query,project,embedding=self.encoder(cancel))
-    def ranker(self,cancel=None):
-        """Ranks the passages of web pages by words and meaning; by words alone when the encoder cannot be used."""
-        from passage_ranker import PassageRanker
-        mode=getattr(self,'last_retrieval_mode','lexical')
-        try:return PassageRanker(self.encoder(cancel))
-        except InterruptedError:raise
-        except Exception as exc:
-            ranker=PassageRanker();ranker.error=str(exc)[:200];return ranker
-        finally:self.last_retrieval_mode=mode
     def discover_images(self,query,grant,project='',chat='',cancel=None):
         client,provider=self.network(query,grant,cancel);rows=provider.search(query,images=True,limit=8);sources=[]
         for row in rows:
@@ -1925,9 +1916,9 @@ class IntelligenceEngine:
                     if orders or more_orders:
                         packet.setdefault('removedInstructions',[]).append({'url':page['url'],'count':orders+more_orders})
                         page=dict(page,text=clean,title=title.strip() or str(urlsplit(page['url']).hostname))
-                    words=set(tokens(query+' '+search));paragraphs=page_blocks(page['text']);ranked=ranker.order([query,search],paragraphs,words-_LOOSE_WORDS)
-                    if linked:excerpt=chr(10).join(fitting_passages(paragraphs,words-_LOOSE_WORDS,linked,fill=True,order=ranked)) or page['text'][:linked]
-                    else:excerpt=chr(10).join(fitting_passages(paragraphs,words-_LOOSE_WORDS,int(2400*scale),int(6*scale),order=ranked)) or page['text'][:int(2400*scale)]
+                    words=set(tokens(query+' '+search));paragraphs=page_blocks(page['text'])
+                    if linked:excerpt=chr(10).join(fitting_passages(paragraphs,words-_LOOSE_WORDS,linked,fill=True)) or page['text'][:linked]
+                    else:excerpt=chr(10).join(fitting_passages(paragraphs,words-_LOOSE_WORDS,int(2400*scale),int(6*scale))) or page['text'][:int(2400*scale)]
                     if depth=='deep' and not linked:
                         named=own_article(query,page)  # the subject's own article gets more room and ranks facts, not its name
                         excerpt=fact_notes(page['text'],(query+' '+search).strip(),int((2000 if named else 1400)*scale),page.get('title','') if named else '') or excerpt
@@ -1949,7 +1940,7 @@ class IntelligenceEngine:
                     if linked:source['linked']=True
                     if counts and page.get('tables'):listed.append((source['id'],title.strip() or page.get('title',''),page['text'],page['tables']))
                     packet['sources'].append(source);packet['counts']['analyzed']+=1;event('ANALYZED',page['title']);return True
-                compared=product_items(query);ranker=self.ranker(cancel)
+                compared=product_items(query)
                 read=0
                 for url,page,failure in outcomes:
                     if read>=cfg['research_max_pages']:break
@@ -2087,7 +2078,6 @@ class IntelligenceEngine:
                         packet['sources'].append({'id':'K'+hashlib.sha256((row['url']+excerpt).encode()).hexdigest()[:16],'url':row['url'],'title':row.get('title') or row['url'],
                             'excerpt':excerpt,'fetchStatus':'SEARCH_RESULT_SNIPPET','provider':row.get('provider',''),'published':row.get('published',''),'retrievedAt':time.time(),
                             'contentFingerprint':hashlib.sha256(excerpt.encode()).hexdigest(),'scope':'search result summary; page not read','license':'Not established; source attribution is not a redistribution license.'})
-                timings['ranking']=ranker.seconds;packet['ranking']={'by':'words and meaning' if ranker.compared else 'words','passages':ranker.compared,**({'error':ranker.error} if ranker.error else {})}
                 timings['research']=round(time.monotonic()-started,1);record['seconds']=timings['research'];record['retried']=int(getattr(client,'retried',0))
                 # Which parts of the request the evidence covers; the answer and the sources panel both say what is missing.
                 web_sources=[source for source in packet['sources'] if source.get('url')]
