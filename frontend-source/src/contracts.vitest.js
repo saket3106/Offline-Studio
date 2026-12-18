@@ -44,6 +44,19 @@ describe('dataAccess boundary (development build)', () => {
     expect(seen).toEqual(['{"type":"libraryUpdated"}']);
     expect(() => fire('{"type":"busy","value":"yes","status":"x"}')).toThrow(/Bridge contract: event busy.value/);
   });
+  it('checks an event once, however many listeners receive it, and still refuses a broken one for each', async () => {
+    const fns = [];
+    const bridge = createDesktopAdapter({event: {connect(fn) { fns.push(fn); }, disconnect() {}}});
+    let got = 0; for (let i = 0; i < 80; i++) bridge.event.connect(() => { got++; });
+    const fire = (raw) => fns.forEach((fn) => fn(raw)), parse = vi.spyOn(JSON, 'parse');
+    try {
+      fire('{"type":"busy","value":true,"status":"x"}'); expect(got).toBe(80); expect(parse).toHaveBeenCalledTimes(1);
+      fire('{"type":"busy","value":false,"status":"x"}'); expect(parse).toHaveBeenCalledTimes(2);  // another event is checked
+      for (const fn of fns.slice(0, 3)) expect(() => fn('{"type":"busy","value":"yes","status":"x"}')).toThrow(/busy.value/);
+      await Promise.resolve(); parse.mockClear();
+      fire('{"type":"busy","value":false,"status":"x"}'); expect(parse).toHaveBeenCalledTimes(1);  // nothing is kept after the event
+    } finally { parse.mockRestore(); }
+  });
   it('the research progress event of every chat turn is in the contract (A4 root cause)', () => {
     expect(checkEvent({type: 'intelligenceProgress', runId: 'r1', chatId: '7', stage: 'LOCAL_RETRIEVAL', detail: 'Searching', counts: {}, elapsedMs: 1.5})).toBeNull();
   });

@@ -667,7 +667,8 @@ export const Message = React.memo(function Message({ message: sourceMessage, bri
 
     if (!bridge?.event) return;
 
-    const receive=raw=>{if(typeof raw==="string"&&!raw.includes("speechPlayback"))return;const event=parse(raw,{});if(event.type!=="speechPlayback")return;
+    // The app writes the type first; a search through a whole chat's event, once per message on screen, is felt.
+    const receive=raw=>{if(typeof raw==="string"&&!raw.slice(0,64).includes("speechPlayback"))return;const event=parse(raw,{});if(event.type!=="speechPlayback")return;
 
       lastSpeechPlayback=event.playback || {};
       const own=speechOwnedBy(event.playback, sourceMessage);

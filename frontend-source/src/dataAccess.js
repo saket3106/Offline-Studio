@@ -21,10 +21,18 @@ export function actionLabel(name) { return String(name || "that action").replace
 function checkedSignal(native, signal) {
   if (!signal || typeof signal.connect !== "function") return signal;
   const wrapped = new WeakMap(); // listener -> every wrapper it was connected with
+  // One event reaches every listener with the same string, and every message on screen listens: check it once, not once
+  // per listener. A whole chat is an event of megabytes, and 80 checks of it stopped the page for seconds.
+  let checked = null, found = null;
+  const check = (raw) => {
+    if (typeof raw !== "string") return checkEvent(raw);
+    if (raw !== checked) { if (checked === null) queueMicrotask(() => { checked = found = null; }); found = checkEvent(raw); checked = raw; }
+    return found;
+  };
   return {
     connect(listener) {
       const fn = (raw, ...rest) => {
-        const problem = checkEvent(raw);
+        const problem = check(raw);
         if (problem) reportContract(native, problem, { direction: "event", sample: String(raw).slice(0, 160) });
         return listener(raw, ...rest);
       };

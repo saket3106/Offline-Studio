@@ -86,3 +86,16 @@ test('the "..." menu of an older answer is visible, and wide content still stops
   await expect(page.getByRole('menuitem', { name: 'Response details', exact: true })).toBeVisible();
   expect(await rows.nth(index).evaluate(r => getComputedStyle(r).contentVisibility)).toBe('auto');
 });
+
+test('a page lost while the screen is off finds its place as soon as it is drawn again', async ({ page }) => {
+  // With the screen off no frame is drawn, so nothing that waits for one runs. held: frames wait, as they do then.
+  await page.addInitScript(() => {
+    const real = window.requestAnimationFrame.bind(window), waiting = []; let held = sessionStorage.getItem('test-dark') === '1';
+    window.requestAnimationFrame = fn => held ? waiting.push(fn) : real(fn);
+    window.testLight = () => { held = false; sessionStorage.removeItem('test-dark'); waiting.splice(0).forEach(fn => real(fn)); };
+  });
+  await open(page); await scrollBy(page, -7000); const before = await place(page);
+  await page.evaluate(() => sessionStorage.setItem('test-dark', '1'));
+  await lose(page); const dark = await place(page); expect(dark.id).not.toBe(before.id);
+  await page.evaluate(() => window.testLight()); await page.waitForTimeout(1500); same(before, await place(page));
+});
