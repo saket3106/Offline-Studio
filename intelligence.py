@@ -307,7 +307,7 @@ def response_plan(text: str, analysis: dict[str, Any] | None = None, history_tur
                     "you do not know. Never invent the user's experience, employers, internships, projects, results or numbers: "
                     "use only what they told you, and where a real example would help put a placeholder such as "
                     "[a project where you used Python and SQL]. Do not add advice, guides or alternative versions unless asked.")
-    given = _GIVEN_TEXT.search(value)
+    given = category != "coding" and _GIVEN_TEXT.search(value)
     if given and _RESTYLE.search(value[:given.start()] + " " + value[given.end():]) and not asks_for_code(value) and "```" not in value:
         # The words inside the text are its content, not the request: "Your file is broken again" got repair steps (2026-12-19).
         return plan("rewriting", "short",
