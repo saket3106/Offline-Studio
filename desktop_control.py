@@ -496,12 +496,20 @@ class DesktopControl:
             now = uia.focused()
             return uia.value(now) if now is not None and not now.password else None
         squeeze = lambda s: re.sub(r"\s+", " ", str(s or "")).casefold()
+        slow = False
         for _ in range(8):
             self.sleep(.06)
-            after = self.see.reader.run(read)
+            try:
+                after = self.see.reader.run(read)
+            except TimeoutError:
+                # The keys were already sent: an app busy taking them in is slow to check, not "not answering".
+                if slow:
+                    break
+                slow = True
+                continue
             if squeeze(text).strip() in squeeze(after) and after != before:
                 return self._done("Typed it.", True)
-        return self._done("I typed it, but I can't check it in this app.", False)
+        return self._done("I typed it, but that app was too busy for me to check it." if slow else "I typed it, but I can't check it in this app.", False)
 
     def _write(self, text, window):
         """In one go, or letter by letter like a hand when the mouse is used too. Another window in front ends it."""

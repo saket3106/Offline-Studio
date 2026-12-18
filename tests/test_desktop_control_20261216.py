@@ -326,5 +326,19 @@ class Runs(unittest.TestCase):
         self.assertLess(time.monotonic() - t, 1); self.assertEqual(reader.run(lambda uia: 3), 3)
 
 
+    def test_a_slow_check_after_typing_is_not_called_a_failure(self):
+        # 2026-12-18: under load the app took its keys but answered the check late; the text was there.
+        for late, said in ((1, "Typed it."), (99, "too busy for me to check")):
+            w = FakeWindow(("text box", "Name")); w.items[0].focused = True
+            real, calls = w.see.reader.run, []
+            def run(fn, limit=da.READ_LIMIT_S, real=real, calls=calls, late=late):
+                if w.typed and len(calls) < late:
+                    calls.append(1); raise TimeoutError("That app is not answering right now.")
+                return real(fn, limit)
+            w.see.reader.run = run
+            out = w.control.type_text({"text": "Asha"})
+            self.assertIn(said, out["message"]); self.assertEqual(w.values["Name"], "Asha"); self.assertLessEqual(len(calls), 2)
+
+
 if __name__ == "__main__":
     unittest.main()
