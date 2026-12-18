@@ -1310,3 +1310,12 @@ Owner brief "Reliability and hardware resource management" (2026-12-18), then "f
 - The model added a year the person never wrote ("27 January 2026" for next January). The rule given with the sentences now forbids it, and the grader checks every year.
 - Facts told in earlier chats, four made-up sets: 7 of 38 before, 34 of 38 now (8/10, 9/9, 10/10, 7/9); questions that must get nothing personal: all right. Saved facts (quality.py memory, 20 questions): 6 before the memory service (16 Dec), 19 now.
 - Known misses: a question that uses other words than the person did ("Which herb do I hate?" for "I can't stand coriander"). The general cure is meaning-based search, not word lists.
+
+## Evidence-grounded research (2026-12-19)
+- Computed answers (sums, dates, clock, unit conversion, exact document search) stay deterministic; the model may explain them. Owner's decision.
+- The eight-hour run on candidate d was stopped after about 2 h 50 min: it repeated five or six kinds of question. Eight hours are run only before an important release.
+- Long chats: the page checks one message per event, not all of them.
+- Documents are ranked by words; meaning weighs as much as the question's words are unknown to the document. Plain fusion of both was worse on questions that use the document's own words (88 of 100 against 98).
+- Web passages: the installed encoder brings little (held-back questions 0.803 to 0.808 NDCG at 3,600 characters). A cross-encoder needs a download and the owner's yes.
+- evidence_state.py decides without the model whether each part has a passage. It may force another round, never save one: on 74 known questions it called 11 complete that were not.
+- A figure no page states is listed, not deleted: it may be right, but the pages do not vouch for it.
