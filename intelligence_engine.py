@@ -1528,10 +1528,15 @@ def _finalize_prose(text,packet):
     text,marks,claims=place_marks(text,by_number)
     if packet.get('showCitations',True) is False:
         text=strip_marks(text) if marks else text
-    review=any(row['requiresReview'] for row in claims)
+    from evidence_state import unstated
+    # Uncited statements are checked too: a figure no page states came from the model's memory.
+    memory=unstated(text,list(by_number.values()),' '.join([str(packet.get('query','')),str(packet.get('context',''))])) if any(source.get('url') for source in by_number.values()) else []
+    review=any(row['requiresReview'] for row in claims) or bool(memory)
+    words=lambda claim:re.sub(r'\W+',' ',re.sub(r'\[\d{1,2}\]','',claim)).strip()[:150]
+    bare={words(row['claimText']) for row in claims if row['action']=='citation removed'}
     used={by_number[n]['id'] for row in marks for n in row['sources']}
     return text,{'citedSourceIds':sorted(used),'unverifiedCitationIds':unknown,'claimAssociations':claims,'claimSupportRequiresReview':review,'marks':marks,
-        'unsupported':[row['claimText'][:200] for row in claims if row['action']=='citation removed'],'status':'PARTIAL' if review or unknown or (sources and not used) else 'PASS'},by_number
+        'unsupported':list(dict.fromkeys([row['claimText'][:200] for row in claims if row['action']=='citation removed']+[row['claim'] for row in memory if words(row['claim']) not in bare])),'unstatedFigures':memory,'status':'PARTIAL' if review or unknown or (sources and not used) else 'PASS'},by_number
 
 
 def request_dates(query,today=None,counted=False):
@@ -1804,6 +1809,7 @@ class IntelligenceEngine:
                     if cfg['research_provider']=='none':raise ResearchError('No search provider configured. Open Intelligence settings, or include public source URLs for direct research.')
                     base=compact_query(query)
                     if planner is not None and cfg['research_provider'] in {'web','brave','searxng'} and not rule_search(query):
+                        event('UNDERSTANDING','Working out what to search for')
                         plan=planner.plan(query,6 if depth=='deep' else 3);timings['plan']=round(time.monotonic()-started,1)
                         if cancel.is_set():raise InterruptedError('Research cancelled.')
                     if plan and (people:=without_guessed_people(plan['queries'],query))!=plan['queries']:plan={**plan,'queries':people,'follow_up':True}
@@ -1986,7 +1992,9 @@ class IntelligenceEngine:
                 second=time.monotonic();searched_for=[row[0] for row in planned] if provider else []
                 if plan and provider:
                     from intelligence import _question_parts
-                    check=plan['follow_up'] or depth=='deep' or read<2 or _question_parts(query)>=2 or bool(unmentioned(query,packet['sources']))
+                    from evidence_state import INCOMPLETE,assess,open_parts
+                    enough=assess(query,record['parts'],[source for source in packet['sources'] if source.get('url')])
+                    check=plan['follow_up'] or depth=='deep' or read<2 or _question_parts(query)>=2 or enough['state']==INCOMPLETE or bool(unmentioned(query,packet['sources']))
                     if counted and _question_parts(query)<2 and not (DEEP.search(str(query)) or _detail_asked(query)):check=bool(counted['lacking'] or counted['unsure'])  # the list states what is asked
                     packet['followUp']={'queries':[],'pagesRead':0};number=1
                     record['stopped']='' if check else 'one round was enough for this question'
@@ -2000,13 +2008,16 @@ class IntelligenceEngine:
                         public=[source for source in packet['sources'] if source.get('fetchStatus')=='FETCHED' and source.get('url') in tried|{row.get('url') for row in discovered}]
                         # The newest pages first: a later round is about what the last one found.
                         notes='\n\n'.join('['+str(i)+'] '+str(source.get('title',''))+'\n'+clip_at_sentence(source.get('excerpt',''),900) for i,source in enumerate((public if number==1 else public[::-1])[:10],1))
-                        absent=unmentioned(query,public)
+                        absent=unmentioned(query,public);still=[] if counted else open_parts(assess(query,record['parts'],public))
+                        if still:notes='Checked: no passage below answers this part: '+'; '.join(still)[:400]+'. Search for it unless a note does answer it.\n\n'+notes
                         if absent:notes='Checked: no page mentions the '+' or the '.join(absent)+' asked for. It is missing; search for it with the name the notes give.\n\n'+notes
                         if counted:notes=(f"The last {len(counted['editions'])} for \"{counted['thing']}\" are: "+'; '.join(edition_line(edition,counted['asked'],counted['marks'],90)[:160] for edition in counted['editions'])+'. They are settled.'
                             +(' Not stated yet for them: '+', '.join(counted['lacking'])+'. Search for it with their names.' if counted['lacking'] else '')+'\n\n')+notes
+                        event('CHECKING','Comparing the pages with what was asked')
                         found=planner.more(query,notes,3,searched_for)
                         if cancel.is_set():raise InterruptedError('Research cancelled.')
                         if hurry.is_set():record['stopped']='you asked for the answer now';break
+                        if not found and number==1 and (own:=[part for part in still if part.casefold() not in {str(row).casefold() for row in searched_for}]):found={'missing':own[:2],'queries':own[:2]}  # the model gave nothing usable: the open parts themselves are searched
                         if not found:record['stopped']='the pages were not checked again';break
                         record['missing']=list(found['missing'])
                         if not found['missing']:record['stopped']='nothing more was missing';break
@@ -2082,6 +2093,8 @@ class IntelligenceEngine:
                 web_sources=[source for source in packet['sources'] if source.get('url')]
                 if record['stopped']!='nothing more was missing':record['unanswered']=[item for item in record['missing'] if not part_covered(item,web_sources)]
                 record['unanswered']=list(dict.fromkeys(record['unanswered']+unmentioned(query,web_sources)))
+                from evidence_state import assess
+                record['evidence']=assess(query,record['parts'],web_sources,source_conflicts(web_sources))
                 record['parts']=coverage_rows(query,record['parts'],web_sources,record['unanswered'])
                 if provider:packet['searchTrace']=list(getattr(provider,'trace',[]))[:60]
                 packet['networkRequests']=client.requests

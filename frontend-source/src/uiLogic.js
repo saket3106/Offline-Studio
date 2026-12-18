@@ -343,6 +343,8 @@ export function researchStep(state, event) {
       return { ...s, stage: "reading", sites: site && !s.sites.includes(site) ? [...s.sites, site].slice(0, 8) : s.sites, read };
     }
     case "ANALYZED": case "SOURCE_FAILED": return { ...s, stage: s.stage === "searching" ? "reading" : s.stage || "reading", read };
+    case "UNDERSTANDING": return { ...s, stage: "understanding", read, hurried: false };
+    case "CHECKING": return { ...s, stage: "checking", read };
     case "READY_FOR_SYNTHESIS": return { ...s, stage: "writing", read };
     default: return { ...s, read };
   }
@@ -351,6 +353,8 @@ export function researchLabel(r) {
   if (!r) return "";
   const web = r.queries.length || r.sites.length;
   if (r.stage === "local") return "Checking saved knowledge";
+  if (r.stage === "understanding") return "Understanding the question";
+  if (r.stage === "checking") return r.read ? `Checking what is still missing · ${r.read} read` : "Checking what is still missing";
   if (r.stage === "searching") return "Searching the web";
   if (r.stage === "reading") return r.read ? `Reading sources · ${r.read} read` : "Reading sources";
   if (r.stage === "writing" && web) { const n = r.read || r.sites.length; return `Writing the answer from ${n} source${n === 1 ? "" : "s"}`; }
