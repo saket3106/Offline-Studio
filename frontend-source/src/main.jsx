@@ -1,6 +1,7 @@
 import { createDesktopAdapter, CONTRACT_ERROR_EVENT, actionLabel } from "./dataAccess.js";
 import { onDismiss } from "./dialogDismiss.js";
 import {installDiagnostics,diagNav} from "./diagnostics.js";
+import { createChatScroll, keepsViewAfterLoss, readPlace, restorePlace } from "./chatScroll.js";
 import { historyTokens, chatRunReply, collapseDraftChats, samePlace, mergeModelHealth, isLowRam, formatModelName, answerWithSources, researchStep, researchLabel, lastEditableUserIndex, sidePanelItems, supportsThinking, CHAT_RENDER_WINDOW, chatRenderStart, followsEnd } from "./uiLogic.js";
 import { useUIState, applyLocalDisplay, readUI, writeUI } from "./uiState.js";
 import { PanelResizeHandle, AboutDialog, VirtualChatList } from "./upgrade.jsx";
@@ -98,8 +99,8 @@ const greetingTurns = { chat: undefined, n: -1 };
 function greetingTurnFor(chatId) { if (greetingTurns.chat !== chatId) { greetingTurns.chat = chatId; greetingTurns.n += 1; } return greetingTurns.n; }
 
 const PRODUCT_NAME = "Offline Studio";
-// PARITY D3: scroll position per chat for this session (absent = follow the newest message).
-const chatScrollPositions = new Map();
+// PARITY D3: the place per chat for this session (absent = follow the newest message); it outlives a lost page.
+const chatScrollPositions = createChatScroll(window.sessionStorage);
 
 // The display mode (Settings › Appearance, profile menu) wins over the older single-key theme, so start-up never flips.
 const readTheme = () => { try { const mode = JSON.parse(localStorage.getItem("offlinegpt-ui-themeMode") || "null"); if (mode === "dark" || mode === "light") return mode; return localStorage.getItem("offline-gpt-theme") || "dark"; } catch { return "dark"; } };
@@ -571,7 +572,7 @@ function App() {
 
   const scrollViewport = useRef(null);
 
-  const keepAtBottom = useRef(true);  const pendingScrollRestore = useRef(null);  const lastScrollTop = useRef(0);
+  const keepAtBottom = useRef(true);  const pendingScrollRestore = useRef(null);  const endScrollRestore = useRef(null);  const lastScrollTop = useRef(0);
 
   const scrollToBottom = () => {
 
@@ -1262,7 +1263,7 @@ function App() {
     return()=>{window.removeEventListener("keydown",down);window.removeEventListener("keyup",up);window.removeEventListener("blur",releasePtt);releasePtt();};
   },[voiceMode]);
 
-  const loadChat = async (id) => {
+  const loadChat = async (id, options) => {
     if (!id) return false;
     if (nativeBusy.current && tempChatRef.current && tempChatRef.current !== id) { showToast("Wait for this answer before leaving a temporary chat."); return false; }
     const navigation = ++navigationEpoch.current;
@@ -1294,7 +1295,7 @@ function App() {
       setChatId(id);
       setRenderCount(CHAT_RENDER_WINDOW);
       setMessages(result);
-      setActiveView("chat");
+      if (options?.keepView !== true) setActiveView("chat");
       return true;
     } catch {
       if (navigation === navigationEpoch.current) showToast("Could not open this conversation.");
@@ -1305,6 +1306,7 @@ function App() {
   };
 
   const scrollToSourceMessage = useCallback((messageId, attempt = 0) => {
+    pendingScrollRestore.current = null; endScrollRestore.current?.();  // a jump to a message wins over the remembered place
     const target = document.querySelector(`[data-source-message="${Number(messageId)}"]`);
     if (!target) {
       if (attempt === 0) setRenderCount(Infinity);  // the result may be older than the rendered window
@@ -1332,7 +1334,8 @@ function App() {
 
     // A slow start must not replace a chat that was opened, started or written in while this was on its way.
     const startEpoch = navigationEpoch.current;
-    call(bridge, "currentChat").then((id) => { if (id && navigationEpoch.current === startEpoch && !currentChatRef.current) loadChat(id); });
+    const keepView = keepsViewAfterLoss(window.sessionStorage, activeView);
+    call(bridge, "currentChat").then((id) => { if (id && navigationEpoch.current === startEpoch && !currentChatRef.current) loadChat(id, { keepView }); });
 
     const onHistory = () => syncChats();
     const onBranchFrom = async (e) => { const cid = currentChatRef.current; if (!cid) return; const r = parse(await call(bridge, "branchChat", cid, String(e.detail?.messageId || "")), {}); if (r.ok) { await syncChats(); await loadChat(r.chatId); } else showToast(r.error || "Could not branch this conversation."); };
@@ -1703,7 +1706,21 @@ function App() {
 
     const viewport = scrollViewport.current;
 
-    if (viewport && pendingScrollRestore.current != null && messages.length) { const top = pendingScrollRestore.current; pendingScrollRestore.current = null; requestAnimationFrame(() => { viewport.scrollTop = top; }); return; }
+    const place = pendingScrollRestore.current;
+    endScrollRestore.current?.(); endScrollRestore.current = null;  // another chat, or newer messages: start again
+    if (viewport && place != null && messages.length) {
+      pendingScrollRestore.current = place;
+      endScrollRestore.current = restorePlace(viewport, place, {
+        showAll: () => setRenderCount(Infinity),
+        done: (found) => {
+          if (pendingScrollRestore.current !== place) return;
+          pendingScrollRestore.current = null; lastScrollTop.current = viewport.scrollTop;
+          if (found) setShowScrollBottom(viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight > 200);
+          else { chatScrollPositions.delete(currentChatRef.current); keepAtBottom.current = true; viewport.scrollTop = viewport.scrollHeight; }  // that message is gone: the newest one
+        },
+      });
+      return;
+    }
     if (viewport && keepAtBottom.current) requestAnimationFrame(() => { viewport.scrollTop = viewport.scrollHeight; });
     else if (viewport && messages.length && viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight > 200) setShowScrollBottom(true);
   }, [messages]);
@@ -2527,7 +2544,7 @@ function App() {
       ) : activeView === "models" ? <section className="workspace-view models-workspace"><div className="workspace-heading"><h1>Models</h1><p>Everything here runs on this computer.</p></div><ModelManager bridge={bridge} openTab={modelsTab} busy={busy||voiceMode} onHealth={setModelHealth} onSelection={refreshModelHealth}/></section> : activeView === "projects" ? <ProjectWorkspace bridge={bridge} chatId={chatId} onSelectChat={loadChat} requestedProject={requestedProject}/> : activeView === "documents" ? <DocumentWorkspace view={documentsView} bridge={bridge} onPrompt={openImagePrompt} onAttach={async()=>{const files=parse(await call(bridge,"pickAttachment","document"),[]);setAttachment(Array.isArray(files)?files:[]);setActiveView("chat")}}/> : activeView === "images" ? <ImagesPage images={libraryImages} busy={busy} detail={imageDetail} onPreview={handleOpenLightbox} onOpenStudio={()=>setActiveView("studio")} onLibrary={()=>{setActiveView("library");loadLibrary(false);}} onGenerate={async(prompt,options)=>{if(busy)return;await newChat();studioOptionsRef.current=options&&(options.seed!=null||options.negative||options.brief)?options:null;setComposerAutoSend(true);setComposerPrefill(prompt);}} onEdit={async(image,request)=>{if(busy)return;await newChat();try{await materializeChat();}catch(e){showToast(e.message);return;}const r=parse(request.kind==="region"?await call(bridge,"editImageRegion",image.id,request.prompt,request.mask,request.feather||0):await call(bridge,"imageVariation",image.id,request.prompt,"edit"),{});if(!r?.ok)showToast(r?.error||"The edit could not start.");else keepAtBottom.current=true;}} onUploadPhoto={uploadPhotoToChat}/> : activeView === "studio" ? <ImageStudio detail={imageDetail} images={libraryImages} busy={busy} status={studioStatus} onPreview={handleOpenLightbox} onPrompt={openImagePrompt} onSettings={()=>openSettings("Image Generation")} onLibrary={()=>{setActiveView("library");loadLibrary();}}/> : <section className={"chat-workspace "+(messages.length?"is-active":"is-empty")}>
         {messages.length>0&&<section className="conversation">
 
-        <div className="conversation-scroll"><div ref={scrollViewport} onScroll={(event) => { const el = event.currentTarget; const dist = el.scrollHeight - el.scrollTop - el.clientHeight; keepAtBottom.current = followsEnd(keepAtBottom.current, dist, el.scrollTop, lastScrollTop.current); lastScrollTop.current = el.scrollTop; setShowScrollBottom(dist > 200); if (currentChatRef.current && pendingScrollRestore.current == null) { if (keepAtBottom.current) chatScrollPositions.delete(currentChatRef.current); else chatScrollPositions.set(currentChatRef.current, el.scrollTop); } }} className="conversation-viewport"><div className="conversation-inner">
+        <div className="conversation-scroll"><div ref={scrollViewport} onScroll={(event) => { if (pendingScrollRestore.current != null) return; const el = event.currentTarget; const dist = el.scrollHeight - el.scrollTop - el.clientHeight; keepAtBottom.current = followsEnd(keepAtBottom.current, dist, el.scrollTop, lastScrollTop.current); lastScrollTop.current = el.scrollTop; setShowScrollBottom(dist > 200); if (currentChatRef.current) { if (keepAtBottom.current) chatScrollPositions.delete(currentChatRef.current); else chatScrollPositions.keep(currentChatRef.current, () => readPlace(el), () => !keepAtBottom.current && pendingScrollRestore.current == null && currentChatRef.current); } }} className="conversation-viewport"><div className="conversation-inner">
 
           {renderStart > 0 && <div className="earlier-messages"><button type="button" className="secondary-button" onClick={showEarlierMessages}>Show earlier messages ({renderStart})</button></div>}
           {shownMessages.map((message, index) => index < renderStart ? null : <Message key={message.id} message={message} bridge={bridge} voiceMode={voiceMode} editRequest={editRequest.id === message.id ? editRequest.nonce : 0} onSwitchBranch={busy ? null : switchBranch} onEdit={!busy && !voiceMode && message.role === "user" && Number.isFinite(Number(message.sourceMessageId ?? message.id)) && index < messages.length-1 ? onEditMessage : null} onOpenLightbox={handleOpenLightbox} canRegenerate={!busy && message === messages[messages.length-1]} onRegenerate={!busy && !agentMode && message === messages.at(-1) && message.role === "assistant" && bridge?.retryLastMessageStyled ? regenerateLatest : null} onRedo={!busy && !agentMode && message.role === "assistant" && message === messages[messages.length-1] ? redoLatest : null} renderClock={message === messages[messages.length-1] ? renderClock.current : null} elapsedSeconds={message.status ? elapsedSeconds : 0} onPrefillPrompt={openImagePrompt} />)}

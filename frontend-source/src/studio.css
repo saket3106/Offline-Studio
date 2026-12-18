@@ -597,6 +597,9 @@ select.brief-chip { padding-right:6px; cursor:pointer; }
    gets the focus, and then the top of a message, or of the whole page, was cut away. */
 .app-shell, .chat-workspace, .conversation, .conversation-scroll { overflow: clip; }
 .conversation-inner .message-row .message-content { overflow-x: clip; overflow-y: visible; }
+/* Older answers keep their buttons just below this box; a clipping box makes the menu library think the "..." button is
+   out of sight, and the menu opened invisibly. These rows already clip at their own edge (content-visibility: auto). */
+.conversation-inner .assistant-message:not(:last-child) .message-content { overflow-x: visible; }
 /* The gap under a message belongs to the message, so the buttons in it are drawn (a message off the screen is not painted
    outside its own box, which cut the copy, edit and retry buttons of every message but the last). */
 .conversation-inner > .message-row:not(:last-child) { margin-bottom: 0 !important; padding-bottom: 44px; }
