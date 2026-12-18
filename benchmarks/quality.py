@@ -1,6 +1,6 @@
 """One command for answer quality and speed: right answers per category, first word, memory, and a comparison.
 
-    python benchmarks/quality.py run <label> [--split dev|holdout|all] [--runs 3] [--only easy,tools] [--context 16384]
+    python benchmarks/quality.py run <label> [--split dev|holdout|varied|all] [--runs 3] [--only easy,tools] [--context 16384]
     python benchmarks/quality.py compare <label> <baseline label>
 
 Questions: quality_cases.py (188 short chats; tune on `dev`, score `holdout` once). They go through app.App without a
@@ -23,6 +23,7 @@ HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE.parent / 'tools' / 'conversation_eval')]
 from bench_conversation import ROOT, Runner, percentile  # noqa: E402
 from quality_cases import CASES, build_files  # noqa: E402
+import varied_cases  # noqa: E402  (adds the split 'varied')
 
 RESULTS = HERE / 'results'
 DIGITS = str.maketrans('०१२३४५६७८९', '0123456789')
@@ -94,9 +95,9 @@ def run(args):
     data = json.loads(path.read_text(encoding='utf-8')) if path.is_file() else {'label': args.label, 'context': args.context, 'model': Path(args.model).name, 'rows': []}
     done = {(r['id'], r['run']) for r in data['rows']}
     only = [x for x in args.only.split(',') if x]
-    chosen = [c for c in CASES if args.split in ('all', c['split']) and (not only or any(c['category'].startswith(o) or c['id'] == o for o in only))]
+    chosen = [c for c in CASES if args.split == c['split'] or args.split == 'all' and c['split'] != 'varied' and (not only or any(c['category'].startswith(o) or c['id'] == o for o in only))]
     runner = Runner(Path(args.model), args.context)
-    files = build_files(Path(tempfile.mkdtemp(prefix='os-quality-')))
+    folder = Path(tempfile.mkdtemp(prefix='os-quality-')); files = {**build_files(folder), **varied_cases.build_files(folder)}
     store = runner.backend.store
     watch = Memory(); watch.start()
     try:
@@ -139,7 +140,7 @@ def compare(label, baseline):
     a, b = share(now), share(old)
     both = set(a) & set(b)
     now, old = [r for r in now if r['id'] in both], [r for r in old if r['id'] in both]
-    for split in ('dev', 'holdout'):
+    for split in ('dev', 'holdout', 'varied'):
         x, y = [r for r in now if r['split'] == split], [r for r in old if r['split'] == split]
         if x: print(f'== {split}: before'); show(totals(y)); print(f'== {split}: now'); show(totals(x))
     better, worse = sorted(i for i in both if a[i] > b[i]), sorted(i for i in both if a[i] < b[i])
@@ -153,7 +154,7 @@ if __name__ == '__main__':
     sys.stdout.reconfigure(encoding='utf-8')
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('action', choices=['run', 'compare', 'regrade']); ap.add_argument('label'); ap.add_argument('baseline', nargs='?')
-    ap.add_argument('--split', default='all', choices=['dev', 'holdout', 'all']); ap.add_argument('--runs', type=int, default=1); ap.add_argument('--only', default='')
+    ap.add_argument('--split', default='all', choices=['dev', 'holdout', 'varied', 'all']); ap.add_argument('--runs', type=int, default=1); ap.add_argument('--only', default='')
     ap.add_argument('--model', default=str(ROOT / 'Models' / 'Chat' / 'Qwen3.5-9B-Q4_K_M.gguf')); ap.add_argument('--context', type=int, default=16384)
     chosen = ap.parse_args()
     if chosen.action == 'run': run(chosen)
