@@ -1,11 +1,9 @@
 # Offline Studio — checkpoint (2026-12-17, Claude session)
 
-## Evidence-grounded research milestone (2026-12-19): INSTALLED = InPlace-AnyPC-20261218c (exe c6884556...862f, 995 chats). Candidate d (63b0646a...b979) built, never installed, superseded. NOT PUSHED
-Directives 12-19: real improvements, no repetitive tests; one final report. Reranker/NLI download NOT approved (ask at the end). Install of anything newer than c NOT approved.
-Owner decided 12-19: computed answers (sums, dates, clock, exact search) stay without the model. Owner rule 12-18: no canned or trained answers, no rules shaped for test questions.
-The eight-hour run on d was STOPPED after about 2 h 50 min by the owner's choice (1,637 right, 2 failed test conditions). It is NOT an eight-hour validation; a fresh one is due before a release.
-Done: 312f6b3 long chats (600 messages 791 -> 59 ms block), bbf5957 100 unseen research questions, a0d5262 documents found by meaning (24 -> 39 of 48 reworded) + web passages by words and meaning + encoder from 512 MB free, 2a9d831 evidence_state.py (SUFFICIENT/INCOMPLETE/CONFLICTING, forces a round; figures no page states), 920a371 release list.
-RUNNING: baseline `web_bench.py run base-d <scratch>/nm/prof-base research` on Application-candidate-test (candidate d engine). NEXT: build 20261219a (prior c), same 100 questions, compare, Test A and B, full suites, report into OFFLINE_STUDIO_NEXT_MILESTONE_REPORT.md + READINESS.md, remove Application-candidate-test.
+## Evidence-grounded research milestone (2026-12-19) = DONE. INSTALLED stays InPlace-AnyPC-20261218c (exe c6884556...862f, 995 chats). Candidate InPlace-AnyPC-20261219d (exe fd2a402b...697a) BUILT, NOT INSTALLED, NOT PUSHED. 18d, 19a, 19b, 19c superseded
+Report: OfflineGPT/OFFLINE_STUDIO_NEXT_MILESTONE_REPORT.md (the only one). Numbers: research 91 -> 96 of 100 (on 19b, not repeated on 19d), varied 168 -> 176 of 189 (same questions), documents in other words 24 -> 39 of 48, long chat pause 791 -> 59 ms.
+Owner 12-19: computed answers stay without the model. Owner 12-18: no canned or trained answers, no rules shaped for test questions. The eight-hour run was stopped by the owner after 2 h 50 min: NOT a validation, a fresh one is due before a release.
+NEXT (each needs the owner's yes): install 20261219d (app closed, tools/release_inplace.py install --name InPlace-AnyPC-20261219d); download of cross-encoder/ms-marco-MiniLM-L6-v2 (23 MB) to measure re-ranking (benchmarks/retrieval_bench.py). Then: say it when an attached document does not hold the answer (today it goes to the web).
 
 ## 2.0 mission, first assignment: Phase 1 reliability (2026-12-18, DECISIONS "Phase 1 reliability") = candidate InPlace-AnyPC-20261218b BUILT (exe 03074cf7…f0d9), NOT INSTALLED, NOT PUSHED (brief: no install, push or release without an explicit yes)
 Commits 6549325 typing check, cd4b841 status off the window, d322b9f Stop in prefill 32 ms (quiet second before the next use), c4ee3f8 first picture 834 -> 69 ms (no model header on the window thread; modules warmed). Suite 4228/0, vitest 378, node 126, lint 0. Report: OfflineGPT/MILESTONE_REPORT_20261218.md. Readiness 28/41.
