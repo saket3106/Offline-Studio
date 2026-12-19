@@ -2441,6 +2441,11 @@ class WhisperTranscriptionWorker(QThread):
             if getattr(self,'dictated',False):vocabulary=DICTATION_HINT+vocabulary
             elif getattr(self,'live',False):vocabulary=LIVE_HINT+vocabulary
             context=str(getattr(self,'context','') or '')
+            from live_voice import NATIVE_HINTS,vocabulary_in
+            own=self.cfg.get('voice_vocabulary','');plain=vocabulary
+            hinted=language if language in NATIVE_HINTS else getattr(self,'usual_language','') if auto_language else ''
+            hinted=hinted if hinted in NATIVE_HINTS else ''  # the language the hint is written in; '' is the English one
+            vocabulary=vocabulary_in(hinted,plain,own)
             prompt=decode_prompt(context,vocabulary)
             if prompt:fields['prompt']=prompt  # the previous reply, then the person's names and words; see live_voice.py
             if keep:fields['no_timestamps']='false'  # the shared server starts with --no-timestamps (voice latency)
@@ -2466,9 +2471,12 @@ class WhisperTranscriptionWorker(QThread):
                 heard=whisper_language_code(result.get('language') or result.get('detected_language'))
                 chosen=choose_language(result,getattr(self,'usual_language','')) or heard or 'en'
                 self.metrics['language']=chosen
-                if chosen!=heard:
+                needs=chosen if chosen in NATIVE_HINTS and plain else ''
+                if chosen!=heard or needs!=hinted:
                     # Whisper's first guess was another language (Marathi heard as Persian, short English as Welsh):
-                    # decode once more in the language that was most likely among English, Hindi and Marathi.
+                    # decode once more in the language that was most likely among English, Hindi and Marathi, with the hint in it.
+                    vocabulary=vocabulary_in(needs,plain,own);prompt=decode_prompt(context,vocabulary)
+                    if prompt:fields['prompt']=prompt
                     fields.update(language=chosen,response_format='verbose_json' if keep else 'json')
                     raw=transcribe_request(port,self._multipart(fields,wav_data,boundary),f'multipart/form-data; boundary={boundary}',
                                            self.cancel_event,timeout=min(1200 if keep else 180,max(30,duration*8)))
@@ -2481,8 +2489,8 @@ class WhisperTranscriptionWorker(QThread):
             text=str(result.get('text','')).strip()
             if not text and isinstance(result.get('segments'),list):text=' '.join(str(part.get('text','')).strip() for part in result['segments']).strip()
             if vocabulary or context:
-                from live_voice import echoes_prompt,echoes_context
-                if echoes_prompt(text,vocabulary) or echoes_context(text,context) or echoes_context(text,DICTATION_HINT) or echoes_context(text,LIVE_HINT):text=''
+                from live_voice import echoes_prompt,echoes_context,echoes_hint
+                if echoes_prompt(text,vocabulary) or echoes_context(text,context) or echoes_hint(text):text=''
             if getattr(self,'dictated',False):text=' '.join(text.split())  # Whisper starts a new line every 30 s
             if not text:
                 self.keep_server=True  # the server works; there was nothing to hear
@@ -7431,10 +7439,11 @@ class App(QMainWindow):
             with _WARM_WHISPER['lock']:
                 process=_WARM_WHISPER.get('process');port=_WARM_WHISPER.get('port');key=_WARM_WHISPER.get('key') or ()
             if not process or process.poll() is not None or not port or len(key)<4 or key[3]!='cuda' and not processor:return None
-            from live_voice import DICTATION_HINT,LIVE_HINT,decode_prompt,echoes_prompt,echoes_context,phantom_transcript
+            from live_voice import NATIVE_HINTS,decode_prompt,echoes_prompt,echoes_context,echoes_hint,phantom_transcript,vocabulary_in
             from voice_transport import transcribe_request
             fields={'response_format':'json' if spoken is None or language!='auto' else 'verbose_json','temperature':'0.0','language':language}
-            prompt=decode_prompt(context,vocabulary)
+            hinted=vocabulary_in(language,vocabulary,load_config().get('voice_vocabulary','') if language in NATIVE_HINTS else '')
+            prompt=decode_prompt(context,hinted)
             if prompt:fields['prompt']=prompt
             window=whisper_audio_ctx(key[1],key[3],len(pcm)/2/max(1,rate))
             if window:fields['audio_ctx']=str(window)
@@ -7449,9 +7458,9 @@ class App(QMainWindow):
                 from live_voice import choose_language,whisper_language_code
                 guess=whisper_language_code(result.get('language') or result.get('detected_language'));chosen=choose_language(result,getattr(self,'_partial_session_language','') if getattr(self,'_partial_live',False) else '') or guess
                 if chosen:spoken.append(chosen)
-                if chosen and chosen!=guess:return App._quick_words(self,pcm,rate,chosen,vocabulary,context,processor)
+                if chosen and (chosen!=guess or vocabulary_in(chosen,vocabulary)!=vocabulary):return App._quick_words(self,pcm,rate,chosen,vocabulary,context,processor)
             text=' '.join(str((result or {}).get('text','') if isinstance(result,dict) else result).split())
-            if phantom_transcript(text) or echoes_prompt(text,vocabulary) or echoes_context(text,context) or echoes_context(text,DICTATION_HINT) or echoes_context(text,LIVE_HINT):text=''
+            if phantom_transcript(text) or echoes_prompt(text,hinted) or echoes_context(text,context) or echoes_hint(text):text=''
             return text,ms
     def _run_voice_partial(self,pcm,rate,turn,ended=False):
         text='';ms=None
@@ -7573,6 +7582,8 @@ class App(QMainWindow):
                 steered=live_tasks.steer(App,self,live,turn,chat,sid,text)
                 if steered is True:return
                 if steered:text=steered  # "no, Firefox instead" -> "open Firefox"
+            if live.only_stopped(text) and not getattr(live,'wake',False):
+                record['onlyStopped']=True;self._save_voice_profile(turn);live.retry();return
             gated=App._music_gate(self,live,record,turn,text)
             if gated is None:return
             text=gated

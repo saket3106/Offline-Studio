@@ -1332,3 +1332,11 @@ Owner directive 12-19 (documents: keep the question's scope, never swap the file
 - The figure check reads digits of every script; a figure of 3+ digits that one page alone has names the page.
 Measured: benchmarks/document_scope.py 31 -> 53 of 53; document_subject.py unseen 47 of 48; a real 60-page PDF asked in four languages 7 of 8 with the right page, the 8th says it is not there (wrong, but not invented).
 Left: Marathi files asked in Hindi or Marathi 4 of 8; the encoder knows mostly English (a multilingual one would be a download, needs the owner's yes).
+
+## Voice: stopping, ending and timers in three languages (2026-12-19)
+- "Stop", "wait", "never mind" said within 12 s of talking over an answer is about the voice only: it no longer pauses music or cancels a running task. Ending the call and "be quiet" work in Hindi and Marathi.
+- Whisper gets its hint in the language being spoken (`live_voice.NATIVE_HINTS`, `vocabulary_in`). Cause: the English hint and name list made it write Hindi in Latin letters or loop. Only the person's own words go along for Hindi/Marathi; the window names are left out there.
+- An unclear short word stays in the language of the call unless English itself is likely (0.7).
+- Letters that sound nearly alike (ढ/ध/ड, ष/श, ण/न) are accepted for longer command words whose sound has one meaning. No entry was made for a particular mishearing.
+- A timer that is not understood is never a song.
+- Measured (real Whisper on the GPU, synthetic voice, stand-in actions, `benchmarks/live_interruptions.py`): English 14/14; Hindi and Marathi 15 -> 21 of 36. The rest are very short words the synthetic voice says badly; a real voice has not been tested. English commands 60/60, talk 20/20, two commands in one breath 8/10 (unchanged).

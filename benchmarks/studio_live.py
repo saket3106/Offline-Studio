@@ -119,7 +119,7 @@ def spoken(texts, kokoro, cache, voice):
             rate = w.getframerate(); raw = np.frombuffer(w.readframes(w.getnframes()), dtype="<i2").astype("float64")
         data = np.interp(np.arange(0, len(raw), rate / RATE), np.arange(len(raw)), raw)
         loud = np.flatnonzero(np.abs(data) > 500)
-        out[text] = data[max(0, loud[0] - 160):loud[-1] + 160].astype("int16")
+        out[text] = data[max(0, loud[0] - 1920):loud[-1] + 1280].astype("int16")  # a soft first or last sound stays
     return out
 
 
@@ -180,7 +180,7 @@ class Bench:
             key = self.app._WARM_WHISPER.get("key") or ()
         return key[3] if len(key) > 3 else "none"
 
-    def say(self, samples, gap_tail=1.4, settle=1.2):
+    def say(self, samples, gap_tail=1.4, settle=1.2, keep_runs=False):
         """Plays one utterance into the microphone bridge in real time. Returns what happened."""
         import numpy as np
         live = self.live
@@ -213,7 +213,7 @@ class Bench:
         self.pump(lambda: False, settle)
         if len(self.chats) > before[1]:
             live.retry()  # the stand-in chat never answers
-        for run in list(self.agent.runs.values()):
+        for run in [] if keep_runs else list(self.agent.runs.values()):
             if run.get("status") in {"awaiting", "running", "planning"}:
                 self.agent.cancel(run["id"])
         record = self.backend.voice_profiles.get(turn) or {}

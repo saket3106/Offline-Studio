@@ -1714,6 +1714,34 @@ def _spelled_level(raw: str) -> str:
     return _SPELLED_LEVEL.sub(lambda m: str(min(100, _TENS[m[1].lower()] + _ONES.get((m[2] or "").lower(), 0))), raw)
 
 
+_DUR_NUM = r"(?:\d+(?:\.\d+)?|an?|" + "|".join(sorted((w for w in _WORD_NUM if len(w) > 2), key=len, reverse=True)) + ")"
+_DUR_UNIT = r"(hour|hr|minute|min|second|sec)s?"
+_DURATION = re.compile(rf"\b(?:({_DUR_NUM})[ -]{_DUR_UNIT} and (a half|a quarter)|({_DUR_NUM}) and (a half|a quarter)[ -]{_DUR_UNIT}|"
+                       rf"({_DUR_NUM})[ -]hours?(?: and|,)? ({_DUR_NUM})[ -](minute|min)s?|({_DUR_NUM})[ -]{_DUR_UNIT}(?: and|,)? ({_DUR_NUM})[ -](second|sec)s?|"
+                       rf"half an? {_DUR_UNIT}|(?:a )?quarter of an hour|(\d+\.\d+)[ -]{_DUR_UNIT})(?![\w.])")
+
+
+def whole_durations(text: str) -> str:
+    """Durations in several words as one whole number: "two and a half minutes" -> "150 seconds", "an hour and ten minutes" -> "70 minutes"."""
+    def number(word):
+        return float(word) if re.match(r"\d", word) else _WORD_NUM[word]
+
+    def seconds(value, unit):
+        return value * (3600 if unit.startswith("h") else 60 if unit.startswith("m") else 1)
+
+    def whole(m):
+        g, part = m.groups(), {"a half": .5, "a quarter": .25}
+        total = (seconds(number(g[0]) + part[g[2]], g[1]) if g[0] else seconds(number(g[3]) + part[g[4]], g[5]) if g[3] else
+                 number(g[6]) * 3600 + number(g[7]) * 60 if g[6] else seconds(number(g[9]), g[10]) + number(g[11]) if g[9] else
+                 seconds(.5, g[13]) if g[13] else seconds(float(g[14]), g[15]) if g[14] else 900)
+        if abs(total - round(total)) > 1e-6:
+            return m.group(0)
+        total = round(total)
+        return f"{total // 60} minutes" if total % 60 == 0 else f"{total} seconds"
+    text = re.sub(r"\b(twenty|thirty|forty|fifty)[ -](one|two|three|four|five|six|seven|eight|nine)\b", lambda m: str(_WORD_NUM[m[1]] + _WORD_NUM[m[2]]), text)
+    return _DURATION.sub(whole, text)
+
+
 def quick_command(text: str) -> list[dict] | None:
     """Instant, model-free parsing of common single commands. Returns a list of steps or None."""
     raw = (text or "").strip()
@@ -1862,6 +1890,8 @@ def quick_command(text: str) -> list[dict] | None:
         return [{"tool": "system_status", "args": {}}]
 
     # 11. Timers and Reminders
+    if re.search(r"\b(?:timer|countdown|remind|alarm|wake|alert|ping)\b", t):
+        t = whole_durations(t)
     unit_word = r"(second|sec|minute|min|minit|minnit|unit|hour|hr)"
     m = re.fullmatch(r"(?:set\s+(?:a\s+|the\s+)?|start\s+(?:a\s+|the\s+)?|put\s+(?:a\s+)?)?(?:timer\s+(?:for\s+|of\s+|to\s+)?(\d+|\w+(?:\s+five)?)\s+" + unit_word + r"s?(?:\s+(?:for|called)\s+(.+))?|(\d+|\w+)\s+" + unit_word + r"s?\s+timer(?:\s+(?:for|called)\s+(.+))?|timer\s+(\d+|\w+)\s+" + unit_word + r"s?)", t)
     if m:
@@ -1947,8 +1977,9 @@ def quick_command(text: str) -> list[dict] | None:
     if m:
         q = m.group(1).strip()
         if len(q.split()) <= 8 and not re.match(r"(?:something|anything|whatever|a\s+(?:song|game)\b|me\b|with\b|around\b)", q, re.I) \
-                and not re.search(r"\b(?:radio|podcast|for\s+me|you\s+like)\b", q, re.I) \
-                and not re.fullmatch(r"(?:it|this|that|music|songs?|again|on|gaana|gana|.*\bgames?\b.*|(?:the\s+)?(?:next|previous|last)\b.*)", q, re.I) \
+                and not re.search(r"\b(?:radio|podcast|for\s+me|you\s+like)\b|\b(?:timer|alarm|countdown|reminder)$|^(?:(?:mujhe|mala|hamein|humein|ek|koi|koee|ekhadi)\s+)+(?:achchh?i\s+|chhoti\s+)?"
+                                  r"(?:kahaa?ni|goshta?|chutakulaa?|chutkula|kavitaa?|joke|khabar(?:en)?|story|news)$|^(?:kahaa?ni|chutakulaa?|chutkula|khabar(?:en)?)$", q, re.I) \
+                and not re.fullmatch(r"(?:it|this|that|music|songs?|again|on|gaana|gana|ek|koi|koee|ekhade?|.*\bgames?\b.*|(?:the\s+)?(?:next|previous|last)\b.*)", q, re.I) \
                 and not re.search(r"\b(?:on|in)\s+(?:spotify|apple\s+music|vlc|groove)\b", q, re.I):
             return [{"tool": "play_music", "args": {"query": q, "source": "youtube"}}]
 

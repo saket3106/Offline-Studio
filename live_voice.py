@@ -40,7 +40,7 @@ def choose_language(result,usual=''):
     try:
         english=float(probs.get('en',0));indic=sum(float(probs.get(k,0)) for k in _INDIC_SPEECH)
         share=english/(english+indic) if english+indic else .5
-        if share>={'en':.3,'hi':.7,'mr':.7}.get(usual,.5):return 'en'
+        if share>={'en':.3,'hi':.7,'mr':.7}.get(usual,.5) and (usual not in ('hi','mr') or english>=.7):return 'en'  # "बस करो": Russian .47, English .01
         return 'mr' if float(probs.get('mr',0))>float(probs.get('hi',0)) else 'hi'
     except (TypeError,ValueError):return None
 
@@ -180,12 +180,27 @@ DICTATION_HINT='A message typed by voice in the Offline Studio application: '
 # with it "Again, I get this in my Offline Studio application". It names the wake phrase: with the dictation sentence a quiet
 # "Hey Studio, play the brown one" became "A studio, play the brown one".
 LIVE_HINT='Hey Studio. A request spoken to the Offline Studio application: '
+# An English hint and a list of English names make Whisper write Hindi and Marathi in Latin letters or loop ("BOLNA BEND KERO",
+# "B. B. B. B."). Measured 2026-12-19 on 33 spoken sentences: with a hint in the language itself it writes them as they are spelled.
+NATIVE_HINTS={'hi':('हे स्टूडियो। ऑफलाइन स्टूडियो से बोली गई एक बात: ','ऑफलाइन स्टूडियो में बोलकर लिखा गया एक संदेश: '),
+              'mr':('हे स्टुडिओ. ऑफलाइन स्टुडिओला सांगितलेली एक गोष्ट: ','ऑफलाइन स्टुडिओमध्ये बोलून लिहिलेला एक संदेश: ')}
+def vocabulary_in(language,vocabulary,own=''):
+    """The words sent with the audio, for the language being spoken: for Hindi and Marathi a hint in that language and only the
+    person's own words; for the others `vocabulary` as it is."""
+    hints=NATIVE_HINTS.get(language)
+    kind=next((i for i,hint in enumerate((LIVE_HINT,DICTATION_HINT)) if str(vocabulary or '').startswith(hint)),None)
+    if hints is None or kind is None:return vocabulary
+    terms=vocabulary_terms(str(own or ''))
+    return hints[kind]+(', '.join(terms)+'.' if terms else '')
+def echoes_hint(text):
+    """True when Whisper only repeated one of the sentences that go with the audio."""
+    return any(echoes_context(text,hint) for hint in (DICTATION_HINT,LIVE_HINT,*NATIVE_HINTS['hi'],*NATIVE_HINTS['mr']))
 def echoes_prompt(text,prompt):
     """True when Whisper only repeated its prompt (it can, on a breath or near-silence): two or more
     pieces of the list and nothing else, even cut mid-name. Owner test 2026-11-26: quiet gaps came back
     as "R. Rahman, Shubh, Sonu Nigam, Lata Mangeshkar." A single listed word ("Antigravity.") is a real answer."""
     # Only the names: "Hey, Studio" is made of the hint's own words and was thrown away (owner's app, 2026-12-17).
-    for hint in (LIVE_HINT,DICTATION_HINT):prompt=str(prompt or '').replace(hint,'')
+    for hint in (LIVE_HINT,DICTATION_HINT,*NATIVE_HINTS['hi'],*NATIVE_HINTS['mr']):prompt=str(prompt or '').replace(hint,'')
     if not prompt:return False
     listed=re.sub(r"\s+"," ",prompt.casefold())
     said=[w.strip(" .!?\"'").casefold() for w in re.split(r"[,;\n]+",str(text or '').strip()) if w.strip(" .!?\"'")]
@@ -330,7 +345,7 @@ def session_command(text):
     """Live Voice control for a whole utterance, also when Whisper hears it as several sentences.
     Measured 2026-11-07: "End this live voice chat. End." and "No, the voice mode is still active.
     End it." were sent to the model, which then claimed it had ended voice mode."""
-    single=_one_command(text)
+    single=_one_command(text) or _native_command(text)
     raw=str(text or '').strip()
     if re.fullmatch(r"stop(?:[\s,.!]+stop)+[.!]?",raw,re.I):
         return 'interrupt'
@@ -350,6 +365,22 @@ def session_command(text):
     if len(actions)==1 and actions<= {'exit','interrupt','mute','unmute'} and (not nudge or actions<={'exit','interrupt'}):return actions.pop()
     if not actions and status and nudge:return 'exit'
     return None
+
+
+# Ending the call in Hindi and Marathi, in both scripts. "आवाज़ बंद करो" is the volume, so the bare word is not here.
+_NATIVE_EXIT=re.compile(
+    r"(?:(?:ये|यह|ही|हा|हे|अब|आता|yeh|ye|ab|ata) )?(?:(?:लाइव|लाईव्ह|live) )?(?:(?:वॉइस|वॉयस|वाइस|वोइस|वोईस|व्हॉइस|व्हाइस|voice) ?(?:मोड|चैट|चॅट|कॉल|mode|chat|call)|"
+    r"बातचीत|संभाषण|संवाद|कॉल|baat ?cheet|sambhashan)(?: (?:को|ko))? (?:बंद|बन्द|खत्म|ख़त्म|समाप्त|संपवा|संपव|band|khatam|khatm|samapt|sampva|sampav)"
+    r"(?: (?:करो|करा|कर|कीजिए|करें|कर दो|कर दीजिए|करून टाक|karo|kara|kar|kar do|kijiye))?"
+    r"|अलविदा|alvida|फिर मिल(?:ते हैं|ेंगे)|phir mil(?:te hain|enge)|बाद में बात करते हैं|पुन्हा भेटू(?:या)?|नंतर बोलू(?:या)?|शुभ ?रात्रि|शुभ ?रात्री".replace('ष','श').replace('ण','न'))
+
+
+def _native_command(text):
+    value=re.sub(r'[\s,.!।]+',' ',str(text or '').replace('’',"'").casefold()).strip()
+    if not value or len(value)>80 or '?' in value:return None
+    if _NATIVE_EXIT.fullmatch(value.replace('ष','श').replace('ण','न')):return 'exit'  # one sound, two letters: "संभाशन"
+    from live_controller import steering_command  # "be quiet", "चुप रहो", "गप्प बस": the same words as while a task runs
+    return 'interrupt' if steering_command(value)=='quiet' else None
 
 
 # Polite filler that may surround a spoken command without changing it. Measured 2026-11-09:
@@ -780,6 +811,7 @@ class LiveVoiceSession:
         self.wake=False
         # Studio Live: the task being talked about, the task asked not to be talked about, and "Should I cancel it?"
         self.speaking_run='';self.quiet_run='';self.task_question='';self.pending_intent=''
+        self.cut_off=None  # when the user cut the voice (or the thinking) off: the next short "stop" means just that
         self.early=None;self.held=False  # a command started before the pause ended; the talk key is down
 
     @_session_locked
@@ -928,8 +960,17 @@ class LiveVoiceSession:
     @_session_locked
     def interrupt(self):
         if not self.active:return
+        if self.state in {'speaking','thinking'}:self.cut_off=self.clock()
         self.generation+=1;self.turn_id='';self.awaiting_model=False;self.capture_requested=False;self.capture_ready=False
         self.quiet_until=self.clock()+.25;self.publish('interrupting')
+
+    @_session_locked
+    def only_stopped(self,text):
+        """The first words after the user cut the answer off are just "stop", "wait" or "never mind": nothing else is asked."""
+        at,self.cut_off=self.cut_off,None
+        if at is None or self.clock()-at>12:return False
+        from live_controller import steering_command
+        return steering_command(text) in {'stop','quiet','pause','cancel'}
 
     @_session_locked
     def close(self):

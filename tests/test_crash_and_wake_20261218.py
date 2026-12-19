@@ -12,10 +12,10 @@ import integrated_runtime
 import resource_manager
 from intelligence import analyze_request
 import window_graphics as wg
-from PySide6.QtCore import QCoreApplication
+from PySide6.QtWidgets import QApplication
 from PySide6.QtWebEngineCore import QWebEnginePage
 
-qt = QCoreApplication.instance() or QCoreApplication([])
+qt = QApplication.instance() or QApplication([])
 Ended = QWebEnginePage.RenderProcessTerminationStatus
 
 

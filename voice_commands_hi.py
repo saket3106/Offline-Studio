@@ -106,16 +106,73 @@ _ALSO_ENGLISH = {"volume", "sound", "brightness", "music", "song", "video", "nex
                  "ho", "na", "din", "de", "lo", "mat", "char", "don", "bees", "lava", "rok", "sau", "tak", "mala", "saath", "plan", "vel", "bara", "aj", "jast", "kay", "bandh", "den", "baja"}
 
 
+# Letters that sound nearly the same and that speech recognition writes for each other: ढ/ध/ड/द, ठ/थ, ष/श/स, ण/न, ळ/ल, long and short vowels.
+_SOUNDS = str.maketrans({"ढ": "द", "ध": "द", "ड": "द", "ठ": "थ", "ट": "त", "ष": "स", "श": "स", "ण": "न", "ळ": "ल", "ी": "ि", "ू": "ु", "ै": "े", "ौ": "ो", "ई": "इ", "ऊ": "उ", "ऐ": "ए", "औ": "ओ"})
+
+
+def _sound(word: str) -> str:
+    return _plain(word).translate(_SOUNDS)
+
+
+def _by_sound(*tables) -> dict:
+    """{how a word sounds: the word}, for longer words whose sound belongs to one meaning only."""
+    out: dict = {}
+    for table in tables:
+        for word, meaning in table.items():
+            if _DEVANAGARI.search(word) and len(word) >= (3 if table is _FRACTION_WORDS else 4):
+                out.setdefault(_sound(word), {})[repr(meaning)] = word
+    return {sound: next(iter(words.values())) for sound, words in out.items() if len(words) == 1}
+
+
+# Halves and quarters have words of their own: "डेढ़" 1½, "ढाई"/"अडीच" 2½, "साढ़े तीन" 3½, "सवा दो" 2¼, "पौने दो" 1¾.
+_FRACTIONS = {_plain(w): v for v, words in {1.5: "डेढ़ दीड dedh", 2.5: "ढाई अढ़ाई अडीच dhai adhai adich", .75: "पौन पाऊण paun"}.items() for w in words.split()}
+_PARTS = {_plain(w): v for v, words in {.5: "साढ़े साडे sadhe saadhe saade", .25: "सवा sava savva", -.25: "पौने पावणे paune pavne"}.items() for w in words.split()}
+
+
+def _with_fractions(words: list) -> list:
+    """The words with "साढ़े तीन" as one number ("3.5")."""
+    words = [_SPELLED.get(_sound(w), w) if len(w) >= 3 and _plain(w) not in _ALL_WORDS and w not in _ANY and _DEVANAGARI.search(w) else w for w in words]
+    out, i = [], 0
+    while i < len(words):
+        word = _plain(words[i])
+        part = _PARTS.get(word)
+        joined = next((p for p in _PARTS if _DEVANAGARI.search(p) and word.startswith(p) and word[len(p):] in _NUMBERS), None)  # "साडेतीन"
+        if word in _FRACTIONS:
+            out.append(f"{_FRACTIONS[word]:g}")
+        elif joined:
+            out.append(f"{_NUMBERS[word[len(joined):]] + _PARTS[joined]:g}")
+        elif part is not None:
+            after = _plain(words[i + 1]).translate(_DIGITS) if i + 1 < len(words) else ""
+            number = int(after) if after.isdigit() else 2 if after == "do" else _NUMBERS.get(after)
+            if number is None:
+                out.append("1.25" if part == .25 else words[i])
+            else:
+                out.append(f"{number + part:g}"); i += 1
+        else:
+            out.append(words[i])
+        i += 1
+    return out
+
+
+_FRACTION_WORDS = {**_FRACTIONS, **_PARTS}
+_ALL_WORDS = _KNOWN.keys() | _NUMBERS.keys() | _NAMES.keys() | _FRACTION_WORDS.keys()
+_SPELLED = _by_sound(_KNOWN, _NUMBERS, _NAMES, _FRACTION_WORDS)
+_DIGITS = str.maketrans("०१२३४५६७८९", "0123456789")
+_NUMBER = re.compile(r"\d+(?:\.\d+)?")
+
+
 def _tokens(text: str):
     """[(concept or NAME or number, english or original word)] and whether a Hindi or Marathi word was there."""
     found, native = [], False
-    for raw in re.findall(r"[ऀ-ॿ]+|[a-z0-9%'&.+-]+", text.casefold()):
+    spoken = re.findall(r"[ऀ-ॿ]+|[a-z0-9%'&.+-]+", text.casefold())
+    words = _with_fractions(spoken); native = any(_DEVANAGARI.search(w) for w in spoken) and words != spoken or len(words) != len(spoken)
+    for raw in words:
         raw = raw.strip(".-'।")
         if not raw:
             continue
         word = _plain(raw)
-        digits = word.translate(str.maketrans("०१२३४५६७८९", "0123456789")).rstrip("%")
-        if digits.isdigit():
+        digits = word.translate(_DIGITS).rstrip("%")
+        if _NUMBER.fullmatch(digits):
             found.append(("NUMBER", digits))
         elif word in _NAMES:
             found.append(("NAME", _NAMES[word])); native = native or bool(_DEVANAGARI.search(raw))
@@ -163,11 +220,18 @@ def to_english(text: str) -> str | None:
             return None
         at = next(i for i, (c, _) in enumerate(tokens) if c == unit)
         before = tokens[at - 1] if at else ("", "")
-        amount = before[1] if before[0] in ("NUMBER", "_") and before[1].isdigit() else None
+        amount = before[1] if before[0] in ("NUMBER", "_") and _NUMBER.fullmatch(before[1]) else None
         if before[0] == "HALF" and unit == "HOUR":
             amount, unit = "30", "MINUTE"
         if not amount:
             return None
+        if "." in amount:  # 2.5 minutes are 150 seconds
+            if unit == "SECOND":
+                return None
+            whole = float(amount) * 60
+            if whole != int(whole):
+                return None
+            amount, unit = str(int(whole)), {"HOUR": "MINUTE", "MINUTE": "SECOND"}[unit]
         return f"set a timer for {amount} {unit.lower()}{'' if amount == '1' else 's'}"
 
     if names or number and not has & {"VOLUME", "BRIGHTNESS"}:
@@ -246,4 +310,7 @@ def _latin(text: str) -> str:
 def command_text(text: str) -> str:
     """What the English command rules should read for this sentence."""
     from live_voice import romanize_devanagari
-    return to_english(text) or (romanize_devanagari(text) if _DEVANAGARI.search(str(text or "")) else text)
+    done = to_english(text)
+    if not done and any(c == "TIMER" for c, _ in _tokens(str(text or ""))[0]):
+        return text  # a timer that was not fully understood is never the title of a song
+    return done or (romanize_devanagari(text) if _DEVANAGARI.search(str(text or "")) else text)

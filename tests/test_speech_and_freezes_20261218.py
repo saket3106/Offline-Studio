@@ -7,13 +7,14 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
-from PySide6.QtCore import QCoreApplication, QProcess
+from PySide6.QtCore import QProcess
+from PySide6.QtWidgets import QApplication
 
 import app
 import voice_runtime
 from assistant_host import AssistantHost
 
-qt = QCoreApplication.instance() or QCoreApplication([])
+qt = QApplication.instance() or QApplication([])
 B = app.DesktopBridge
 
 
