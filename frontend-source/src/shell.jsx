@@ -282,6 +282,8 @@ export function writeFeedback(id, value) {
   if (feedbackBridge?.setMessageFeedback) feedbackBridge.setMessageFeedback(key, next, () => {});
   else { try { const all = legacyFeedback(); if (next) all[key] = next; else delete all[key]; localStorage.setItem(FEEDBACK_KEY, JSON.stringify(all)); } catch { /* storage unavailable */ } }
 }
+export function forgetFeedback(id) { if (feedbackCache.delete(String(id))) notifyFeedback(); }  // a new version of the answer: the mark was for the old one
+export function explainFeedback(id, reason) { feedbackBridge?.setMessageFeedbackReason?.(String(id), reason, () => {}); }
 const subscribeFeedback = (listener) => { feedbackListeners.add(listener); return () => feedbackListeners.delete(listener); };
 export function useFeedback(id) { return useSyncExternalStore(subscribeFeedback, () => (id ? readFeedback(id) : "")); }
 

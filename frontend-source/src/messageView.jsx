@@ -2,7 +2,7 @@
 import React, { useMemo, useEffect, useState, useRef, useLayoutEffect } from "react";
 import { readableMath, tableToMarkdown, tableToCsv, codeFileName, thoughtSeconds, protectDunders, MATH_MARK, formatModelName, contextFitNote, markdownToPlainText, spokenPrefix, errorRecovery, linkCitations, answerWithSources, shouldShowSources, usedMemorySources, memorySourceLabel, stabilizeStreamingMarkdown, markMath } from "./uiLogic.js";
 import { showToast, PresentationContext } from "./product.jsx";
-import { Check, Copy, Download, ExternalLink, Eye, LoaderCircle, ShieldCheck, WrapText, ChevronRight, Maximize2, Minimize2, RotateCcw, Cpu, Globe, WifiOff, ArrowUpRight, FileText, Info, Layers, MoreHorizontal, Pencil, Square, Volume2, Play, Pause, Bookmark, BookmarkCheck, ThumbsUp, ThumbsDown } from "lucide-react";
+import { Check, Copy, Download, ExternalLink, Eye, LoaderCircle, ShieldCheck, WrapText, ChevronRight, Maximize2, Minimize2, RotateCcw, Cpu, Globe, WifiOff, ArrowUpRight, FileText, Info, Layers, MoreHorizontal, Pencil, Square, Volume2, Play, Pause, Bookmark, BookmarkCheck, ThumbsUp, ThumbsDown, X } from "lucide-react";
 import { cachedTokens, highlightTokens, shikiLanguage } from "./highlight.js";
 import { openArtifact, canPreview, openPdfEditor } from "./ArtifactPane.jsx";
 import { workspaceCall } from "./workspaceCore.jsx";
@@ -13,7 +13,7 @@ import { rehypePlugins, safeUrl } from "./markdownSafety.js";
 import { Menu as ActionMenu } from "@base-ui/react/menu";
 import { ResponseDrawer, DiagnosticValue, SourceChip } from "./upgrade.jsx";
 import { ErrorCard } from "./errorCard.jsx";
-import { useFeedback, writeFeedback } from "./shell.jsx";
+import { explainFeedback, forgetFeedback, useFeedback, writeFeedback } from "./shell.jsx";
 import { SelectField } from "./controls.jsx";
 import { ResearchPanel } from "./research.jsx";
 import { DocumentScope } from "./documentScope.jsx";
@@ -651,7 +651,10 @@ export const Message = React.memo(function Message({ message: sourceMessage, bri
   const savedFeedback = useFeedback(feedbackId);
   const [unsavedFeedback, setUnsavedFeedback] = useState("");
   const feedback = feedbackId ? savedFeedback : unsavedFeedback;
-  const rate = (value) => { const next = feedback === value ? "" : value; if (feedbackId) writeFeedback(feedbackId, next); else setUnsavedFeedback(next); if (next) showToast(next === "up" ? "Thanks — marked as a good response." : "Marked as a bad response. Try Regenerate or Search web."); };
+  const rate = (value) => { const next = feedback === value ? "" : value; if (feedbackId) writeFeedback(feedbackId, next); else setUnsavedFeedback(next); if (next) showToast(next === "up" ? "Thanks, the next answers keep to this." : "The next answers in this chat take this into account."); setAskWhy(next === "down" && Boolean(feedbackId)); };
+  const [askWhy, setAskWhy] = useState(false);
+  const ratedVersions = useRef(null), versionCount = versions.length;
+  useEffect(() => { if (ratedVersions.current !== null && versionCount > ratedVersions.current) { forgetFeedback(feedbackId); setAskWhy(false); } ratedVersions.current = versionCount; }, [versionCount, feedbackId]);
 
   const [exportingPdf, setExportingPdf] = useState(false);
 
@@ -973,6 +976,11 @@ export const Message = React.memo(function Message({ message: sourceMessage, bri
         </div>
 
       </div>}
+
+      {assistant && askWhy && feedback === "down" && <div className="feedback-why" role="group" aria-label="What was wrong with this answer?"><span>What was wrong?</span>
+        {[["long", "Too long"], ["short", "Too short"], ["complicated", "Too complicated"], ["wrong", "Not correct"], ["offtopic", "Not what I asked"]].map(([reason, label]) =>
+          <button key={reason} type="button" onClick={() => { explainFeedback(feedbackId, reason); setAskWhy(false); showToast("Noted for the next answers."); }}>{label}</button>)}
+        <button type="button" className="feedback-why-close" aria-label="Close" onClick={() => setAskWhy(false)}><X size={13}/></button></div>}
 
       {assistant && shouldShowSources(message) && <SourceChip count={usedMemorySources(message).length}><small>{message.metrics.memory_coverage?.coverageComplete?'From your past chats':'From your past chats (some may not be shown)'}</small>{usedMemorySources(message).slice(0,30).map((source,index)=><button key={`${source.id}-${source.chatId}`} title="Open this message" onClick={()=>bridge?.navigateMemorySource?.(source.chatId,source.messageId)}><span className="source-index">{index+1}</span>{memorySourceLabel(source)}</button>)}</SourceChip>}
 

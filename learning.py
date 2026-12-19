@@ -2,7 +2,8 @@
 
 - stated_facts(message): things the user says about themselves ("I use Linux", "मैं पुणे में रहता हूँ"), found by rules and
   offered once as a memory (memory_service.propose). Nothing is used before a yes.
-- StyleLearner: the same style wish ("shorter please") in three different chats is offered once as the default style,
+- feedback_note(...): a thumbs up or down counts for the next answers of the same chat and when the answer is written again.
+- StyleLearner: the same style wish ("shorter please", or a thumbs down with "too long") in three different chats is offered once as the default style,
   at most one offer a day; a no is remembered.
 
 Both run after the answer, in a background thread. Temporary and excluded chats are never read."""
@@ -78,6 +79,31 @@ def style_wish(message) -> str:
     if len(message) > 120 or re.search(r"\b(?:e-?mail|essay|story|poem|letter|article|code|function|title|caption)\b", message, re.I):
         return ""
     return next((kind for kind, (*_, pattern) in _WISHES.items() if pattern.search(message)), "")
+
+
+# ------------------------------------------------------------------ thumbs up and down
+# reason -> (what the model is told, the style wish it stands for)
+_DO = {"long": "Write this answer clearly shorter than you would otherwise, about half as long", "short": "Write this answer clearly fuller than you would otherwise, with more explanation and an example",
+       "complicated": "Write this answer in everyday words and short sentences, and explain any technical word"}
+FEEDBACK_REASONS = {"long": ("too long", "short"), "short": ("too short", "long"), "complicated": ("too complicated", "simple"), "wrong": ("not correct", ""), "offtopic": ("not what was asked", "")}
+
+
+def feedback_note(ratings, again="") -> str:
+    """One instruction from the marks in this chat, '' without any. ratings: [(value, reason)] of its answers, newest first.
+    again: the mark of the answer that is being written anew ("down" or "down:wrong")."""
+    if again.startswith("down"):
+        said = FEEDBACK_REASONS.get(again.partition(":")[2], ("",))[0]
+        return "The user rejected the previous answer to this message" + (f" as {said}" if said else "") + ". Work it out again from the start and write a better one; do not mention this note."
+    style = list(dict.fromkeys(reason for value, reason in ratings[:6] if value != "up" and FEEDBACK_REASONS.get(reason, ("", ""))[1]))[:1]  # the newest wish counts
+    value, reason = ratings[0] if ratings else ("", "")
+    if style:
+        return f"In this chat the user marked an answer of yours as {FEEDBACK_REASONS[style[0]][0]}. {_DO[style[0]]}, unless the message itself asks for another length or form; do not mention it."
+    if value == "down":
+        said = FEEDBACK_REASONS.get(reason, ("not good",))[0]
+        return f"The user marked your previous answer as {said}. Do not rely on it or repeat it without checking; do not mention this note unless the message is about it."
+    if value == "up":
+        return "The user marked your previous answer as good: keep its length and style where that fits this message."
+    return ""
 
 
 class StyleLearner:

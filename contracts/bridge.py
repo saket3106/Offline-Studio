@@ -107,6 +107,7 @@ METHODS = (
     M('logFrontendError', (P('details', 'str'),), returns='json', doc='POLISH P0: a page that fails to render writes its error and component stack to the app log (no content).'),
     M('getMessageFeedback', (), returns='json', doc="Every saved 👍 / 👎, as {messageId: 'up' | 'down'}. Kept on this computer only."),
     M('setMessageFeedback', (P('message_id', 'str'), P('value', 'str')), returns='json'),
+    M('setMessageFeedbackReason', (P('message_id', 'str'), P('reason', 'str')), returns='json', doc='Why an answer was marked 👎: long, short, complicated, wrong or offtopic.'),
     M('answerStyles', (P('raw', 'str', json=True),), returns='json', doc='{op: list|choose|default|save|delete|accept|refuse, chat, id, name, spec, memory}: answer styles, the default, the choice of one chat and the offer to keep a repeated wish.'),
     M('getChatEffort', (P('cid', 'str'),), returns='json', doc="The chip's level for this chat: its own choice, else the Settings default."),
     M('setChatEffort', (P('cid', 'str'), P('level', 'str')), returns='json', doc='Effort chip / Ctrl+Shift+M. Without a chat yet, the level is kept for the chat the next message creates.'),

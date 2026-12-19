@@ -256,6 +256,7 @@ export function createMockAdapter({
     getModelLibraryVersion: (cb) => reply(cb, "1"),
     getModels: (cb) => reply(cb, []),
     getMessageFeedback: (cb) => reply(cb, { ok: true, feedback: { ...(window.__mockFeedback ||= {}) } }),
+    setMessageFeedbackReason: (id, reason, cb) => { (window.__mockFeedback ||= {})[id] = "down"; (window.__mockFeedbackReason ||= {})[id] = reason; reply(cb, { ok: true, value: "down" }); },
     setMessageFeedback: (id, value, cb) => { const all = (window.__mockFeedback ||= {}); if (value) all[id] = value; else delete all[id]; reply(cb, { ok: true, value }); },
     memoryAction: (raw, cb) => {
       const a = JSON.parse(raw || "{}"), off = (window.__mockHidden ||= {});

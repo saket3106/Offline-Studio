@@ -94,7 +94,9 @@ def has_document_reference(text: str, has_document: bool = False) -> bool:
     nouns = r"(?:pdfs?|documents?|files?|notes?|slides?|spreadsheets?|workbooks?|docx|pptx|xlsx|csv|txt|markdown)"
     source = r"(?:(?:a|an|the|my|this|that|attached|uploaded|provided|current)\s+){0,4}"
     # Explicit deictic/upload references such as "this PDF" and "my notes".
-    if re.search(r"\b(?:my|this|that|attached|uploaded|provided|current)\s+" + nouns + r"\b", value):
+    # "Where did I put my files?", "How often do I back up my files?" are about the person, not about what a file says.
+    about_me = re.match(r"\W*(?:where|when|how\s+(?:often|many))\s+(?:(?:did|do|have|had|should|can)\s+i\b|(?:is|are)\s+my\s+" + nouns + r"\b)", value)
+    if not about_me and re.search(r"\b(?:my|this|that|attached|uploaded|provided|current)\s+" + nouns + r"\b", value):
         return True
     if re.search(r"\b(?:no|without(?:\s+any)?|missing)\s+(?:attached|uploaded)\s+" + nouns + r"\b", value):
         return True

@@ -1592,6 +1592,22 @@ export const METHODS = {
   "required": 2,
   "returns": "json"
  },
+ "setMessageFeedbackReason": {
+  "params": [
+   [
+    "message_id",
+    "str",
+    false
+   ],
+   [
+    "reason",
+    "str",
+    false
+   ]
+  ],
+  "required": 2,
+  "returns": "json"
+ },
  "setResearchApiKey": {
   "params": [
    [

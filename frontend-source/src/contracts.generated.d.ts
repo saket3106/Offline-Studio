@@ -193,6 +193,8 @@ export interface BridgeMethods {
   setLiveScreen(enabled: boolean, done?: (result: string) => void): void;
   setLiveVoiceMode(enabled: boolean, done?: (result: string) => void): void;
   setMessageFeedback(message_id: string, value: string, done?: (result: string) => void): void;
+  /** Why an answer was marked 👎: long, short, complicated, wrong or offtopic. */
+  setMessageFeedbackReason(message_id: string, reason: string, done?: (result: string) => void): void;
   setResearchApiKey(raw: string, done?: (result: string) => void): void;
   /** Turns listening for "Hey Studio" on or off (saved; tray icon while on). */
   setWakeWord(enabled: boolean, done?: (result: string) => void): void;

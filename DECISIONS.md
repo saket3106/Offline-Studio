@@ -1340,3 +1340,11 @@ Left: Marathi files asked in Hindi or Marathi 4 of 8; the encoder knows mostly E
 - Letters that sound nearly alike (ढ/ध/ड, ष/श, ण/न) are accepted for longer command words whose sound has one meaning. No entry was made for a particular mishearing.
 - A timer that is not understood is never a song.
 - Measured (real Whisper on the GPU, synthetic voice, stand-in actions, `benchmarks/live_interruptions.py`): English 14/14; Hindi and Marathi 15 -> 21 of 36. The rest are very short words the synthetic voice says badly; a real voice has not been tested. English commands 60/60, talk 20/20, two commands in one breath 8/10 (unchanged).
+
+## Memory by meaning, and ratings that count (2026-12-19)
+- Audit: suggestions after an answer, secrets refused, replace, expire, forget and hide already worked. Four gaps: thumbs changed nothing; "remember" inside a project was saved for every chat; an older conflicting fact was sent beside the newer one; facts were found only by shared words.
+- Facts are now also found by meaning with the encoder that is already loaded for documents (no new model). Near facts go along marked as a rough search, at most three. For a task rather than a question the fact must be nearer. Hindi and Marathi: the newest facts, up to 320 tokens, because the encoder reads English only.
+- A rating counts for the next answers in that chat and for Regenerate. After a thumbs down one optional click gives the reason. Length and simplicity reasons feed the existing StyleLearner, which still asks before it becomes a default. No model is trained.
+- "Where did I put my files?" no longer counts as a missing attachment.
+- Measured with the real model on a made-up person, questions deliberately worded unlike the saved facts: 2 of 24 to 23 of 24 right; not saved, so admitted 6 of 6; unrelated tasks without private facts 8 of 8; length follows the rating 4 of 4 (the note's wording was strengthened after a first run of 2 of 4, so these four are not unseen). Finding alone: 23 of 60 to 58 of 60, leaks between projects 0 of 10.
+- Known limits: the "elsewhere" threshold and wording were tuned on these eight messages; some answers still name a nearby fact when the asked one is not saved; one lens question is misread as a camera lens.

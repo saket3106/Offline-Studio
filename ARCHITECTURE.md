@@ -36,7 +36,7 @@ Detailed notes per area live in `docs/` (MAIN_APPLICATION.md, MODEL_RUNTIME.md, 
   disagree, or when a method or event is missing here.
 
 <!-- BEGIN GENERATED BRIDGE CONTRACT -->
-### Methods (171)
+### Methods (172)
 
 | Method | Arguments | Returns | Notes |
 |---|---|---|---|
@@ -188,6 +188,7 @@ Detailed notes per area live in `docs/` (MAIN_APPLICATION.md, MODEL_RUNTIME.md, 
 | `setLiveScreen` | enabled: bool | json | Live Screen on or off: the Assistant may look at the screen when asked (memory only, never saved; tray icon while on; off at launch). |
 | `setLiveVoiceMode` | enabled: bool | json |  |
 | `setMessageFeedback` | message_id: str, value: str | json |  |
+| `setMessageFeedbackReason` | message_id: str, reason: str | json | Why an answer was marked 👎: long, short, complicated, wrong or offtopic. |
 | `setResearchApiKey` | raw: str | json |  |
 | `setWakeWord` | enabled: bool | json | Turns listening for "Hey Studio" on or off (saved; tray icon while on). |
 | `speakResponse` | message_id: str, content: str | json |  |

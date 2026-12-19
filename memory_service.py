@@ -7,8 +7,9 @@ the same database. Rules (Offline Studio 2.0, R4):
 - a newer statement about the same subject replaces the older one, which is kept but no longer used;
 - the same sentence twice is one memory; "until Friday" ends on Friday;
 - nothing from Temporary chats, documents or web pages; nothing that looks like a password, card or token.
-Choosing what to use is done by words and a small table of concepts in English, Hindi and Marathi: no model, about a
-millisecond. This module knows nothing about prompts or models."""
+Choosing what to use is done by words and a small table of concepts in English, Hindi and Marathi, about a millisecond. When
+that finds nothing for a question about the user's own affairs, the facts nearest in meaning go along (`_near`, the local text
+encoder), marked as "only if they answer it". This module knows nothing about prompts or models."""
 from __future__ import annotations
 
 import datetime
@@ -80,6 +81,7 @@ get go know need want like some any all more most very much many one two new goo
 hai hain ka ki ke ko se mein me mai main mera meri mere mujhe kya kab kaun kaise kahan kaha hoon hu ho tha thi aur ya par bhi toh aahe ahe cha chi che mi maza mazi majha majhi majhe
 है हैं का की के को से में मैं मेरा मेरी मेरे मुझे क्या कब कौन कैसे कहाँ कहां कितने कितना हूँ हूं हो था थी और या पर भी तो आहे आहेत चा ची चे मी माझा माझी माझे माझं माझ्या मला काय कधी कोण कसे कुठे किती व पण करो कर बताओ सांगा सांग""".split())
 _PERSONAL = re.compile(r"\b(?:i|i'm|me|my|mine|myself|we|our|us|mera|meri|mere|mujhe|main|mai|maza|mazi|majha|majhi|majhe|mala|mi)\b|मैं|मेर[ाीे]|मुझे|हमार[ाीे]|(?<!\S)मी(?!\S)|माझ|मला|आमच", re.I)
+_SELF = re.compile(r"\b(?:i|i'm|me|my|mine|myself|mera|meri|mere|mujhe|maza|mazi|maze|majha|majhi|majhe|mala)\b|मैं|मेर[ाीे]|मुझे|(?<!\S)मी(?!\S)|माझ|मला", re.I)
 _ADVICE = re.compile(r"\b(?:suggest|recommend|should (?:i|we)|what (?:can|shall) (?:i|we)|plan|ideas?|gift|pick|choose|help me|for me|for tonight|banaun|banau|khaun|khau)\b|सुझाव|सुझाओ|सुचव|खाऊ|बनाऊ|बनवू", re.I)
 _NOT_ABOUT_ME = re.compile(r"\b(?:how (?:do|can|should|would) i|can i|could i|let me|tell me|show me|give me|explain (?:to|for) me|help me (?:understand|with this)|i have a question|helps? me)\b", re.I)
 _ABOUT_ME = re.compile(r"\bwhat (?:all )?(?:do|did) you (?:know|remember) about me\b|\bwhat (?:do|have) you (?:remember|saved)\b|\bwho am i\b|मेरे बारे में (?:तुम |आप )?क्या|माझ्याबद्दल (?:तुला )?काय", re.I)
@@ -161,6 +163,13 @@ def kind_of(text) -> str:
     return "preference" if _STANDING.search(str(text)) else "fact"
 
 
+def belongs_to(text, project) -> str:
+    """Where something said in a chat of `project` is kept: what the user says about themselves or about how to be answered is
+    personal (''), everything else ("the launch is on 3 March", "we use PostgreSQL") stays in the project."""
+    clean = body(text)
+    return "" if not project or _SELF.search(clean) or kind_of(clean) == "preference" else project
+
+
 def ends(text, now=None) -> float | None:
     """When a statement stops being true: "until Friday", "this week", "today", "for the next 3 days"."""
     today = datetime.datetime.fromtimestamp(now or time.time()).replace(hour=23, minute=59, second=59, microsecond=0)
@@ -189,12 +198,25 @@ def cost(text) -> int:
 
 
 def lines(items) -> str:
-    return "\n".join(f"- {item['text']}" for item in items)
+    sure, maybe = ([f"- {item['text']}" for item in items if bool(item.get("maybe")) is kind] for kind in (False, True))
+    if maybe:
+        maybe.insert(0, "Found by a rough search, probably beside the point. Use one only if it answers this message. If none does, answer as if this list were not here: name nothing from it, not even to say that it does not help.")
+    return "\n".join(sure + maybe)
+
+
+# Limits of the search by meaning, from benchmarks/memory_recall.py (55 of 56 right facts among the first three); the result is
+# measured on another set, benchmarks/memory_unseen.py.
+_NEAR, _NEAR_SHARE, _NEAR_FACTS, _UNRANKED_TOKENS = .2, .6, 3, 320
+_NEAR_TASK = .33  # for a task ("suggest a title") a fact must be nearer than for a question about oneself; 9 of 10 unrelated messages there stay below
+_ASKING = re.compile(r"^\W*(?:and |so |ok |but )*(?:what|which|who|whom|whose|when|where|why|how|did|do|does|is|are|am|was|were|have|has|will|should)\b", re.I)
+# The encoder knows English; Hindi and Marathi, also in Latin letters, cannot be ranked by it.
+_NOT_ENGLISH = re.compile(r"[ऀ-ॿ]|\b(?:mera|meri|mere|mujhe|mujhko|hamara|hamari|maza|mazi|maze|majha|majhi|majhe|mala|aahe|hai|hain|hoon)\b", re.I)
 
 
 class MemoryService:
     def __init__(self, con, lock):
         self.con, self.lock = con, lock
+        self.encoder, self._vectors = None, {}  # encoder: a function that gives the local text encoder, or None when there is none or RAM is short
         with self.lock, self.con:
             self.con.execute(_SCHEMA)
             self.con.execute("CREATE TABLE IF NOT EXISTS memory_chat_off(chat_id TEXT, memory_id TEXT, PRIMARY KEY(chat_id,memory_id))")
@@ -235,9 +257,10 @@ class MemoryService:
         result.sort(key=lambda item: -item["updated"])
         return result
 
-    def relevant(self, query, project="", budget=220, facts=4, preferences=2, covered=(), chat="") -> list[dict]:
+    def relevant(self, query, project="", budget=220, facts=4, preferences=2, covered=(), chat="", near=False) -> list[dict]:
         """What this message needs: how the user wants to be answered, and the few facts the question is about.
-        covered: subjects the communication profile already decides ("answer length"). chat: "not in this chat" is respected."""
+        covered: subjects the communication profile already decides ("answer length"). chat: "not in this chat" is respected.
+        near: also by meaning when the words find nothing; those have `maybe` set."""
         query = str(query or "")
         hidden = self.hidden(chat) if chat else ()
         items = [item for item in self.items(project) if item["id"] not in hidden]
@@ -251,12 +274,20 @@ class MemoryService:
             elif styles < preferences:
                 styles += 1
                 chosen.append(dict(item, why="how you like to be answered"))
-        others = [item for item in items if item["kind"] != "preference"]
+        others, told = [], set()
+        for item in items:  # newest first: of two statements about one thing only the newer is true
+            if item["kind"] != "preference" and not (item["subject"] and item["subject"] in told):
+                told.add(item["subject"]); others.append(item)
         if _ABOUT_ME.search(query):
             chosen += [dict(item, why="you asked what is saved") for item in others[:20]]
             budget = max(budget, 700)
         else:
-            chosen += self._about(query, others)[:facts]
+            about = self._about(query, others)[:facts]
+            if near and others and self._asks_about_me(query):
+                more = self._near(query, others, {item["id"] for item in about})
+                budget += sum(cost(item["text"]) for item in more)
+                about += more
+            chosen += about
         kept, used = [], 0
         for item in chosen:
             tokens = cost(item["text"])
@@ -264,6 +295,39 @@ class MemoryService:
                 used += tokens
                 kept.append(dict(item, tokens=tokens))
         return kept
+
+    @staticmethod
+    def _asks_about_me(query) -> bool:
+        plain = _NOT_ABOUT_ME.sub(" ", query)
+        return bool(_PERSONAL.search(plain) or _ADVICE.search(plain)) and len(query) <= 400
+
+    def _near(self, query, items, found=()) -> list[dict]:
+        """The facts nearest in meaning; when the words found some, only those that are nearer than all of them. What cannot be ranked (another language, no encoder) goes along up to a small limit, newest first."""
+        ranked, rest = [], items
+        encoder = None
+        if not _NOT_ENGLISH.search(query):
+            try:
+                encoder = self.encoder() if self.encoder else None
+            except Exception:  # the model file is gone or damaged: words only
+                encoder = None
+        if encoder is not None:
+            english = [item for item in items if not _NOT_ENGLISH.search(item["text"])]
+            rest = [item for item in items if _NOT_ENGLISH.search(item["text"])]
+            new = [item for item in english if self._vectors.get(item["id"], ("",))[0] != item["text"]]
+            coded = encoder.encode_batch([query, *(item["text"] for item in new)])
+            self._vectors.update({item["id"]: (item["text"], vector) for item, vector in zip(new, coded[1:])})
+            like = sorted(((sum(a * b for a, b in zip(coded[0], self._vectors[item["id"]][1])), n, item) for n, item in enumerate(english)), key=lambda row: (-row[0], row[1]))
+            least = max([_NEAR if _ASKING.search(query) else _NEAR_TASK, *(score for score, _, item in like if item["id"] in found)], default=_NEAR)
+            ranked = [item for score, _, item in like[:_NEAR_FACTS] if score >= max(least, _NEAR_SHARE * like[0][0]) and item["id"] not in found]
+        if found:
+            rest = []
+        room = _UNRANKED_TOKENS
+        for item in rest:
+            room -= cost(item["text"])
+            if room < 0:
+                break
+            ranked.append(item)
+        return [dict(item, why="may be about what you asked", maybe=True) for item in ranked]
 
     @staticmethod
     def _about(query, items) -> list[dict]:
@@ -293,7 +357,7 @@ class MemoryService:
         now = time.time()
         with self.lock, self.con:
             self.con.executemany("INSERT INTO memory_meta(memory_id,status,origin,uses,last_used) VALUES(?,'active','stated',1,?) "
-                                 "ON CONFLICT(memory_id) DO UPDATE SET uses=uses+1,last_used=excluded.last_used", [(item["id"], now) for item in items])
+                                 "ON CONFLICT(memory_id) DO UPDATE SET uses=uses+1,last_used=excluded.last_used", [(item["id"], now) for item in items if not item.get("maybe")])
 
     # ------------------------------------------------------------------ writing
     def state(self, text, *, project="", chat="", message=None, origin="stated", category="user instruction") -> dict:

@@ -939,6 +939,11 @@ class Store:
         self.recall=ConversationMemory(self.con,self.lock,DB_PATH.parent);self.recall.workspace=self.workspace
         from memory_service import MemoryService
         self.facts=MemoryService(self.con,self.lock)
+        def text_encoder():
+            from intelligence_engine import settings
+            from knowledge_engine import local_encoder
+            return local_encoder(settings(load_config()))[0]
+        self.facts.encoder=text_encoder
         from communication_profile import ProfileStore
         self.profiles=ProfileStore(self.con,self.lock)
         from learning import StyleLearner
@@ -1160,18 +1165,34 @@ class Store:
     def message_feedback(self):
         with self.lock:
             self.con.execute('CREATE TABLE IF NOT EXISTS message_feedback(message_id TEXT PRIMARY KEY,value TEXT NOT NULL,updated REAL)')
-            return {str(k):v for k,v in self.con.execute('SELECT message_id,value FROM message_feedback ORDER BY updated DESC LIMIT 20000')}
+            return {str(k):v for k,v in self.con.execute("SELECT message_id,value FROM message_feedback WHERE value<>'' ORDER BY updated DESC LIMIT 20000")}
 
-    def set_message_feedback(self,message_id,value):
+    def set_message_feedback(self,message_id,value,reason=''):
         message_id=str(message_id or '').strip();value=str(value or '').strip().lower()
+        from learning import FEEDBACK_REASONS
+        reason=str(reason or '');
+        if reason and (value!='down' or reason not in FEEDBACK_REASONS):raise ValueError('Unknown reason.')
         if not message_id or len(message_id)>80:raise ValueError('Unknown answer.')
         if value not in ('','up','down'):raise ValueError('Feedback is up, down or empty.')
         with self.lock:
             self.con.execute('CREATE TABLE IF NOT EXISTS message_feedback(message_id TEXT PRIMARY KEY,value TEXT NOT NULL,updated REAL)')
-            if value:self.con.execute('INSERT INTO message_feedback(message_id,value,updated) VALUES(?,?,?) ON CONFLICT(message_id) DO UPDATE SET value=excluded.value,updated=excluded.updated',(message_id,value,time.time()))
+            self._feedback_reasons()
+            if value:self.con.execute('INSERT INTO message_feedback(message_id,value,updated,reason) VALUES(?,?,?,?) ON CONFLICT(message_id) DO UPDATE SET value=excluded.value,updated=excluded.updated,reason=excluded.reason',(message_id,value,time.time(),reason))
             else:self.con.execute('DELETE FROM message_feedback WHERE message_id=?',(message_id,))
             self.con.commit()
         return value
+    def _feedback_reasons(self):
+        # A column older versions do not know and do not need.
+        if 'reason' not in {row[1] for row in self.con.execute('PRAGMA table_info(message_feedback)')}:self.con.execute("ALTER TABLE message_feedback ADD COLUMN reason TEXT DEFAULT ''")
+    def feedback_note(self,cid,again=None):
+        """What the marks under this chat's answers mean for the next one (learning.feedback_note). again: the id of the answer being written anew."""
+        from learning import feedback_note
+        with self.lock:
+            if not self.con.execute("SELECT 1 FROM sqlite_master WHERE name='message_feedback'").fetchone():return ''
+            self._feedback_reasons()
+            rows=self.con.execute("SELECT m.id,COALESCE(f.value,''),COALESCE(f.reason,'') FROM messages m LEFT JOIN message_feedback f ON f.message_id=CAST(m.id AS TEXT) WHERE m.chat_id=? AND m.role='assistant' ORDER BY m.id DESC LIMIT 6",(cid,)).fetchall()
+        mark=next((value+(':'+reason if reason else '') for ident,value,reason in rows if again and ident==again),'')
+        return feedback_note([(value,reason) for ident,value,reason in rows if ident!=again],mark)
 
     def set_chat_effort(self,cid,level):
         level=normalize_effort(level,'')
@@ -1218,7 +1239,7 @@ class Store:
                 try:
                     self.con.execute('DELETE FROM intelligence_meta WHERE key=?',('draft:'+cid,))
                     self.con.executemany('DELETE FROM intelligence_meta WHERE key=?',[('bookmark:'+str(i),) for i in marked])
-                    self.con.executemany('DELETE FROM message_feedback WHERE message_id=?',[(f'{cid}:{i}',) for i in marked])
+                    self.con.executemany('DELETE FROM message_feedback WHERE message_id=?',[(key,) for i in marked for key in (str(i),f'{cid}:{i}')])
                 except sqlite3.OperationalError:pass
                 self.con.commit();return True
             except Exception:
@@ -1280,6 +1301,8 @@ class Store:
                 self.con.execute('UPDATE messages SET content=?,attachment=?,metrics=? WHERE id=? AND chat_id=?',
                                  (content,attachment,json.dumps(current,ensure_ascii=False),mid,cid))
                 self.replacement_response=None
+                if self.con.execute("SELECT 1 FROM sqlite_master WHERE name='message_feedback'").fetchone():
+                    self.con.execute("UPDATE message_feedback SET value='' WHERE message_id=?",(str(mid),))  # the mark was for the old version; its reason still counts in this chat
             else:
                 mid=self.con.execute('INSERT INTO messages(chat_id,role,content,created,attachment,metrics) VALUES(?,?,?,?,?,?)',(cid,role,content,time.time(),attachment,raw_metrics)).lastrowid
             self.con.execute('UPDATE chats SET updated=? WHERE id=?',(time.time(),cid));self.con.commit()
@@ -1854,7 +1877,7 @@ class Memory:
         """(text for the prompt, the memories in it): one service for every answer path; memory_service 'off' = the old word match."""
         if str(load_config().get('memory_service','on')).lower()=='off':return fit_text_to_token_budget(self.context_fast(query),220),[]
         from memory_service import lines
-        items=self.store.facts.relevant(query,project,covered=covered,chat=chat)
+        items=self.store.facts.relevant(query,project,covered=covered,chat=chat,near=True)
         if items:
             def count():
                 try:self.store.facts.used(items)
@@ -6217,7 +6240,7 @@ class App(QMainWindow):
         self.request_image_paths=[p for p in files if Path(p).suffix.lower() in {'.png','.jpg','.jpeg','.webp','.bmp'}][:4]
         self.explicit_memory_saved=False
         if getattr(self,'idle_work',None):self.idle_work.stop()  # the user's message always goes first
-        self._learn_text='' if replay_response else text
+        self._learn_text='' if replay_response else text;self._replaced_answer=replay_response or None
         from assistant_memory import forget as forget_memory,wants_forgetting,wants_saving
         memory_service=str(load_config().get('memory_service','on')).lower()!='off'
         if memory_service and wants_forgetting(text):
@@ -6228,8 +6251,10 @@ class App(QMainWindow):
             # A Temporary chat leaves nothing behind, so nothing from it goes to memory; the answer says so.
             if self.current in self.store.temporary_ids():self.explicit_memory_saved='temporary'
             elif memory_service:
-                saved=self.store.facts.state(text,chat=self.current) if len(text)<=500 else {'saved':False}
-                if saved['saved']:self.explicit_memory_saved='Runtime action: this was saved in memory on this PC, as the user asked'+(' (it replaces what was saved before about the same thing)' if saved['replaced'] else ' (it was already saved)' if saved['duplicate'] else '')+'. Confirm in one short sentence; no file execution was authorized.'
+                from memory_service import belongs_to
+                project=belongs_to(text,(self.store.recall.project_context(self.current) or {}).get('id',''))
+                saved=self.store.facts.state(text,project=project,chat=self.current) if len(text)<=500 else {'saved':False}
+                if saved['saved']:self.explicit_memory_saved='Runtime action: this was saved in memory on this PC'+(', for this project only' if project else '')+', as the user asked'+(' (it replaces what was saved before about the same thing)' if saved['replaced'] else ' (it was already saved)' if saved['duplicate'] else '')+'. Confirm in one short sentence; no file execution was authorized.'
                 elif saved.get('reason')=='sensitive':self.explicit_memory_saved='Runtime fact: nothing was saved, because passwords, card numbers and keys are never kept in memory. Say that briefly.'
             elif len(text)<=500 and not is_sensitive(text):self.memory.explicit_save(text);self.explicit_memory_saved=True
         stored=json.dumps(files,ensure_ascii=False) if len(files)>1 else att
@@ -6530,7 +6555,7 @@ class App(QMainWindow):
         try:
             from chat_recall import recall_statements
             current=getattr(self,'current','')
-            saved=max((item.get('updated') or 0 for item in memory_items if item.get('kind')!='preference'),default=0)  # a saved fact counts unless something newer was said
+            saved=max((item.get('updated') or 0 for item in memory_items if item.get('kind')!='preference' and not item.get('maybe')),default=0)  # a saved fact counts unless something newer was said
             return recall_statements(self.store.recall,text,current,(self.store.recall.project_context(current) or {}).get('id',''),saved)
         except Exception:
             logger.exception('Looking in earlier chats failed');return []
@@ -6700,6 +6725,10 @@ class App(QMainWindow):
         if situation_line:instruct(situation_line)
         style_reminder=communication_profile.reminder(style['spec'],text) if typed_turn else ''
         if style_reminder:instruct(style_reminder)
+        if typed_turn and not analysis.get('compact_conversation') and getattr(self,'current',''):
+            try:marked=self.store.feedback_note(self.current,getattr(self,'_replaced_answer',None))
+            except Exception:marked='';swallowed()
+            if marked:instruct(marked);analysis['feedback_used']=True
         # Clock conversions between named places are computed exactly; the small model only phrases them.
         clock_fact=time_zone_hint(text)
         if clock_fact:instruct('[COMPUTED TIME CONVERSION]\n'+clock_fact+' These values are exact: state them as given and do not recompute the hour or the day.')
@@ -7996,9 +8025,10 @@ class App(QMainWindow):
                 if not wish and not facts or self.private_chat(chat):return
                 offer=self.store.learner.seen(wish,chat,load_config()) if wish else None
                 if offer:self.suggestionReady.emit(json.dumps({'kind':'style','id':offer['kind'],'text':offer['text']}))
+                from memory_service import belongs_to
                 project=(self.store.recall.project_context(chat) or {}).get('id','') if facts else ''
                 for fact in facts:
-                    made=self.store.facts.propose(fact,quote=fact,said=said,chat=chat,project=project)
+                    made=self.store.facts.propose(fact,quote=fact,said=said,chat=chat,project=belongs_to(fact,project))
                     if made and not offer:self.suggestionReady.emit(json.dumps({'kind':'memory','id':made['id'],'text':made['text']}));offer=made
             except Exception:logger.debug('Learning from a message failed',exc_info=True)
         timer=threading.Timer(1.0,work);timer.daemon=True;timer.start()
@@ -9739,6 +9769,21 @@ class DesktopBridge(QObject):
     @checked
     def setMessageFeedback(self,message_id,value):
         try:return json.dumps({'ok':True,'value':self.backend.store.set_message_feedback(message_id,value)})
+        except Exception as exc:return json.dumps({'ok':False,'error':str(exc)})
+
+    @Slot(str,str,result=str)
+    @checked
+    def setMessageFeedbackReason(self,message_id,reason):
+        """Why an answer was marked 👎 ("long", "short", "complicated", "wrong", "offtopic"). A wish about style in a third chat becomes an offer."""
+        try:
+            from learning import FEEDBACK_REASONS
+            store=self.backend.store;value=store.set_message_feedback(message_id,'down',reason);wish=FEEDBACK_REASONS[reason][1]
+            with store.lock:row=store.con.execute('SELECT chat_id FROM messages WHERE id=?',(message_id,)).fetchone()
+            cfg=load_config()
+            if wish and row and str(cfg.get('memory_suggestions','on')).lower()!='off' and store.recall.enabled() and not self.backend.private_chat(row[0]):
+                offer=store.learner.seen(wish,row[0],cfg)
+                if offer:self.backend.suggestionReady.emit(json.dumps({'kind':'style','id':offer['kind'],'text':offer['text']}))
+            return json.dumps({'ok':True,'value':value})
         except Exception as exc:return json.dumps({'ok':False,'error':str(exc)})
 
     @Slot(str,result=str)
