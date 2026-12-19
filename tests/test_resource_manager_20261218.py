@@ -104,6 +104,22 @@ class EngineTests(unittest.TestCase):
                 self.assertRaisesRegex(RuntimeError, r'Big 30B needs about 18\.5 GB .* 3\.0 GB is free'):
             engine._admit_chat(path, '', 4096, 0, 'auto', 0, steps.append)
 
+    def test_the_button_changes_only_this_chat_and_asks_again(self):
+        """retryLastMessageLighter"""
+        import json
+        from pathlib import Path
+        import app
+        store = Mock(); store.get_chat_model.return_value = ''
+        backend = SimpleNamespace(busy=False, current='c1', store=store, engines=Mock())
+        bridge = SimpleNamespace(backend=backend, historyChanged=Mock())
+        press = lambda: json.loads(app.DesktopBridge.retryLastMessageLighter(bridge))
+        with patch.object(app, 'load_config', return_value={'gpt_oss_gguf': 'C:/m/Big.gguf'}), patch.object(app.DesktopBridge, '_retry_last', return_value=True) as again:
+            backend.engines.fitting_chat_model.return_value = Path('C:/m/Small.gguf')
+            self.assertEqual(press(), {'ok': True, 'model': 'Small.gguf'})
+            store.set_chat_model.assert_called_once_with('c1', str(Path('C:/m/Small.gguf'))); again.assert_called_once()
+            backend.engines.fitting_chat_model.return_value = None
+            self.assertFalse(press()['ok']); store.set_chat_model.assert_called_once()
+
     def test_memory_that_is_really_taken_gets_no_discount(self):
         """Measured: 3.2 GB beside the card with 3.8 GB free left the PC 20 MB; with 5.6 GB free it was fine."""
         plan = lambda free, **how: rm.chat_plan(5.3 * GiB, .5 * GiB, 5 * GiB, 2.4 * GiB, free * GiB, mapped=False, **how)['verdict']
