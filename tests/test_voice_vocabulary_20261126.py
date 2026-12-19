@@ -126,7 +126,7 @@ class SpokenCommandTests(unittest.TestCase):
         runner = MagicMock(return_value=MagicMock(returncode=0))
         control.runner = runner
         control.close_app('anti-gravity')
-        self.assertEqual(runner.call_args.args[0], ['taskkill', '/IM', 'antigravity.exe'])
+        self.assertEqual(runner.call_args_list[0].args[0], ['taskkill', '/IM', 'antigravity.exe'])
 
 
 class ModelNameRepairTests(unittest.TestCase):

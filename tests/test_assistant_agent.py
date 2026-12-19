@@ -40,7 +40,7 @@ class Control(unittest.TestCase):
         with self.assertRaises(RuntimeError): c.close_app("explorer")
         calls = []
         c.runner = lambda cmd: calls.append(cmd) or SimpleNamespace(returncode=0, stdout="")
-        c.close_app("spotify"); self.assertEqual(calls[-1], ["taskkill", "/IM", "spotify.exe"])  # graceful, no /F
+        c.close_app("spotify"); self.assertEqual([c for c in calls if c[0] == "taskkill"], [["taskkill", "/IM", "spotify.exe"]])  # graceful, no /F
 
     def test_open_file_only_user_files_and_never_programs(self):
         opened = []

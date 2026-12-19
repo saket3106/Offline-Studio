@@ -187,7 +187,23 @@ def win_focus_window(handle: int) -> bool:
         u.ShowWindow(handle, 9)  # SW_RESTORE
     # Windows only lets the foreground app hand focus over; a tap of Alt marks this as user input.
     u.keybd_event(0x12, 0, 0, 0); u.keybd_event(0x12, 0, 2, 0)
-    return bool(u.SetForegroundWindow(handle))
+    if not u.SetForegroundWindow(handle):
+        return False
+    # Windows says yes and may still only blink the taskbar button: look which window is in front.
+    ends = time.monotonic() + .5
+    while True:
+        front = u.GetForegroundWindow()
+        if front == handle or front and _window_pid(u, front) == _window_pid(u, handle):  # a dialog of the same program counts
+            return True
+        if time.monotonic() >= ends:
+            return False
+        time.sleep(.03)
+
+
+def _window_pid(u, handle) -> int:
+    from ctypes import wintypes as w
+    pid = w.DWORD(); u.GetWindowThreadProcessId(handle, ctypes.byref(pid))
+    return int(pid.value)
 
 
 def win_close_window(handle: int) -> bool:
@@ -299,6 +315,39 @@ def core_audio_sessions(visit):
             _release(obj)
         for obj in (sessions, manager, device, enumerator):
             _release(obj.value)
+
+
+def master_volume(level=None, muted=None):
+    """Set (when given) and read the volume of the default speakers: (0..100, muted), or None when Windows does not tell."""
+    ole32 = ctypes.WinDLL("ole32"); ole32.CoInitializeEx(None, 0)
+    enumerator, device, volume = ctypes.c_void_p(), ctypes.c_void_p(), ctypes.c_void_p()
+    P = ctypes.POINTER(ctypes.c_void_p)
+    try:
+        clsid, iid = _guid(_CLSID_MMDEVICE_ENUMERATOR), _guid(_IID_IMMDEVICE_ENUMERATOR)
+        if ole32.CoCreateInstance(ctypes.byref(clsid), None, 23, ctypes.byref(iid), ctypes.byref(enumerator)) < 0:
+            return None
+        if _vcall(enumerator.value, 4, (ctypes.c_int, ctypes.c_int, P), 0, 1, ctypes.byref(device)) < 0:
+            return None
+        iid_volume = _guid("5CDF2C82-841E-4546-9722-0CF74078229A")  # IAudioEndpointVolume
+        if _vcall(device.value, 3, (ctypes.POINTER(_GUID), ctypes.c_ulong, ctypes.c_void_p, P), ctypes.byref(iid_volume), 23, None, ctypes.byref(volume)) < 0:
+            return None
+        if level is not None and _vcall(volume.value, 7, (ctypes.c_float, ctypes.c_void_p), max(0.0, min(1.0, level / 100)), None) < 0:
+            return None
+        if muted is not None and _vcall(volume.value, 14, (ctypes.c_int, ctypes.c_void_p), int(bool(muted)), None) < 0:
+            return None
+        now, silent = ctypes.c_float(), ctypes.c_int()
+        if _vcall(volume.value, 9, (ctypes.POINTER(ctypes.c_float),), ctypes.byref(now)) < 0 or _vcall(volume.value, 15, (ctypes.POINTER(ctypes.c_int),), ctypes.byref(silent)) < 0:
+            return None
+        return round(now.value * 100), bool(silent.value)
+    finally:
+        for obj in (volume, device, enumerator):
+            _release(obj.value)
+
+
+def others_audible() -> bool:
+    """Does another program make sound at this moment? Raises when Windows does not tell."""
+    own = process_tree(os.getpid())
+    return core_audio_sessions(lambda sessions: any(s.peak > .001 for s in sessions if s.pid not in own))
 
 
 def process_tree(root: int) -> set[int]:
@@ -640,6 +689,9 @@ class PCControl:
         self.is_window_fn = is_window or win_is_window
         self.clipboard_get, self.clipboard_set = clipboard_get or win_clipboard_get, clipboard_set or win_clipboard_set
         self.keypress = keypress or self._send_key
+        # The real speakers can be asked; with injected keys nothing real was pressed, so nothing is checked.
+        real = keypress is None and os.name == "nt"
+        self.volume_fn, self.audible_fn = (master_volume, others_audible) if real else (None, None)
         self.starter = starter or getattr(os, "startfile", None)
         # Songs reuse one player window on the real PC; tests that inject a starter keep it.
         self.player = player if player is not None else (PlayerWindow(fallback=self.starter) if starter is None and os.name == "nt" else None)
@@ -726,6 +778,35 @@ class PCControl:
             else:
                 time.sleep(.08)
 
+    def _sound(self, want: bool, seconds: float):
+        """Wait until other programs are audible (or silent) as wanted: True, False after `seconds`, None when unknown."""
+        if self.audible_fn is None:
+            return None
+        ends, quiet_since = time.monotonic() + seconds, None
+        while True:
+            try:
+                now = bool(self.audible_fn())
+            except Exception:
+                return None
+            if now:
+                quiet_since = None
+                if want:
+                    return True
+            else:
+                quiet_since = quiet_since or time.monotonic()
+                if not want and time.monotonic() - quiet_since >= .35:  # a pause between two notes is not silence
+                    return True
+            if time.monotonic() >= ends:
+                return False
+            time.sleep(.05)
+
+    def _opened(self, before, names, message, unseen, **more):
+        """The result of opening something: confirmed only when its window is there."""
+        came = self._window_came(before, names)
+        if came is False:
+            return {"ok": True, "message": unseen, "confirmed": False, **more}
+        return {"ok": True, "message": message, **more, **({"confirmed": True} if came else {})}
+
     # ------------------------------------------------------------------ tools
     def media(self, action: str):
         act = str(action or "").strip().lower()
@@ -738,8 +819,21 @@ class PCControl:
         mapped = synonyms.get(act)
         if not mapped:
             raise ValueError(f"Unknown media action: {action}.")
-        self.keypress(VK[mapped])
         last = getattr(self, "last_played", "").strip()
+        if act in ("pause", "stop") and self._sound(True, .6) is False:
+            # The play/pause key would start what is paused.
+            return {"ok": True, "message": "Nothing is playing right now.", "confirmed": True}
+        self._go()
+        self.keypress(VK[mapped])
+        if act in ("pause", "stop"):
+            silent = self._sound(False, 2.0)
+            if silent is not None:
+                done = "Paused" if act == "pause" else "Stopped"
+                return {"ok": True, "message": f"{done} ({last})." if silent and last else f"{done}." if silent else f"I sent {act}, but something is still playing.", "confirmed": silent}
+        elif act in ("play", "resume"):
+            heard = self._sound(True, 2.5)
+            if heard is not None:
+                return {"ok": True, "message": "Playing." if heard else "I sent play, but I don't hear anything yet.", "confirmed": heard}
         if mapped == "play_pause":
             msg = f"Sent play/pause signal ({last})." if last else "Play/pause sent."
         elif mapped == "next":
@@ -751,6 +845,9 @@ class PCControl:
         return {"ok": True, "message": msg}
 
     def volume(self, change: str = "", level: int | None = None):
+        done = self._set_volume(change, level) if self.volume_fn is not None else None
+        if done is not None:
+            return done
         if level is not None:
             level = max(0, min(100, int(level)))
             for _ in range(50): self.keypress(VK["volume_down"])  # each key step is 2%
@@ -764,6 +861,33 @@ class PCControl:
             raise ValueError("Say volume up, down, mute or a level.")
         for _ in range(steps): self.keypress(key)
         return {"ok": True, "message": f"Volume {change} ~{steps * 2}%."}
+
+    def _set_volume(self, change, level):
+        """Set the volume at the speakers and read it back; None when Windows does not tell (then the volume keys are used)."""
+        try:
+            before = self.volume_fn()
+            if before is None:
+                return None
+            now, muted = before
+            if level is None and change not in ("up", "down", "mute"):
+                raise ValueError("Say volume up, down, mute or a level.")
+            self._go()
+            if level is None and change == "mute":
+                after = self.volume_fn(muted=not muted)
+                wanted = after is not None and after[1] is not muted
+                message = "Muted." if not muted else "Sound is on again."
+            else:
+                goal = max(0, min(100, int(level) if level is not None else now + (10 if change == "up" else -10)))
+                after = self.volume_fn(goal, muted=False if goal > 0 and (level is not None or change == "up") else None)
+                wanted = after is not None and abs(after[0] - goal) <= 2
+                message = f"Volume is {after[0]}%." if after else ""
+                if after and after[1]:
+                    message = f"Volume is {after[0]}%, and the sound is muted."
+        except OSError:
+            return None
+        if not wanted:
+            raise RuntimeError("Windows did not change the volume.")
+        return {"ok": True, "message": message, "confirmed": True}
 
     def pause_named_media(self, title: str):
         title = str(title).strip()
@@ -822,14 +946,24 @@ Write-Output 'Unverified'
                               f"(Get-CimInstance -Namespace root/WMI -ClassName WmiMonitorBrightnessMethods -ErrorAction Stop) | Invoke-CimMethod -MethodName WmiSetBrightness -Arguments @{{Timeout=1;Brightness={level}}}"])
         if getattr(result, "returncode", 0) != 0:
             raise RuntimeError("This display does not support brightness control from Windows (external monitors usually don't).")
-        return {"ok": True, "message": f"Brightness {level}%."}
+        check = self.runner(["powershell", "-NoProfile", "-NonInteractive", "-Command",
+                             "Start-Sleep -Milliseconds 150; (Get-CimInstance -Namespace root/WMI -ClassName WmiMonitorBrightness -ErrorAction Stop).CurrentBrightness"])
+        try:
+            shown = int(str(getattr(check, "stdout", "")).strip().splitlines()[0])
+        except (ValueError, IndexError):
+            return {"ok": True, "message": f"I set the brightness to {level}%, but Windows does not tell whether it changed.", "confirmed": False}
+        if abs(shown - level) > 10:  # some screens only know steps
+            raise RuntimeError(f"The brightness is still {shown}%.")
+        return {"ok": True, "message": f"Brightness {shown}%.", "confirmed": True}
 
     def open_folder(self, name: str):
         key = FOLDER_ALIASES.get(name.strip().lower(), name.strip().lower())
         folder = self.known_folders_fn().get(key)
         if folder is None:
             raise ValueError("Known folders: downloads, documents, desktop, pictures, music, videos.")
-        self._start(str(folder)); return {"ok": True, "message": f"Opened {key.capitalize()}."}
+        before = self._handles()
+        self._start(str(folder))
+        return self._opened(before, [folder.name, key], f"Opened {key.capitalize()}.", f"I asked Windows to open {key.capitalize()}, but I don't see its window yet.")
 
     def set_radio(self, radio: str, state: str):
         kinds = {"bluetooth": "Bluetooth", "wifi": "WiFi"}
@@ -885,7 +1019,9 @@ Write-Output 'Unverified'
         uri = SETTINGS_PAGES.get(key)
         if uri is None:
             raise ValueError("Settings pages: " + ", ".join(sorted(SETTINGS_PAGES)))
-        self._start(uri); return {"ok": True, "message": f"Opened {key} settings."}
+        before = self._handles()
+        self._start(uri)
+        return self._opened(before, ["Settings"], f"Opened {key} settings.", f"I asked Windows to open the {key} settings, but I don't see them yet.")
 
     def open_app(self, name: str):
         if not self.app_index:
@@ -1063,7 +1199,7 @@ Write-Output 'Unverified'
                 self.starter("steam://exit")
                 return {"ok": True, "message": "Closing Steam.", "closed": True}
             if still_open:
-                return {"ok": True, "message": f"{display} is still open — it may be asking to save.", "closed": False}
+                return {"ok": True, "message": f"{display} is still open — it may be asking to save.", "closed": False, "confirmed": False}
             return {"ok": True, "message": f"Closed {display}.", "closed": True}
 
         # Fallback to process termination if not an open window
@@ -1077,7 +1213,14 @@ Write-Output 'Unverified'
         result = self.runner(["taskkill", "/IM", image])
         if getattr(result, "returncode", 1) != 0:
             raise RuntimeError(f"{exe} doesn't seem to be running.")
-        return {"ok": True, "message": f"Asked {exe} to close.", "closed": True}
+        ends = time.time() + 3.0
+        while True:
+            left = str(getattr(self.runner(["tasklist", "/FI", f"IMAGENAME eq {image}", "/NH"]), "stdout", "") or "")
+            if image.casefold()[:25] not in left.casefold():
+                return {"ok": True, "message": f"Closed {exe}.", "closed": True}
+            if time.time() >= ends:
+                return {"ok": True, "message": f"I asked {exe} to close, but it is still running.", "closed": False, "confirmed": False}
+            time.sleep(.2)
 
     def screenshot(self):
         if not self.screenshot_fn:
@@ -1185,7 +1328,9 @@ Write-Output 'Unverified'
             raise RuntimeError("I can only open files from your user folders that were found by a search.")
         if p.suffix.lower() in {".exe", ".bat", ".cmd", ".ps1", ".vbs", ".js", ".msi", ".scr", ".com", ".lnk", ".reg"}:
             raise RuntimeError("I don't open programs or scripts from files; ask me to open the app by name instead.")
-        self._start(str(p)); return {"ok": True, "message": f"Opened {p.name}."}
+        before = self._handles()
+        self._start(str(p))
+        return self._opened(before, [p.name, p.stem], f"Opened {p.name}.", f"I asked Windows to open {p.name}, but I don't see its window yet.")
 
     def show_desktop(self):
         self.combo([0x5B, 0x44]); return {"ok": True, "message": "Showing the desktop."}  # Win+D
@@ -1217,7 +1362,9 @@ Write-Output 'Unverified'
         return {"ok": True, "message": f"Opened {shown}.", "url": url, **({"confirmed": True} if came else {})}
 
     def lock(self):
-        _win32()[0].LockWorkStation(); return {"ok": True, "message": "PC locked."}
+        if not _win32()[0].LockWorkStation():
+            raise RuntimeError("Windows did not lock the PC.")
+        return {"ok": True, "message": "PC locked."}
 
     def sleep(self):
         # SetSuspendState(hibernate=False, force=False, disableWake=False)
@@ -1272,19 +1419,31 @@ Write-Output 'Unverified'
         if len(text) > CLIPBOARD_MAX_CHARS:
             raise ValueError("That text is too long to copy (100,000 characters at most).")
         self.clipboard_set(text)
+        if self.clipboard_set is win_clipboard_set and (self.clipboard_get() or "").replace("\r\n", "\n") != text.replace("\r\n", "\n"):
+            raise RuntimeError("The clipboard does not hold that text; another app may have changed it.")
         preview = text if len(text) <= 80 else text[:77] + "…"
         return {"ok": True, "message": f"Copied to the clipboard: {preview}"}
 
+    def _shutdown_command(self, *args):
+        result = self.runner(["shutdown", *args])
+        code = getattr(result, "returncode", 0) or 0
+        if code == 1116:
+            raise RuntimeError("No shutdown or restart is pending.")
+        if code == 1190:
+            raise RuntimeError("A shutdown or restart is already pending. Say 'abort shutdown' to stop it.")
+        if code:
+            raise RuntimeError("Windows refused that" + (": " + str(getattr(result, "stderr", "") or "").strip()[:160] if str(getattr(result, "stderr", "") or "").strip() else "."))
+
     def shutdown_pc(self):
-        self.runner(["shutdown", "/s", "/t", "60"])
+        self._shutdown_command("/s", "/t", "60")
         return {"ok": True, "message": "PC will shut down in 60 seconds. Say 'abort shutdown' or 'cancel' to stop it."}
 
     def restart_pc(self):
-        self.runner(["shutdown", "/r", "/t", "60"])
+        self._shutdown_command("/r", "/t", "60")
         return {"ok": True, "message": "PC will restart in 60 seconds. Say 'abort shutdown' or 'cancel' to stop it."}
 
     def abort_shutdown(self):
-        self.runner(["shutdown", "/a"])
+        self._shutdown_command("/a")
         return {"ok": True, "message": "Shutdown cancelled."}
 
     def get_time(self):
@@ -1323,8 +1482,10 @@ Write-Output 'Unverified'
         if is_exec and not confirm_dangerous:
             raise RuntimeError(f"{latest.name} is an executable program or script. It cannot be opened without confirmation.")
 
+        before = self._handles()
         self._start(str(latest))
-        return {"ok": True, "message": f"Opened {latest.name}.", "path": str(latest), "action": "opened", "is_executable": is_exec}
+        return self._opened(before, [latest.name, latest.stem], f"Opened {latest.name}.", f"I asked Windows to open {latest.name}, but I don't see its window yet.",
+                            path=str(latest), action="opened", is_executable=is_exec)
 
     def play_music(self, query: str = "", source: str = "youtube"):
         import assistant_actions as aa
