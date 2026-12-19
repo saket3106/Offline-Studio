@@ -3069,7 +3069,7 @@ class EngineManager:
         free = None if gpu_layers == 0 else available_cuda_memory()
         weights = sum(Path(p).stat().st_size for p in (model_file, projector) if p and Path(p).is_file())
         ask = lambda available: resource_manager.chat_plan(weights, (kv_bytes or 0) * int(context), free,
-            chat_fit_target_mb(False, reserve) * 1024**2, available, processor_only=gpu_layers == 0)
+            chat_fit_target_mb(False, reserve) * 1024**2, available, processor_only=gpu_layers == 0, mapped=self._loads_mapped(model_file, projector, gpu_layers))
         plan = ask(memory.get('available'))
         if plan['verdict'] != 'ok':
             from knowledge_engine import LocalEmbedding
@@ -3078,10 +3078,40 @@ class EngineManager:
             plan = ask(memory.get('available'))
         self.last_chat_plan = {**plan, 'availableHostBytes': memory.get('available'), 'availableCudaBytes': free, 'weights': weights}
         if plan['verdict'] == 'short':
-            raise RuntimeError(resource_manager.refusal(model_file.stem, plan['host'] + resource_manager.RULES['chat'].least, memory.get('available')))
+            try: other = self.fitting_chat_model(model_file)
+            except Exception: other = None; _runtime_logger.warning('No other model could be offered', exc_info=True)  # the refusal itself must still be said
+            raise RuntimeError(resource_manager.refusal(model_file.stem, plan['host'] + resource_manager.RULES['chat'].least, memory.get('available'), other.stem if other else ''))
         if plan['verdict'] == 'tight' and plan['host']:
             progress('Memory is nearly full: the first answers may be slower…')
         return resource_manager.reserve('chat', plan['host'] + resource_manager.RULES['chat'].least, 300)
+    @staticmethod
+    def _loads_mapped(model_file, projector, gpu_layers):
+        """Whether the file will be memory-mapped: the same choice as _LocalLlamaServer._load_mode_for."""
+        if gpu_layers == 0:
+            return (physical_memory_status().get('total') or 0) > 18 * 1024**3
+        try:
+            from model_inspection import inspect_gguf
+            return bool(projector) or str(inspect_gguf(Path(model_file).resolve())['metadata'].get('general.architecture', '')).lower() in HOST_TABLE_ARCHITECTURES
+        except Exception:
+            return False
+
+    def fitting_chat_model(self, besides):
+        """The largest other installed chat model this PC has room for right now, or None. Nothing is loaded or changed."""
+        from model_library import models_root
+        besides, gpu_layers = Path(besides), 0 if self.cfg.get('chat_gpu') == 'cpu' or self.cfg.get('chat_gpu_layers') == 0 else 'auto'
+        free, available = None if gpu_layers == 0 else available_cuda_memory(), physical_memory_status().get('available')
+        sizes = {}
+        for folder in {besides.parent, models_root() / 'Chat'}:
+            try: sizes.update({p: p.stat().st_size for p in folder.glob('*.gguf') if p.name != besides.name and 'mmproj' not in p.name.casefold()})
+            except OSError: continue
+        tight = None
+        for path in sorted(sizes, key=sizes.get, reverse=True):
+            context, kv_bytes = model_chat_context(path, 4096)
+            verdict = resource_manager.chat_plan(sizes[path], (kv_bytes or 0) * context, free, chat_fit_target_mb(False, 0) * 1024**2, available, processor_only=gpu_layers == 0, mapped=self._loads_mapped(path, '', gpu_layers))['verdict']
+            if verdict == 'ok': return path
+            if verdict == 'tight' and tight is None: tight = path
+        return tight
+
     def _vision_pair_review(self, model, projector):
         """Bounded header review, cached by file identity; never native acceptance."""
         from model_inspection import ordinary_file,identity,inspect_gguf

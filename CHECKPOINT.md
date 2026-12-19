@@ -114,3 +114,6 @@ Before that, `InPlace-AnyPC-20261129s` (2026-11-30; ee6b491): llama-server --loa
 Older history (20261129l and earlier, review fixes 0315b9b) lives in git history of this file.
 Older history (review fixes 0315b9b and earlier) lives in git history of this file.
 ## Next step (exact)
+
+## Stopped 2026-12-19 (weekly limit)
+Steps 1-6 of 11 done and committed (documents, PC actions, voice, memory, ratings); step 7 partly. Next: check the "Answer with ..." button with a real model (smaller_pcs.py --only cpu failed in that step), run hostile_content.py, full suites, build candidate 19e, 8-hour run, final report. Installed: 18c. Candidate 19d lacks all of this. Nothing pushed.

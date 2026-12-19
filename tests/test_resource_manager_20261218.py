@@ -104,6 +104,32 @@ class EngineTests(unittest.TestCase):
                 self.assertRaisesRegex(RuntimeError, r'Big 30B needs about 18\.5 GB .* 3\.0 GB is free'):
             engine._admit_chat(path, '', 4096, 0, 'auto', 0, steps.append)
 
+    def test_memory_that_is_really_taken_gets_no_discount(self):
+        """Measured: 3.2 GB beside the card with 3.8 GB free left the PC 20 MB; with 5.6 GB free it was fine."""
+        plan = lambda free, **how: rm.chat_plan(5.3 * GiB, .5 * GiB, 5 * GiB, 2.4 * GiB, free * GiB, mapped=False, **how)['verdict']
+        self.assertEqual((plan(3.8), plan(5.6)), ('short', 'ok'))
+        self.assertEqual(rm.chat_plan(5.3 * GiB, .5 * GiB, 5 * GiB, 2.4 * GiB, 3.6 * GiB)['verdict'], 'tight')  # mapped, as before
+        self.assertEqual(rm.chat_plan(2.3 * GiB, .5 * GiB, None, 0, 3.6 * GiB, processor_only=True, mapped=False)['verdict'], 'tight')  # 4B on the processor ran with .5 GB left
+
+    def test_an_installed_model_that_fits_is_offered(self):
+        import tempfile
+        from pathlib import Path
+        sizes = {'Big-9B.gguf': 5.3, 'Other-8B.gguf': 5.0, 'Small-4B.gguf': 2.3, 'Tiny-1B.gguf': .9, 'mmproj-x.gguf': .4}
+        with tempfile.TemporaryDirectory() as folder:
+            for name, size in sizes.items(): (Path(folder) / name).write_bytes(b'x' * int(size * 1000))
+            engine = self.engine(); engine.cfg = {}
+            def fitting(ram, card):
+                with patch.object(integrated_runtime, 'physical_memory_status', return_value=memory(ram * GiB)), patch.object(integrated_runtime, 'available_cuda_memory', return_value=card and int(card * GiB)), \
+                        patch.object(integrated_runtime, 'model_chat_context', return_value=(4096, 0)), patch('model_library.models_root', return_value=Path(folder)), \
+                        patch.object(rm, 'chat_plan', side_effect=lambda weights, *rest, **how: plan(int(weights / 1000 * GiB), *rest, **how)):
+                    found = engine.fitting_chat_model(Path(folder) / 'Big-9B.gguf'); return found and found.stem
+            plan = rm.chat_plan
+            self.assertEqual(fitting(4, None), 'Small-4B')   # 2.3 GB beside 1 GB of room
+            self.assertEqual(fitting(2.2, None), 'Tiny-1B')  # the 4B would only just fit, the 1B fits well
+            self.assertIsNone(fitting(.6, None))
+        text = rm.refusal('Big-9B', 4 * GiB, 2 * GiB, 'Small-4B')
+        self.assertIn('is free. Small-4B is installed and fits now. Close other', text)  # the page reads this sentence (uiLogic.js)
+
     def test_speech_never_unloads_a_model_that_answers(self):
         engine = self.engine(); engine._active_inference_count = 1; engine._unload_chat = Mock()
         with patch.object(integrated_runtime, 'physical_memory_status', return_value=memory(1 * GiB)):

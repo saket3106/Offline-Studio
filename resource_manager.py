@@ -102,27 +102,30 @@ def verdict(kind, available, size=0):
     return 'ok' if left >= size + rule.room else 'tight'
 
 
-def chat_plan(weights, cache, gpu_free, gpu_keep, available, processor_only=False):
+def chat_plan(weights, cache, gpu_free, gpu_keep, available, processor_only=False, mapped=True):
     """{'host', 'gpu', 'verdict'} for a chat model of ``weights`` bytes with an attention cache of ``cache`` bytes.
 
-    llama.cpp fits as many layers as the card has room for and keeps the rest in RAM. Up to a quarter of that rest may be
-    missing: the file is mapped, so those pages come from disk again. More than that would read gigabytes per word, so the
-    load is refused instead of making the whole PC crawl."""
+    llama.cpp fits as many layers as the card has room for and keeps the rest in RAM. Of a ``mapped`` file up to a quarter
+    of that rest may be missing: those pages come from disk again. More than that would read gigabytes per word, so the
+    load is refused instead of making the whole PC crawl. Read directly (not mapped) the rest is private memory, and a
+    load shared with the card needs about a quarter more while it runs (measured 2026-12-19: 3.2 GB of rest took 4.2 GB,
+    and a load allowed with 3.8 GB free left the PC 20 MB)."""
     whole = int(weights) + int(cache or 0)
     gpu = 0 if processor_only or not gpu_free else min(whole, max(0, int(gpu_free) - int(gpu_keep)))
     host = whole - gpu
-    result = verdict('chat', available, host)
+    result = verdict('chat', available, host if mapped or not gpu else host * 1.25)
     left = left_for('chat', available)
-    if result == 'short' and host and left is not None and left >= host * .75 + RULES['chat'].least:
+    if result == 'short' and mapped and host and left is not None and left >= host * .75 + RULES['chat'].least:
         result = 'tight'
     if not host:  # all of it is on the card: the loader's own floor (256 MB) decides
         result = 'ok' if result == 'ok' else 'tight'
     return {'host': host, 'gpu': gpu, 'verdict': result}
 
 
-def refusal(name, need, available):
+def refusal(name, need, available, other=''):
+    """``other``: an installed model that does fit now. The page offers it as a button (errorRecovery in uiLogic.js)."""
     return (f'{name} needs about {need / GiB:.1f} GB of free memory on this PC and {(available or 0) / GiB:.1f} GB is free. '
-            'Close other programs or choose a smaller model in Settings ▸ Models. Nothing was changed.')
+            + (f'{other} is installed and fits now. ' if other else '') + 'Close other programs or choose a smaller model in Settings ▸ Models. Nothing was changed.')
 
 
 def busy(engine):

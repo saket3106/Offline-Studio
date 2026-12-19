@@ -36,7 +36,7 @@ Detailed notes per area live in `docs/` (MAIN_APPLICATION.md, MODEL_RUNTIME.md, 
   disagree, or when a method or event is missing here.
 
 <!-- BEGIN GENERATED BRIDGE CONTRACT -->
-### Methods (172)
+### Methods (173)
 
 | Method | Arguments | Returns | Notes |
 |---|---|---|---|
@@ -164,6 +164,7 @@ Detailed notes per area live in `docs/` (MAIN_APPLICATION.md, MODEL_RUNTIME.md, 
 | `researchAnswerNow` | - | json | Ends the web research running for the open chat; the answer is written from the pages read so far. |
 | `resetAppearancePreferences` | - | json |  |
 | `retryLastMessage` | - | none |  |
+| `retryLastMessageLighter` | - | json | Answer again with an installed model that fits in memory now; only this chat changes |
 | `retryLastMessageStyled` | style: str | json | Regenerate menu: Shorter / Longer answer the same question again as a new version of the latest reply. |
 | `revealFile` | path: str | none |  |
 | `routeMessage` | text: str, has_files: bool | json | One smart chat box: 'agent' for multi-step file/project/code jobs, else 'chat' (web research is decided per qu |

@@ -221,6 +221,7 @@ METHODS = (
     M('refreshLibrary', (P('force', 'bool'),), returns='json'),
     M('deleteLibraryImage', (P('image_id', 'str'), P('delete_file', 'bool')), returns='json'),
     M('retryLastMessage', (), returns='none'),
+    M('retryLastMessageLighter', (), returns='json', doc='Answer again with an installed model that fits in memory now; only this chat changes'),
     M('retryLastMessageStyled', (P('style', 'str'),), returns='json', doc='Regenerate menu: Shorter / Longer answer the same question again as a new version of the latest reply.'),
     M('windowCommand', (P('command', 'str'),), returns='json', doc='Window menu commands: full screen (F11) and page zoom (Ctrl =, Ctrl -, Ctrl 0). Zoom lasts for this session.'),
     M('saveTextFile', (P('name', 'str'), P('text', 'str')), returns='json', doc='Save a code block or table from an answer: the user picks where (Downloads by default).'),

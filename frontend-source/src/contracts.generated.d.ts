@@ -159,6 +159,8 @@ export interface BridgeMethods {
   researchAnswerNow(done?: (result: string) => void): void;
   resetAppearancePreferences(done?: (result: string) => void): void;
   retryLastMessage(done?: () => void): void;
+  /** Answer again with an installed model that fits in memory now; only this chat changes */
+  retryLastMessageLighter(done?: (result: string) => void): void;
   /** Regenerate menu: Shorter / Longer answer the same question again as a new version of the latest reply. */
   retryLastMessageStyled(style: string, done?: (result: string) => void): void;
   revealFile(path: string, done?: () => void): void;

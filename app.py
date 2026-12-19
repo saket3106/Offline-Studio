@@ -11305,6 +11305,20 @@ class DesktopBridge(QObject):
         if started:self.backend._learn_text={'shorter':'make it shorter','longer':'more detail'}.get(str(style),'')  # the same wish, said with a click
         return json.dumps({'ok':started})
 
+    @Slot(result=str)
+    @checked
+    def retryLastMessageLighter(self):
+        """Button under "needs about 4.5 GB of free memory": answer with an installed model that fits now. Only this chat changes its model."""
+        backend=self.backend
+        if backend.busy or not backend.current or getattr(backend,'voice_mode_active',False):return json.dumps({'ok':False,'error':'Finish the current task first.'})
+        cfg=load_config();own=backend.store.get_chat_model(backend.current) or cfg.get('gpt_oss_gguf') or ''
+        own=Path(str(own));model=backend.engines.fitting_chat_model(own if own.is_absolute() else APP_DIR/own)
+        if not model:return json.dumps({'ok':False,'error':'No installed model fits now. Close other programs and try again.'})
+        before=backend.store.get_chat_model(backend.current);backend.store.set_chat_model(backend.current,str(model))
+        if not DesktopBridge._retry_last(self):
+            backend.store.set_chat_model(backend.current,before or '');return json.dumps({'ok':False,'error':'There is no question to answer again.'})
+        self.historyChanged.emit();return json.dumps({'ok':True,'model':model.name})
+
     def _retry_last(self,note=''):
         if self.backend.busy or not self.backend.current:return False
         store=self.backend.store

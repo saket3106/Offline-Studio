@@ -653,6 +653,10 @@ export const Message = React.memo(function Message({ message: sourceMessage, bri
   const feedback = feedbackId ? savedFeedback : unsavedFeedback;
   const rate = (value) => { const next = feedback === value ? "" : value; if (feedbackId) writeFeedback(feedbackId, next); else setUnsavedFeedback(next); if (next) showToast(next === "up" ? "Thanks, the next answers keep to this." : "The next answers in this chat take this into account."); setAskWhy(next === "down" && Boolean(feedbackId)); };
   const [askWhy, setAskWhy] = useState(false);
+  const answerLighter = async () => {
+    const result = parse(await call(bridge, "retryLastMessageLighter"), {});
+    if (result.ok) setResponseVersion(-1); else showToast(result.error || "That did not work. Try again.");
+  };
   const ratedVersions = useRef(null), versionCount = versions.length;
   useEffect(() => { if (ratedVersions.current !== null && versionCount > ratedVersions.current) { forgetFeedback(feedbackId); setAskWhy(false); } ratedVersions.current = versionCount; }, [versionCount, feedbackId]);
 
@@ -907,7 +911,7 @@ export const Message = React.memo(function Message({ message: sourceMessage, bri
 
       {assistant && !message.streaming && !message.status && responseText && <ThoughtFor metrics={message.metrics} />}
 
-      {assistant && isFailure && <ErrorCard text={message.content} onRetry={canRegenerate ? () => {setResponseVersion(-1);bridge?.retryLastMessage?.();} : null} extra={errorRecovery(message.content) && <button type="button" className="error-card-button" onClick={() => window.dispatchEvent(new CustomEvent("studio:open-settings", { detail: errorRecovery(message.content).section }))}>{errorRecovery(message.content).label}</button>} />}
+      {assistant && isFailure && <ErrorCard text={message.content} onRetry={canRegenerate ? () => {setResponseVersion(-1);bridge?.retryLastMessage?.();} : null} extra={errorRecovery(message.content) && (canRegenerate || !errorRecovery(message.content).lighter) && <button type="button" className="error-card-button" onClick={() => errorRecovery(message.content).lighter ? answerLighter() : window.dispatchEvent(new CustomEvent("studio:open-settings", { detail: errorRecovery(message.content).section }))}>{errorRecovery(message.content).label}</button>} />}
 
       {/* Codex-style: what the Agent read, edited and ran comes before its answer. */}
       {assistant && message.metrics?.agent_traces?.length > 0 && (

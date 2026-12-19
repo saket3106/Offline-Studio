@@ -5,6 +5,7 @@ import {readFileSync} from 'node:fs';
 import {describe,it,expect,afterEach,vi} from 'vitest';
 import {render,screen,cleanup,fireEvent} from '@testing-library/react';
 import {ErrorCard,describeError} from './errorCard.jsx';
+import {errorRecovery} from './uiLogic.js';
 afterEach(cleanup);
 
 const BUDGET = 'Error: The local model exhausted its response budget. Diagnostic: tools-6dae6de77e60';
@@ -24,6 +25,15 @@ describe('describeError',()=>{
   });
   it('keeps an unknown message as one sentence',()=>{
     expect(describeError('Error: The folder is read-only. Pick another one.').explanation).toBe('The folder is read-only.');
+  });
+});
+
+describe('a model that does not fit',()=>{
+  const text=other=>`Error: Qwen3.5-9B-Q4_K_M needs about 4.5 GB of free memory on this PC and 2.1 GB is free. ${other}Close other programs or choose a smaller model in Settings ▸ Models. Nothing was changed.`;
+  it('offers the installed model that fits, and nothing when there is none',()=>{
+    expect(errorRecovery(text('Qwen3-4B-Q4_K_M is installed and fits now. '))).toEqual({label:'Answer with Qwen3 4B',lighter:true});
+    expect(errorRecovery(text(''))).toBeNull();
+    expect(describeError(text('')).explanation).toMatch(/2\.1 GB is free\.$/);
   });
 });
 

@@ -1283,6 +1283,11 @@ export const METHODS = {
   "required": 0,
   "returns": "none"
  },
+ "retryLastMessageLighter": {
+  "params": [],
+  "required": 0,
+  "returns": "json"
+ },
  "retryLastMessageStyled": {
   "params": [
    [

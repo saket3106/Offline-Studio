@@ -499,6 +499,9 @@ export function supportsThinking(name) {
 // A failed task whose message names a Settings page gets a button that opens that page.
 const RECOVERY_SECTIONS = [["Models", "Model Manager"], ["Voice input", "Voice Input"], ["Image generation", "Image Generation"], ["Read aloud", "Read Aloud"]];
 export function errorRecovery(text = "") {
+  // resource_manager.refusal: the model does not fit in memory, another installed one does.
+  const other = /free\. (\S[^\n]*?) is installed and fits now\./.exec(String(text || ""));
+  if (other) return { label: `Answer with ${formatModelName(other[1]).name || other[1]}`, lighter: true };
   const m = /Fix in Settings ▸ ([A-Za-z ]+?)[.\s]*$/m.exec(String(text || ""));
   if (!m) return null;
   const hit = RECOVERY_SECTIONS.find(([label]) => label.toLowerCase() === m[1].trim().toLowerCase());

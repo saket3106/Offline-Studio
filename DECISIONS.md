@@ -1348,3 +1348,9 @@ Left: Marathi files asked in Hindi or Marathi 4 of 8; the encoder knows mostly E
 - "Where did I put my files?" no longer counts as a missing attachment.
 - Measured with the real model on a made-up person, questions deliberately worded unlike the saved facts: 2 of 24 to 23 of 24 right; not saved, so admitted 6 of 6; unrelated tasks without private facts 8 of 8; length follows the rating 4 of 4 (the note's wording was strengthened after a first run of 2 of 4, so these four are not unseen). Finding alone: 23 of 60 to 58 of 60, leaks between projects 0 of 10.
 - Known limits: the "elsewhere" threshold and wording were tuned on these eight messages; some answers still name a nearby fact when the asked one is not saved; one lens question is misread as a camera lens.
+
+## Smaller PCs: honest memory estimate (2026-12-19)
+- benchmarks/smaller_pcs.py (stand-in, same PC): 9B 41 words/s on 8 GB, 19 on 6 GB, 8 on 4 GB; 4B 74, 74, 33, and 12 on the processor only. All answered 5 of 5; Stop 50-320 ms.
+- A model loaded directly and shared with the card takes private memory: no discount, and a quarter more while loading. Before, 9B on 4 GB was allowed with 3.8 GB free and left 20 MB.
+- A refused model now names an installed one that fits, with a button for this chat. NOT yet checked from click to answer with a real model.
+- Open: benchmarks/hostile_content.py is written but has never been run; pictures and low RAM not measured again.

@@ -280,6 +280,7 @@ export function createMockAdapter({
     listLocalModels: (cb) => reply(cb, { ok: true, models: [{ id: "m-qwen", name: "Qwen3-4B-Q4_K_M", path: "fixture://qwen", quantizationLabel: "Q4_K_M", selectable: true, fileState: "present" }, { id: "m-oss", name: "gpt-oss-20b-MXFP4", path: "fixture://oss", quantizationLabel: "MXFP4", selectable: true, fileState: "present" }] }),
     setChatModel: (cid, model, cb) => { window.__mockChatModel = model; reply(cb, { ok: true, chatId: cid, model }); },
     retryLastMessage: () => { (window.__mockRetries ||= []).push("retry"); },
+    retryLastMessageLighter: (cb) => { (window.__mockRetries ||= []).push("lighter"); reply(cb, { ok: true, model: "Qwen3-4B-Q4_K_M.gguf" }); },
     retryLastMessageStyled: (style, cb) => { (window.__mockRetries ||= []).push(style); reply(cb, { ok: true }); },
     listSystemFonts: (cb) => reply(cb, { ok: true, fonts: ["Arial", "Calibri", "Cambria", "Cascadia Code", "Consolas", "Georgia", "Segoe UI", "Times New Roman", "Verdana"] }),
     reportDiagnostics: (raw, cb) => { (window.__mockDiagnostics ||= []).push(JSON.parse(raw)); reply(cb, { ok: true, enabled: window.__mockDiagOn !== false }); },
