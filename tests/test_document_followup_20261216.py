@@ -111,9 +111,11 @@ class AppRouting(unittest.TestCase):
 
     def test_the_result_is_dropped_when_the_chat_changed_or_was_stopped(self):
         for change in ({'current': 'other'}, {'busy': False}, {'stopping': True}):
-            window = self.window([]); worker = window.document_turn_worker = object(); vars(window).update(change)
+            window = self.window([]); worker = window.document_turn_worker = object(); window.set_busy = MagicMock(); vars(window).update(change)
             app.App._document_turn_done(window, worker, 'c', 'And Pune?', ['a.txt'], True)
             window.document.assert_not_called(); window.answer.assert_not_called()
+            # Stopped while deciding: the window must be ready again, nothing else would reset it.
+            self.assertEqual(window.set_busy.called, 'stopping' in change)
 
     def test_yes_reads_the_document_and_no_answers_from_the_chat(self):
         window = self.window([]); worker = window.document_turn_worker = object()

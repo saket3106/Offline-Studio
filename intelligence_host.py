@@ -73,6 +73,48 @@ def judge_web_need(engines,text,cancel,timeout=3.0):
                         lambda verdict:f'web search judged by the chat model: search={verdict}')
 
 
+def _wait_for(lock,cancel,seconds=4.0):
+    """The model is still busy for a moment after an answer (memory, title): wait for it instead of giving up."""
+    import time
+    end=time.monotonic()+seconds
+    while not cancel.is_set() and time.monotonic()<end:
+        if lock.acquire(timeout=.1):return True
+    return False
+
+
+def judge_about_file(engines,text,rows,cancel,timeout=3.0):
+    """The resident chat model's decision whether `text` is about the chat's files; None when it cannot judge in time."""
+    from document_followup import FILE_JUDGE_SCHEMA,FILE_JUDGE_SYSTEM,judge_context,parse_file_judgement
+    if not _wait_for(engines.resource_lock,cancel):return None
+    try:return ask_resident(engines,FILE_JUDGE_SYSTEM,judge_context(text,rows),FILE_JUDGE_SCHEMA,parse_file_judgement,cancel,timeout,16,
+                            lambda verdict:f'question about the file judged by the chat model: {verdict}')
+    finally:engines.resource_lock.release()
+
+
+def file_searches(engines,question,files,previous,cancel,timeout=5.0):
+    """Searches for files too long to read whole, in the files' own language; [] when the model cannot write them in time."""
+    from document_followup import FILE_SEARCH_SCHEMA,FILE_SEARCH_SYSTEM,file_search_context,parse_file_searches,written_in
+    by_language={}
+    for name,content in files:by_language.setdefault(written_in(content),[]).append((name,content))
+    if not by_language or not _wait_for(engines.resource_lock,cancel):return []
+    try:
+        found=[]
+        for group in list(by_language.values())[:3]:
+            found+=ask_resident(engines,FILE_SEARCH_SYSTEM,file_search_context(question,group,previous),FILE_SEARCH_SCHEMA,parse_file_searches,cancel,timeout,240,
+                                lambda got:f'searches in the files written by the chat model: {len(got or [])}') or []
+        return list(dict.fromkeys(found))
+    finally:engines.resource_lock.release()
+
+
+def document_scope(engines,question,answer,name,cancel,timeout=3.0):
+    """What a finished answer says about the file: found, partly, not_found or unrelated; None when unknown."""
+    from document_followup import SCOPE_SCHEMA,SCOPE_SYSTEM,parse_scope
+    if not _wait_for(engines.resource_lock,cancel):return None
+    try:return ask_resident(engines,SCOPE_SYSTEM,f'File: {name}\nQuestion: {str(question)[:600]}\nAnswer: {str(answer)[:1800]}',SCOPE_SCHEMA,parse_scope,cancel,timeout,16,
+                            lambda state:f'document answer state: {state}')
+    finally:engines.resource_lock.release()
+
+
 class SearchPlanner:
     """The resident chat model writes the searches and names what the pages read do not state yet.
 

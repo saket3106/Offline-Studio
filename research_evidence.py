@@ -396,9 +396,12 @@ def judge_claim(claim, source):
 
 
 def _plain_numbers(text):
-    """The figures of a text without units, separators or list numbers: "₹89,900.00" and "89900" are one figure."""
-    out = set()
-    for value in re.findall(r"(?<![\w.])\d[\d,]*(?:\.\d+)?", str(text)):
+    """The figures of a text without units, separators or list numbers: "₹89,900.00" and "89900" are one figure, and so are
+    "३४७५" and "3475" (digits of every script)."""
+    out, text = set(), str(text)
+    if not text.isascii():
+        text = "".join(str(unicodedata.decimal(char)) if char.isdecimal() else char for char in text)
+    for value in re.findall(r"(?<![\w.])\d[\d,]*(?:\.\d+)?", text):
         value = value.replace(",", "").rstrip(".")
         out.add(value.rstrip("0").rstrip(".") if "." in value else value)
     return out

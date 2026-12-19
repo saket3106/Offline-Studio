@@ -16,6 +16,7 @@ import { ErrorCard } from "./errorCard.jsx";
 import { useFeedback, writeFeedback } from "./shell.jsx";
 import { SelectField } from "./controls.jsx";
 import { ResearchPanel } from "./research.jsx";
+import { DocumentScope } from "./documentScope.jsx";
 import { ActivityIndicator, FilePill, IconButton, call, copyLocalText, fileUrl, formatDuration, parse, stripUiControlArtifacts, unwrapOuterPromptEnvelope } from "./appCore.jsx";
 import { ImageGenerationProgress, ImageResultCard } from "./imageViews.jsx";
 import { MessagePicture } from "./chatPicture.jsx";
@@ -916,6 +917,7 @@ export const Message = React.memo(function Message({ message: sourceMessage, bri
 
         : <div className={`markdown assistant-markdown ${message.streaming ? "streaming-active" : ""}`}><AssistantMarkdown streaming={message.streaming || spokenActive} content={linkCitations(markMath(message.streaming || spokenActive?stabilizeStreamingMarkdown(shownText):shownText),(message.intelligence||message.metrics?.intelligence)?.sources,usedMemorySources(message),message.streaming||spokenActive?null:message.intelligence||message.metrics?.intelligence)} bridge={bridge} /></div>)}
 
+      {assistant && !message.streaming && !message.status && <DocumentScope metrics={message.metrics} onSearch={onPrefillPrompt} />}
       {assistant && !message.streaming && !message.status && message.metrics?.response_truncated_by_length && <p className="response-footnote" role="status">Stopped at the length limit. <button type="button" className="text-action" onClick={() => onPrefillPrompt?.("Continue from where you stopped.")}>Continue</button></p>}
       {assistant && !message.streaming && !message.status && message.metrics?.stopped_by_user && <div className="stopped-badge" role="status"><span className="stopped-dot" aria-hidden="true"/>{message.metrics?.recovered_after_exit ? "The app closed before this answer was finished" : "Response stopped"}<button type="button" className="text-action" onClick={() => onPrefillPrompt?.("Continue from where you stopped.")}>Continue generation</button><button type="button" className="text-action" onClick={() => window.dispatchEvent(new CustomEvent("studio:branch-from", { detail: { messageId: sourceMessage.sourceMessageId } }))}>Branch from here</button></div>}
       {assistant && !message.streaming && !message.status && contextFitNote(message.metrics) && <p className="response-footnote context-fit-note" role="status" title="Start a new chat for a long new topic; your earlier chats stay searchable">{contextFitNote(message.metrics)}</p>}

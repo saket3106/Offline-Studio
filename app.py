@@ -4481,6 +4481,18 @@ class DocumentWorker(CancelableWorker):
     def _document_budget(self,documents):
         window=self.engine.expected_chat_context() if hasattr(self.engine,'expected_chat_context') else 4096
         return document_budget(window if type(window) is int else 4096,''.join(text[:5000] for _,text,_ in documents))
+    def _file_searches(self,documents,budget,history):
+        """What the passage itself may say, in the file's language, when the files are too long to read whole."""
+        from rag_engine import OVERVIEW_REQUEST
+        if is_table(self.path) or sum(len(text) for _,text,_ in documents)<=budget or OVERVIEW_REQUEST.search(self.text):return []
+        try:
+            from intelligence_host import file_searches
+            if not getattr(getattr(self.engine,'runtime',None),'ready',False):
+                # The answer needs the model in a moment anyway; the first question after the start must not search worse.
+                with self.engine.resource_lease(self.cancel_event):self.engine.ensure_chat(self.progress.emit,cancel_event=self.cancel_event)
+            previous=next((str(row[1] or '') for row in reversed(history or []) if row[0]=='user'),'')
+            return file_searches(self.engine,self.text,[(name,text) for name,text,_ in documents],previous,self.cancel_event)
+        except Exception:swallowed();return []
     def _finish(self,result):
         self.metrics.emit({**({'shaped':self.shaped} if getattr(self,'shaped',None) and '"kind": "answer"' in result[:40] else {}),**getattr(self,'document_metrics',{}),'document_total_ms':round((time.perf_counter()-self.operation_started)*1000,2)})
         self.done.emit(result)
@@ -4658,9 +4670,11 @@ class DocumentWorker(CancelableWorker):
                 if initial_route.get('multi_task'):
                     rag_queries=[str(task.get('text') or '') for task in initial_route.get('task_analyses') or []
                                  if task.get('route_target')=='DOCUMENT_RAG']
+                    if rag_queries:rag_queries+=self._file_searches(documents,budget,history)
                     doc_context=document_evidence(documents,rag_queries,budget,self.document_metrics) if rag_queries else ''
                 else:
-                    doc_context=(document_evidence(documents,search_queries(self.text,history) if history else self.text,budget,self.document_metrics)
+                    asked=search_queries(self.text,history) if history else [self.text]
+                    doc_context=(document_evidence(documents,asked+self._file_searches(documents,budget,history),budget,self.document_metrics)
                                  if initial_route.get('route_target')=='DOCUMENT_RAG' else '')
                 rag_search_ms=round((time.perf_counter()-rag_started)*1000,2)
                 route_started=time.perf_counter()
@@ -4728,6 +4742,7 @@ class DocumentWorker(CancelableWorker):
                 if errors:raise RuntimeError(errors[0])
                 if not answers or not str(answers[0]).strip():
                     raise RuntimeError('The local document analysis returned no visible answer.')
+                said=str(answers[0])  # the state is about the model's own answer, before a line is added to it
                 if table is None and analysis.get('document_search_performed') and not analysis.get('multi_task') and str(load_config().get('document_check','on')).lower()!='off':
                     try:
                         import document_check
@@ -4735,6 +4750,12 @@ class DocumentWorker(CancelableWorker):
                         self.document_metrics['document_check']=found
                         line=document_check.note(found,len(documents))
                         if line:answers[0]=str(answers[0]).rstrip()+'\n\n'+line
+                    except Exception:swallowed()
+                if not analysis.get('multi_task') and initial_route.get('route_target')=='DOCUMENT_RAG':
+                    try:
+                        from intelligence_host import document_scope
+                        state=document_scope(self.engine,self.text,said,Path(self.path).name,self.cancel_event)
+                        if state:self.document_metrics['document_scope']={'state':state,'files':[name for name,_,_ in documents][:8],'question':self.text[:600]}
                     except Exception:swallowed()
                 self._finish(json.dumps({'kind':'answer','content':answers[0],'meta':{
                     **meta,'tool_execution':analysis.get('_tool_execution',[])}},ensure_ascii=False));return
@@ -5594,8 +5615,8 @@ class ImageTurnWorker(QThread):
 class DocumentTurnWorker(QThread):
     """Does this message go on about the chat's document? Outside the window's thread: a long file may have to be read again."""
     result=Signal(bool)
-    def __init__(self,text,paths,rows,parent=None):
-        super().__init__(parent);self.text=text;self.paths=list(paths);self.rows=rows
+    def __init__(self,text,paths,rows,parent=None,engines=None):
+        super().__init__(parent);self.text=text;self.paths=list(paths);self.rows=rows;self.engines=engines;self.cancel_event=threading.Event()
     def run(self):
         from document_followup import about_document
         # Every file of the message counts, not only the first: the question may be about the second one.
@@ -5604,10 +5625,23 @@ class DocumentTurnWorker(QThread):
             try:contents.append(str(extract_document_cached(path)[0] or ''))
             except Exception as exc:why=type(exc).__name__
         try:
-            if contents:yes,why=about_document(self.text,self.rows,'\n\n'.join(contents))
+            if contents:
+                yes,why=about_document(self.text,self.rows,'\n\n'.join(contents))
+                if not yes and why=='other subject' and self.engines is not None:yes,why=self._judged()
         except Exception as exc:yes,why=False,type(exc).__name__
         logger.info('Follow-up on the document: %s (%s)',yes,why)
         self.result.emit(yes)
+    def _judged(self):
+        from intelligence_engine import ASK_WEB
+        if ASK_WEB.search(self.text):return False,'asks for the web'
+        from document_followup import just_read,points_to_other_talk
+        if points_to_other_talk(self.text,self.rows):return False,'goes on about the last answer'
+        from intelligence_host import judge_about_file
+        verdict=judge_about_file(self.engines,self.text,self.rows,self.cancel_event)
+        # Without a decision the file is kept right after an answer from it: that answer may say "not in the file",
+        # plain chat would invent it.
+        if verdict is None:return just_read(self.rows),'no decision by the model'
+        return verdict,'decided by the model'
 class VoiceIntentWorker(QThread):
     result=Signal(dict)
     def __init__(self,engine,text,parent=None):
@@ -6095,6 +6129,8 @@ class App(QMainWindow):
         self.stopping=True;self.typing_timer.stop();self.progress_text='Stopping';self.ready.setText('Stopping…');self.sendbtn.setDisabled(True);self.sendbtn.setToolTip('Stopping local inference…')
         if self.operation_bubble and self.active_kind in ('image','vision'):
             self.operation_bubble.setText('Stopping local inference…')
+        deciding=getattr(self,'document_turn_worker',None)
+        if deciding is not None:deciding.cancel_event.set()
         if self.active_worker:self.active_worker.cancel()
         elif self.active_thread:
             self.set_busy(False,'Stopped')
@@ -6455,13 +6491,14 @@ class App(QMainWindow):
         rows=self.store.messages(self.current)[:-1]
         documents=[] if getattr(self,'voice_mode_active',False) else active_documents(rows,attachment_paths,is_document)
         if not documents:self.answer(text);return
-        worker=DocumentTurnWorker(text,documents,rows,self);self.document_turn_worker=worker;chat=self.current
+        worker=DocumentTurnWorker(text,documents,rows,self,self.engines);self.document_turn_worker=worker;chat=self.current
         worker.result.connect(lambda yes,w=worker,c=chat:self._document_turn_done(w,c,text,documents,yes))
         worker.finished.connect(worker.deleteLater);worker.start()
     def _document_turn_done(self,worker,chat,text,documents,yes):
         if worker is not getattr(self,'document_turn_worker',None):return
         self.document_turn_worker=None
-        if self.current!=chat or not self.busy or self.stopping:return
+        if self.stopping:self.set_busy(False,'Stopped');return  # stopped while this was being decided
+        if self.current!=chat or not self.busy:return
         if not yes:self.answer(text);return
         self.request_files=list(documents);self.document(text,documents[0],documents[1] if len(documents)>1 else '',followup=True)
     def route_done(self,text,att,obj):

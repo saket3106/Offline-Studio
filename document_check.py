@@ -85,6 +85,14 @@ def check_answer(answer: str, documents, question: str = "") -> dict:
                     share = len(own & _stems(body)) / len(own)
                     if share > best:
                         best, page = share, row["page"]
+                if not page:
+                    # An answer in another language than the file shares no words with the page, but its figure does stand there:
+                    # a longer figure that only one page has names that page.
+                    holding = {}
+                    for row in meta.get("page_map") or ():
+                        for value in numbers & _plain_numbers(text[row["start"]:row["end"]]):
+                            holding.setdefault(value, []).append(row["page"])
+                    page = next((found[0] for value, found in sorted(holding.items()) if len(found) == 1 and len(value.replace(".", "")) >= 3), None)
                 if page:
                     pages.setdefault(name, set()).add(page)
     return {"checked": checked, "missing": list(dict.fromkeys(missing))[:4], "pages": {name: sorted(found)[:12] for name, found in pages.items()}}
