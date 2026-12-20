@@ -115,5 +115,5 @@ Older history (20261129l and earlier, review fixes 0315b9b) lives in git history
 Older history (review fixes 0315b9b and earlier) lives in git history of this file.
 ## Next step (exact)
 
-## Stopped 2026-12-19 (weekly limit)
+## v1.6.0 PUBLISHED 2026-12-20 (owner's yes; tag 9c5b951, built by GitHub, 39/39 installed_check on the draft). INSTALLED here = InPlace-AnyPC-20261219f (exe a2b21345...; calls itself 1.5.0). Keep the v1.5.0 release: build/runtime.lock.json takes the engines from its zip. Open: test_desktop_real_window picture test fails on GitHub, cause unknown. Work stopped 2026-12-19 (weekly limit):
 Steps 1-6 of 11 done and committed (documents, PC actions, voice, memory, ratings); step 7 partly. Next: check the "Answer with ..." button with a real model (smaller_pcs.py --only cpu failed in that step), run hostile_content.py, full suites, build candidate 19e, 8-hour run, final report. Installed: 18c. Candidate 19d lacks all of this. Nothing pushed.
