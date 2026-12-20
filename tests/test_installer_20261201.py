@@ -92,6 +92,21 @@ class RuntimeBundleTests(unittest.TestCase):
             rb.LOCK.write_text(json.dumps({'sha256': '0' * 64, 'bytes': archive.stat().st_size}))
             with self.assertRaises(SystemExit):  # not the pinned archive
                 rb.install(archive, folder / 'other')
+        # The portable zip of an earlier release: only the listed runtime files come out of it, and all of them must exist.
+        with tempfile.TemporaryDirectory() as folder:
+            folder = Path(folder); archive = folder / 'r.zip'
+            with zipfile.ZipFile(archive, 'w') as z:
+                z.writestr('OfflineStudio/Application/llama-server.exe', b'engine')
+                z.writestr('OfflineStudio/Application/Offline Studio.exe', b'old app')
+            rb.LOCK = folder / 'lock.json'
+            lock = {'sha256': rb.sha256(archive), 'bytes': archive.stat().st_size, 'prefix': 'OfflineStudio/',
+                    'only': ['Application/llama-server.exe']}
+            rb.LOCK.write_text(json.dumps(lock))
+            rb.install(archive, folder / 'root')
+            self.assertEqual([p.name for p in (folder / 'root').rglob('*') if p.is_file()], ['llama-server.exe'])
+            rb.LOCK.write_text(json.dumps({**lock, 'only': ['Application/llama-server.exe', 'Application/gone.dll']}))
+            with self.assertRaises(SystemExit):
+                rb.install(archive, folder / 'other')
         # Microsoft's C runtime files the runner's Python build already ships: the build's copy is kept, nothing stops.
         with tempfile.TemporaryDirectory() as folder:
             folder = Path(folder); archive = folder / 'r.zip'

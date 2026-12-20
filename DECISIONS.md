@@ -1354,3 +1354,9 @@ Left: Marathi files asked in Hindi or Marathi 4 of 8; the encoder knows mostly E
 - A model loaded directly and shared with the card takes private memory: no discount, and a quarter more while loading. Before, 9B on 4 GB was allowed with 3.8 GB free and left 20 MB.
 - A refused model now names an installed one that fits, with a button for this chat. NOT yet checked from click to answer with a real model.
 - Open: benchmarks/hostile_content.py is written but has never been run; pictures and low RAM not measured again.
+
+## Release 1.6.0: the build takes the engines from the 1.5.0 zip
+- Owner: "Yes, publish 1.6.0". The first v1.6.0 tag build stopped at the runtime bundle: its release is gone from GitHub (known since 1.4.0).
+- build/runtime.lock.json now pins OfflineStudio-1.5.0-win64.zip (already on GitHub) and the 86 runtime files to take from it; all are byte-identical to the installed app's. runtime_bundle.install reads "prefix" and "only". No large upload from the owner's PC. The v1.5.0 release must stay on GitHub, or a new bundle must be packed.
+- The unpublished tag v1.6.0 was moved to this commit.
+- CI on 5c5b5c5: 4,319 tests, 2 failed, both in test_desktop_real_window_20261216 (the same file also stopped CI for 1.5.0); cause not investigated.

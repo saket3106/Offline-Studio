@@ -12,7 +12,11 @@ build/runtime.lock.json, so a release is reproducible and a changed or damaged a
   python tools/runtime_bundle.py show <tag|file|sha256|bytes>   prints one lock field (for the workflow)
   python tools/runtime_bundle.py install <zip> <root>
       checks the zip against the lock, then extracts it into <root> (which holds Application/ from PyInstaller);
-      refuses paths outside <root> and never overwrites a file PyInstaller built."""
+      refuses paths outside <root> and never overwrites a file PyInstaller built.
+
+The lock may also name the portable zip of an earlier release (2026-12-20: the separate bundle was gone from GitHub,
+and the engines had not changed since 1.5.0). Then "prefix" is the folder inside that zip and "only" lists the exact
+runtime files to take; every one must be there, and nothing else in the zip is used."""
 import hashlib, importlib.util, json, sys, zipfile
 from pathlib import Path, PurePosixPath
 
@@ -101,16 +105,22 @@ def install(archive, root):
     if archive.stat().st_size != lock['bytes'] or sha256(archive) != lock['sha256']:
         raise SystemExit(f'{archive.name} does not match build/runtime.lock.json (size or SHA-256); refusing it.')
     added = kept = 0
+    prefix, only = lock.get('prefix', ''), lock.get('only')
     with zipfile.ZipFile(archive) as z:
-        for info in z.infolist():
-            if info.is_dir():
-                continue
-            target = root.joinpath(*safe_name(info.filename).parts)
+        rows = [(info, info.filename[len(prefix):]) for info in z.infolist()
+                if not info.is_dir() and info.filename.startswith(prefix)]
+        if only is not None:
+            missing = set(only) - {name for _, name in rows}
+            if missing:
+                raise SystemExit(f'{archive.name} lacks runtime files: {", ".join(sorted(missing)[:5])}')
+            rows = [row for row in rows if row[1] in set(only)]
+        for info, name in rows:
+            target = root.joinpath(*safe_name(name).parts)
             if target.exists():
-                if ucrt_redistributable(info.filename):
+                if ucrt_redistributable(name):
                     kept += 1
                     continue
-                raise SystemExit(f'{info.filename} is already in the build; the runtime bundle never overwrites it.')
+                raise SystemExit(f'{name} is already in the build; the runtime bundle never overwrites it.')
             target.parent.mkdir(parents=True, exist_ok=True)
             with z.open(info) as source, open(target, 'wb') as out:
                 for block in iter(lambda: source.read(1 << 20), b''):
