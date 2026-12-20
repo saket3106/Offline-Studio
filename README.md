@@ -11,6 +11,47 @@ NVIDIA, AMD, Intel or no graphics card
 
 ---
 
+## What's new in 1.6
+
+1.6 is about trust: answers that stay with your document, actions that are checked before the app says "done", a memory
+that understands you in your own words, and an app that keeps going when a part of it fails. It is still completely local.
+
+### At a glance
+
+Measured on the development PC (RTX 4060 Laptop GPU 8 GB, 16 GB RAM) with our own test sets, so read them as a comparison
+with the version before, not as a general score.
+
+| | Before | 1.6 |
+|---|---|---|
+| Short documents: right answer, or a clear "not in the file" | 31 of 53 | **53 of 53** (about 1.2 s slower) |
+| Long documents asked about in another language | 24 of 120 | **93 of 120** (about 2.7 s slower) |
+| Questions about you, worded differently from what you saved | 2 of 24 | **23 of 24** |
+| Spoken Hindi and Marathi commands (synthetic voice) | 15 of 36 | **21 of 36** |
+| Research questions | 91 of 100 | **96 of 100** (measured shortly before the final build) |
+| Longest pause of the window in a long chat | 791 ms | **59 ms** |
+
+### What changed
+
+- **Documents that say where the answer comes from.** Under an answer you see the file and page, "Only partly in" or "Not
+  in" the file. The web is searched only when you press the button. Questions may be in Hindi, Marathi or English.
+- **PC actions that are checked.** The app looks whether the thing really happened and reports that, also when it did not.
+- **Memory by meaning.** Saved facts are found even when you ask in other words. What you tell it inside a project stays
+  in that project, and a newer fact replaces the older one.
+- **Thumbs that count.** A rating changes the next answers in that chat. After a thumbs down, one click says why: too
+  long, too short, too complicated, not correct, or not what you asked.
+- **Studio Live.** Better at being interrupted, at stopping only the voice or the whole task, and at Hindi and Marathi.
+- **Keeps going.** If the model, the page or the speech engine stops, or the PC sleeps, the app recovers and your chats
+  stay. Backups are made every day by themselves.
+- **One memory manager.** Models no longer compete for RAM. A model that does not fit is refused with the numbers, and the
+  app offers an installed one that does.
+- **Smaller PCs.** Simulated on the development PC, words per second: the 9B model wrote 41 with 8 GB of graphics memory, 19 with
+  6 GB and 8 with 4 GB; the 4B model 74, 74 and 33, and 12 on the processor alone.
+
+### Known limits
+
+- Hindi and Marathi speech is the weakest part, and it was tested with a synthetic voice only.
+- Smaller graphics cards were simulated, not tested on real ones. An eight-hour run of this version is still to be done.
+
 ## What's new in 1.5
 
 - **Studio Live can use your PC for you.** Say "open the video with the red pepper", "search for black holes here" or
@@ -260,7 +301,7 @@ OfflineStudio\
 To check a download, compare its SHA-256 with `SHA256SUMS.txt` on the release page:
 
 ```powershell
-Get-FileHash .\OfflineStudio-1.5.0-Setup-x64.exe -Algorithm SHA256
+Get-FileHash .\OfflineStudio-1.6.0-Setup-x64.exe -Algorithm SHA256
 ```
 
 ## First run
